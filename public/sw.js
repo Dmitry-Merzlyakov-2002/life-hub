@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v43-1";
+const SHELL_CACHE = "ear-shell-v44-1";
 const DATA_CACHE = "ear-data-v7b-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
 const SHELL_PATHS = [
@@ -117,11 +117,12 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    /* v2.2: чистим только старые оболочки ear-shell-* (и legacy ear-data-v5-1).
-       ear-data-* и ear-dict-ext-* НЕ удаляются автоматически: скачанные словари переживают смену имени кэша. */
+    /* v4.4: чистим старые оболочки ear-shell-* и ВСЕ устаревшие ear-data-*, кроме текущего DATA_CACHE.
+       Скачанные внешние словари (ear-dict-ext-*) не трогаем: они переживают смену имени кэша. */
     const names = await caches.keys();
     await Promise.all(names
-      .filter(name => (name.startsWith("ear-shell-") && name !== SHELL_CACHE) || name === "ear-data-v5-1")
+      .filter(name => (name.startsWith("ear-shell-") && name !== SHELL_CACHE)
+        || (name.startsWith("ear-data-") && name !== DATA_CACHE))
       .map(name => caches.delete(name)));
     await self.clients.claim();
   })());
@@ -239,4 +240,5 @@ self.addEventListener("fetch", event => {
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE));
 });
+
 

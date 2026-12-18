@@ -71,12 +71,17 @@ function scrub(value, depth = 0) {
   return value;
 }
 
-/* Белый список полей на секцию: всё остальное отбрасывается до отправки. */
+/* Белый список полей на секцию: всё остальное отбрасывается до отправки.
+   v4.4 (P0-6): перечислены ВСЕ 7 секций SYNC_SECTIONS — раньше math/notes/pronunciation
+   отсутствовали, и sanitizeSyncPayload() падал с TypeError на `for (const field of undefined)`. */
 const SECTION_FIELDS = Object.freeze({
   reading_state: ["bookId", "bookTitle", "chapterIndex", "positionMs", "bookmarks", "updatedAt", "deviceId"],
   srs_summary: ["cards", "stats", "phrases", "profile", "updatedAt", "deviceId"],
   roadmap: ["version", "title", "days", "updatedAt", "deviceId"],
-  hub_prefs: ["moduleThemes", "dailyQuote", "theme", "updatedAt", "deviceId"]
+  hub_prefs: ["moduleThemes", "dailyQuote", "theme", "updatedAt", "deviceId"],
+  math: ["entries", "history", "vars", "updatedAt", "deviceId"],
+  notes: ["notes", "folders", "updatedAt", "deviceId"],
+  pronunciation: ["progress", "sessions", "accent", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
@@ -162,7 +167,7 @@ export function createCloudSync(app) {
   let state = { status: "idle", uid: "", email: "", message: "" };
   const listeners = new Set();
   const queue = new Map();
-  let timer = 0, flushing = false;
+  let timer = 0, flushing = false, queuePending = 0;
 
   const notify = () => { for (const fn of listeners) { try { fn({ ...state }); } catch { /* подписчик не должен ломать синк */ } } };
   const setState = patch => { state = { ...state, ...patch }; notify(); };
@@ -256,10 +261,17 @@ export function createCloudSync(app) {
 
   async function push(section, payload) {
     if (!user || !db) return { ok: false, reason: "signedout" };
-    const clean = sanitizeSyncPayload(section, { ...payload, updatedAt: payload?.updatedAt || Date.now() });
+    const localPayload = { ...payload, updatedAt: payload?.updatedAt || Date.now() };
+    let merged = localPayload;
+    try {
+      /* v4.4 (P0-6): mergeLastWriteWins реально используется, а не лежит мёртвым экспортом. */
+      const remote = await pull(section);
+      merged = mergeLastWriteWins(localPayload, remote) || localPayload;
+    } catch { /* нет чтения — отправляем локальную версию */ }
+    const clean = sanitizeSyncPayload(section, merged);
     if (!clean) return { ok: false, reason: "invalid" };
     await db.doc(syncDocPath(user.uid, section)).set(clean, { merge: true });
-    return { ok: true, section };
+    return { ok: true, section, source: merged?._source || "local" };
   }
 
   async function pull(section) {
@@ -276,22 +288,47 @@ export function createCloudSync(app) {
     timer = setTimeout(() => { timer = 0; void flush(); }, SYNC_DEBOUNCE_MS);
   }
 
+  /* v4.4 (P0-6): at-least-once. Элемент покидает очередь ТОЛЬКО после подтверждённой записи.
+     Раньше queue.clear() вызывался до отправки: любая ошибка теряла изменения безвозвратно. */
   async function flush() {
-    if (flushing || !user || !detectOnline()) return { ok: false, reason: "idle" };
+    if (flushing || !user || !detectOnline()) return { ok: false, reason: "idle", pending: queue.size };
     flushing = true;
     const batch = [...queue.entries()];
-    queue.clear();
+    const failed = [];
     try {
-      for (const [section, payload] of batch) await push(section, payload);
+      for (const [section, payload] of batch) {
+        try {
+          const result = await push(section, payload);
+          if (!result?.ok) {
+            failed.push([section, payload]);
+            continue;
+          }
+          /* Пока шла отправка, секцию могли изменить снова: свежий элемент в queue не трогаем. */
+          const current = queue.get(section);
+          if (current && current.updatedAt === payload.updatedAt) queue.delete(section);
+        } catch {
+          failed.push([section, payload]);
+        }
+      }
+      for (const [section, payload] of failed) {
+        const current = queue.get(section);
+        if (!current || Number(current.updatedAt) < Number(payload.updatedAt)) queue.set(section, payload);
+      }
+      queuePending = queue.size;
+      if (failed.length) {
+        setState({ status: "error", message: `Ожидают синхронизации: ${queue.size}` });
+        return { ok: false, reason: "partial", failed: failed.map(item => item[0]), pending: queue.size };
+      }
       setState({ status: "signed", message: "Синхронизировано" });
-      return { ok: true, sections: batch.map(item => item[0]) };
-    } catch (error) {
-      setState({ status: "error", message: "Не удалось синхронизировать" });
-      return { ok: false, reason: error?.message || "error" };
+      return { ok: true, sections: batch.map(item => item[0]), pending: 0 };
     } finally {
       flushing = false;
+      queuePending = queue.size;
     }
   }
+  /* v4.4: вызывающему коду нужен честный размер очереди для «Ожидают синхронизации: N». */
+  function pendingCount() { return queue.size; }
 
-  return { init, signIn, signOut, completeRedirect, status, subscribe, push, pull, enqueue, flush, path, get uid() { return user?.uid || ""; } };
+  return { init, signIn, signOut, completeRedirect, status, subscribe, push, pull, enqueue, flush, pendingCount, path, get uid() { return user?.uid || ""; } };
 }
+

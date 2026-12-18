@@ -1,7 +1,7 @@
 /* v4.2 Life Hub: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
-   слуховой разбор — мультимодальный Gemini Audio (BYOK), опционально Azure Speech.
+   слуховой разбор — мультимодальный Gemini Audio (BYOK) по реальной записи; Azure Speech в v4.4 не подключён,
    Чистое ядро (PHONEME_GUIDES, extractPitchContour, buildPronunciationPrompt,
    parsePronunciationFeedback) не трогает DOM. Разметка — только createElement/createElementNS. */
 
@@ -234,8 +234,9 @@ export function parsePronunciationFeedback(raw) {
   }
   const drills = (Array.isArray(data.drill_words) ? data.drill_words : [])
     .map(item => cleanText(item, 40)).filter(Boolean).slice(0, 12);
+  /* v4.4 (P0-4): если модель не дала overall_clarity — честно null, а не подставные 70. */
   return {
-    clarity: clampNumber(data.overall_clarity, 1, 100, 70),
+    clarity: clampNumber(data.overall_clarity, 1, 100, null),
     words,
     rhythm: cleanText(data.rhythm_intonation_ru || data.rhythm_intonation, 600),
     drills
@@ -434,6 +435,9 @@ export async function mount(container, ctx = {}) {
     say.addEventListener("click", () => speak(input.value));
     record.addEventListener("click", () => {
       if (recording) { stopRecording(); return; }
+      /* v4.4: AudioContext создаём синхронно в обработчике клика — иначе браузер
+         блокирует звук, потому что жест пользователя уже «истёк» после await getUserMedia. */
+      primeAudioContext();
       void startRecording(input.value, record, vuFill);
     });
     controls.append(record, vu, say);
@@ -555,11 +559,21 @@ export async function mount(container, ctx = {}) {
     }
   }
 
+  function primeAudioContext() {
+    try {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) return null;
+      if (!audioCtx) audioCtx = new AudioCtor();
+      if (audioCtx.state === "suspended") void audioCtx.resume?.();
+      return audioCtx;
+    } catch { return null; }
+  }
+
   function startVu(fill) {
     try {
       const AudioCtor = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtor) return;
-      audioCtx = new AudioCtor();
+      audioCtx = primeAudioContext() || new AudioCtor();
       const source = audioCtx.createMediaStreamSource(mediaStream);
       analyser = audioCtx.createAnalyser();
       analyser.fftSize = 1024;
@@ -594,22 +608,51 @@ export async function mount(container, ctx = {}) {
     void audio.play().catch(() => notify("Не удалось воспроизвести запись."));
   }
 
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      try {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = String(reader.result || "");
+          const comma = text.indexOf(",");
+          resolve(comma >= 0 ? text.slice(comma + 1) : "");
+        };
+        reader.onerror = () => reject(new Error("Не удалось прочитать запись."));
+        reader.readAsDataURL(blob);
+      } catch (error) { reject(error); }
+    });
+  }
+
   async function analyzeCurrent(referenceText, host) {
     const text = String(referenceText || "").trim();
     if (!text) { notify("Введите фразу для разбора."); return; }
+    /* v4.4 (P0-4): без записи разбор не запускается — раньше ИИ «разбирал» текст и
+       возвращал выдуманную разборчивость. */
+    if (!lastRecording) { notify("Сначала запишите фразу: разбор идёт по вашему реальному аудио."); return; }
     const ai = ctx.app?.aiTutor;
-    if (!ai || typeof ai.callJson !== "function") { notify("ИИ-слой ещё не загружен: используйте демо-разбор."); return; }
+    if (!ai || typeof ai.callAudioJson !== "function") { notify("Аудиоразбор недоступен: ИИ-слой не загружен или не поддерживает звук."); return; }
     const prompt = buildPronunciationPrompt(text, prefs.accent);
     const note = el("p", { class: "pron-muted", text: "Слушаю запись…" });
     const feedbackHost = host.querySelector(".pron-feedback-host") || host;
     feedbackHost.replaceChildren(note);
     try {
-      const { data } = await ai.callJson({ system: prompt.system, user: prompt.user, maxTokens: 1200, profile: "deep" });
-      const parsed = parsePronunciationFeedback(data) || buildDemoFeedback(text);
+      const audioBase64 = await blobToBase64(lastRecording);
+      if (!audioBase64) throw new Error("запись пустая");
+      const { data } = await ai.callAudioJson({
+        system: prompt.system,
+        user: prompt.user,
+        audioBase64,
+        mimeType: lastRecording.type || "audio/webm",
+        maxTokens: 1200,
+        timeoutMs: 45000
+      });
+      const parsed = parsePronunciationFeedback(data);
+      if (!parsed || !parsed.words.length) throw new Error("модель вернула ответ без разбора слов");
       renderFeedback(parsed, host);
-      saveProgress(parsed);
+      if (Number.isFinite(parsed.clarity)) saveProgress(parsed);
     } catch (error) {
-      feedbackHost.replaceChildren(el("p", { class: "pron-muted", text: "Разбор не удался: " + (error?.message || "нет сети или ключа") + ". Доступен демо-разбор." }));
+      const reason = error?.name === "AbortError" ? "ИИ не ответил вовремя" : (error?.message || "нет сети или ключа");
+      feedbackHost.replaceChildren(el("p", { class: "pron-muted", "data-testid": "pron-error", text: "Разбор не выполнен: " + reason + ". Запись сохранена — можно повторить или послушать её." }));
     }
   }
 
@@ -621,14 +664,51 @@ export async function mount(container, ctx = {}) {
     writeJson(PRON_PROGRESS_LS, { ...data, sessions: sessions.slice(0, 50) });
   }
 
-  function contourSvg(feedback) {
-    /* Локальный контур интонации: демонстрационная синусоида + реальная запись, если есть. */
-    const samples = new Float32Array(2048);
-    for (let index = 0; index < samples.length; index += 1) {
-      const envelope = 0.35 + 0.45 * Math.sin((index / samples.length) * Math.PI);
-      samples[index] = Math.sin((index / 44100) * 2 * Math.PI * (150 + 40 * Math.sin(index / 300))) * envelope;
+  /* Микширование каналов в моно: чистый помощник, тестируется без DOM. */
+  function mixToMono(channels) {
+    const list = Array.isArray(channels) ? channels.filter(item => item && typeof item.length === "number") : [];
+    if (!list.length) return new Float32Array(0);
+    const length = list[0].length;
+    const out = new Float32Array(length);
+    for (let index = 0; index < length; index += 1) {
+      let sum = 0;
+      for (const channel of list) sum += Number(channel[index]) || 0;
+      out[index] = sum / list.length;
     }
-    const contour = extractPitchContour(samples, 44100, 40);
+    return out;
+  }
+
+  function contourSvg(feedback) {
+    /* v4.4 (P0-4): никакой синтетической синусоиды. Контур строится по РЕАЛЬНОЙ записи,
+       декодированной через AudioContext.decodeAudioData; без записи — честная пустота. */
+    const host = el("div", { class: "pron-contour-host", "data-testid": "pron-contour-host" });
+    void feedback;
+    if (!lastRecording) {
+      host.append(el("p", { class: "pron-muted", "data-testid": "pron-contour-empty", text: "Запишите голос, чтобы увидеть контур интонации." }));
+      return host;
+    }
+    const build = async () => {
+      try {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) throw new Error("AudioContext недоступен");
+        const raw = await lastRecording.arrayBuffer();
+        const decoder = new AudioCtor();
+        const decoded = await decoder.decodeAudioData(raw);
+        const channels = [];
+        for (let index = 0; index < decoded.numberOfChannels; index += 1) channels.push(decoded.getChannelData(index));
+        const samples = mixToMono(channels);
+        try { await decoder.close(); } catch { /* контекст уже закрыт */ }
+        if (!samples.length) throw new Error("запись пустая");
+        host.append(paintContour(extractPitchContour(samples, decoded.sampleRate, 40)));
+      } catch (error) {
+        host.append(el("p", { class: "pron-muted", "data-testid": "pron-contour-error", text: "Контур не построен: " + (error?.message || "запись не декодирована") + "." }));
+      }
+    };
+    void build();
+    return host;
+  }
+
+  function paintContour(contour) {
     const root = svgEl("svg", { viewBox: "0 0 320 96", class: "pron-contour", role: "img", "aria-label": "Контур громкости и тона", "data-testid": "pron-contour" });
     root.append(svgEl("line", { x1: "6", y1: "80", x2: "314", y2: "80", class: "pron-contour-axis" }));
     const toX = index => 6 + (index / (contour.length - 1)) * 308;
@@ -645,7 +725,6 @@ export async function mount(container, ctx = {}) {
       }).join(" ");
       root.append(svgEl("path", { d: pitchPath, class: "pron-contour-pitch" }));
     }
-    void feedback;
     return root;
   }
 
@@ -656,10 +735,14 @@ export async function mount(container, ctx = {}) {
     target.replaceChildren();
     const card = el("section", { class: "pron-result", "data-testid": "pron-result" });
     const score = el("div", { class: "pron-score" });
-    score.append(
-      el("span", { class: "pron-score-value", text: String(feedback.clarity) }),
-      el("span", { class: "pron-score-label", text: "разборчивость / 100 · ориентир" })
-    );
+    if (Number.isFinite(feedback.clarity)) {
+      score.append(
+        el("span", { class: "pron-score-value", text: String(feedback.clarity) }),
+        el("span", { class: "pron-score-label", text: "разборчивость / 100 · ориентир" })
+      );
+    } else {
+      score.append(el("span", { class: "pron-score-label", "data-testid": "pron-no-score", text: "Модель не дала общую оценку разборчивости — смотрите разбор слов ниже." }));
+    }
     card.append(score);
     card.append(contourSvg(feedback));
 
@@ -737,7 +820,7 @@ export async function mount(container, ctx = {}) {
     const saveAzure = el("button", { type: "button", class: "pron-btn", text: "Сохранить ключ Azure" });
     saveAzure.addEventListener("click", () => { prefs = writePrefs({ azureKey: azureKey.value.trim(), azureRegion: azureRegion.value.trim() }); notify("Ключ Azure сохранён локально."); });
     body.append(
-      el("p", { class: "pron-muted", text: "Azure Speech Pronunciation Assessment — опция: тариф F0 даёт 5 часов в месяц бесплатно. Без ключа тренажёр полностью работает на Gemini Audio и Web Audio API." }),
+      el("p", { class: "pron-muted", "data-testid": "pron-azure-note", text: "Azure Speech Pronunciation Assessment в этой версии НЕ подключён: ключ сохраняется локально, но разбор всегда идёт через Gemini Audio по вашей записи. Без ключа Gemini доступны запись, прослушивание и локальный контур интонации." }),
       azureKey, azureRegion, saveAzure
     );
     dialog.append(head, body);
@@ -762,3 +845,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

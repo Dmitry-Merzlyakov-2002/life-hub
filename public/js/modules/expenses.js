@@ -235,6 +235,10 @@ export function makeClientTxId(kind = "exp", seed = "") {
   return `${prefix}_${hash.toString(36)}`;
 }
 
+/* v4.4 (P0-9): сравнение по updatedAt убрано. Старое приложение couple-expenses.html
+   НЕ пишет updatedAt и удаляет записи через .delete(), поэтому «свежесть» по updatedAt
+   воскрешала удалённые траты. Правило простое: последняя запись в списке побеждает,
+   а вызывающий код передаёт удалённые записи позже локальных. */
 export function dedupeByClientTxId(items) {
   const list = Array.isArray(items) ? items : [];
   const seen = new Map();
@@ -243,10 +247,9 @@ export function dedupeByClientTxId(items) {
     const key = String(item.clientTxId || item.id || "");
     if (!key) continue;
     const previous = seen.get(key);
-    if (!previous) { seen.set(key, { ...item, clientTxId: key, id: String(item.id || key) }); continue; }
-    const prevAt = Number(previous.updatedAt || previous.createdAtLocal || previous.createdAt || 0);
-    const nextAt = Number(item.updatedAt || item.createdAtLocal || item.createdAt || 0);
-    if (nextAt >= prevAt) seen.set(key, { ...item, clientTxId: key, id: String(item.id || key) });
+    const record = { ...item, clientTxId: key, id: String(item.id || previous?.id || key) };
+    seen.delete(key);
+    seen.set(key, record);
   }
   return [...seen.values()];
 }
@@ -772,6 +775,14 @@ export async function mount(container, ctx = {}) {
     pendingDelete: null
   };
 
+  /* v4.4 (P0-9): живые подписки Firestore вместо разового .get(). */
+  const liveUnsubs = [];
+  const syncedIds = { expenses: new Set(), fx: new Set() };
+
+  const stopLiveSync = () => {
+    for (const off of liveUnsubs.splice(0)) { try { if (typeof off === "function") off(); } catch { /* подписка уже закрыта */ } }
+  };
+
   const categories = () => state.prefs.categories;
   const catById = id => categories().find(cat => cat.id === id) || { id: "other", name: "Прочее", icon: "dots" };
   const graph = () => buildFxGraph(state.fx);
@@ -1011,6 +1022,55 @@ export async function mount(container, ctx = {}) {
     } catch { return false; }
   }
 
+  /* Слияние живого снимка: удалённые в облаке записи исчезают и локально,
+     но несинхронизированная очередь никогда не теряется. */
+  function applyLiveSnapshot(kind, docs) {
+    const list = Array.isArray(docs) ? docs : [];
+    const normalized = list
+      .map(doc => (kind === "fx"
+        ? normalizeFx({ id: doc.id, ...(doc.data?.() || doc) })
+        : normalizeExpense({ id: doc.id, ...(doc.data?.() || doc) })))
+      .filter(Boolean);
+    const remoteIds = new Set(normalized.map(item => String(item.id)));
+    const bucket = kind === "fx" ? "fx" : "expenses";
+    const known = syncedIds[kind];
+    const local = state[bucket].filter(item => !known.has(String(item.id)) || remoteIds.has(String(item.id)));
+    for (const item of state[bucket]) {
+      if (known.has(String(item.id)) && !remoteIds.has(String(item.id))) {
+        try { void store.remove(bucket, item.id); } catch { /* запись уже удалена */ }
+      }
+    }
+    syncedIds[kind] = remoteIds;
+    const merged = dedupeByClientTxId([...local, ...normalized]);
+    state[bucket] = kind === "fx" ? merged.sort((a, b) => String(b.date).localeCompare(String(a.date))) : sortExpenses(merged);
+    if (Array.isArray(state.queue) && state.queue.length) {
+      const pending = new Set(state.queue.map(op => String(op.payload?.id || "")));
+      state[bucket] = state[bucket].filter(item => remoteIds.has(String(item.id)) || pending.has(String(item.id)) || !known.has(String(item.id)));
+    }
+    try { void store.bulkPut(bucket, state[bucket]); } catch { /* локальный кэш не критичен */ }
+    paint();
+  }
+
+  async function startLiveSync() {
+    stopLiveSync();
+    const handle = await cloudHandle();
+    if (!handle || !state.prefs.workspaceId) return;
+    const workspaceId = state.prefs.workspaceId;
+    try {
+      const wsRef = handle.db.collection("workspaces").doc(workspaceId);
+      const offWs = wsRef.onSnapshot(snap => { adoptWorkspaceDoc(snap); paint(); }, () => {});
+      if (typeof offWs === "function") liveUnsubs.push(offWs);
+      const offExp = wsRef.collection("expenses").onSnapshot(snap => {
+        applyLiveSnapshot("expenses", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
+      }, () => {});
+      if (typeof offExp === "function") liveUnsubs.push(offExp);
+      const offFx = wsRef.collection("fxTrades").onSnapshot(snap => {
+        applyLiveSnapshot("fx", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
+      }, () => {});
+      if (typeof offFx === "function") liveUnsubs.push(offFx);
+    } catch { stopLiveSync(); }
+  }
+
   async function syncNow(trigger) {
     if (state.syncing) return;
     const status = cloudStatus();
@@ -1039,15 +1099,11 @@ export async function mount(container, ctx = {}) {
         handle.db.collection("workspaces").doc(workspaceId).collection("expenses").get(),
         handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").get()
       ]);
-      const remoteExpenses = (expSnap?.docs || []).map(doc => normalizeExpense({ id: doc.id, ...doc.data() })).filter(Boolean);
-      const remoteFx = (fxSnap?.docs || []).map(doc => normalizeFx({ id: doc.id, ...doc.data() })).filter(Boolean);
-      const mergedExpenses = dedupeByClientTxId([...state.expenses, ...remoteExpenses]);
-      const mergedFx = dedupeByClientTxId([...state.fx, ...remoteFx]);
-      state.expenses = sortExpenses(mergedExpenses);
-      state.fx = mergedFx.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-      await store.bulkPut("expenses", state.expenses);
-      await store.bulkPut("fx", state.fx);
+      applyLiveSnapshot("expenses", (expSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
+      applyLiveSnapshot("fx", (fxSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
       state.lastSync = Date.now();
+      /* v4.4: после ручной синхронизации переподписываемся на живые обновления. */
+      if (!liveUnsubs.length) void startLiveSync();
       notify("Синхронизировано с облаком.");
     } catch {
       notify("Не удалось синхронизировать: данные сохранены локально.");
@@ -1969,11 +2025,14 @@ export async function mount(container, ctx = {}) {
       if (toastTimer) clearTimeout(toastTimer);
       if (rerenderTimer) clearTimeout(rerenderTimer);
       if (state.pendingDelete?.timer) clearTimeout(state.pendingDelete.timer);
+      stopLiveSync();
     }
   };
 
   await loadAll();
   paint();
+  /* v4.4 (P0-9): живые подписки на expenses/fxTrades/workspace — как в couple-expenses.html. */
+  if (cloudStatus().status === "signed") void startLiveSync();
   if (cloudStatus().status === "signed" && online()) void syncNow(null);
   return () => unmount();
 }
@@ -1984,3 +2043,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

@@ -156,6 +156,48 @@ export function listBackupProviders() {
   return [...providers.keys()];
 }
 
+/* v4.4: восстановление обращается к провайдеру по id, а не через скрытую Map. */
+export function getBackupProvider(id) {
+  return providers.get(String(id || "").trim()) || null;
+}
+
+/* v4.4 (P0-2/P1-11): 12 сфер Life Hub. Раньше провайдер регистрировался только при открытии
+   модуля, поэтому «Экспортировать» из Хаба сохранял 2–3 секции вместо всех. */
+export const BACKUP_SECTIONS = Object.freeze([
+  "reader_en", "roadmap", "expenses", "habits", "ru_reader", "translator",
+  "pronunciation", "notes", "vault_docs", "news", "inspiration", "math"
+]);
+export const BACKUP_BUILTIN_SECTIONS = Object.freeze(["reader_en", "roadmap"]);
+
+/* Ленивая загрузка провайдеров: модуль подгружается и сам регистрирует экспорт/импорт.
+   Ничего не грузится при обычном старте приложения — только перед бэкапом/восстановлением. */
+const PROVIDER_LOADERS = Object.freeze({
+  expenses: () => import("./modules/expenses.js"),
+  habits: () => import("./modules/habits.js"),
+  ru_reader: () => import("./modules/ru_reader.js"),
+  translator: () => import("./modules/translator.js"),
+  pronunciation: () => import("./modules/pronunciation.js"),
+  notes: () => import("./modules/notes.js"),
+  vault_docs: () => import("./modules/vault.js"),
+  news: () => import("./modules/news.js"),
+  inspiration: () => import("./modules/inspiration.js"),
+  math: () => import("./modules/math_embed.js")
+});
+
+let loadingProviders = null;
+
+export async function loadAllBackupProviders() {
+  if (loadingProviders) return loadingProviders;
+  loadingProviders = (async () => {
+    for (const [id, load] of Object.entries(PROVIDER_LOADERS)) {
+      if (providers.has(id)) continue;
+      try { await load(); } catch { /* модуль недоступен — остальные секции всё равно соберутся */ }
+    }
+    return listBackupProviders();
+  })();
+  try { return await loadingProviders; } finally { loadingProviders = null; }
+}
+
 export function readJsonLS(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -208,16 +250,37 @@ export function isSealedPayload(payload) {
   return typeof payload.iv === "string" && typeof payload.ct === "string" && payload.iv.length > 0 && payload.ct.length > 0;
 }
 
+/* v4.4: единый подсчёт восстановленных записей по ответу любого провайдера.
+   Приоритет: imported → written → сумма числовых полей (кроме служебных). */
+export function importResultCount(result) {
+  if (!result || typeof result !== "object") return 0;
+  const asCount = value => (Number.isFinite(Number(value)) ? Math.max(0, Math.trunc(Number(value))) : null);
+  const imported = asCount(result.imported);
+  if (imported != null) return imported;
+  const written = asCount(result.written);
+  if (written != null) return written;
+  let total = 0;
+  for (const [key, value] of Object.entries(result)) {
+    if (["skipped", "imported", "written", "habits", "logs"].includes(key)) continue;
+    const count = asCount(value);
+    if (count) total += count;
+  }
+  if (!total && (Number(result.habits) > 0 || Number(result.logs) > 0)) return Number(result.habits) + Number(result.logs);
+  return total;
+}
+
 export function backupEntryName(id) {
   return SECRET_BACKUP_PROVIDERS.includes(id) ? `hub_${id}.enc.json` : `hub_${id}.json`;
 }
 
 /* ---------- Сборка и разбор полного архива ---------- */
 export async function buildBackupEntries(app, { now = Date.now() } = {}) {
+  /* v4.4: перед сборкой подтягиваем ВСЕ провайдеры, а не только открытые модули. */
+  try { await loadAllBackupProviders(); } catch { /* без загрузчика собираем что есть */ }
   const entries = [];
   const manifest = {
     app: "life-hub",
-    version: "4.3",
+    version: "4.4",
     created_at: new Date(now).toISOString(),
     files: [],
     providers: [],
@@ -250,6 +313,12 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
       if (secret) manifest.encrypted.push(id);
     } catch { /* провайдер не должен ломать общий экспорт */ }
   }
+  /* v4.4: честный подсчёт секций. reader_en и roadmap лежат отдельными файлами,
+     остальные — провайдеры модулей. Считаем только реально попавшие в архив. */
+  const included = new Set([...BACKUP_BUILTIN_SECTIONS, ...manifest.providers]);
+  manifest.sections = BACKUP_SECTIONS.filter(id => included.has(id));
+  manifest.section_count = manifest.sections.length;
   entries.unshift({ name: "manifest.json", data: JSON.stringify(manifest, null, 2) });
   return { entries, manifest };
 }
+

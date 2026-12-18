@@ -25,7 +25,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
@@ -350,8 +355,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v43-1" not in sw_js or "ear-shell-v43-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v4.3: SHELL_CACHE=ear-shell-v43-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v44-1" not in sw_js or "ear-shell-v44-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v4.4: SHELL_CACHE=ear-shell-v44-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -430,8 +435,8 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "4.3"' not in prof or 'APP_RELEASE = "4.3"' not in offline_js:
-              errors.append("v4.3: APP_VERSION и APP_RELEASE должны быть 4.3")
+          if 'APP_VERSION = "4.4"' not in prof or 'APP_RELEASE = "4.4"' not in offline_js:
+              errors.append("v4.4: APP_VERSION и APP_RELEASE должны быть 4.4")
           # 9e) v4.3 финальная полировка: темы День/Ночь, центровка, переводчик, сейф
           storage_js = (pub / "js/storage.js").read_text(encoding="utf-8")
           themes_css = (pub / "css/themes.css").read_text(encoding="utf-8")
@@ -594,13 +599,14 @@ jobs:
         run: node --test tests/core.test.mjs
 
       - name: Upload public
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: ./public
 
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+
 
 
 

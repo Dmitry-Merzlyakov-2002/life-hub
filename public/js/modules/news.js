@@ -196,7 +196,9 @@ export async function mount(container, ctx = {}) {
     })(),
     query: "",
     chatOpen: false,
-    chatLog: []
+    chatLog: [],
+    summary: "",
+    summaryBusy: false
   };
 
   const root = el("div", { class: "news-root", "data-testid": "news-root" });
@@ -238,9 +240,47 @@ export async function mount(container, ctx = {}) {
     addBtn.addEventListener("click", () => openItemDialog());
     const chatBtn = el("button", { type: "button", class: "news-secondary", text: state.chatOpen ? "Скрыть ИИ-чат" : "✦ ИИ-чат", "data-testid": "news-chat-toggle" });
     chatBtn.addEventListener("click", () => { state.chatOpen = !state.chatOpen; paint(); });
-    toolbar.append(search, addBtn, chatBtn);
+    /* v4.4 (P1-4): сводка 10 сфер с настоящим поиском Google (Gemini grounding). */
+    const summaryBtn = el("button", { type: "button", class: "news-secondary", text: state.summaryBusy ? "Собираю…" : "✦ Сводка 10 сфер", "data-testid": "news-summary" });
+    summaryBtn.disabled = state.summaryBusy;
+    summaryBtn.addEventListener("click", () => {
+      if (state.summaryBusy) return;
+      const ai = ctx.app?.aiTutor || ctx.hub?.ai;
+      if (!ai || typeof ai.callGroundedText !== "function") { notify("Сводка недоступна: ИИ-слой не загружен или ключ Gemini не добавлен."); return; }
+      state.summaryBusy = true;
+      paint();
+      void (async () => {
+        try {
+          const prompt = buildNewsDigestPrompt(state.items, "Собери короткую сводку по всем десяти сферам.");
+          const result = await ai.callGroundedText({
+            system: "Ты редактор спокойного новостного дайджеста. Собери сводку по десяти сферам, опираясь на материалы пользователя и свежие данные поиска Google. Пиши по-русски, коротко, без выдумок; если данных нет — так и скажи.",
+            user: prompt,
+            maxTokens: 1400,
+            timeoutMs: 30000
+          });
+          state.summary = String(result?.text || "").trim().slice(0, 4000);
+          if (!state.summary) notify("Сводка пустая: модель не вернула текст.");
+        } catch (error) {
+          const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
+          notify("Сводка не собрана: " + reason + ".");
+        } finally {
+          state.summaryBusy = false;
+          paint();
+        }
+      })();
+    });
+    toolbar.append(search, addBtn, chatBtn, summaryBtn);
 
     const visible = filterNews(state.items, { sphereIds: state.spheres, query: state.query });
+    const summaryNodes = [];
+    if (state.summary) {
+      const summaryCard = el("section", { class: "news-group", "data-testid": "news-summary-card" });
+      summaryCard.append(
+        el("h3", { class: "news-group-title", text: "Сводка 10 сфер · поиск Google" }),
+        el("p", { class: "news-card-summary", text: state.summary })
+      );
+      summaryNodes.push(summaryCard);
+    }
     const groups = groupDigestBySphere(visible);
     const list = el("div", { class: "news-list", "data-testid": "news-list" });
     if (!groups.length) {
@@ -269,7 +309,7 @@ export async function mount(container, ctx = {}) {
       list.append(section);
     }
 
-    body.replaceChildren(sphereRow, toolbar);
+    body.replaceChildren(sphereRow, toolbar, ...summaryNodes);
     if (state.chatOpen) body.append(chatPanel());
     body.append(list);
   }
@@ -287,23 +327,37 @@ export async function mount(container, ctx = {}) {
     send.addEventListener("click", () => {
       const question = String(input.value || "").trim();
       if (!question) return;
-      const ask = ctx.hub?.ai?.askText || ctx.app?.ai?.askText;
+      /* v4.4 (P1-4): настоящий вызов ИИ вместо мёртвого askText. */
+      const ai = ctx.app?.aiTutor || ctx.hub?.ai;
       state.chatLog.push({ role: "user", text: question });
       input.value = "";
-      if (typeof ask !== "function") {
-        state.chatLog.push({ role: "ai", text: "ИИ-чат включится, когда в Ридере будут добавлены API-ключи нейросетей." });
+      if (!ai || typeof ai.callJson !== "function") {
+        state.chatLog.push({ role: "ai", text: "ИИ-чат недоступен: ИИ-слой не загружен. Проверьте ключи в настройках ИИ." });
         paint();
         return;
       }
       send.disabled = true;
       void (async () => {
+        const controller = new AbortController();
+        let timedOut = false;
+        const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 30000);
         try {
           const prompt = buildNewsDigestPrompt(state.items, question);
-          const answer = await ask(prompt);
-          state.chatLog.push({ role: "ai", text: String(answer || "Пустой ответ.") });
-        } catch {
-          state.chatLog.push({ role: "ai", text: "Не удалось получить ответ. Проверьте ключи и сеть." });
+          const { data } = await ai.callJson({
+            system: "Ты отвечаешь на вопрос по личному дайджесту пользователя. Опирайся только на материалы дайджеста, не выдумывай факты. Отвечай по-русски, коротко.",
+            user: prompt,
+            profile: "fast",
+            maxTokens: 900,
+            signal: controller.signal,
+            timeoutMs: 30000
+          });
+          const answer = typeof data === "string" ? data : (data?.answer || data?.text || "");
+          state.chatLog.push({ role: "ai", text: String(answer || "Пустой ответ.").slice(0, 4000) });
+        } catch (error) {
+          const reason = timedOut || error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
+          state.chatLog.push({ role: "ai", text: "Ответ не получен: " + reason + "." });
         } finally {
+          clearTimeout(timeout);
           send.disabled = false;
           paint();
         }
@@ -348,27 +402,32 @@ export async function mount(container, ctx = {}) {
 
   paint();
 
-  try {
-    registerBackupProvider(NEWS_BACKUP_ID, () => ({
-      type: "hub_news_backup",
-      version: 4.3,
-      exportedAt: new Date().toISOString(),
-      items: state.items,
-      spheres: state.spheres
-    }), async payload => {
-      const list = Array.isArray(payload?.items) ? payload.items.map(normalizeNewsItem).filter(Boolean) : [];
-      if (!list.length) return { imported: 0 };
-      saveItems([...list, ...state.items.filter(item => !list.some(entry => entry.id === item.id))]);
-      paint();
-      return { imported: list.length };
-    });
-  } catch { /* реестр бэкапа недоступен */ }
-
   return () => unmount();
 }
+
+/* v4.4 (P0-2): провайдер живёт на уровне модуля — экспорт из Хаба не требует открытия новостей. */
+export const NEWS_BACKUP_TYPE = "hub_news_backup";
+
+export function exportNewsBackup() {
+  const items = (readJson(NEWS_LS, []) || []).map(normalizeNewsItem).filter(Boolean);
+  return { type: NEWS_BACKUP_TYPE, version: 4.4, exportedAt: new Date().toISOString(), items };
+}
+
+export async function importNewsBackup(payload) {
+  const list = Array.isArray(payload?.items) ? payload.items.map(normalizeNewsItem).filter(Boolean) : [];
+  if (!list.length) return { imported: 0 };
+  const local = (readJson(NEWS_LS, []) || []).map(normalizeNewsItem).filter(Boolean);
+  const merged = [...list, ...local.filter(item => !list.some(entry => entry.id === item.id))];
+  writeJson(NEWS_LS, merged.slice(0, 800));
+  return { imported: list.length };
+}
+
+try { registerBackupProvider(NEWS_BACKUP_ID, exportNewsBackup, importNewsBackup); }
+catch { /* реестр бэкапа недоступен — новости продолжают работать локально */ }
 
 export function unmount() {
   if (!mounted) return;
   mounted.root.remove();
   mounted = null;
 }
+

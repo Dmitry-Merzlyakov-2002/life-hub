@@ -7,6 +7,9 @@
 import { registerBackupProvider } from "../backup_usb.js";
 
 export const INSPIRATION_BOARD_LS = "hub_inspiration_board_v1";
+/* v4.4 (P0-2.4): старое хранилище цитат из Хаба. Данные не теряются — они
+   автоматически переносятся в доску карточек при первом чтении. */
+export const INSPIRATION_QUOTES_LS = "hub_inspiration_v1";
 export const INSPIRATION_BACKUP_ID = "inspiration";
 export const INSPIRATION_MAX = 300;
 
@@ -73,6 +76,34 @@ export function pickRandomCard(cards, seed = Date.now()) {
   return list[index];
 }
 
+/* Цитата из Хаба → карточка доски. Один формат хранения вместо двух. */
+export function quoteToInspirationCard(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const text = String(raw.text || "").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  const author = String(raw.author || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  const created = Date.parse(String(raw.date || ""));
+  return normalizeInspirationCard({
+    id: String(raw.id || `quote:${author}:${text.slice(0, 40)}`),
+    tag: "rusty-lake",
+    text,
+    source: author ? "Цитата · " + author : "Цитата дня",
+    createdAt: Number.isFinite(created) ? created : Date.now()
+  });
+}
+
+export function mergeInspirationStorage(board, quotes) {
+  const cards = (Array.isArray(board) ? board : []).map(normalizeInspirationCard).filter(Boolean);
+  const seen = new Set(cards.map(card => card.id));
+  for (const raw of Array.isArray(quotes) ? quotes : []) {
+    const card = quoteToInspirationCard(raw);
+    if (!card || seen.has(card.id)) continue;
+    seen.add(card.id);
+    cards.push(card);
+  }
+  return cards.slice(0, INSPIRATION_MAX);
+}
+
 export function seedInspirationCards() {
   return INSPIRATION_SEEDS.map(card => normalizeInspirationCard(card)).filter(Boolean);
 }
@@ -96,11 +127,22 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function readCards() {
+function readRaw(key) {
   try {
-    const parsed = JSON.parse(localStorage.getItem(INSPIRATION_BOARD_LS) || "[]");
-    return Array.isArray(parsed) ? parsed.map(normalizeInspirationCard).filter(Boolean) : [];
+    const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
+}
+
+function readCards() {
+  const board = readRaw(INSPIRATION_BOARD_LS);
+  const quotes = readRaw(INSPIRATION_QUOTES_LS);
+  const merged = mergeInspirationStorage(board, quotes);
+  /* Автомиграция: цитаты перенесены в доску, старый ключ больше не нужен. */
+  if (quotes.length && merged.length >= board.length && writeCards(merged)) {
+    try { localStorage.removeItem(INSPIRATION_QUOTES_LS); } catch { /* приватный режим */ }
+  }
+  return merged;
 }
 
 function writeCards(cards) {
@@ -254,27 +296,30 @@ export async function mount(container, ctx = {}) {
 
   paint();
 
-  try {
-    registerBackupProvider(INSPIRATION_BACKUP_ID, () => ({
-      type: "hub_inspiration_backup",
-      version: 4.3,
-      exportedAt: new Date().toISOString(),
-      cards: readCards()
-    }), async payload => {
-      const list = Array.isArray(payload?.cards) ? payload.cards.map(normalizeInspirationCard).filter(Boolean) : [];
-      if (!list.length) return { imported: 0 };
-      const merged = [...list, ...readCards().filter(card => !list.some(entry => entry.id === card.id))];
-      writeCards(merged);
-      paint();
-      return { imported: list.length };
-    });
-  } catch { /* реестр бэкапа недоступен */ }
-
   return () => unmount();
 }
+
+/* v4.4 (P0-2): провайдер на уровне модуля — карточки попадают в бэкап без открытия модуля. */
+export const INSPIRATION_BACKUP_TYPE = "hub_inspiration_backup";
+
+export function exportInspirationBackup() {
+  return { type: INSPIRATION_BACKUP_TYPE, version: 4.4, exportedAt: new Date().toISOString(), cards: readCards() };
+}
+
+export async function importInspirationBackup(payload) {
+  const list = Array.isArray(payload?.cards) ? payload.cards.map(normalizeInspirationCard).filter(Boolean) : [];
+  if (!list.length) return { imported: 0 };
+  const merged = [...list, ...readCards().filter(card => !list.some(entry => entry.id === card.id))];
+  writeCards(merged);
+  return { imported: list.length };
+}
+
+try { registerBackupProvider(INSPIRATION_BACKUP_ID, exportInspirationBackup, importInspirationBackup); }
+catch { /* реестр бэкапа недоступен — вдохновение продолжает работать локально */ }
 
 export function unmount() {
   if (!mounted) return;
   mounted.root.remove();
   mounted = null;
 }
+

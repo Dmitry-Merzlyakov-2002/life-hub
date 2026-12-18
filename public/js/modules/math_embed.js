@@ -2,6 +2,8 @@
    Модуль — тонкая обёртка: компактная полоса сверху и полноэкранный iframe с офлайн-книгой.
    Никаких CSS/JS-конфликтов с ридером: всё живёт внутри своего контейнера. */
 
+import { registerBackupProvider } from "../backup_usb.js";
+
 export const MATH_APP_PATH = "./apps/math/index.html";
 export const MATH_TOP_HEIGHT = 48;
 export const MATH_THEME_STYLE_ID = "hub-math-theme";
@@ -58,16 +60,57 @@ export function collectMathProgress(storage) {
   return out;
 }
 
-/* Слияние без потери локального прогресса: свои значения всегда важнее. */
+/* v4.4: слияние по максимуму/объединению, а не «локальное всегда главнее».
+   Раньше локальный устаревший ноль затирал реальный прогресс с другого устройства.
+   Для числовых значений берём максимум, для объектов — рекурсивное объединение,
+   для строк — более длинную (она содержит больше пройденного материала). */
+function mergeMathValue(localValue, remoteValue) {
+  if (localValue == null) return remoteValue;
+  if (remoteValue == null) return localValue;
+  if (typeof localValue === "number" && typeof remoteValue === "number") return Math.max(localValue, remoteValue);
+  if (typeof localValue === "string" && typeof remoteValue === "string") return localValue.length >= remoteValue.length ? localValue : remoteValue;
+  if (typeof localValue === "object" && typeof remoteValue === "object") {
+    const out = { ...remoteValue };
+    for (const [key, value] of Object.entries(localValue)) out[key] = mergeMathValue(value, remoteValue[key]);
+    return out;
+  }
+  return localValue;
+}
+
 export function mergeMathProgress(localProgress, remoteProgress) {
   const local = localProgress && typeof localProgress === "object" ? localProgress : {};
   const remote = remoteProgress && typeof remoteProgress === "object" ? remoteProgress : {};
   const merged = { ...remote };
   for (const [key, value] of Object.entries(local)) {
-    if (key.startsWith(MATH_LS_PREFIX)) merged[key] = value;
+    if (!key.startsWith(MATH_LS_PREFIX)) continue;
+    merged[key] = mergeMathValue(value, merged[key]);
   }
   return merged;
 }
+
+/* ---------- Бэкап на флешку: провайдер «math» ---------- */
+export const MATH_BACKUP_ID = "math";
+export const MATH_BACKUP_TYPE = "hub_math_backup";
+
+export function exportMathBackup(storage) {
+  return {
+    type: MATH_BACKUP_TYPE,
+    schema_version: "1.0",
+    exported_at: new Date().toISOString(),
+    progress: collectMathProgress(storage)
+  };
+}
+
+export function importMathBackup(payload, storage) {
+  const data = payload && typeof payload === "object" ? payload : null;
+  if (!data || data.type !== MATH_BACKUP_TYPE) return { imported: 0, skipped: true };
+  const progress = data.progress && typeof data.progress === "object" ? data.progress : {};
+  const written = applyMathProgress(progress, storage);
+  return { imported: written };
+}
+
+try { registerBackupProvider(MATH_BACKUP_ID, () => exportMathBackup(), payload => importMathBackup(payload)); }
+catch { /* реестр бэкапа недоступен — математика продолжает работать локально */ }
 
 export function applyMathProgress(progress, storage) {
   const store = storage || (typeof localStorage === "undefined" ? null : localStorage);
@@ -199,6 +242,9 @@ export async function mount(container, ctx = {}) {
     frame.style.display = "block";
     frame.style.flex = "1 1 auto";
     frame.style.background = "var(--bg)";
+    /* v4.4 (P0-2.4): сначала fallback на svh/старые браузеры, затем точный dvh. */
+    frame.style.height = "calc(100vh - " + MATH_TOP_HEIGHT + "px)";
+    frame.style.height = "calc(100svh - " + MATH_TOP_HEIGHT + "px)";
     frame.style.height = "calc(100dvh - " + MATH_TOP_HEIGHT + "px)";
     frame.addEventListener("load", () => {
       paintThemeInto(frame);
@@ -268,3 +314,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

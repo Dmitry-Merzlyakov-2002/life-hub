@@ -13,6 +13,20 @@ export const TRANSLATOR_BACKUP_ID = "translator";
 export const TRANSLATOR_BACKUP_TYPE = "hub_translator_backup";
 export const TRANSLATOR_MAX_HISTORY = 30;
 export const TRANSLATOR_DEBOUNCE_MS = 180;
+/* v4.4 (P1-4): быстрый профиль, отмена по таймауту и локальный кэш переводов. */
+export const TRANSLATOR_CACHE_LS = "hub_translator_cache_v1";
+export const TRANSLATOR_CACHE_MAX = 100;
+export const TRANSLATOR_TIMEOUT_MS = 20000;
+
+export function translationCacheKey(direction, text) {
+  const source = `${String(direction || "en-ru")}|${String(text || "").trim().toLowerCase()}`;
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return `tr_${hash.toString(36)}`;
+}
 
 const CYRILLIC_RE = /[\u0400-\u04FF]/g;
 const LATIN_RE = /[A-Za-z]/g;
@@ -496,24 +510,53 @@ export async function mount(container, ctx = {}) {
     void runOnline(query);
   });
 
+  function readCache() {
+    const raw = readJson(TRANSLATOR_CACHE_LS, {});
+    return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  }
+
+  function writeCache(key, parsed) {
+    const cache = readCache();
+    cache[key] = { result: parsed, at: Date.now() };
+    const keys = Object.keys(cache).sort((a, b) => Number(cache[b]?.at || 0) - Number(cache[a]?.at || 0));
+    for (const extra of keys.slice(TRANSLATOR_CACHE_MAX)) delete cache[extra];
+    writeJson(TRANSLATOR_CACHE_LS, cache);
+  }
+
   async function runOnline(query) {
     onlineBusy = true;
     onlineBtn.disabled = true;
     onlineBtn.textContent = "Переводим…";
+    const cacheKey = translationCacheKey(direction, query);
+    const cached = readCache()[cacheKey];
+    if (cached?.result) {
+      renderOnlineResult(query, cached.result);
+      status.textContent = status.textContent + " · из локального кэша";
+      onlineBusy = false;
+      onlineBtn.disabled = false;
+      onlineBtn.textContent = "✦ Перевести фразу";
+      return;
+    }
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, TRANSLATOR_TIMEOUT_MS);
     try {
       const ai = ctx.app?.aiTutor;
       if (!ai || typeof ai.callJson !== "function") throw new Error("ИИ-слой ещё не загружен.");
       const prompt = buildTranslatePrompt(query, direction);
-      const { data } = await ai.callJson({ system: prompt.system, user: prompt.user, maxTokens: 700, temperature: 0.2 });
+      const { data } = await ai.callJson({ system: prompt.system, user: prompt.user, maxTokens: 700, temperature: 0.2, profile: "fast", signal: controller.signal, timeoutMs: TRANSLATOR_TIMEOUT_MS });
       const parsed = parseTranslateResult(data);
       if (!parsed) throw new Error("Ответ ИИ не удалось разобрать.");
+      writeCache(cacheKey, parsed);
       renderOnlineResult(query, parsed);
       history = pushHistory(history, { query, direction, result: parsed.translation });
       writeJson(TRANSLATOR_HISTORY_LS, history);
       paintHistory();
     } catch (error) {
-      notify("Онлайн-перевод не удался: " + (error?.message || "нет сети или ключа"));
+      const reason = timedOut || error?.name === "AbortError" ? "ИИ не ответил за 20 секунд" : (error?.message || "нет сети или ключа");
+      notify("Онлайн-перевод не удался: " + reason);
     } finally {
+      clearTimeout(timeout);
       onlineBusy = false;
       onlineBtn.disabled = false;
       onlineBtn.textContent = "✦ Перевести фразу";
@@ -577,3 +620,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

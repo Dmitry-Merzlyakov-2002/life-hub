@@ -48,34 +48,67 @@ function stripTags(text) {
     .trim();
 }
 
-/* FB2 → главы. Разбор регулярный и безопасный: скрипты внутри файла не исполняются. */
+/* FB2 → главы. Разбор регулярный и безопасный: скрипты внутри файла не исполняются.
+   v4.4 (P0-1): вложенные <section> (часть → глава) больше не теряются. Раньше регулярное
+   выражение обрезало всё после первого вложенного раздела, и книга становилась одной главой. */
+function fb2SectionSpans(fragment) {
+  const out = [];
+  const re = /<section\b[^>]*>|<\/section>/gi;
+  let match;
+  let depth = 0;
+  let start = -1;
+  while ((match = re.exec(fragment))) {
+    if (match[0][1] !== "/") {
+      if (depth === 0) start = match.index + match[0].length;
+      depth += 1;
+    } else if (depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) { out.push(fragment.slice(start, match.index)); start = -1; }
+    }
+  }
+  if (start >= 0) out.push(fragment.slice(start));
+  return out;
+}
+
+function fb2Title(fragment) {
+  const match = fragment.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  return match ? stripTags(match[1]).replace(/\n+/g, " · ") : "";
+}
+
+function fb2Text(fragment) {
+  const withoutTitle = fragment.replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, "");
+  const paragraphs = [];
+  const re = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+  let match;
+  while ((match = re.exec(withoutTitle))) {
+    const clean = stripTags(match[1]);
+    if (clean) paragraphs.push(clean);
+  }
+  return paragraphs.length ? paragraphs.join("\n\n") : stripTags(withoutTitle);
+}
+
 export function parseFb2Chapters(xmlText) {
   const xml = String(xmlText ?? "");
   if (!xml.trim()) return [];
   const bodyMatch = xml.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
   const body = bodyMatch ? bodyMatch[1] : xml;
-  const pieces = body.split(/<section\b[^>]*>/i).slice(1);
   const chapters = [];
-  for (const piece of pieces) {
-    const safe = piece.replace(/<section\b[^>]*>[\s\S]*$/i, "");
-    const titleMatch = safe.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
-    const title = titleMatch ? stripTags(titleMatch[1]).replace(/\n+/g, " · ") : "";
-    const withoutTitle = titleMatch ? safe.replace(titleMatch[0], "") : safe;
-    const paragraphs = [];
-    const pRe = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
-    let match;
-    while ((match = pRe.exec(withoutTitle))) {
-      const clean = stripTags(match[1]);
-      if (clean) paragraphs.push(clean);
+  const walk = (fragment, parentTitle) => {
+    for (const piece of fb2SectionSpans(fragment)) {
+      const nested = fb2SectionSpans(piece);
+      const ownTitle = fb2Title(piece);
+      const title = parentTitle && ownTitle ? `${parentTitle} · ${ownTitle}` : (ownTitle || parentTitle);
+      if (nested.length) { walk(piece, title || parentTitle); continue; }
+      const text = fb2Text(piece);
+      if (!text.trim()) continue;
+      chapters.push({
+        id: "ch-" + (chapters.length + 1),
+        title: title || "Глава " + (chapters.length + 1),
+        text
+      });
     }
-    const text = paragraphs.length ? paragraphs.join("\n\n") : stripTags(withoutTitle);
-    if (!text.trim()) continue;
-    chapters.push({
-      id: "ch-" + (chapters.length + 1),
-      title: title || "Глава " + (chapters.length + 1),
-      text
-    });
-  }
+  };
+  walk(body, "");
   if (!chapters.length) {
     const text = stripTags(body);
     if (text.trim()) chapters.push({ id: "ch-1", title: "Глава 1", text });
@@ -209,7 +242,8 @@ function readPrefs() {
     surface: RU_SURFACES.includes(prefs.surface) ? prefs.surface : "theme",
     mode: prefs.mode === "listen" ? "listen" : "read",
     rate: Math.min(2, Math.max(0.75, Number(prefs.rate) || 1)),
-    sleepMinutes: Number(prefs.sleepMinutes) || 0
+    sleepMinutes: Number(prefs.sleepMinutes) || 0,
+    bluetoothOffsetMs: normalizeBluetoothOffset(prefs.bluetoothOffsetMs)
   };
 }
 
@@ -403,6 +437,136 @@ function el(tag, props = {}, ...children) {
 
 let mounted = null;
 
+/* ---------- Чистое ядро RU-плеера (v4.4, P0-1) ---------- */
+export const RU_SLEEP_FADE_MS = 3000;
+export const RU_SLEEP_OPTIONS = Object.freeze([
+  { value: 0, label: "Выкл" },
+  { value: 15, label: "15 мин" },
+  { value: 30, label: "30 мин" },
+  { value: 45, label: "45 мин" },
+  { value: -1, label: "До конца главы" }
+]);
+export const RU_SMART_RESUME_SEC = 2.5;
+export const RU_MAX_ZIP_BYTES = 200 * 1024 * 1024;
+export const RU_BLUETOOTH_LIMIT_MS = 600;
+
+/* Громкость в последние 3 секунды таймера сна: плавное затухание вместо резкого стопа. */
+export function sleepFadeVolume(remainingMs) {
+  const left = Number(remainingMs);
+  if (!Number.isFinite(left)) return 1;
+  if (left >= RU_SLEEP_FADE_MS) return 1;
+  if (left <= 0) return 0;
+  return Math.max(0, Math.min(1, left / RU_SLEEP_FADE_MS));
+}
+
+/* Smart Resume: откат на 2–3 секунды назад, чтобы не потерять начало фразы. */
+export function smartResumePosition(positionSec, rollback = RU_SMART_RESUME_SEC) {
+  const position = Number(positionSec);
+  if (!Number.isFinite(position) || position <= 0) return 0;
+  const back = Number.isFinite(Number(rollback)) ? Math.max(2, Math.min(3, Number(rollback))) : RU_SMART_RESUME_SEC;
+  return Math.max(0, position - back);
+}
+
+/* Компенсация задержки Bluetooth-наушников: −600…+600 мс. */
+export function normalizeBluetoothOffset(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.max(-RU_BLUETOOTH_LIMIT_MS, Math.min(RU_BLUETOOTH_LIMIT_MS, Math.round(num)));
+}
+
+export function applyBluetoothOffset(positionSec, offsetMs) {
+  const position = Number(positionSec);
+  if (!Number.isFinite(position)) return 0;
+  const offset = normalizeBluetoothOffset(offsetMs) / 1000;
+  return Math.max(0, position + offset);
+}
+
+export function normalizePlaybackProgress(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const chapterIndex = Math.max(0, Math.trunc(Number(raw.chapterIndex) || 0));
+  const position = Number(raw.positionSec);
+  return {
+    chapterIndex,
+    positionSec: Number.isFinite(position) && position > 0 ? position : 0,
+    updatedAt: Number(raw.updatedAt) || 0
+  };
+}
+
+/* Единый формат закладки: и «читать», и «слушать» пишут одно и то же.
+   Раньше в хранилище лежали два несовместимых вида: {chapterId, at: ms} и {chapter, at: sec}. */
+export function normalizeBookmark(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const bookId = String(raw.bookId || "").trim();
+  if (!bookId) return null;
+  let chapterIndex = Number(raw.chapterIndex);
+  if (!Number.isFinite(chapterIndex)) chapterIndex = Number(raw.chapter);
+  if (!Number.isFinite(chapterIndex) && typeof raw.chapterId === "string") {
+    const digits = raw.chapterId.match(/(\d+)$/);
+    chapterIndex = digits ? Number(digits[1]) - 1 : 0;
+  }
+  chapterIndex = Math.max(0, Math.trunc(Number.isFinite(chapterIndex) ? chapterIndex : 0));
+  let atSec = Number(raw.atSec);
+  let createdAt = Number(raw.createdAt) || 0;
+  if (!Number.isFinite(atSec)) {
+    const at = Number(raw.at);
+    if (Number.isFinite(at)) {
+      if (at > 100000) { atSec = 0; createdAt = createdAt || at; }
+      else atSec = at;
+    } else atSec = 0;
+  }
+  if (!createdAt) {
+    const date = Date.parse(String(raw.date || ""));
+    createdAt = Number.isFinite(date) ? date : Date.now();
+  }
+  return {
+    id: String(raw.id || `bm-${bookId}-${chapterIndex}-${Math.round(atSec * 1000)}`),
+    bookId,
+    chapterIndex,
+    atSec: Math.max(0, atSec),
+    title: String(raw.title || "").slice(0, 160),
+    createdAt
+  };
+}
+
+export function normalizeBookmarkList(list) {
+  return (Array.isArray(list) ? list : []).map(normalizeBookmark).filter(Boolean);
+}
+
+/* Проверка размера ZIP до arrayBuffer(): гигантский архив не должен ронять вкладку. */
+export function zipTooLarge(bytes, limit = RU_MAX_ZIP_BYTES) {
+  const size = Number(bytes);
+  if (!Number.isFinite(size)) return false;
+  return size > limit;
+}
+
+/* Строгий разбор ответа Fun Facts: { facts: [{ title, body }] }. Мусор отбрасывается. */
+export function parseFactsPayload(raw) {
+  let data = raw;
+  if (typeof data === "string") {
+    const text = data.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+    try { data = JSON.parse(text); } catch { return []; }
+  }
+  const list = Array.isArray(data?.facts) ? data.facts : [];
+  return list
+    .map(item => ({ title: String(item?.title || "").trim().slice(0, 200), body: String(item?.body || "").trim().slice(0, 800) }))
+    .filter(item => item.title && item.body);
+}
+
+export function readPlaybackProgress(bookId) {
+  const map = readJson(RU_PROGRESS_LS, {});
+  const raw = map && typeof map === "object" ? map[String(bookId || "")] : null;
+  return normalizePlaybackProgress(raw);
+}
+
+export function writePlaybackProgress(bookId, chapterIndex, positionSec, now = Date.now()) {
+  const key = String(bookId || "");
+  if (!key) return false;
+  const map = readJson(RU_PROGRESS_LS, {});
+  const store = map && typeof map === "object" ? { ...map } : {};
+  store[key] = { chapterIndex: Math.max(0, Math.trunc(Number(chapterIndex) || 0)), positionSec: Math.max(0, Number(positionSec) || 0), updatedAt: now };
+  return writeJson(RU_PROGRESS_LS, store);
+}
+
 export async function mount(container, ctx = {}) {
   unmount();
   const notify = typeof ctx.notify === "function" ? ctx.notify : () => {};
@@ -416,9 +580,212 @@ export async function mount(container, ctx = {}) {
   let playing = false;
   let sleepUntil = 0;
   const bookmarks = readJson(RU_BOOKMARKS_LS, []);
-  let marks = Array.isArray(bookmarks) ? bookmarks : [];
+  let marks = normalizeBookmarkList(bookmarks);
+  /* v4.4: при открытии книги возвращаемся на главу и позицию, где остановились. */
+  const restored = book ? readPlaybackProgress(book.id) : null;
+  if (restored && restored.chapterIndex < (book?.chapters?.length || 0)) {
+    chapterIndex = restored.chapterIndex;
+    if (restored.positionSec > 0) pendingResumeSec = restored.positionSec;
+  }
 
   const chapter = () => book?.chapters?.[chapterIndex] || { title: "Глава", text: "" };
+
+  /* ---------- Аудио-движок v4.4 (P0-1/P1-2): один <audio> на книгу ----------
+     Элемент НЕ пересоздаётся при смене скорости или таймера сна: раньше paint() строил новый
+     <audio>, терял позицию и оставлял висящие blob-URL. */
+  let playerAudio = null;
+  let playerUrl = "";
+  let playerKey = "";
+  let sleepTimer = 0;
+  let pendingResumeSec = null;
+  let savedAt = 0;
+  let mediaStamp = 0;
+  let playerTick = null;
+
+  const chapterKey = () => `${book?.id || ""}:${chapter()?.id || chapterIndex}`;
+
+  function releasePlayer() {
+    if (playerAudio) {
+      try { playerAudio.pause(); } catch { /* уже остановлен */ }
+      try { playerAudio.removeAttribute("src"); playerAudio.load(); } catch { /* элемент отвязывается */ }
+    }
+    if (playerUrl) { try { URL.revokeObjectURL(playerUrl); } catch { /* URL уже освобождён */ } playerUrl = ""; }
+    playerKey = "";
+  }
+
+  function savePosition(force = false) {
+    if (!book || !playerAudio) return;
+    const now = Date.now();
+    if (!force && now - savedAt < 5000) return;
+    savedAt = now;
+    const seconds = applyBluetoothOffset(playerAudio.currentTime, -prefs.bluetoothOffsetMs);
+    writePlaybackProgress(book.id, chapterIndex, seconds, now);
+  }
+
+  function updatePositionState() {
+    if (!playerAudio || !("mediaSession" in navigator)) return;
+    const now = Date.now();
+    if (now - mediaStamp < 1000) return;
+    mediaStamp = now;
+    try {
+      const duration = Number(playerAudio.duration);
+      if (!Number.isFinite(duration) || duration <= 0) return;
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: playerAudio.playbackRate || 1,
+        position: Math.min(duration, Math.max(0, playerAudio.currentTime))
+      });
+    } catch { /* старые браузеры без setPositionState */ }
+  }
+
+  function clearSleep() {
+    if (sleepTimer) clearInterval(sleepTimer);
+    sleepTimer = 0;
+    sleepUntil = 0;
+    if (playerAudio) playerAudio.volume = 1;
+  }
+
+  /* Тик работает и по интервалу, и по timeupdate: в фоновой вкладке интервал браузер
+     может «засыпать», а timeupdate продолжает приходить, пока играет звук. */
+  function checkSleep() {
+    if (!sleepUntil) return;
+    const remain = sleepUntil - Date.now();
+    if (remain <= 0) {
+      if (playerAudio) { try { playerAudio.pause(); } catch { /* уже на паузе */ } }
+      else { try { window.speechSynthesis?.cancel?.(); } catch { /* синтез недоступен */ } }
+      playing = false;
+      clearSleep();
+      paint();
+      notify("Таймер сна выключил воспроизведение.");
+      return;
+    }
+    if (playerAudio) playerAudio.volume = sleepFadeVolume(remain);
+  }
+
+  function startSleep(minutes) {
+    clearSleep();
+    const value = Number(minutes) || 0;
+    if (!value) return;
+    if (value === -1) {
+      const duration = playerAudio && Number.isFinite(playerAudio.duration) ? playerAudio.duration : 0;
+      if (!duration) { notify("«До конца главы» работает для аудиокниг с известной длительностью."); return; }
+      sleepUntil = Date.now() + Math.max(1000, (duration - playerAudio.currentTime) * 1000);
+    } else {
+      sleepUntil = Date.now() + value * 60000;
+    }
+    sleepTimer = setInterval(checkSleep, 1000);
+  }
+
+  function seekTo(seconds) {
+    if (!playerAudio) { notify("Перемотка доступна для аудиокниг."); return; }
+    const max = Number.isFinite(playerAudio.duration) ? playerAudio.duration : seconds;
+    playerAudio.currentTime = Math.max(0, Math.min(max, Number(seconds) || 0));
+    playerTick?.();
+    updatePositionState();
+  }
+
+  function setPlaying(next) {
+    playing = Boolean(next);
+    if (playerAudio) {
+      if (playing) void playerAudio.play().catch(() => { playing = false; paint(); notify("Аудио не воспроизвелось."); });
+      else { playerAudio.pause(); savePosition(true); }
+    } else if (playing) {
+      const synth = window.speechSynthesis;
+      if (!synth) { playing = false; notify("Речь устройства недоступна."); return; }
+      const utterance = new SpeechSynthesisUtterance(chapter().text || chapter().title);
+      utterance.lang = "ru-RU";
+      utterance.rate = Number(prefs.rate) || 1;
+      utterance.onend = () => { if (playing && !playerAudio) { playing = false; paint(); } };
+      synth.cancel();
+      synth.speak(utterance);
+    } else {
+      try { window.speechSynthesis?.cancel?.(); } catch { /* синтез недоступен */ }
+      savePosition(true);
+    }
+    if ("mediaSession" in navigator) {
+      try { navigator.mediaSession.playbackState = playing ? "playing" : "paused"; } catch { /* не критично */ }
+    }
+    paint();
+    if (playing && Number(prefs.sleepMinutes)) startSleep(prefs.sleepMinutes);
+  }
+
+  function stepChapter(delta) {
+    const next = chapterIndex + delta;
+    if (!book?.chapters?.[next]) { notify(delta > 0 ? "Это последняя глава." : "Это первая глава."); return; }
+    savePosition(true);
+    releasePlayer();
+    chapterIndex = next;
+    pendingResumeSec = 0;
+    playing = false;
+    writePlaybackProgress(book.id, chapterIndex, 0);
+    paint();
+  }
+
+  function ensureAudio() {
+    const ch = chapter();
+    if (!ch?.audio) return null;
+    const key = chapterKey();
+    if (playerAudio && playerKey === key) return playerAudio;
+    releasePlayer();
+    const audio = document.createElement("audio");
+    audio.preload = "metadata";
+    audio.hidden = true;
+    audio.playbackRate = Number(prefs.rate) || 1;
+    audio.volume = 1;
+    audio.addEventListener("timeupdate", () => { playerTick?.(); updatePositionState(); savePosition(); checkSleep(); });
+    audio.addEventListener("loadedmetadata", () => {
+      if (pendingResumeSec != null) {
+        const target = smartResumePosition(pendingResumeSec);
+        if (target > 0) { try { audio.currentTime = Math.min(target, Math.max(0, audio.duration - 0.5)); } catch { /* метаданные без длительности */ } }
+        pendingResumeSec = null;
+      }
+      playerTick?.();
+      updatePositionState();
+    });
+    audio.addEventListener("play", () => { playing = true; if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "playing"; } catch { /* не критично */ } } playerTick?.(); });
+    audio.addEventListener("pause", () => { playing = false; savePosition(true); if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "paused"; } catch { /* не критично */ } } playerTick?.(); });
+    audio.addEventListener("ended", () => { savePosition(true); if (book?.chapters?.[chapterIndex + 1]) stepChapter(1); });
+    audio.addEventListener("error", () => { notify("Аудио этой главы недоступно офлайн."); });
+    playerAudio = audio;
+    playerKey = key;
+    return audio;
+  }
+
+  async function loadChapterAudio() {
+    const ch = chapter();
+    if (!ch?.audio) return null;
+    const audio = ensureAudio();
+    if (!audio) return null;
+    if (!playerUrl) {
+      const blob = await readRuBookBlob(book.id, ch.audio);
+      if (!blob) { notify("Аудиофайл не найден в OPFS: импортируйте книгу заново."); return audio; }
+      playerUrl = URL.createObjectURL(blob);
+      audio.src = playerUrl;
+    }
+    if ("mediaSession" in navigator && typeof MediaMetadata === "function") {
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: chapter().title, artist: book.author || book.title, album: book.title }); } catch { /* метаданные не критичны */ }
+    }
+    return audio;
+  }
+
+  function installMediaSessionHandlers() {
+    if (!("mediaSession" in navigator)) return;
+    const handlers = {
+      play: () => setPlaying(true),
+      pause: () => setPlaying(false),
+      seekbackward: details => seekTo((playerAudio?.currentTime || 0) - (details?.seekOffset || 15)),
+      seekforward: details => seekTo((playerAudio?.currentTime || 0) + (details?.seekOffset || 15)),
+      previoustrack: () => stepChapter(-1),
+      nexttrack: () => stepChapter(1),
+      stop: () => setPlaying(false)
+    };
+    for (const [action, handler] of Object.entries(handlers)) {
+      try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* действие не поддерживается */ }
+    }
+  }
+  installMediaSessionHandlers();
+
+
   const applyPrefs = () => {
     root.dataset.surface = prefs.surface;
     root.dataset.font = prefs.font;
@@ -465,8 +832,12 @@ export async function mount(container, ctx = {}) {
     search.addEventListener("input", () => { searchTerm = search.value; paintText(); });
     const mark = el("button", { type: "button", class: "rur-btn rur-mark", "data-testid": "rur-bookmark", text: "◈ Закладка" });
     mark.addEventListener("click", () => {
-      marks = marks.filter(item => !(item.bookId === book.id && item.chapterId === chapter().id));
-      marks.unshift({ id: "bm-" + Date.now().toString(36), bookId: book.id, chapterId: chapter().id, title: chapter().title, at: Date.now() });
+      /* v4.4: единый формат закладки для чтения и прослушивания. */
+      const at = applyBluetoothOffset(playerAudio?.currentTime || 0, -prefs.bluetoothOffsetMs);
+      const fresh = normalizeBookmark({ id: "bm-" + Date.now().toString(36), bookId: book.id, chapterIndex, atSec: view === "listen" ? at : 0, title: chapter().title, createdAt: Date.now() });
+      marks = marks.filter(item => !(item.bookId === fresh.bookId && item.chapterIndex === fresh.chapterIndex && Math.abs(item.atSec - fresh.atSec) < 1));
+      marks.unshift(fresh);
+      marks = normalizeBookmarkList(marks).slice(0, 300);
       writeJson(RU_BOOKMARKS_LS, marks);
       notify("Закладка сохранена.");
     });
@@ -521,21 +892,22 @@ export async function mount(container, ctx = {}) {
     );
 
     const hasAudio = Boolean(current.audio);
-    const audio = hasAudio ? document.createElement("audio") : null;
-    if (audio) {
-      audio.preload = "metadata";
-      audio.hidden = true;
-      audio.playbackRate = Number(prefs.rate) || 1;
-      void (async () => {
-        const blob = await readRuBookBlob(book.id, current.audio);
-        if (blob && audio.isConnected) audio.src = URL.createObjectURL(blob);
-      })();
-    }
+    if (hasAudio) void loadChapterAudio();
 
-    const progress = el("p", { class: "rur-muted", text: hasAudio ? "Загрузка аудио…" : "Текстовая озвучка через речь устройства." });
+    const formatTime = seconds => {
+      const total = Math.max(0, Math.round(Number(seconds) || 0));
+      return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+    };
+
+    const progress = el("p", { class: "rur-muted", "data-testid": "rur-progress", text: hasAudio ? "Загрузка аудио…" : "Текстовая озвучка через речь устройства." });
+    const seekBar = el("input", { type: "range", class: "rur-seek", min: "0", max: "1000", value: "0", "aria-label": "Позиция в главе", "data-testid": "rur-seek" });
+    seekBar.addEventListener("input", () => {
+      if (!playerAudio || !Number.isFinite(playerAudio.duration)) return;
+      seekTo((Number(seekBar.value) / 1000) * playerAudio.duration);
+    });
+
     const controls = el("div", { class: "rur-player-controls" });
     const rewind = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-rewind", text: "−15 с", "aria-label": "Назад 15 секунд" });
-    /* v4.3: иконка Play — настоящий SVG с оптическим сдвигом +2px, а не текстовый глиф. */
     const playGlyph = isPlaying => {
       const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       node.setAttribute("viewBox", "0 0 24 24");
@@ -569,102 +941,124 @@ export async function mount(container, ctx = {}) {
     paintPlay();
     const forward = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-forward", text: "+15 с", "aria-label": "Вперёд 15 секунд" });
 
-    const formatTime = seconds => {
-      const total = Math.max(0, Math.round(Number(seconds) || 0));
-      return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
-    };
+    /* Тик обновляет только текст и ползунок: вся карточка не перерисовывается,
+       поэтому <audio> не пересоздаётся и позиция не теряется. */
     const paintProgress = () => {
-      if (!audio || !Number.isFinite(audio.duration)) return;
-      progress.textContent = `${formatTime(audio.currentTime)} / ${formatTime(audio.duration)} · ${current.title}`;
-    };
-
-    const tts = () => {
-      const synth = window.speechSynthesis;
-      if (!synth) { notify("Речь устройства недоступна."); return null; }
-      const utterance = new SpeechSynthesisUtterance(current.text || current.title);
-      utterance.lang = "ru-RU";
-      utterance.rate = Number(prefs.rate) || 1;
-      return utterance;
-    };
-
-    play.addEventListener("click", () => {
-      playing = !playing;
-      paintPlay();
-      if (audio) {
-        if (playing) void audio.play().catch(() => notify("Аудио не воспроизвелось."));
-        else audio.pause();
-      } else {
-        const synth = window.speechSynthesis;
-        if (!synth) return;
-        if (playing) { const utterance = tts(); if (utterance) { synth.cancel(); synth.speak(utterance); } }
-        else synth.cancel();
+      if (!playerAudio) return;
+      const duration = Number(playerAudio.duration);
+      const position = Number(playerAudio.currentTime) || 0;
+      progress.textContent = Number.isFinite(duration) && duration > 0
+        ? `${formatTime(position)} / ${formatTime(duration)} · ${chapter().title}`
+        : `Позиция ${formatTime(position)} · ${chapter().title}`;
+      if (Number.isFinite(duration) && duration > 0 && document.activeElement !== seekBar) {
+        seekBar.value = String(Math.round((position / duration) * 1000));
       }
-      if (playing && prefs.sleepMinutes) sleepUntil = Date.now() + prefs.sleepMinutes * 60000;
-    });
-    rewind.addEventListener("click", () => {
-      if (audio) { audio.currentTime = Math.max(0, audio.currentTime - 15); paintProgress(); return; }
-      notify("−15 секунд доступны для аудиокниг.");
-    });
-    forward.addEventListener("click", () => {
-      if (audio) { audio.currentTime = Math.min(Number.isFinite(audio.duration) ? audio.duration : audio.currentTime + 15, audio.currentTime + 15); paintProgress(); return; }
-      notify("+15 секунд доступны для аудиокниг.");
-    });
+    };
+    playerTick = () => { paintProgress(); paintPlay(); };
+
+    play.addEventListener("click", () => setPlaying(!playing));
+    rewind.addEventListener("click", () => seekTo((playerAudio?.currentTime || 0) - 15));
+    forward.addEventListener("click", () => seekTo((playerAudio?.currentTime || 0) + 15));
     controls.append(rewind, play, forward);
-    card.append(controls, progress);
+    card.append(controls, seekBar, progress);
 
     const rateRow = el("div", { class: "rur-rate" });
     rateRow.append(el("span", { class: "rur-rate-label", text: "Скорость" }));
+    const rateButtons = [];
     for (const rate of [0.75, 1, 1.25, 1.5, 2]) {
       const btn = el("button", { type: "button", class: "rur-chip", "data-testid": "rur-rate-" + String(rate).replace(".", "_"), text: rate + "×" });
       if (Math.abs(rate - prefs.rate) < 0.01) btn.classList.add("is-active");
       btn.addEventListener("click", () => {
         prefs = writePrefs({ rate });
-        if (audio) audio.playbackRate = rate;
-        paint();
+        if (playerAudio) playerAudio.playbackRate = rate;
+        for (const item of rateButtons) {
+          item.node.classList.toggle("is-active", Math.abs(item.rate - rate) < 0.01);
+        }
+        if (!playerAudio) paint();
       });
+      rateButtons.push({ rate, node: btn });
       rateRow.append(btn);
     }
     card.append(rateRow);
 
     const sleepRow = el("div", { class: "rur-rate" });
     sleepRow.append(el("span", { class: "rur-rate-label", text: "Таймер сна" }));
-    for (const [value, label] of [[0, "Выкл"], [10, "10 мин"], [15, "15 мин"], [30, "30 мин"], [45, "45 мин"]]) {
-      const btn = el("button", { type: "button", class: "rur-chip", text: label });
-      if (Number(prefs.sleepMinutes) === value) btn.classList.add("is-active");
-      btn.addEventListener("click", () => { prefs = writePrefs({ sleepMinutes: value }); paint(); });
+    const sleepButtons = [];
+    const paintSleep = () => {
+      for (const item of sleepButtons) {
+        const active = sleepUntil > 0
+          ? Number(prefs.sleepMinutes) === item.value && item.value !== 0
+          : Number(prefs.sleepMinutes) === item.value;
+        item.node.classList.toggle("is-active", active);
+      }
+    };
+    for (const option of RU_SLEEP_OPTIONS) {
+      const btn = el("button", { type: "button", class: "rur-chip", "data-testid": "rur-sleep-" + String(option.value).replace("-", "end"), text: option.label });
+      if (Number(prefs.sleepMinutes) === option.value) btn.classList.add("is-active");
+      btn.addEventListener("click", () => {
+        prefs = writePrefs({ sleepMinutes: option.value });
+        startSleep(option.value);
+        paintSleep();
+        if (option.value === 0) notify("Таймер сна выключен.");
+        else if (option.value === -1) notify("Таймер сна: до конца главы.");
+        else notify(`Таймер сна: ${option.label}.`);
+      });
+      sleepButtons.push({ value: option.value, node: btn });
       sleepRow.append(btn);
     }
     card.append(sleepRow);
 
-    const bookmarkBtn = el("button", { type: "button", class: "rur-btn", text: "🔖 Закладка по времени", "aria-label": "Сохранить закладку по времени" });
+    const btRow = el("div", { class: "rur-rate" });
+    btRow.append(el("span", { class: "rur-rate-label", text: "Задержка Bluetooth" }));
+    const btValue = el("span", { class: "rur-muted", "data-testid": "rur-bt-value", text: (prefs.bluetoothOffsetMs > 0 ? "+" : "") + prefs.bluetoothOffsetMs + " мс" });
+    const btSlider = el("input", { type: "range", class: "rur-seek", min: "-600", max: "600", step: "50", value: String(prefs.bluetoothOffsetMs), "aria-label": "Компенсация задержки Bluetooth в миллисекундах", "data-testid": "rur-bt" });
+    btSlider.addEventListener("input", () => {
+      const offset = normalizeBluetoothOffset(btSlider.value);
+      prefs = writePrefs({ bluetoothOffsetMs: offset });
+      btValue.textContent = (offset > 0 ? "+" : "") + offset + " мс";
+    });
+    btRow.append(btSlider, btValue);
+    card.append(btRow);
+
+    const bookmarkBtn = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-bookmark-time", text: "🔖 Закладка по времени", "aria-label": "Сохранить закладку по времени" });
     bookmarkBtn.addEventListener("click", () => {
-      const at = audio ? audio.currentTime : 0;
-      const list = readJson(RU_BOOKMARKS_LS, []);
-      const items = Array.isArray(list) ? list : [];
-      items.unshift({ id: "bm-" + Date.now().toString(36), bookId: book.id, chapter: chapterIndex, title: current.title, at, date: new Date().toISOString() });
-      writeJson(RU_BOOKMARKS_LS, items.slice(0, 300));
+      const at = applyBluetoothOffset(playerAudio?.currentTime || 0, -prefs.bluetoothOffsetMs);
+      marks = marks.filter(item => !(item.bookId === book.id && item.chapterIndex === chapterIndex && Math.abs(item.atSec - at) < 2));
+      marks.unshift({ id: "bm-" + Date.now().toString(36), bookId: book.id, chapterIndex, atSec: at, title: chapter().title, createdAt: Date.now() });
+      marks = normalizeBookmarkList(marks).slice(0, 300);
+      writeJson(RU_BOOKMARKS_LS, marks);
+      paint();
       notify("Закладка сохранена: " + formatTime(at));
     });
     card.append(bookmarkBtn);
 
-    if (audio) {
-      audio.addEventListener("timeupdate", paintProgress);
-      audio.addEventListener("loadedmetadata", paintProgress);
-      audio.addEventListener("error", () => { progress.textContent = "Аудио этой главы недоступно офлайн."; });
-      card.append(audio);
-      if ("mediaSession" in navigator) {
-        try {
-          navigator.mediaSession.metadata = new MediaMetadata({ title: current.title, artist: book.author || book.title, album: book.title });
-          navigator.mediaSession.setActionHandler("seekbackward", () => { audio.currentTime = Math.max(0, audio.currentTime - 15); });
-          navigator.mediaSession.setActionHandler("seekforward", () => { audio.currentTime += 15; });
-        } catch { /* Media Session не критична */ }
-      }
+    /* Список закладок с переходом по нажатию: раньше закладку можно было только создать. */
+    const ownMarks = marks.filter(item => item.bookId === book.id);
+    const bookmarkList = el("div", { class: "rur-bookmarks", "data-testid": "rur-bookmark-list" });
+    bookmarkList.append(el("p", { class: "rur-rate-label", text: ownMarks.length ? "Закладки: " + ownMarks.length : "Закладок пока нет" }));
+    for (const mark of ownMarks) {
+      const row = el("button", { type: "button", class: "rur-chip", "data-testid": "rur-bookmark-item", text: `${mark.title || "Глава"} · ${formatTime(mark.atSec)}` });
+      row.addEventListener("click", () => {
+        if (mark.chapterIndex !== chapterIndex) {
+          savePosition(true);
+          releasePlayer();
+          chapterIndex = Math.min(mark.chapterIndex, (book.chapters?.length || 1) - 1);
+          pendingResumeSec = mark.atSec;
+          paint();
+          return;
+        }
+        seekTo(mark.atSec);
+        notify("Перешли к закладке: " + formatTime(mark.atSec));
+      });
+      bookmarkList.append(row);
     }
+    card.append(bookmarkList);
 
     const note = el("p", { class: "rur-muted", text: hasAudio
-      ? "Аудио главы хранится в OPFS (ru_books/) и воспроизводится офлайн. Кнопки −15/+15 секунд, скорость и таймер сна работают локально."
+      ? "Аудио главы хранится в OPFS (ru_books/) и воспроизводится офлайн. Работают −15/+15 секунд, перемотка, скорость без перезапуска, таймер сна с плавным затуханием, закладки и кнопки на наушниках."
       : "У этой книги нет аудиофайла: глава читается речью устройства. Импортируйте .mp3, .m4b или .zip с аудиокнигой на Полке RU." });
     wrap.append(card, note);
+    if (playerAudio) paintProgress();
     return wrap;
   }
 
@@ -705,6 +1099,11 @@ export async function mount(container, ctx = {}) {
 
   async function importZipBook(file, dialog) {
     try {
+      /* v4.4 (P0-1): проверяем размер ДО arrayBuffer(): архив на гигабайт вешал вкладку. */
+      if (zipTooLarge(file.size)) {
+        notify(`Архив больше ${Math.round(RU_MAX_ZIP_BYTES / (1024 * 1024))} МБ — распакуйте его и импортируйте главы по отдельности.`);
+        return;
+      }
       const buffer = await file.arrayBuffer();
       const { entries } = await readZipDirectory(buffer);
       const audioEntries = entries.filter(entry => /\.(mp3|m4b)$/i.test(entry.name) && !/__MACOSX/i.test(entry.name));
@@ -764,7 +1163,7 @@ export async function mount(container, ctx = {}) {
       const btn = el("button", { type: "button", class: "rur-toc-item" });
       if (index === chapterIndex) btn.classList.add("is-active");
       btn.append(el("span", { class: "rur-toc-num", text: String(index + 1) }), el("span", { class: "rur-toc-title", text: item.title }));
-      btn.addEventListener("click", () => { chapterIndex = index; dialog.close(); paint(); });
+      btn.addEventListener("click", () => { savePosition(true); releasePlayer(); chapterIndex = index; pendingResumeSec = 0; dialog.close(); paint(); });
       list.append(btn);
     });
     dialog.append(head, shelfBtn, list);
@@ -788,7 +1187,7 @@ export async function mount(container, ctx = {}) {
         el("span", { class: "rur-shelf-author", text: (item.author || "") + " · " + genreLabel(item.genre) }),
         el("span", { class: "rur-shelf-count", text: item.chapters.length + " гл." })
       );
-      card.addEventListener("click", () => { book = item; chapterIndex = 0; dialog.close(); paint(); });
+      card.addEventListener("click", () => { savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null; dialog.close(); paint(); });
       list.append(card);
     }
     const importRow = el("div", { class: "rur-shelf-actions" });
@@ -962,30 +1361,61 @@ export async function mount(container, ctx = {}) {
     dialog.showModal();
   }
 
+  const factsCache = new Map();
   async function callFacts(prompt, profile, host) {
     const note = el("p", { class: "rur-muted", text: "Собираю факты…" });
     host.append(note);
+    /* v4.4 (P1-4): строгий JSON, отмена по таймауту и кэш по bookId+chapterId+genre. */
+    const cacheKey = `${book?.id || ""}:${chapter().id || chapterIndex}:${book?.genre || "fiction"}`;
+    const cached = factsCache.get(cacheKey);
+    if (cached) {
+      note.remove();
+      host.append(el("p", { class: "rur-facts-text", text: cached }));
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
     try {
       const ai = ctx.app?.aiTutor;
       if (!ai || typeof ai.callJson !== "function") throw new Error("ИИ-слой ещё не загружен.");
-      const { data } = await ai.callJson({ system: prompt.system, user: prompt.user, maxTokens: 900, profile });
-      const text = typeof data === "string" ? data : (data?.text || data?.answer || "");
+      const strict = prompt.user + "\n\nВерни СТРОГО JSON вида {\"facts\":[{\"title\":\"...\",\"body\":\"...\"}]} без markdown и пояснений.";
+      const { data } = await ai.callJson({ system: prompt.system, user: strict, maxTokens: 900, profile, signal: controller.signal, timeoutMs: 30000 });
+      const list = parseFactsPayload(data);
+      const body = list.length
+        ? list.slice(0, 6).map(item => `• ${String(item?.title || "Факт").slice(0, 120)} — ${String(item?.body || "").slice(0, 400)}`).join("\n")
+        : String(typeof parsed === "string" ? parsed : parsed?.text || "").slice(0, 2000);
+      const text = body || "Пустой ответ ИИ.";
+      factsCache.set(cacheKey, text);
       note.remove();
-      host.append(el("p", { class: "rur-facts-text", text: String(text || "Пустой ответ ИИ.").slice(0, 2000) }));
+      host.append(el("p", { class: "rur-facts-text", text }));
     } catch (error) {
-      note.textContent = "Fun Facts недоступны: " + (error?.message || "нет сети или ключа");
+      const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
+      note.textContent = "Fun Facts недоступны: " + reason;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
   paint();
   container.replaceChildren(root);
-  mounted = { root };
+  mounted = {
+    root,
+    cleanup: () => {
+      savePosition(true);
+      clearSleep();
+      releasePlayer();
+      playerTick = null;
+      try { window.speechSynthesis?.cancel?.(); } catch { /* синтез недоступен */ }
+    }
+  };
   void idbPut("positions", { id: "last", bookId: book.id, chapterIndex, at: Date.now() }).catch(() => {});
   return () => unmount();
 }
 
 export function unmount() {
   if (!mounted) return;
+  try { mounted.cleanup?.(); } catch { /* плеер уже остановлен */ }
   mounted.root.remove();
   mounted = null;
 }
+

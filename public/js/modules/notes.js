@@ -15,6 +15,49 @@ export const NOTES_BACKUP_ID = "notes";
 export const NOTES_MAX = 500;
 export const SECRET_HEADER_INPUT = "Пароль №1";
 
+/* v4.4 (P0-2.1): пять постоянных папок Заметок + две системные.
+   Идентификаторы латиницей (их видит облако и бэкап), подписи — русские. */
+export const NOTE_FOLDERS = Object.freeze([
+  { id: "main", title: "📥 Входящие", system: true },
+  { id: "books", title: "📚 Книги" },
+  { id: "movies", title: "🎬 Фильмы" },
+  { id: "series", title: "📺 Сериалы" },
+  { id: "music", title: "🎵 Музыка" },
+  { id: "wild_ideas", title: "💡 Бредовые идеи" },
+  { id: "secret", title: "🔒 Секретная", system: true, secret: true }
+]);
+export const NOTE_FOLDER_IDS = Object.freeze(NOTE_FOLDERS.map(folder => folder.id));
+export const NOTE_USER_FOLDERS = Object.freeze(NOTE_FOLDERS.filter(folder => !folder.secret));
+
+export function normalizeFolderId(raw) {
+  const id = String(raw ?? "").trim();
+  return NOTE_FOLDER_IDS.includes(id) ? id : "main";
+}
+
+export function folderTitle(id) {
+  const folder = NOTE_FOLDERS.find(item => item.id === normalizeFolderId(id));
+  return folder ? folder.title : NOTE_FOLDERS[0].title;
+}
+
+/* Счётчики по папкам для строки чипов: считаем только не секретные заметки. */
+export function folderCounts(notes) {
+  const counts = {};
+  for (const folder of NOTE_USER_FOLDERS) counts[folder.id] = 0;
+  for (const note of Array.isArray(notes) ? notes : []) {
+    if (!note) continue;
+    const id = normalizeFolderId(note.folder);
+    if (id === "secret") continue;
+    counts[id] = (counts[id] || 0) + 1;
+  }
+  return counts;
+}
+
+export function filterNotesByFolder(notes, folderId) {
+  const wanted = String(folderId || "all");
+  if (!wanted || wanted === "all") return (Array.isArray(notes) ? notes : []).filter(Boolean);
+  return (Array.isArray(notes) ? notes : []).filter(note => note && normalizeFolderId(note.folder) === normalizeFolderId(wanted));
+}
+
 /* ---------- Чистое ядро ---------- */
 
 export function extractNoteTags(text) {
@@ -68,7 +111,7 @@ export function normalizeNote(raw) {
     id: String(raw.id || `note_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`),
     title: title || notePreview(body, 60) || "Без названия",
     body,
-    folder: raw.folder === "secret" ? "secret" : "main",
+    folder: normalizeFolderId(raw.folder),
     tags: Array.isArray(raw.tags) ? raw.tags.map(tag => String(tag).toLowerCase()).filter(Boolean).slice(0, 12) : extractNoteTags(`${title} ${body}`),
     pinned: Boolean(raw.pinned),
     createdAt: Number(raw.createdAt || 0) || Date.now(),
@@ -110,14 +153,38 @@ export function suggestNoteIdeas(tags = [], count = 3) {
   return out;
 }
 
-export function notesBackupPayload(notes) {
+export function notesBackupPayload(notes, secretContainer = null) {
   return {
     type: "hub_notes_backup",
-    version: 4.3,
+    version: 4.4,
     exportedAt: new Date().toISOString(),
-    notes: stripSecretForCloud(notes)
+    folders: [...NOTE_FOLDER_IDS],
+    notes: stripSecretForCloud(notes),
+    /* Секретные заметки попадают в бэкап ТОЛЬКО в зашифрованном виде (AES-256-GCM). */
+    secret: secretContainer && typeof secretContainer === "object" ? secretContainer : null
   };
 }
+
+/* v4.4 (P0-2): провайдер бэкапа доступен без открытия модуля — экспорт из Хаба видит все 12 сфер. */
+export const NOTES_BACKUP_TYPE = "hub_notes_backup";
+
+export function exportNotesBackup() {
+  return notesBackupPayload(readNotes(), readSecretContainer());
+}
+
+export async function importNotesBackup(payload) {
+  const list = Array.isArray(payload?.notes) ? payload.notes.map(normalizeNote).filter(Boolean) : [];
+  if (!list.length) return { imported: 0 };
+  const local = readNotes();
+  const merged = [...list, ...local.filter(note => !list.some(item => item.id === note.id))];
+  writeNotes(merged);
+  /* Зашифрованный контейнер секретной папки восстанавливаем, только если своего ещё нет. */
+  if (payload?.secret && typeof payload.secret === "object" && !readSecretContainer()) writeSecretContainer(payload.secret);
+  return { imported: list.length };
+}
+
+try { registerBackupProvider(NOTES_BACKUP_ID, exportNotesBackup, importNotesBackup); }
+catch { /* реестр бэкапа недоступен — заметки продолжают работать локально */ }
 
 /* ---------- DOM ---------- */
 
@@ -172,6 +239,7 @@ export async function mount(container, ctx = {}) {
   const state = {
     query: "",
     tag: "",
+    folder: "all",
     secretUnlocked: false,
     secretPassword: "",
     secretNotes: []
@@ -201,6 +269,7 @@ export async function mount(container, ctx = {}) {
   document.addEventListener("visibilitychange", onVisibility);
   const teardown = () => {
     clearTimeout(autolockTimer);
+    clearTimeout(searchTimer);
     document.removeEventListener("visibilitychange", onVisibility);
   };
   const root = el("div", { class: "notes-root", "data-testid": "notes-root" });
@@ -213,23 +282,71 @@ export async function mount(container, ctx = {}) {
   container.replaceChildren(root);
   mounted = { root, teardown };
 
+  /* v4.4 (P0-2.1): настоящая облачная синхронизация Заметок — без секретной папки. */
+  function pushNotesToCloud(notes) {
+    const cloud = ctx.hub?.cloud;
+    if (!cloud || typeof cloud.enqueue !== "function") return false;
+    try {
+      cloud.enqueue("notes", {
+        notes: stripSecretForCloud(notes),
+        folders: [...NOTE_FOLDER_IDS],
+        updatedAt: Date.now()
+      });
+      if (typeof cloud.flush === "function") void Promise.resolve(cloud.flush()).catch(() => {});
+      return true;
+    } catch { return false; }
+  }
+
   const saveAll = notes => {
     const ok = writeNotes(notes);
     if (!ok) notify("Не хватило места для сохранения заметки.");
+    else pushNotesToCloud(notes);
     return ok;
   };
+
+  /* Поиск с задержкой 180 мс перерисовывает ТОЛЬКО контейнер списка:
+     поле ввода не теряет фокус, папки и чипы не мигают. */
+  const SEARCH_DEBOUNCE_MS = 180;
+  let searchTimer = null;
+
+  function visibleNotes(notes) {
+    const inFolder = filterNotesByFolder(notes, state.folder).filter(note => note.folder !== "secret");
+    return filterNotes(inFolder, { query: state.query, tag: state.tag })
+      .slice()
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
+  }
+
+  function buildList(notes) {
+    const visible = visibleNotes(notes);
+    const list = el("div", { class: "notes-list", "data-testid": "notes-list" });
+    if (!visible.length) {
+      list.append(el("p", { class: "notes-empty", text: notes.length ? "Ничего не найдено по этому запросу." : "Пока пусто. Создайте первую заметку." }));
+    }
+    for (const note of visible) list.append(noteCard(note, false));
+    return list;
+  }
+
+  function refreshListOnly() {
+    const host = root.querySelector('[data-testid="notes-list"]');
+    if (!host) { paint(); return; }
+    host.replaceChildren(...buildList(readNotes()).childNodes);
+  }
 
   function paint() {
     const notes = readNotes();
     const tags = [...new Set(notes.flatMap(note => note.tags || []))].sort();
-    const visible = filterNotes(notes, { query: state.query, tag: state.tag });
+    const visible = visibleNotes(notes);
 
     const toolbar = el("div", { class: "notes-toolbar" });
     const search = el("input", {
       type: "search", class: "notes-search", placeholder: "Поиск по заметкам",
       "aria-label": "Поиск по заметкам", "data-testid": "notes-search", value: state.query
     });
-    search.addEventListener("input", () => { state.query = search.value; paint(); setTimeout(() => search.focus({ preventScroll: true }), 0); });
+    search.addEventListener("input", () => {
+      state.query = search.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(refreshListOnly, SEARCH_DEBOUNCE_MS);
+    });
     const addBtn = el("button", { type: "button", class: "notes-primary", text: "＋ Заметка", "data-testid": "notes-add" });
     addBtn.addEventListener("click", () => openEditor(null));
     toolbar.append(search, addBtn);
@@ -244,6 +361,18 @@ export async function mount(container, ctx = {}) {
       chips.append(chip);
     }
 
+    /* v4.4 (P0-2.1): строка папок с живыми счётчиками. */
+    const counts = folderCounts(notes);
+    const folderRow = el("div", { class: "notes-folders", role: "group", "aria-label": "Папки заметок", "data-testid": "notes-folders" });
+    const allFolders = el("button", { type: "button", class: "notes-chip notes-folder", "aria-pressed": String(state.folder === "all"), "data-testid": "notes-folder-all", text: `Все · ${notes.filter(note => note.folder !== "secret").length}` });
+    allFolders.addEventListener("click", () => { state.folder = "all"; paint(); });
+    folderRow.append(allFolders);
+    for (const folder of NOTE_USER_FOLDERS) {
+      const chip = el("button", { type: "button", class: "notes-chip notes-folder", "aria-pressed": String(state.folder === folder.id), "data-testid": "notes-folder-" + folder.id, text: `${folder.title} · ${counts[folder.id] || 0}` });
+      chip.addEventListener("click", () => { state.folder = state.folder === folder.id ? "all" : folder.id; paint(); });
+      folderRow.append(chip);
+    }
+
     const secretRow = el("div", { class: "notes-secret-row" });
     const secretBtn = el("button", {
       type: "button", class: "notes-secret-btn", "data-testid": "notes-secret",
@@ -255,15 +384,10 @@ export async function mount(container, ctx = {}) {
     });
     secretRow.append(secretBtn, el("p", { class: "notes-hint", text: "Секретные заметки шифруются на устройстве и не уходят в облако." }));
 
-    const list = el("div", { class: "notes-list", "data-testid": "notes-list" });
-    if (!visible.length) {
-      list.append(el("p", { class: "notes-empty", text: notes.length ? "Ничего не найдено по этому запросу." : "Пока пусто. Создайте первую заметку." }));
-    }
-    for (const note of visible.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)) {
-      list.append(noteCard(note, false));
-    }
+    const list = buildList(notes);
+    void visible;
 
-    body.replaceChildren(toolbar, chips, secretRow);
+    body.replaceChildren(toolbar, folderRow, chips, secretRow);
     if (state.secretUnlocked) {
       const secretList = el("div", { class: "notes-list notes-secret-list", "data-testid": "notes-secret-list" });
       if (!state.secretNotes.length) secretList.append(el("p", { class: "notes-empty", text: "В секретной папке пока нет заметок." }));
@@ -343,6 +467,15 @@ export async function mount(container, ctx = {}) {
       refreshTags();
     });
 
+    /* Папка выбирается прямо в редакторе; секретная папка сюда не попадает. */
+    const folderSelect = el("select", { class: "notes-folder-select", "aria-label": "Папка заметки", "data-testid": "notes-folder-select" });
+    for (const folder of NOTE_USER_FOLDERS) {
+      const option = el("option", { value: folder.id, text: folder.title });
+      if (normalizeFolderId(existing?.folder) === folder.id) option.selected = true;
+      folderSelect.append(option);
+    }
+    if (!existing) folderSelect.value = state.folder === "all" ? "main" : normalizeFolderId(state.folder);
+
     const error = el("p", { class: "notes-error", hidden: true });
     const save = el("button", { type: "button", class: "notes-primary", text: existing ? "Сохранить" : "Добавить", "data-testid": "notes-save" });
     save.addEventListener("click", () => {
@@ -350,7 +483,7 @@ export async function mount(container, ctx = {}) {
         ...existing,
         title: titleInput.value,
         body: bodyInput.value,
-        folder: secret ? "secret" : "main",
+        folder: secret ? "secret" : normalizeFolderId(folderSelect.value),
         updatedAt: Date.now(),
         createdAt: existing?.createdAt || Date.now()
       });
@@ -384,7 +517,7 @@ export async function mount(container, ctx = {}) {
       });
     }
 
-    dialog.append(headRow, titleInput, bodyInput, tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), ideaBox, error, save);
+    dialog.append(headRow, titleInput, bodyInput, secret ? el("p", { class: "notes-meta", text: "Папка: 🔒 Секретная" }) : folderSelect, tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), ideaBox, error, save);
     if (remove) dialog.append(remove);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
@@ -448,18 +581,7 @@ export async function mount(container, ctx = {}) {
 
   paint();
 
-  /* Бэкап: только обычные заметки. Секретная папка сюда не попадает ни в каком виде. */
-  try {
-    registerBackupProvider(NOTES_BACKUP_ID, () => notesBackupPayload(readNotes()), async payload => {
-      const list = Array.isArray(payload?.notes) ? payload.notes.map(normalizeNote).filter(Boolean) : [];
-      if (!list.length) return { imported: 0 };
-      const merged = [...list, ...readNotes().filter(note => !list.some(item => item.id === note.id))];
-      writeNotes(merged);
-      paint();
-      return { imported: list.length };
-    });
-  } catch { /* реестр бэкапа недоступен — модуль продолжает работать */ }
-
+  /* Бэкап: обычные заметки (включая папки) с уровня модуля; секретная папка не попадает. */
   return () => unmount();
 }
 
@@ -469,3 +591,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

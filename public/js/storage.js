@@ -1,6 +1,60 @@
 import { ZipArchive, safeZipPath } from "./zip.js";
 
 const STORES = ["settings", "progress", "bookmarks", "srs_cards"];
+
+/* ---------- v4.4 (P0-7): межвкладочная синхронизация ----------
+   Две вкладки Life Hub раньше расходились: в одной поменяли тему или оценки — вторая
+   жила со старым состоянием до перезагрузки. Теперь есть общий канал BroadcastChannel
+   с резервным слушателем storage (для браузеров без BroadcastChannel). */
+export const SYNC_CHANNEL_NAME = "life_hub_sync_v1";
+
+export function createSyncBus({ channelName = SYNC_CHANNEL_NAME, storage: ls = globalThis.localStorage, win = globalThis } = {}) {
+  const listeners = new Set();
+  const seen = new Set();
+  let channel = null;
+  const emit = message => {
+    if (!message || typeof message !== "object") return;
+    const stamp = String(message.stamp || "");
+    if (stamp) {
+      if (seen.has(stamp)) return;
+      seen.add(stamp);
+      if (seen.size > 200) seen.delete(seen.values().next().value);
+    }
+    for (const listener of [...listeners]) {
+      try { listener(message); } catch { /* подписчик не должен ломать шину */ }
+    }
+  };
+  try { if (win && typeof win.BroadcastChannel === "function") channel = new win.BroadcastChannel(channelName); } catch { channel = null; }
+  if (channel) channel.onmessage = event => emit(event?.data);
+  /* В Node (unit-тесты) открытый BroadcastChannel держал бы процесс живым — unref доступен только там. */
+  try { channel?.unref?.(); } catch { /* браузерный канал unref не имеет */ }
+  const fallbackKey = `${channelName}:message`;
+  const onStorage = event => {
+    if (!event || event.key !== fallbackKey || !event.newValue) return;
+    try { emit(JSON.parse(event.newValue)); } catch { /* чужие данные игнорируем */ }
+  };
+  try { win?.addEventListener?.("storage", onStorage); } catch { /* окно недоступно */ }
+  const post = message => {
+    const payload = { ...(message && typeof message === "object" ? message : {}), at: Date.now(), stamp: Math.random().toString(36).slice(2) + Date.now().toString(36) };
+    let ok = false;
+    if (channel) { try { channel.postMessage(payload); ok = true; } catch { /* канал закрыт */ } }
+    try { ls?.setItem(fallbackKey, JSON.stringify(payload)); ok = Boolean(ls) || ok; } catch { /* приватный режим */ }
+    return ok;
+  };
+  const subscribe = listener => {
+    if (typeof listener !== "function") return () => {};
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const close = () => {
+    try { channel?.close?.(); } catch { /* уже закрыт */ }
+    try { win?.removeEventListener?.("storage", onStorage); } catch { /* окно недоступно */ }
+    listeners.clear();
+  };
+  return { post, subscribe, close, get hasChannel() { return Boolean(channel); }, get size() { return listeners.size; } };
+}
+
+export const syncBus = createSyncBus();
 export const THEME_IDS = Object.freeze(["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 /* v4.3: красивые русские названия тем для всего UI (внутренние id не меняются). */
 export const THEME_LABELS = Object.freeze({
@@ -386,8 +440,11 @@ class Storage {
     if (!record || typeof record.key !== "string") {
       return Promise.reject(new Error("Запись должна иметь строковый key."));
     }
-    return this.transaction(name, "readwrite",
+    const done = this.transaction(name, "readwrite",
       (store, map) => store ? store.put(record) : map.set(record.key, record));
+    /* v4.4 (P0-7): сообщаем другим вкладкам о записи. */
+    void Promise.resolve(done).then(() => { try { syncBus.post({ type: "storage", action: "put", store: name, key: record.key }); } catch { /* шина не критична */ } }, () => {});
+    return done;
   }
 
   all(name) {
@@ -396,8 +453,10 @@ class Storage {
   }
 
   remove(name, key) {
-    return this.transaction(name, "readwrite",
+    const done = this.transaction(name, "readwrite",
       (store, map) => store ? store.delete(key) : map.delete(key));
+    void Promise.resolve(done).then(() => { try { syncBus.post({ type: "storage", action: "remove", store: name, key }); } catch { /* шина не критична */ } }, () => {});
+    return done;
   }
 
   async loadSettings() {
@@ -860,4 +919,5 @@ class Storage {
 }
 
 export const storage = new Storage();
+
 

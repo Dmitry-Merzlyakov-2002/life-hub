@@ -14,6 +14,23 @@ export const VAULT_LS = "hub_vault_docs_v1";
 export const VAULT_CARDS_LS = "hub_vault_cards_v1";
 export const VAULT_BACKUP_ID = "vault_docs";
 export const VAULT_PASSWORD_HINT = "Пароль №2";
+/* v4.4 (P0-5): автозакрытие сейфа, как у секретной папки заметок. */
+export const VAULT_IDLE_LS = "hub_vault_idle_min_v1";
+export const VAULT_IDLE_OPTIONS = Object.freeze([1, 2, 5]);
+export const VAULT_IDLE_DEFAULT = 2;
+
+export function normalizeIdleMinutes(value) {
+  const num = Number(value);
+  return VAULT_IDLE_OPTIONS.includes(num) ? num : VAULT_IDLE_DEFAULT;
+}
+
+/* Пора ли закрывать сейф: прошло ли с момента ухода с экрана больше выбранного интервала. */
+export function shouldAutolock(hiddenSince, now, minutes) {
+  const since = Number(hiddenSince) || 0;
+  if (!since) return false;
+  const limit = normalizeIdleMinutes(minutes) * 60000;
+  return Number(now) - since >= limit;
+}
 export const CARD_FORMATS = Object.freeze(["ean13", "code128"]);
 export const EXPIRY_WARN_DAYS = 30;
 
@@ -250,17 +267,68 @@ export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
   const state = { tab: "cards", docsUnlocked: false, docsPassword: "", docs: [], cards: [] };
+  /* v4.4 (P0-5): сейф закрывается сам — по уходу из модуля, при скрытии вкладки и по простою. */
+  const readIdleMinutes = () => {
+    try { return normalizeIdleMinutes(localStorage.getItem(VAULT_IDLE_LS)); } catch { return VAULT_IDLE_DEFAULT; }
+  };
+  let idleTimer = 0;
+  let hiddenAt = 0;
+  const lockDocs = () => {
+    if (!state.docsUnlocked) return;
+    state.docsUnlocked = false;
+    state.docsPassword = "";
+    state.docs = [];
+    if (root.isConnected) paint();
+  };
+  const scheduleIdleLock = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = 0;
+    if (!state.docsUnlocked) return;
+    idleTimer = setTimeout(lockDocs, readIdleMinutes() * 60000);
+  };
+  const onVaultVisibility = () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+      return;
+    }
+    if (shouldAutolock(hiddenAt, Date.now(), readIdleMinutes())) lockDocs();
+    hiddenAt = 0;
+    scheduleIdleLock();
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVaultVisibility);
+  const onVaultActivity = () => scheduleIdleLock();
   state.cards = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
 
   const root = el("div", { class: "vault-root", "data-testid": "vault-root" });
+  root.addEventListener("pointerdown", onVaultActivity);
+  root.addEventListener("keydown", onVaultActivity);
   const head = el("header", { class: "vault-top" });
   const back = el("button", { type: "button", class: "vault-btn vault-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
-  head.append(back, el("h2", { class: "vault-title", text: "Сейф и Карты" }));
+  const idleSelect = el("select", { class: "vault-idle", "aria-label": "Автозакрытие сейфа", "data-testid": "vault-idle" });
+  for (const minutes of VAULT_IDLE_OPTIONS) idleSelect.append(el("option", { value: String(minutes), text: `Автозакрытие: ${minutes} мин` }));
+  idleSelect.value = String(readIdleMinutes());
+  idleSelect.addEventListener("change", () => {
+    try { localStorage.setItem(VAULT_IDLE_LS, String(normalizeIdleMinutes(idleSelect.value))); } catch { /* приватный режим */ }
+    scheduleIdleLock();
+  });
+  head.append(back, el("h2", { class: "vault-title", text: "Сейф и Карты" }), idleSelect);
   const body = el("div", { class: "vault-body" });
   root.append(head, body);
   container.replaceChildren(root);
-  mounted = { root };
+  mounted = {
+    root,
+    cleanup() {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = 0;
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVaultVisibility);
+      root.removeEventListener("pointerdown", onVaultActivity);
+      root.removeEventListener("keydown", onVaultActivity);
+      /* v4.4: при уходе из модуля открытый сейф закрывается, пароль и документы стираются. */
+      lockDocs();
+    }
+  };
 
   function saveCards(next) {
     state.cards = next;
@@ -470,30 +538,34 @@ export async function mount(container, ctx = {}) {
 
   paint();
 
-  /* Бэкап на флешку: только зашифрованный контейнер сейфа, без пароля и без открытых данных. */
-  try {
-    registerBackupProvider(VAULT_BACKUP_ID, () => {
-      const containerData = readJson(VAULT_LS, null);
-      if (!containerData || !containerData.body?.ivB64 || !containerData.body?.ctB64) return null;
-      return {
-        sealed: true,
-        cipher: "AES-256-GCM",
-        kind: "vault_docs",
-        iterations: containerData.iterations,
-        saltB64: containerData.saltB64,
-        canary: containerData.canary,
-        version: containerData.version,
-        iv: containerData.body.ivB64,
-        ct: containerData.body.ctB64
-      };
-    }, null);
-  } catch { /* реестр бэкапа недоступен */ }
-
   return () => unmount();
 }
 
+/* v4.4 (P0-2): зашифрованный контейнер сейфа попадает в бэкап без открытия модуля.
+   В архив уходит только AES-256-GCM контейнер: ни пароля, ни открытых документов. */
+export function exportVaultBackup() {
+  const containerData = readJson(VAULT_LS, null);
+  if (!containerData || !containerData.body?.ivB64 || !containerData.body?.ctB64) return null;
+  return {
+    sealed: true,
+    cipher: "AES-256-GCM",
+    kind: "vault_docs",
+    iterations: containerData.iterations,
+    saltB64: containerData.saltB64,
+    canary: containerData.canary,
+    version: containerData.version,
+    iv: containerData.body.ivB64,
+    ct: containerData.body.ctB64
+  };
+}
+
+try { registerBackupProvider(VAULT_BACKUP_ID, exportVaultBackup, null); }
+catch { /* реестр бэкапа недоступен — сейф продолжает работать локально */ }
+
 export function unmount() {
   if (!mounted) return;
+  try { mounted.cleanup?.(); } catch { /* очистка не критична */ }
   mounted.root.remove();
   mounted = null;
 }
+

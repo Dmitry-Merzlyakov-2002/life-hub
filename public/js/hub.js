@@ -9,17 +9,42 @@
 import {
   THEME_IDS, THEME_LABELS, MODULE_IDS, DEFAULT_MODULE_THEMES, MODULE_THEMES_LS,
   MODULE_MODES_LS, getModuleTheme, setModuleTheme, normalizeModuleThemes,
-  getModuleMode, setModuleMode, toggleModuleMode, normalizeModuleModes, THEME_DEFAULT_MODE
+  getModuleMode, setModuleMode, toggleModuleMode, normalizeModuleModes, THEME_DEFAULT_MODE,
+  syncBus
 } from "./storage.js";
 import { createCloudSync } from "./cloud_sync.js";
 import {
   buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue,
   shouldRemindUsbBackup, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
-  BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS
+  BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
+  loadAllBackupProviders, getBackupProvider, backupEntryName, BACKUP_SECTIONS, importResultCount
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 
 export { getModuleTheme, setModuleTheme, normalizeModuleThemes, shouldRemindUsbBackup, MODULE_IDS, DEFAULT_MODULE_THEMES };
+
+/* v4.4: единая палитра theme-color для всех 12 вариантов (6 тем × День/Ночь).
+   Значения совпадают с --bg соответствующей темы в themes.css, поэтому адресная строка
+   мобильного браузера больше не прыгает между чёрным и бежевым при смене темы. */
+export const THEME_META_COLORS = Object.freeze({
+  "rammstein:dark": "#000000",
+  "rammstein:light": "#f4f2ef",
+  "rusty-parchment:light": "#f3ead8",
+  "rusty-parchment:dark": "#1a1510",
+  "rusty-lake:dark": "#0f1715",
+  "rusty-lake:light": "#eef2ec",
+  "midnight-glow:dark": "#0b0c10",
+  "midnight-glow:light": "#eef3fa",
+  "editorial-light:light": "#ffffff",
+  "editorial-light:dark": "#14130f",
+  "stalker-pda:dark": "#0b0f0c",
+  "stalker-pda:light": "#eef1e8"
+});
+
+export function themeMetaColor(theme, mode) {
+  const key = `${String(theme || "rammstein")}:${mode === "light" ? "light" : "dark"}`;
+  return THEME_META_COLORS[key] || THEME_META_COLORS["rammstein:dark"];
+}
 
 export const HUB_GROUPS = Object.freeze([
   { id: "daily", title: "Ежедневное" },
@@ -345,6 +370,26 @@ export function installHub(app, options = {}) {
     else if (typeof app?.toast === "function") app.toast(message);
   };
 
+  /* v4.4 (P0-7): тема, выбранная во второй вкладке, применяется и здесь. */
+  const resyncFromOtherTabs = () => {
+    try {
+      state.themes = normalizeModuleThemes(readJsonLS(MODULE_THEMES_LS, {}));
+      state.modes = normalizeModuleModes(readJsonLS(MODULE_MODES_LS, {}));
+      applyTheme(state.moduleId || "hub");
+    } catch { /* хранилище недоступно */ }
+  };
+  try {
+    syncBus.subscribe(message => {
+      if (message?.type === "storage" && (message.store === "settings" || message.store === "hub_prefs")) resyncFromOtherTabs();
+    });
+  } catch { /* шина недоступна */ }
+  try {
+    window.addEventListener("storage", event => {
+      const key = String(event?.key || "");
+      if (key === MODULE_THEMES_LS || key === MODULE_MODES_LS) resyncFromOtherTabs();
+    });
+  } catch { /* окно недоступно */ }
+
   function applyTheme(moduleId) {
     const theme = getModuleTheme(state.themes, moduleId);
     const mode = getModuleMode(state.modes, moduleId);
@@ -353,7 +398,7 @@ export function installHub(app, options = {}) {
     document.documentElement.dataset.module = moduleId;
     document.documentElement.style.colorScheme = mode;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", mode === "dark" ? "#000000" : "#f3ead8");
+    if (meta) meta.setAttribute("content", themeMetaColor(theme, mode));
     return theme;
   }
 
@@ -540,7 +585,7 @@ export function installHub(app, options = {}) {
     paintMode();
     modeBtn.addEventListener("click", () => { toggleMode("hub"); paintMode(); });
     titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.3" }),
+      el("p", { class: "hub-kicker", text: "Life Hub · v4.4" }),
       el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
     );
     const headActions = el("div", { class: "hub-head-actions" });
@@ -560,11 +605,11 @@ export function installHub(app, options = {}) {
       }
       refreshCloudChip();
     });
-    const backupBtn = el("button", { type: "button", class: "hub-cloud-chip hub-backup-btn", text: "💾 Бэкап на флешку" });
-    backupBtn.addEventListener("click", () => { void runUsbExport(backupBtn); });
+    /* v4.4: постоянная кнопка «💾 Бэкап на флешку» убрана из шапки Хаба.
+       Ручной экспорт живёт в Настройках Хаба, а баннер появляется только когда бэкап просрочен. */
     const settingsBtn = el("button", { type: "button", class: "hub-cloud-chip", text: "⚙️ Настройки Хаба" });
     settingsBtn.addEventListener("click", openHubSettings);
-    statusRow.append(cloudChip, backupBtn, settingsBtn);
+    statusRow.append(cloudChip, settingsBtn);
     refreshCloudChip();
 
     const groups = el("div", { class: "hub-groups" });
@@ -588,7 +633,7 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "Life Hub v4.2 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "Life Hub v4.4 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
@@ -634,7 +679,8 @@ export function installHub(app, options = {}) {
     const label = trigger?.textContent;
     if (trigger) { trigger.disabled = true; trigger.textContent = "Собираю архив…"; }
     try {
-      const { entries } = await buildBackupEntries(app);
+      const { entries, manifest } = await buildBackupEntries(app);
+      const sections = Number(manifest?.section_count) || 0;
       const blob = createZipBlob(entries);
       const url = URL.createObjectURL(blob);
       const link = el("a", { href: url, download: BACKUP_FILENAME() });
@@ -643,12 +689,12 @@ export function installHub(app, options = {}) {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 20000);
       writeUsbBackupState({ lastAt: Date.now(), snoozeUntil: 0 });
-      bannerHost.replaceChildren(el("p", { class: "hub-inline-note", text: "Архив собран: сохраните его на флешку." }));
-      notify("Файл .zip готов к сохранению на флешку.");
+      bannerHost.replaceChildren(el("p", { class: "hub-inline-note", text: `Архив собран · Включено ${sections} секций. Сохраните файл на флешку.` }));
+      notify(`Файл .zip готов · Включено ${sections} секций.`);
     } catch (error) {
       notify("Не удалось собрать архив: " + (error?.message || "ошибка"));
     } finally {
-      if (trigger) { trigger.disabled = false; trigger.textContent = label || "💾 Бэкап на флешку"; }
+      if (trigger) { trigger.disabled = false; trigger.textContent = label || "Сохранить копию сейчас"; }
     }
   }
 
@@ -680,7 +726,7 @@ export function installHub(app, options = {}) {
       row.append(el("span", { class: "hub-theme-row-name", text: `${module.icon} ${module.title}` }), select, modeSelect);
       themeList.append(row);
     }
-    body.append(themeList);
+    body.append(themeList, backupLine);
 
     const intervalLabel = el("label", { class: "hub-setting-line" });
     const interval = el("select", { "aria-label": "Напоминание о бэкапе" });
@@ -695,6 +741,12 @@ export function installHub(app, options = {}) {
       renderBackupBanner();
     });
     intervalLabel.append(el("span", { text: "Напоминание о бэкапе на флешку" }), interval);
+
+    /* v4.4: ручной экспорт переехал сюда из шапки Хаба. */
+    const backupLine = el("div", { class: "hub-setting-line" });
+    const backupNow = el("button", { type: "button", class: "hub-quote-primary", text: "Сохранить копию сейчас", "data-testid": "hub-backup-now" });
+    backupNow.addEventListener("click", () => { void runUsbExport(backupNow); });
+    backupLine.append(el("span", { text: "Копия всех 12 сфер на флешку" }), backupNow);
 
     const quoteLabel = el("label", { class: "hub-setting-line" });
     const quoteSelect = el("select", { "aria-label": "Показ «Цитаты дня»", id: "hub-quote-pref" });
@@ -741,6 +793,50 @@ export function installHub(app, options = {}) {
     return settingsDialog;
   }
 
+  /* v4.4: единый восстановитель архива. Возвращает честные счётчики, а не «частично». */
+  async function restoreBackupArchive(archive, names) {
+    let records = 0, modules = 0;
+    const bump = count => { if (count > 0) { records += count; modules += 1; } };
+    try { await loadAllBackupProviders(); } catch { /* работаем с тем, что зарегистрировано */ }
+    if (names.includes("hub_prefs.json")) {
+      try {
+        const data = await archive.json("hub_prefs.json");
+        let touched = 0;
+        if (data?.moduleThemes) { state.themes = normalizeModuleThemes(data.moduleThemes); persistThemes(); touched += 1; }
+        if (data?.moduleModes) { state.modes = normalizeModuleModes(data.moduleModes); persistModes(); touched += 1; }
+        if (data?.dailyQuote != null) { writeJsonLS("hub_daily_quote_pref", Boolean(data.dailyQuote)); touched += 1; }
+        applyTheme(state.moduleId || "hub");
+        bump(touched);
+      } catch { /* повреждённый файл настроек не мешает остальным */ }
+    }
+    if (names.includes("hub_roadmap.json")) {
+      try {
+        const data = await archive.json("hub_roadmap.json");
+        writeJsonLS("hub_roadmap_v1", data);
+        const days = Array.isArray(data?.days) ? data.days.length : 0;
+        bump(Math.max(1, days));
+      } catch { /* повреждённый roadmap пропускаем */ }
+    }
+    if (names.includes("ear_app_data.json")) {
+      try {
+        const data = await archive.json("ear_app_data.json");
+        if (typeof app?.srs?.importFullBackup === "function") bump(importResultCount(await app.srs.importFullBackup(data)));
+        else bump(1);
+      } catch { /* данные ридера восстановятся при следующем импорте */ }
+    }
+    for (const id of BACKUP_SECTIONS) {
+      const file = backupEntryName(id);
+      if (!names.includes(file)) continue;
+      const provider = getBackupProvider(id);
+      if (!provider?.importFn) continue;
+      try {
+        const payload = await archive.json(file);
+        bump(importResultCount(await provider.importFn(payload)));
+      } catch { /* один модуль не должен ломать восстановление остальных */ }
+    }
+    return { records, modules, restartNeeded: modules > 0 };
+  }
+
   async function previewBackupImport(file) {
     if (!file) return;
     let archive = null;
@@ -761,17 +857,19 @@ export function installHub(app, options = {}) {
     const restore = el("button", { type: "button", class: "hub-quote-primary", text: "Восстановить" });
     restore.addEventListener("click", () => {
       restore.disabled = true;
-      restore.textContent = "Восстановлено частично: данные Roadmap и настроек";
-      if (names.includes("hub_roadmap.json")) {
-        void archive.json("hub_roadmap.json").then(data => { writeJsonLS("hub_roadmap_v1", data); notify("Roadmap восстановлен из архива."); }).catch(() => notify("Roadmap в архиве повреждён."));
-      }
-      if (names.includes("hub_prefs.json")) {
-        void archive.json("hub_prefs.json").then(data => {
-          if (data?.moduleThemes) { state.themes = normalizeModuleThemes(data.moduleThemes); persistThemes(); applyTheme(state.moduleId || "hub"); }
-          if (data?.moduleModes) { state.modes = normalizeModuleModes(data.moduleModes); persistModes(); applyTheme(state.moduleId || "hub"); }
-        }).catch(() => {});
-      }
-      if (names.includes("ear_app_data.json")) notify("Данные ридера восстанавливаются через Настройки → Импорт в самом ридере.");
+      restore.textContent = "Восстанавливаю…";
+      void (async () => {
+        /* v4.4 (P0-2/P1-11): восстановление проходит по ВСЕМ 12 секциям архива и реально
+           вызывает importFn каждого модуля. Раньше восстанавливались только Roadmap и настройки. */
+        const summary = await restoreBackupArchive(archive, names);
+        restore.textContent = summary.records
+          ? `Восстановлено ${summary.records} записей в ${summary.modules} модулях`
+          : "В архиве нет данных для восстановления";
+        notify(summary.records
+          ? `Восстановлено ${summary.records} записей в ${summary.modules} модулях.`
+          : "В архиве нет данных для восстановления.");
+        if (summary.restartNeeded) notify("Откройте восстановленные модули заново, чтобы увидеть данные.");
+      })();
     });
     dialog.append(head, el("p", { class: "hub-muted", text: `Файлов: ${names.length}` }), list, restore);
     document.body.append(dialog);
@@ -939,3 +1037,4 @@ export function installHub(app, options = {}) {
 
   return api;
 }
+

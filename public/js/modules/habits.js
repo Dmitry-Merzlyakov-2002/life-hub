@@ -489,8 +489,77 @@ function normalizeHabit(raw) {
     createdAt: Number(raw.createdAt || 0) || Date.now(),
     order: Number(raw.order || 0) || 0,
     archived: Boolean(raw.archived),
-    autoEvent: ["reader", "roadmap", "news"].includes(raw.autoEvent) ? raw.autoEvent : ""
+    autoEvent: ["reader", "roadmap", "news"].includes(raw.autoEvent) ? raw.autoEvent : "",
+    /* v4.4 (P0-3): версия записи и надгробие — без них синхронизация воскрешала удалённое. */
+    updatedAt: Number(raw.updatedAt || 0) || Number(raw.createdAt || 0) || Date.now(),
+    deleted: Boolean(raw.deleted),
+    deletedAt: Number(raw.deletedAt || 0) || 0
   };
+}
+
+/* ---------- Чистое слияние привычек и отметок (P0-3) ---------- */
+export function habitRecordTime(record) {
+  const value = Number(record?.updatedAt || 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function newerWins(localRecord, remoteRecord) {
+  const localTime = habitRecordTime(localRecord);
+  const remoteTime = habitRecordTime(remoteRecord);
+  return remoteTime > localTime ? remoteRecord : localRecord;
+}
+
+/* Слияние по id с учётом updatedAt: удалённая привычка НЕ воскресает более старой записью. */
+export function mergeHabitRecords(localList, remoteList) {
+  const byId = new Map();
+  for (const raw of Array.isArray(localList) ? localList : []) {
+    const record = normalizeHabit(raw);
+    if (record) byId.set(record.id, record);
+  }
+  for (const raw of Array.isArray(remoteList) ? remoteList : []) {
+    const record = normalizeHabit(raw);
+    if (!record) continue;
+    const current = byId.get(record.id);
+    byId.set(record.id, current ? normalizeHabit(newerWins(current, record)) : record);
+  }
+  return [...byId.values()];
+}
+
+/* Отметка дня: ключ `${habitId}_${dateISO}`, значение { count, updatedAt }.
+   Ноль — это надгробие (deleted), а не повод удалить документ и потерять факт удаления. */
+export function normalizeHabitLogRecord(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const habitId = String(raw.habitId || "").trim();
+  const date = String(raw.date || "");
+  if (!habitId || !parseISO(date)) return null;
+  const count = Math.max(0, Math.min(20, Math.round(Number(raw.count) || 0)));
+  return {
+    id: `${habitId}_${date}`,
+    habitId,
+    date,
+    count,
+    updatedAt: Number(raw.updatedAt || 0) || Date.now(),
+    deleted: Boolean(raw.deleted) || count === 0
+  };
+}
+
+export function mergeHabitLogRecords(localList, remoteList) {
+  const byId = new Map();
+  for (const raw of Array.isArray(localList) ? localList : []) {
+    const record = normalizeHabitLogRecord(raw);
+    if (record) byId.set(record.id, record);
+  }
+  for (const raw of Array.isArray(remoteList) ? remoteList : []) {
+    const record = normalizeHabitLogRecord(raw);
+    if (!record) continue;
+    const current = byId.get(record.id);
+    byId.set(record.id, current ? normalizeHabitLogRecord(newerWins(current, record)) : record);
+  }
+  return [...byId.values()];
+}
+
+export function activeHabitLogs(records) {
+  return (Array.isArray(records) ? records : []).filter(record => record && !record.deleted && Number(record.count) > 0);
 }
 
 let activeThemeId = "rammstein";
@@ -564,7 +633,7 @@ export async function mount(container, ctx = {}) {
     catch { activeThemeId = "rammstein"; }
   };
   syncTheme();
-  const activeHabits = () => state.habits.filter(habit => !habit.archived).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+  const activeHabits = () => state.habits.filter(habit => !habit.archived && !habit.deleted).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 
   let rerenderTimer = 0;
   const rerender = () => {
@@ -584,7 +653,7 @@ export async function mount(container, ctx = {}) {
   }
 
   async function saveHabit(habit) {
-    const record = normalizeHabit(habit);
+    const record = normalizeHabit({ ...habit, updatedAt: Date.now() });
     if (!record) return null;
     const index = state.habits.findIndex(item => item.id === record.id);
     if (index >= 0) state.habits.splice(index, 1, record);
@@ -601,9 +670,9 @@ export async function mount(container, ctx = {}) {
     if (!state.logs[habitId]) state.logs[habitId] = {};
     if (value === 0) delete state.logs[habitId][dateISO];
     else state.logs[habitId][dateISO] = value;
-    const record = { id: `${habitId}:${dateISO}`, habitId, date: dateISO, count: value };
-    if (value === 0) await store.remove("logs", record.id);
-    else await store.put("logs", record);
+    /* v4.4 (P0-3): ноль пишется надгробием, а не удаляется — иначе pull возвращал снятую отметку. */
+    const record = { id: `${habitId}_${dateISO}`, habitId, date: dateISO, count: value, updatedAt: Date.now(), deleted: value === 0 };
+    await store.put("logs", record);
     scheduleCloudSync();
     paint();
   }
@@ -638,10 +707,17 @@ export async function mount(container, ctx = {}) {
       const uid = cloud.uid;
       if (!db || !uid) return;
       state.syncing = true;
+      /* v4.4 (P0-3): карты по id + merge:true. Раньше массивы перезаписывались целиком,
+         и привычка, добавленная на втором устройстве, исчезала при следующей синхронизации. */
+      const habitMap = {};
+      for (const habit of state.habits) habitMap[habit.id] = habit;
+      const logRecords = (await store.all("logs")).map(normalizeHabitLogRecord).filter(Boolean);
+      const logMap = {};
+      for (const record of logRecords) logMap[record.id] = record;
       await db.doc(HABITS_SYNC_DOC(uid)).set({
-        schema: 1,
-        habits: state.habits,
-        logs: flattenHabitLogs(state.logs),
+        schema: 2,
+        habits: habitMap,
+        logs: logMap,
         updatedAt: Date.now()
       }, { merge: true });
     } catch { /* офлайн: локальные данные уже сохранены */ }
@@ -662,20 +738,22 @@ export async function mount(container, ctx = {}) {
       const snap = await db.doc(HABITS_SYNC_DOC(uid)).get();
       if (snap?.exists) {
         const data = snap.data() || {};
-        const remoteHabits = Array.isArray(data.habits) ? data.habits.map(normalizeHabit).filter(Boolean) : [];
-        const remoteLogs = buildHabitLogsMap(Array.isArray(data.logs) ? data.logs : []);
-        if (remoteHabits.length) {
-          const byId = new Map(state.habits.map(habit => [habit.id, habit]));
-          for (const habit of remoteHabits) if (!byId.has(habit.id)) byId.set(habit.id, habit);
-          state.habits = [...byId.values()];
-          await store.replace("habits", state.habits);
-        }
-        const merged = { ...remoteLogs };
-        for (const [habitId, days] of Object.entries(state.logs)) {
-          merged[habitId] = { ...(merged[habitId] || {}), ...days };
-        }
-        state.logs = merged;
-        await store.replace("logs", flattenHabitLogs(merged));
+        /* v4.4 (P0-3): слияние по id и updatedAt. Поддержаны и старые массивы (schema 1),
+           и новые карты (schema 2), поэтому обновление не теряет данные. */
+        const remoteHabits = Array.isArray(data.habits)
+          ? data.habits
+          : Object.values(data.habits && typeof data.habits === "object" ? data.habits : {});
+        const remoteLogs = Array.isArray(data.logs)
+          ? data.logs
+          : Object.values(data.logs && typeof data.logs === "object" ? data.logs : {});
+        const localHabits = await store.all("habits");
+        const localLogs = await store.all("logs");
+        const mergedHabits = mergeHabitRecords(localHabits, remoteHabits);
+        const mergedLogs = mergeHabitLogRecords(localLogs, remoteLogs);
+        state.habits = mergedHabits.filter(habit => !habit.deleted);
+        state.logs = buildHabitLogsMap(activeHabitLogs(mergedLogs));
+        await store.replace("habits", mergedHabits);
+        await store.replace("logs", mergedLogs);
         notify("Привычки синхронизированы.");
       } else {
         await pushCloud();
@@ -838,15 +916,24 @@ export async function mount(container, ctx = {}) {
     setTimeout(() => nameInput.focus({ preventScroll: true }), 40);
   }
 
+  /* v4.4 (P0-3): честный обмен order. Раньше вторая строка ставила orderA обеим привычкам
+     (orderA === orderA), поэтому порядок не менялся или ломался. */
   async function shiftHabit(habit, delta) {
     const list = activeHabits();
     const index = list.findIndex(item => item.id === habit.id);
     const target = index + delta;
     if (index < 0 || target < 0 || target >= list.length) return;
     const other = list[target];
-    const orderA = habit.order, orderB = other.order;
-    await saveHabit({ ...habit, order: orderB === orderA ? orderA + delta : orderB });
-    await saveHabit({ ...other, order: orderA === orderB ? orderA : orderA });
+    let orderA = Number(habit.order) || 0;
+    let orderB = Number(other.order) || 0;
+    if (orderA === orderB) {
+      const base = index;
+      orderA = base;
+      orderB = target;
+      if (orderA === orderB) orderB = orderA + (target > index ? 1 : -1);
+    }
+    await saveHabit({ ...habit, order: orderB });
+    await saveHabit({ ...other, order: orderA });
   }
 
   /* ---------- Экраны ---------- */
@@ -872,8 +959,7 @@ export async function mount(container, ctx = {}) {
     );
     const themeBtn = el("button", { type: "button", class: "habits-btn", text: "◐", "aria-label": "Сменить тему привычек", "data-testid": "habit-theme-cycle" });
     themeBtn.addEventListener("click", () => { try { ctx.cycleTheme?.(); } catch { /* тема не критична */ } });
-    const sync = el("button", { type: "button", class: "habits-btn", "aria-label": "Синхронизировать привычки", "data-testid": "habit-sync" });
-    sync.append(svgIcon("gear", { size: 17 }));
+    const sync = el("button", { type: "button", class: "habits-btn", "aria-label": "Синхронизировать привычки", "data-testid": "habit-sync", text: "↻" });
     sync.addEventListener("click", () => { void pullCloud(sync); });
     const chart = el("button", { type: "button", class: "habits-btn", "aria-label": "Аналитика привычек", "data-testid": "habit-analytics" });
     chart.append(svgIcon("chart", { size: 18 }));
@@ -1123,9 +1209,28 @@ export async function mount(container, ctx = {}) {
     return box;
   }
 
+  /* v4.4 (P0-3): архив стал доступным экраном, а не только кнопкой в диалоге. */
+  function archiveView() {
+    const box = el("div", { class: "habits-archive", "data-testid": "habits-archive" });
+    const archived = state.habits.filter(habit => habit.archived && !habit.deleted);
+    if (!archived.length) {
+      box.append(el("p", { class: "habits-empty", text: "Архив пуст. Привычки попадают сюда по кнопке «В архив»." }));
+      return box;
+    }
+    for (const habit of archived) {
+      const row = el("div", { class: "habits-archive-row" });
+      const title = el("div", { class: "habits-archive-name" }, el("strong", { text: habit.name }), el("small", { text: habitScheduleLabel(habit) }));
+      const back = el("button", { type: "button", class: "habits-secondary", text: "Вернуть", "data-testid": "habit-restore-" + habit.id });
+      back.addEventListener("click", () => { void saveHabit({ ...habit, archived: false }).then(() => notify("Привычка возвращена из архива.")); });
+      row.append(title, back);
+      box.append(row);
+    }
+    return box;
+  }
+
   function viewSwitch() {
     const bar = el("div", { class: "habits-views", role: "tablist", "aria-label": "Вид привычек" });
-    for (const [id, label] of [["list", "Список"], ["grid", "Сетка"], ["today", "Сегодня"]]) {
+    for (const [id, label] of [["list", "Список"], ["grid", "Сетка"], ["today", "Сегодня"], ["archive", "Архив"]]) {
       const btn = el("button", { type: "button", class: "habits-view-btn", role: "tab", text: label, "aria-selected": String(state.view === id), "data-testid": "habit-view-" + id });
       btn.addEventListener("click", () => { state.view = id; paint(); });
       bar.append(btn);
@@ -1140,6 +1245,7 @@ export async function mount(container, ctx = {}) {
     if (state.screen === "analytics") scroll.append(analyticsView());
     else if (state.view === "grid") scroll.append(gridView());
     else if (state.view === "today") scroll.append(todayView());
+    else if (state.view === "archive") scroll.append(archiveView());
     else scroll.append(listView());
     shell.append(headerBar(), scroll);
     if (state.screen !== "analytics") {
@@ -1193,3 +1299,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

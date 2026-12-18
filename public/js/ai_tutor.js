@@ -124,6 +124,11 @@ export function bumpUsage(kind = "requests", storage = globalThis.localStorage) 
   try { storage.setItem(AI_USAGE_LS, JSON.stringify(u)); } catch {}
   return u;
 }
+/* v4.4 (P1-4): компактная строка дневного счётчика для диагностики ИИ. */
+export function usageLine(storage = globalThis.localStorage) {
+  const usage = readUsage(storage);
+  return `Сегодня: ${usage.requests} запросов · ${usage.errors} ошибок`;
+}
 export const CONSENT_TEXT = "Текст читаемых фрагментов и ваши пересказы будут отправляться напрямую в выбранный вами API (Gemini / Groq / OpenRouter) по вашим ключам. Файл книги целиком никуда не загружается.";
 export const CONSENT_DICTATION_TEXT = "При использовании голосового ввода 🎤 браузер может отправлять аудио на сервер распознавания речи ОС/Google.";
 export const CONSENT_STATES = Object.freeze(["unset", "accepted", "declined"]);
@@ -1880,7 +1885,7 @@ export function installAiTutor(app) {
     try { return await chain.run({ ...options, signal: ctl.signal }); } catch (e) { if (e?.name !== "AbortError") bumpUsage("errors"); throw e; }
     finally { waits.ctls.delete(ctl); if (!waits.ctls.size) { clearInterval(waits.timer); waits.timer = 0; } paintUsage(); paintWait(); }
   };
-  const paintUsage = () => { if (ui.panel?.usage) ui.panel.usage.textContent = `Сегодня запросов ИИ: ${readUsage().requests}`; };
+  const paintUsage = () => { if (ui.panel?.usage) ui.panel.usage.textContent = usageLine(); };
   /* v2.2: согласие — нативный <dialog> в top-layer (поверх любой открытой шторки); закрытие/Android Back = отказ. */
   const consentDialog = $el("dialog", "bottom-sheet ai-consent-dialog");
   consentDialog.id = "dialog-ai-consent"; consentDialog.setAttribute("aria-labelledby", "ai-consent-title");
@@ -2402,7 +2407,7 @@ export function installAiTutor(app) {
     roadBody.append(roadCount, roadActions, roadProgressEl); roadBox.append(roadSum, roadBody);
     road.progress = roadProgressEl; road.start = roadStart; road.cancel = roadCancel;
     const all = $el("button", "ai-mp-all", "Все настройки ИИ…"); all.type = "button";
-    const usage = $el("p", "ai-mp-usage", `Сегодня запросов ИИ: ${readUsage().requests}`);
+    const usage = $el("p", "ai-mp-usage", usageLine());
     const wait = $el("p", "ai-mp-line ai-mp-wait"); wait.hidden = true; wait.setAttribute("aria-live", "polite");
     const cancel = $el("button", "ai-mp-cancel", "Отменить"); cancel.type = "button"; cancel.hidden = true;
     cancel.addEventListener("click", () => cancelCurrent());
@@ -3109,6 +3114,105 @@ export function installAiTutor(app) {
       const res = await manualRun({ system, user, signal, timeoutMs, maxOutputTokens: maxTokens, profile: profile === "fast" ? "fast" : "deep", temperature, thinking, validate: text => { try { return JSON.parse(extractJsonText(text)); } catch { throw new AiParseError("Ответ ИИ не JSON."); } } });
       return { data: res.result, provider: res.provider, model: res.model, ms: Date.now() - t0 };
     },
+    /* v4.4 (P0-4): честный разбор произношения по РЕАЛЬНОМУ аудио.
+       Только Gemini принимает звук (inlineData), поэтому остальные провайдеры здесь не участвуют. */
+    async callAudioJson({ system, user, audioBase64, mimeType = "audio/webm", timeoutMs = 45000, signal, maxTokens = 1200 } = {}) {
+      if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
+      const audio = String(audioBase64 || "").trim();
+      if (!audio) throw new AiError("Нет аудиозаписи для разбора.", 0);
+      if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
+      if (!online()) throw new AiError("Нет сети.", 0);
+      const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
+      if (!links.length) throw new AiError("Разбор аудио возможен только через Gemini: у других провайдеров нет приёма звука.", 0);
+      let lastError = null;
+      for (const link of links.slice(0, 3)) {
+        const ctl = new AbortController();
+        const limit = Math.max(5000, Number(timeoutMs) || 45000);
+        const timer = setTimeout(() => ctl.abort(), limit);
+        const relay = () => ctl.abort();
+        try {
+          if (signal) {
+            if (signal.aborted) throw new AiError("Запрос отменён.", 0);
+            signal.addEventListener("abort", relay, { once: true });
+          }
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`;
+          const res = await fetch(url, {
+            method: "POST",
+            signal: ctl.signal,
+            headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents: [{ role: "user", parts: [{ text: user }, { inlineData: { mimeType: String(mimeType || "audio/webm"), data: audio } }] }],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: Math.max(64, Math.floor(Number(maxTokens) || 1200)) },
+              safetySettings: GEMINI_SAFETY.map(item => ({ ...item }))
+            })
+          });
+          if (!res.ok) {
+            lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id);
+            continue;
+          }
+          const data = await res.json();
+          const text = extractText(link, data);
+          const parsed = JSON.parse(extractJsonText(text));
+          bumpUsage("requests");
+          return { data: parsed, provider: "gemini", model: link.model };
+        } catch (error) {
+          const aborted = error?.name === "AbortError";
+          lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
+          if (aborted) break;
+        } finally {
+          clearTimeout(timer);
+          if (signal) signal.removeEventListener("abort", relay);
+        }
+      }
+      bumpUsage("errors");
+      throw lastError || new AiError("Разбор аудио не удался.", 0);
+    },
+    /* v4.4 (P1-4): настоящий веб-поиск Google для сводки новостей.
+       Отдаёт обычный текст, а не JSON: grounding и строгий JSON-режим несовместимы. */
+    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200 } = {}) {
+      if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
+      if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
+      if (!online()) throw new AiError("Нет сети: сводка с поиском недоступна офлайн.", 0);
+      const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
+      if (!links.length) throw new AiError("Для сводки с поиском Google нужен ключ Gemini.", 0);
+      let lastError = null;
+      for (const link of links.slice(0, 3)) {
+        const ctl = new AbortController();
+        const limit = Math.max(5000, Number(timeoutMs) || 30000);
+        const timer = setTimeout(() => ctl.abort(), limit);
+        const relay = () => ctl.abort();
+        try {
+          if (signal) { if (signal.aborted) throw new AiError("Запрос отменён.", 0); signal.addEventListener("abort", relay, { once: true }); }
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`;
+          const res = await fetch(url, {
+            method: "POST",
+            signal: ctl.signal,
+            headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents: [{ role: "user", parts: [{ text: user }] }],
+              tools: [{ google_search: {} }],
+              generationConfig: { temperature: 0.3, maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)) }
+            })
+          });
+          if (!res.ok) { lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id); continue; }
+          const data = await res.json();
+          const text = extractText(link, data);
+          bumpUsage("requests");
+          return { text, provider: "gemini", model: link.model };
+        } catch (error) {
+          const aborted = error?.name === "AbortError";
+          lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
+          if (aborted) break;
+        } finally {
+          clearTimeout(timer);
+          if (signal) signal.removeEventListener("abort", relay);
+        }
+      }
+      bumpUsage("errors");
+      throw lastError || new AiError("Сводка не получена.", 0);
+    },
     /* v2.1: один короткий новый пример для тренажёра переноса (кэшируется в карточке вызывающим кодом). */
     async generateTransferExample({ lemma, meaning = "", pos = "", avoidContext = "" } = {}) {
       const word = String(lemma || "").trim().slice(0, 80);
@@ -3181,3 +3285,4 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+

@@ -1138,7 +1138,8 @@ export function mountSRS(container,app,service){
       lastSentence=sentence;lastParsed=null;credited.clear();setBusy(true);resultBox.replaceChildren(node("p","Проверяем…","srs-muted"));
       const prompt=buildSentenceEvalPrompt(sentence,targets.map(c=>c.lemma),scaffold);
       controller=new AbortController();startedAt=Date.now();
-      const label=profile==="fast"?"⚡ Быстро · Groq / Flash-Lite":"✦ Качественно · Gemini Pro";
+      /* v4.4 (P1-4): никаких статических названий моделей — показываем реальный провайдер из ответа. */
+      let label=profile==="fast"?"⚡ Быстро":"✦ Качественно";
       timerLine.hidden=false;fasterBtn.hidden=false;timerText.textContent=label+" · 0.0 с";
       timerId=setInterval(()=>{timerText.textContent=label+" · "+((Date.now()-startedAt)/1000).toFixed(1)+" с";},200);
       try{
@@ -1146,7 +1147,11 @@ export function mountSRS(container,app,service){
         const parsed=parseSentenceEvalResponse(res?.data??res??"");
         lastParsed=parsed;renderResult(parsed,sentence);
         if(parsed.ok)creditWords(parsed);
-        if(res?.model)timerText.textContent=label+" · "+((Date.now()-startedAt)/1000).toFixed(1)+" с · "+res.model;
+        if(res?.model||res?.provider){
+          const who=[res?.provider,res?.model].filter(Boolean).join(" / ");
+          label=(profile==="fast"?"⚡ Быстро":"✦ Качественно")+" · "+who;
+          timerText.textContent=label+" · "+((Date.now()-startedAt)/1000).toFixed(1)+" с";
+        }
       }catch(error){
         resultBox.replaceChildren();
         if(error?.name==="AbortError")app.notify("Запрос отменён.");
@@ -1913,5 +1918,6 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 
 

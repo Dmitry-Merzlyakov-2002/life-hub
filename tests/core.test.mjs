@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.3");
+  assert.equal(release, version); assert.equal(release, "4.4");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.3"); assert.equal(profile30.PROFILE_META.version, "4.3");
+  assert.equal(profile30.APP_VERSION, "4.4"); assert.equal(profile30.PROFILE_META.version, "4.4");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v43-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v43-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.3"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.3"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v44-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v44-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.4"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.4"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1617,7 +1617,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /Life Hub v4\.2 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /Life Hub v4\.4 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -1958,4 +1958,248 @@ test("v4.3: математика — переменные сияния попа�
   assert.match(css, /--btn-glow:\s*rgba\(255,255,255,\.2\)/);
   assert.match(css, /--tab-glow:\s*rgba\(0,0,0,\.3\)/);
   assert.equal(math43.collectThemeVars(null)["--btn-glow"], undefined);
+});
+
+
+// ===== v4.4: закрытие P0 — новые чистые помощники =====
+test("v4.4: таймер сна RU-плеера плавно гасит звук за 3 секунды", () => {
+  assert.equal(rur42.RU_SLEEP_FADE_MS, 3000);
+  assert.equal(rur42.sleepFadeVolume(5000), 1);
+  assert.equal(rur42.sleepFadeVolume(3000), 1);
+  assert.equal(rur42.sleepFadeVolume(1500), 0.5);
+  assert.equal(rur42.sleepFadeVolume(0), 0);
+  assert.equal(rur42.sleepFadeVolume(-500), 0);
+});
+
+test("v4.4: варианты таймера сна включают 15/30/45 минут и конец главы", () => {
+  const values = rur42.RU_SLEEP_OPTIONS.map(option => option.value);
+  assert.deepEqual(values, [0, 15, 30, 45, -1]);
+  assert.equal(values.includes(15) && values.includes(30) && values.includes(45), true);
+});
+
+test("v4.4: Smart Resume откатывает позицию на 2–3 секунды и не уходит в минус", () => {
+  assert.equal(rur42.smartResumePosition(120), 117.5);
+  assert.equal(rur42.smartResumePosition(1), 0);
+  assert.equal(rur42.smartResumePosition(0), 0);
+  assert.equal(rur42.smartResumePosition("плохо"), 0);
+  assert.equal(rur42.RU_SMART_RESUME_SEC >= 2 && rur42.RU_SMART_RESUME_SEC <= 3, true);
+});
+
+test("v4.4: компенсация задержки Bluetooth ограничена −600…+600 мс", () => {
+  assert.equal(rur42.normalizeBluetoothOffset(2000), 600);
+  assert.equal(rur42.normalizeBluetoothOffset(-2000), -600);
+  assert.equal(rur42.normalizeBluetoothOffset("мусор"), 0);
+  assert.equal(rur42.applyBluetoothOffset(10, 600), 10.6);
+  assert.equal(rur42.applyBluetoothOffset(0.2, -600), 0);
+});
+
+test("v4.4: parseFb2Chapters сохраняет вложенные секции (часть → главы)", () => {
+  const xml = `<?xml version="1.0"?><FictionBook><body>
+    <section><title><p>Часть первая</p></title>
+      <section><title><p>Глава 1</p></title><p>Первый текст.</p></section>
+      <section><title><p>Глава 2</p></title><p>Второй текст.</p></section>
+    </section>
+    <section><title><p>Часть вторая</p></title><p>Финальный текст.</p></section>
+  </body></FictionBook>`;
+  const chapters = rur42.parseFb2Chapters(xml);
+  assert.equal(chapters.length, 3);
+  assert.equal(chapters[0].title, "Часть первая · Глава 1");
+  assert.ok(chapters[0].text.includes("Первый текст."));
+  assert.ok(chapters[1].text.includes("Второй текст."));
+  assert.equal(chapters[2].title, "Часть вторая");
+  assert.ok(chapters[2].text.includes("Финальный текст."));
+});
+
+test("v4.4: закладка приводится к единому формату из обоих старых видов", () => {
+  const fromListen = rur42.normalizeBookmark({ id: "b1", bookId: "book", chapter: 2, at: 45, title: "Глава", date: "2026-01-02T00:00:00.000Z" });
+  assert.equal(fromListen.chapterIndex, 2);
+  assert.equal(fromListen.atSec, 45);
+  assert.equal(fromListen.bookId, "book");
+  const fromRead = rur42.normalizeBookmark({ id: "b2", bookId: "book", chapterId: "ch-3", at: Date.now(), title: "Глава" });
+  assert.equal(fromRead.chapterIndex, 2);
+  assert.equal(fromRead.atSec, 0);
+  assert.ok(fromRead.createdAt > 0);
+  assert.equal(rur42.normalizeBookmark({ at: 1 }), null);
+  assert.equal(rur42.normalizeBookmarkList([{ bookId: "b", chapter: 0, at: 1 }, null, "мусор"]).length, 1);
+});
+
+test("v4.4: ZIP-архив больше лимита отклоняется до чтения в память", () => {
+  assert.equal(rur42.zipTooLarge(rur42.RU_MAX_ZIP_BYTES + 1), true);
+  assert.equal(rur42.zipTooLarge(1024), false);
+  assert.equal(rur42.zipTooLarge(Number.NaN), false);
+});
+
+test("v4.4: прогресс прослушивания нормализуется без отрицательных значений", () => {
+  assert.deepEqual(rur42.normalizePlaybackProgress({ chapterIndex: -3, positionSec: -9 }), { chapterIndex: 0, positionSec: 0, updatedAt: 0 });
+  assert.equal(rur42.normalizePlaybackProgress(null), null);
+  assert.equal(rur42.normalizePlaybackProgress({ chapterIndex: 2, positionSec: 41.5, updatedAt: 7 }).positionSec, 41.5);
+});
+
+test("v4.4: Fun Facts разбирают строгий JSON и отбрасывают мусор", () => {
+  const facts = rur42.parseFactsPayload('```json\n{"facts":[{"title":"Факт","body":"Тело"},{"title":"","body":"нет"}]}\n```');
+  assert.equal(facts.length, 1);
+  assert.equal(facts[0].title, "Факт");
+  assert.deepEqual(rur42.parseFactsPayload("не json"), []);
+  assert.deepEqual(rur42.parseFactsPayload({ facts: [] }), []);
+});
+
+test("v4.4: разбор произношения больше не подставляет выдуманные clarity: 70", () => {
+  const withoutScore = pron42.parsePronunciationFeedback({ word_scores: [{ word: "think", status: "good" }] });
+  assert.equal(withoutScore.clarity, null);
+  const withScore = pron42.parsePronunciationFeedback({ overall_clarity: 55, word_scores: [] });
+  assert.equal(withScore.clarity, 55);
+  const payload = JSON.stringify({ overall_clarity: 91, word_scores: [{ word: "this", status: "attention" }] });
+  assert.equal(pron42.parsePronunciationFeedback(payload).clarity, 91);
+});
+
+test("v4.4: разбор произношения отправляет реальное аудио в Gemini inlineData", async () => {
+  const { readFileSync } = await import("node:fs");
+  const aiSrc = readFileSync(new URL("../public/js/ai_tutor.js", import.meta.url), "utf8");
+  assert.match(aiSrc, /async callAudioJson\(/);
+  assert.match(aiSrc, /inlineData: \{ mimeType/);
+  const pronSrc = readFileSync(new URL("../public/js/modules/pronunciation.js", import.meta.url), "utf8");
+  assert.match(pronSrc, /callAudioJson\(/);
+  assert.match(pronSrc, /decodeAudioData/);
+  assert.equal(/new Float32Array\(2048\)[\s\S]{0,200}Math\.sin/.test(pronSrc), false);
+});
+
+test("v4.4: дневной счётчик ИИ показывает и запросы, и ошибки", () => {
+  assert.equal(ai43.usageLine(), "Сегодня: 0 запросов · 0 ошибок");
+  const store = new Map();
+  const fake = { getItem: key => (store.has(key) ? store.get(key) : null), setItem: (key, value) => store.set(key, String(value)) };
+  ai43.bumpUsage("requests", fake);
+  ai43.bumpUsage("errors", fake);
+  assert.match(ai43.usageLine(fake), /Сегодня: 1 запросов · 1 ошибок/);
+});
+
+test("v4.4: слияние расходов больше не зависит от updatedAt (совместимость с couple-expenses.html)", () => {
+  const merged = exp41.dedupeByClientTxId([
+    { clientTxId: "x", amountCents: 100, id: "a" },
+    { clientTxId: "x", amountCents: 200, id: "a" }
+  ]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].amountCents, 200);
+  const legacy = exp41.dedupeByClientTxId([
+    { id: "same", amountCents: 1 },
+    { id: "same", amountCents: 2 }
+  ]);
+  assert.equal(legacy.length, 1);
+  assert.equal(legacy[0].amountCents, 2);
+});
+
+test("v4.4: у Заметок пять постоянных папок и две системные", () => {
+  const ids = notes43.NOTE_FOLDERS.map(folder => folder.id);
+  assert.deepEqual(ids, ["main", "books", "movies", "series", "music", "wild_ideas", "secret"]);
+  assert.equal(notes43.normalizeFolderId("books"), "books");
+  assert.equal(notes43.normalizeFolderId("нет-такой"), "main");
+  assert.equal(notes43.normalizeFolderId("secret"), "secret");
+  assert.match(notes43.folderTitle("wild_ideas"), /Бредовые идеи/);
+});
+
+test("v4.4: счётчики и фильтр по папкам Заметок работают без секретных", () => {
+  const list = [
+    { id: "1", folder: "books", title: "a", body: "a" },
+    { id: "2", folder: "books", title: "b", body: "b" },
+    { id: "3", folder: "music", title: "c", body: "c" },
+    { id: "4", folder: "secret", title: "d", body: "d" },
+    { id: "5", title: "e", body: "e" }
+  ];
+  const counts = notes43.folderCounts(list);
+  assert.equal(counts.books, 2);
+  assert.equal(counts.music, 1);
+  assert.equal(counts.main, 1);
+  assert.equal(counts.secret, undefined);
+  assert.equal(notes43.filterNotesByFolder(list, "books").length, 2);
+  assert.equal(notes43.filterNotesByFolder(list, "all").length, 5);
+  assert.equal(notes43.stripSecretForCloud(list).some(note => note.folder === "secret"), false);
+});
+
+test("v4.4: бэкап Заметок содержит папки и зашифрованную секретную папку", () => {
+  const payload = notes43.notesBackupPayload([{ id: "1", folder: "books", title: "Книга", body: "текст" }], { version: 1, body: "cipher" });
+  assert.equal(payload.version, 4.4);
+  assert.deepEqual(payload.folders, ["main", "books", "movies", "series", "music", "wild_ideas", "secret"]);
+  assert.equal(payload.notes.length, 1);
+  assert.equal(payload.secret.body, "cipher");
+  const clean = notes43.notesBackupPayload([{ id: "2", folder: "secret", title: "Тайна", body: "x" }], null);
+  assert.equal(clean.notes.length, 0);
+  assert.equal(clean.secret, null);
+});
+
+test("v4.4: Вдохновение переносит цитаты Хаба в карточки без дублей", () => {
+  const quotes = [{ id: "quote:1", text: "Тишина не пустая", author: "Наблюдение", date: "2026-01-01T00:00:00.000Z" }];
+  const merged = insp43.mergeInspirationStorage([], quotes);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].tag, "rusty-lake");
+  assert.match(merged[0].source, /Цитата/);
+  const twice = insp43.mergeInspirationStorage(merged, quotes);
+  assert.equal(twice.length, 1);
+  assert.equal(insp43.quoteToInspirationCard({ text: "   " }), null);
+  assert.equal(insp43.INSPIRATION_QUOTES_LS, "hub_inspiration_v1");
+});
+
+test("v4.4: общий канал межвкладочной синхронизации доставляет сообщения", () => {
+  assert.equal(storage33.SYNC_CHANNEL_NAME, "life_hub_sync_v1");
+  const listeners = new Map();
+  const store = new Map();
+  const fakeWin = {
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: type => listeners.delete(type),
+    localStorage: { getItem: key => (store.has(key) ? store.get(key) : null), setItem: (key, value) => store.set(key, String(value)) }
+  };
+  const bus = storage33.createSyncBus({ win: fakeWin, storage: fakeWin.localStorage });
+  const seen = [];
+  bus.subscribe(message => seen.push(message));
+  assert.equal(bus.hasChannel, false);
+  bus.post({ type: "storage", store: "settings" });
+  const payload = JSON.parse(store.get("life_hub_sync_v1:message"));
+  listeners.get("storage")({ key: "life_hub_sync_v1:message", newValue: JSON.stringify(payload) });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].store, "settings");
+  listeners.get("storage")({ key: "life_hub_sync_v1:message", newValue: JSON.stringify(payload) });
+  assert.equal(seen.length, 1);
+  bus.close();
+  assert.equal(bus.size, 0);
+});
+
+test("v4.4: переводчик использует быстрый профиль, таймаут 20 с и кэш по ключу", async () => {
+  assert.equal(tr42.TRANSLATOR_TIMEOUT_MS, 20000);
+  const first = tr42.translationCacheKey("en-ru", "Think");
+  assert.equal(first, tr42.translationCacheKey("en-ru", " think "));
+  assert.notEqual(first, tr42.translationCacheKey("ru-en", "Think"));
+  assert.match(first, /^tr_/);
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../public/js/modules/translator.js", import.meta.url), "utf8");
+  assert.match(src, /profile: "fast"/);
+  assert.match(src, /signal: controller\.signal/);
+});
+
+test("v4.4: сводка новостей идёт через Gemini с поиском Google, чат — реальный callJson", async () => {
+  const { readFileSync } = await import("node:fs");
+  const aiSrc = readFileSync(new URL("../public/js/ai_tutor.js", import.meta.url), "utf8");
+  assert.match(aiSrc, /async callGroundedText\(/);
+  assert.match(aiSrc, /tools: \[\{ google_search: \{\} \}\]/);
+  const newsSrc = readFileSync(new URL("../public/js/modules/news.js", import.meta.url), "utf8");
+  assert.match(newsSrc, /callGroundedText\(/);
+  assert.match(newsSrc, /callJson\(\{/);
+  assert.equal(/function askText|await askText\(/.test(newsSrc), false);
+});
+
+test("v4.4: облачная синхронизация знает все семь секций", () => {
+  for (const section of ["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation"]) {
+    const clean = cloud40.sanitizeSyncPayload(section, { updatedAt: 1, notes: [{ id: 1 }], entries: [], progress: { a: 1 } });
+    assert.ok(clean, section);
+    assert.equal(clean.schema, cloud40.SYNC_SCHEMA);
+  }
+  const bad = cloud40.sanitizeSyncPayload("не_секция", { a: 1 });
+  assert.equal(bad, null);
+});
+
+test("v4.4: слияние прогресса математики не откатывает локальные максимумы", async () => {
+  const mathMod = await import("../public/js/modules/math_embed.js");
+  const key = mathMod.MATH_LS_PREFIX + "progress";
+  const shared = mathMod.mergeMathProgress({ [key]: { xp: 120, streak: 3 } }, { [key]: { xp: 80, streak: 5 } });
+  assert.equal(shared[key].xp, 120, "локальный максимум не должен откатываться");
+  assert.equal(shared[key].streak, 5);
+  const remote = mathMod.mergeMathProgress({ [key]: { xp: 40 } }, { [key]: { xp: 90 } });
+  assert.equal(remote[key].xp, 90);
 });

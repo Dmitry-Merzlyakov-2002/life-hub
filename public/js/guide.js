@@ -57,7 +57,7 @@ export const GUIDE_SECTIONS = Object.freeze([
 ]);
 
 const GUIDE_TITLE = "Руководство и методика";
-const GUIDE_SUBTITLE = "earApp v4.3 · Life Hub · полностью офлайн";
+const GUIDE_SUBTITLE = "earApp v4.4 · Life Hub · полностью офлайн";
 const TAB_IDS = Object.freeze(GUIDE_SECTIONS.map(section => section.id));
 let guideDialog = null;
 let guideTabs = null;
@@ -334,3 +334,4 @@ export function openGuide(options = {}) {
   selectSection(activeSection);
   requestAnimationFrame(() => activeTab?.focus());
 }
+

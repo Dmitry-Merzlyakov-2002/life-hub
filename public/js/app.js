@@ -2,7 +2,8 @@ import {
   storage,
   normalizeSettings,
   resolvePath,
-  THEME_DEFAULT_MODE
+  THEME_DEFAULT_MODE,
+  syncBus
 } from "./storage.js";
 import { AudioEngine } from "./audio.js";
 import { Library } from "./library.js";
@@ -1709,7 +1710,7 @@ async function start() {
   }
 
   const api = {
-    version: "3.0", appVersion: "1.9",
+    version: "4.4", appVersion: "4.4",
     storage,
     audio,
     reader,
@@ -1788,6 +1789,17 @@ async function start() {
   }
 
   window.earApp = api;
+  /* v4.4 (P0-7): другая вкладка что-то записала — сообщаем модулям и обновляем интерфейс. */
+  api.crossTab = { channel: "life_hub_sync_v1", last: null };
+  try {
+    syncBus.subscribe(message => {
+      api.crossTab.last = message;
+      document.dispatchEvent(new CustomEvent("lifehub:cross-tab", { detail: message }));
+      if (message?.type === "storage" && message.store === "settings") {
+        void storage.loadSettings().then(next => { if (next) settings = next; }).catch(() => {});
+      }
+    });
+  } catch { /* шина недоступна — приложение работает как раньше */ }
   try { installHub(api); } catch (error) { notify("Хаб не запустился: " + error.message); }
   mountFontPreview(); mountScenarioRows();
   initHeaderDeclutter();
@@ -1816,3 +1828,4 @@ start().catch(error => {
   console.error(error);
   notify("Ошибка запуска: " + error.message);
 });
+

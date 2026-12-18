@@ -185,6 +185,40 @@
   cursor: pointer;
 }
 
+/* v4.4 (P0-2.1): строка папок Заметок и выбор папки в редакторе. */
+.notes-folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.notes-folder {
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.notes-folder[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.notes-folder-select {
+  width: 100%;
+  min-height: 44px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.2));
+  border-radius: 11px;
+  padding: 8px 10px;
+}
+
+.notes-folder-select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @media (max-width: 380px) {
   .notes-toolbar { flex-wrap: wrap; }
   .notes-root .notes-primary { width: 100%; }
@@ -194,3 +228,4 @@
 @media (prefers-reduced-motion: reduce) {
   .notes-root * { transition: none !important; animation: none !important; }
 }
+

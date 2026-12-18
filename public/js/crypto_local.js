@@ -130,10 +130,21 @@ export async function unlockVaultHeader(header, password) {
 
 /* Хелперы для модулей: контейнер «заголовок + данные» в одном объекте. */
 export async function sealWithPassword(value, password) {
-  const header = await createVaultHeader(password);
-  const key = await unlockVaultHeader(header, password);
+  /* v4.4 (P1-10): ключ PBKDF2 выводится РОВНО ОДИН раз на печать контейнера.
+     Раньше ключ считался дважды (createVaultHeader + unlockVaultHeader) — 500 000 итераций
+     вместо 250 000 и двойная задержка на каждом сохранении. */
+  const salt = randomBytes(SALT_BYTES);
+  const iterations = PBKDF2_ITERATIONS;
+  const key = await deriveAesKey(password, salt, iterations);
+  const canary = await encryptBytes(textToBytes(CANARY_TEXT), key);
   const body = await encryptJson(value, key);
-  return { ...header, body };
+  return {
+    version: CRYPTO_VERSION,
+    saltB64: bytesToBase64(salt),
+    iterations,
+    canary,
+    body
+  };
 }
 
 export async function openSealed(container, password) {
@@ -145,3 +156,4 @@ export async function openSealed(container, password) {
     return null;
   }
 }
+
