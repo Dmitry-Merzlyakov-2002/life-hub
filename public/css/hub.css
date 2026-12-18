@@ -1,0 +1,457 @@
+/* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
+   Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
+
+#btn-open-hub.tb-hub {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  font: 600 18px/1 var(--font-ui, system-ui, sans-serif);
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  border: 1px solid var(--border);
+}
+#btn-open-hub.tb-hub:active { background: var(--active); }
+
+body.hub-open { overflow: hidden; }
+
+/* ---------- Лаунчер ---------- */
+.hub-root {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: block;
+  color: var(--text);
+  background: var(--bg);
+  background-image:
+    radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
+    radial-gradient(90% 60% at 10% 110%, color-mix(in srgb, var(--accent-2, var(--accent)) 10%, transparent), transparent 72%);
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  font: 16px/1.55 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+.hub-root[hidden] { display: none !important; }
+.hub-root *, .hub-quote-layer *, .hub-module-view * { box-sizing: border-box; }
+.hub-root [hidden], .hub-quote-layer [hidden], .hub-module-view [hidden] { display: none !important; }
+
+.hub-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-block: 4px 14px;
+}
+.hub-title-block { flex: 1 1 auto; min-width: 0; }
+.hub-kicker {
+  margin: 0 0 2px;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hub-title {
+  margin: 0;
+  font-size: clamp(20px, 5.6vw, 26px);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--text);
+}
+.hub-head-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+
+.hub-root :where(button),
+.hub-module-view :where(button),
+.hub-quote-layer :where(button) {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.hub-root button:disabled,
+.hub-module-view button:disabled { opacity: .55; cursor: default; }
+.hub-root :is(button, input, textarea, select, summary):focus-visible,
+.hub-module-view :is(button, input, textarea, select, summary):focus-visible,
+.hub-quote-layer button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.hub-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 19px;
+  text-align: center;
+  border-radius: 999px;
+}
+
+.hub-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 0 16px;
+}
+.hub-cloud-chip {
+  flex: 1 1 auto;
+  min-height: 42px;
+  padding: 8px 12px;
+  font-size: 13px;
+  text-align: center;
+  border-radius: 999px;
+  color: var(--text);
+  background: var(--surface-raised);
+}
+.hub-cloud-chip[data-state="signed"] { color: var(--ai-ok, var(--accent)); border-color: var(--ai-ok, var(--accent)); }
+.hub-cloud-chip[data-state="offline"] { color: var(--muted); border-style: dashed; }
+.hub-cloud-chip[data-state="error"] { color: var(--danger); border-color: var(--danger); }
+.hub-backup-btn { flex: 0 1 auto; }
+.hub-backup-btn[data-soft="true"] { border-color: var(--accent); color: var(--accent); }
+
+.hub-banner-host:empty { display: none; }
+.hub-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 0 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 13.5px;
+}
+.hub-banner > span { flex: 1 1 100%; color: var(--text); }
+.hub-root .hub-banner-primary {
+  flex: 1 1 auto;
+  min-height: 44px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  border-color: var(--accent-fill, var(--accent));
+  font-weight: 600;
+  text-align: center;
+}
+.hub-banner-ghost { flex: 0 1 auto; font-size: 13px; text-align: center; color: var(--muted); }
+.hub-inline-note {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hub-groups { display: grid; gap: 18px; }
+.hub-group-title {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.hub-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "icon badge" "title title" "sub sub";
+  row-gap: 2px;
+  align-content: start;
+  gap: 0 10px;
+  width: 100%;
+  min-height: 84px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  position: relative;
+}
+.hub-tile:active { background: var(--active); }
+.hub-tile-icon { grid-area: icon; font-size: 21px; line-height: 1.2; align-self: start; }
+.hub-tile-title { grid-area: title; font-size: 14.5px; line-height: 1.3; font-weight: 600; color: var(--text); overflow-wrap: break-word; hyphens: none; }
+.hub-tile-sub { grid-area: sub; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.hub-tile[data-state="active"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.hub-tile[data-state="active"] .hub-tile-title { color: var(--accent); }
+.hub-tile[data-state="soon"] { border-style: dashed; }
+.hub-tile-badge {
+  grid-area: badge;
+  align-self: start;
+  justify-self: end;
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.hub-footer {
+  margin: 20px 0 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ---------- «Цитата дня» ---------- */
+.hub-quote-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  color: var(--text);
+  background: var(--bg);
+  background-image:
+    radial-gradient(80% 55% at 50% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 72%),
+    radial-gradient(70% 50% at 50% 100%, color-mix(in srgb, var(--accent-2, var(--accent)) 14%, transparent), transparent 74%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font: 16px/1.55 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+.hub-quote-layer[hidden] { display: none !important; }
+.hub-quote-card {
+  width: 100%;
+  max-width: 460px;
+  margin: auto;
+  padding: 18px 18px 16px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 18px 46px -22px var(--scrim, rgb(0 0 0 / 60%));
+  display: grid;
+  gap: 12px;
+}
+.hub-quote-art {
+  margin: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-raised) 70%, transparent);
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+}
+.hub-vignette { display: block; width: 100%; height: 100%; }
+.hub-quote-kicker {
+  margin: 0;
+  font-size: 11.5px;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hub-quote-text {
+  margin: 0;
+  font-size: clamp(18px, 5.2vw, 22px);
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--text);
+  text-wrap: pretty;
+}
+.hub-quote-meta { display: grid; gap: 2px; }
+.hub-quote-author { font-size: 14px; color: var(--accent); }
+.hub-quote-source { font-size: 12.5px; color: var(--muted); }
+.hub-quote-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.hub-quote-actions > button { min-height: 46px; font-size: 13.5px; text-align: center; }
+.hub-quote-layer .hub-quote-primary {
+  grid-column: 1 / -1;
+  min-height: 48px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  border-color: var(--accent-fill, var(--accent));
+  font-weight: 600;
+  font-size: 15px;
+  text-align: center;
+}
+
+/* ---------- Оболочка модуля ---------- */
+.hub-module-view {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  background: var(--bg);
+}
+.hub-module-view[hidden] { display: none !important; }
+.hub-module-container {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.hub-module-error {
+  display: grid;
+  gap: 12px;
+  margin: 24px 16px;
+  padding: 16px;
+  border: 1px solid var(--danger);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 14px;
+  color: var(--text);
+}
+
+/* ---------- Настройки Хаба ---------- */
+.hub-settings-dialog {
+  width: min(560px, 100vw - 16px);
+  max-height: 88dvh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  overflow: hidden;
+  font: 15px/1.5 var(--font-ui, system-ui, sans-serif);
+}
+.hub-settings-dialog::backdrop { background: rgb(0 0 0 / 62%); }
+.hub-settings-dialog[open] { display: flex; flex-direction: column; }
+.hub-settings-dialog .sheet-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.hub-settings-dialog .sheet-heading h2 { margin: 0; flex: 1; font-size: 17px; }
+.hub-settings-body {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.hub-setting-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.hub-setting-line > span { flex: 1 1 190px; }
+.hub-setting-line select {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+.hub-setting-check { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; color: var(--text); }
+.hub-setting-check input { width: 24px; height: 24px; margin: 0; accent-color: var(--accent); flex: 0 0 auto; }
+.hub-theme-rows { display: grid; gap: 8px; }
+.hub-theme-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.hub-theme-row-name { flex: 1 1 auto; font-size: 13.5px; }
+.hub-theme-dots { display: flex; gap: 6px; }
+.hub-theme-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.hub-theme-dot[data-theme-id="rammstein"] { background: #0d0f12; }
+.hub-theme-dot[data-theme-id="rusty-parchment"] { background: #e8dcc4; }
+.hub-theme-dot[data-theme-id="rusty-lake"] { background: #16221f; }
+.hub-theme-dot[data-theme-id="midnight-glow"] { background: #6ee7d8; }
+.hub-theme-dot[data-theme-id="editorial-light"] { background: #f5f5f7; }
+.hub-theme-dot[data-theme-id="stalker-pda"] { background: #121711; }
+.hub-theme-dots[data-current="rammstein"] .hub-theme-dot[data-theme-id="rammstein"],
+.hub-theme-dots[data-current="rusty-parchment"] .hub-theme-dot[data-theme-id="rusty-parchment"],
+.hub-theme-dots[data-current="rusty-lake"] .hub-theme-dot[data-theme-id="rusty-lake"],
+.hub-theme-dots[data-current="midnight-glow"] .hub-theme-dot[data-theme-id="midnight-glow"],
+.hub-theme-dots[data-current="editorial-light"] .hub-theme-dot[data-theme-id="editorial-light"],
+.hub-theme-dots[data-current="stalker-pda"] .hub-theme-dot[data-theme-id="stalker-pda"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-zip-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); max-height: 30dvh; overflow-y: auto; }
+.hub-muted { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* ---------- Мелкие экраны и per-module подстройка ---------- */
+@media (max-width: 380px) {
+  .hub-grid { gap: 8px; }
+  .hub-tile { min-height: 80px; padding: 10px; gap: 2px 6px; }
+  .hub-tile-icon { font-size: 19px; }
+  .hub-title { font-size: 20px; }
+}
+
+html[data-module="hub"] .hub-root { --hub-ring: color-mix(in srgb, var(--accent) 22%, transparent); }
+html[data-theme="rusty-parchment"] .hub-tile[data-state="active"],
+html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-root *, .hub-quote-layer *, .hub-module-view * { animation: none !important; transition: none !important; }
+}
+
+/* ---------- «∑ Живая математика» ---------- */
+.math-root { color: var(--text); background: var(--bg); }
+.math-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.math-root button {
+  min-height: 36px;
+  min-width: 44px;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: center;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.math-root button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.math-title { flex: 1 1 auto; font-size: 14px; font-weight: 600; color: var(--text); }
+.math-stage { flex: 1 1 auto; min-height: 0; display: flex; overflow: hidden; }
+.math-frame { width: 100%; flex: 1 1 auto; border: 0; display: block; background: var(--bg); }
+.math-hint {
+  margin: auto;
+  max-width: 420px;
+  padding: 18px;
+  display: grid;
+  gap: 8px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.math-hint p { margin: 0; }
+.math-hint-title { font-size: 15px; font-weight: 600; color: var(--accent); }
+.math-hint-meta { font-size: 12.5px; color: var(--muted); }

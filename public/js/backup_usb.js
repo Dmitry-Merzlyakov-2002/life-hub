@@ -1,0 +1,235 @@
+/* v4.0 Life Hub: ежемесячный бэкап на флешку.
+   Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
+   Провайдеры данных регистрируются снаружи (registerBackupProvider), поэтому Этапы 2–4
+   добавляют свои файлы в тот же .zip без правок этого модуля. */
+
+export const USB_LAST_LS = "hub_last_usb_backup_at";
+export const USB_INTERVAL_LS = "hub_usb_backup_interval_days";
+export const USB_INTERVAL_OPTIONS = Object.freeze([14, 30, 60, 0]);
+export const USB_DEFAULT_INTERVAL = 30;
+export const USB_SNOOZE_MS = 3 * 86400000;
+export const USB_SNOOZE_LS = "hub_usb_backup_snooze_until";
+export const BACKUP_FILENAME = (date = new Date()) => `life-hub-backup-${localDayKey(date)}.zip`;
+
+const DAY_MS = 86400000;
+
+export function localDayKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+/* Ровно один вопрос: «пора напомнить про флешку?». Ничего не блокирует Ридер. */
+export function shouldRemindUsbBackup(lastTs, intervalDays, nowTs = Date.now()) {
+  const interval = Number(intervalDays);
+  if (!Number.isFinite(interval) || interval <= 0) return false;
+  const now = Number(nowTs);
+  if (!Number.isFinite(now)) return false;
+  const last = Number(lastTs);
+  if (!Number.isFinite(last) || last <= 0) return true;
+  if (last > now) return false;
+  return now - last >= interval * DAY_MS;
+}
+
+/* ---------- CRC32 (собственная таблица, без зависимостей) ---------- */
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let bit = 0; bit < 8; bit++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+export function crc32Of(bytes) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) crc = CRC_TABLE[(crc ^ bytes[i]) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+const encoder = new TextEncoder();
+
+function toBytes(value) {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  return encoder.encode(String(value ?? ""));
+}
+
+function dosDateTime(date) {
+  const d = date instanceof Date && Number.isFinite(date.getTime()) ? date : new Date();
+  const year = Math.max(1980, d.getFullYear());
+  const time = ((d.getHours() & 31) << 11) | ((d.getMinutes() & 63) << 5) | ((Math.floor(d.getSeconds() / 2)) & 31);
+  const day = (((year - 1980) & 127) << 9) | (((d.getMonth() + 1) & 15) << 5) | (d.getDate() & 31);
+  return { time, day };
+}
+
+/* Чистый генератор валидного ZIP (метод store, UTF-8 имена). Возвращает Blob. */
+export function createZipBlob(entries, { now = new Date() } = {}) {
+  const list = (Array.isArray(entries) ? entries : []).map(entry => {
+    const name = String(entry?.name ?? "").replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!name || name.includes("..")) throw new Error("Недопустимое имя файла в архиве.");
+    const bytes = toBytes(entry?.data);
+    return { name, bytes, crc: crc32Of(bytes) };
+  });
+  const { time, day } = dosDateTime(now);
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+
+  for (const item of list) {
+    const nameBytes = encoder.encode(item.name);
+    const local = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034B50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint16(10, time, true);
+    lv.setUint16(12, day, true);
+    lv.setUint32(14, item.crc, true);
+    lv.setUint32(18, item.bytes.length, true);
+    lv.setUint32(22, item.bytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    local.set(nameBytes, 30);
+
+    const head = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(head.buffer);
+    cv.setUint32(0, 0x02014B50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, time, true);
+    cv.setUint16(14, day, true);
+    cv.setUint32(16, item.crc, true);
+    cv.setUint32(20, item.bytes.length, true);
+    cv.setUint32(24, item.bytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    head.set(nameBytes, 46);
+
+    chunks.push(local, item.bytes);
+    central.push(head);
+    offset += local.length + item.bytes.length;
+  }
+
+  const centralSize = central.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054B50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, list.length, true);
+  ev.setUint16(10, list.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  const type = "application/zip";
+  if (typeof Blob !== "undefined") return new Blob([...chunks, ...central, end], { type });
+  const all = new Uint8Array(offset + centralSize + 22);
+  let cursor = 0;
+  for (const part of [...chunks, ...central, end]) { all.set(part, cursor); cursor += part.length; }
+  return all;
+}
+
+/* ---------- Реестр провайдеров: Этапы 2–4 добавляют свои данные ---------- */
+const providers = new Map();
+
+export function registerBackupProvider(id, exportFn, importFn) {
+  const key = String(id || "").trim();
+  if (!key) throw new Error("Провайдеру бэкапа нужно имя.");
+  if (typeof exportFn !== "function") throw new Error("Провайдеру бэкапа нужна функция экспорта.");
+  providers.set(key, { exportFn, importFn: typeof importFn === "function" ? importFn : null });
+  return () => providers.delete(key);
+}
+
+export function listBackupProviders() {
+  return [...providers.keys()];
+}
+
+export function readJsonLS(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch { return fallback; }
+}
+
+export function writeJsonLS(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch { return false; }
+}
+
+export function readUsbBackupState() {
+  let lastAt = 0, intervalDays = USB_DEFAULT_INTERVAL, snoozeUntil = 0;
+  try {
+    lastAt = Number(localStorage.getItem(USB_LAST_LS)) || 0;
+    const raw = localStorage.getItem(USB_INTERVAL_LS);
+    intervalDays = raw === null ? USB_DEFAULT_INTERVAL : Number(raw);
+    if (!USB_INTERVAL_OPTIONS.includes(intervalDays)) intervalDays = USB_DEFAULT_INTERVAL;
+    snoozeUntil = Number(localStorage.getItem(USB_SNOOZE_LS)) || 0;
+  } catch { /* хранилище недоступно — напоминание просто не появится */ }
+  return { lastAt, intervalDays, snoozeUntil };
+}
+
+export function writeUsbBackupState(patch = {}) {
+  try {
+    if ("lastAt" in patch) localStorage.setItem(USB_LAST_LS, String(Number(patch.lastAt) || 0));
+    if ("intervalDays" in patch) localStorage.setItem(USB_INTERVAL_LS, String(Number(patch.intervalDays) || 0));
+    if ("snoozeUntil" in patch) localStorage.setItem(USB_SNOOZE_LS, String(Number(patch.snoozeUntil) || 0));
+    return true;
+  } catch { return false; }
+}
+
+export function usbBackupDue(state, nowTs = Date.now()) {
+  const { lastAt, intervalDays, snoozeUntil } = state || {};
+  if (snoozeUntil && Number(snoozeUntil) > nowTs) return false;
+  return shouldRemindUsbBackup(lastAt, intervalDays, nowTs);
+}
+
+/* ---------- Сборка и разбор полного архива ---------- */
+export async function buildBackupEntries(app, { now = Date.now() } = {}) {
+  const entries = [];
+  const manifest = {
+    app: "life-hub",
+    version: "4.0",
+    created_at: new Date(now).toISOString(),
+    files: [],
+    providers: []
+  };
+  const push = (name, data, kind) => {
+    entries.push({ name, data });
+    manifest.files.push({ name, kind, bytes: typeof data === "string" ? encoder.encode(data).length : (data?.length || 0) });
+  };
+  let earData = null;
+  try {
+    earData = await app?.srs?.exportFullBackup?.();
+  } catch { earData = null; }
+  push("ear_app_data.json", JSON.stringify(earData || { type: "ear_full_backup", schema_version: "1.0", exported_at: now, srs_cards: [], settings: [], progress: [], bookmarks: [] }, null, 2), "ear");
+  push("hub_roadmap.json", JSON.stringify(readJsonLS("hub_roadmap_v1", { version: 1, title: "Roadmap", days: [] }), null, 2), "roadmap");
+  const prefs = {
+    moduleThemes: readJsonLS("hub_module_themes_v1", {}),
+    dailyQuote: readJsonLS("hub_daily_quote_pref", true),
+    usb: readUsbBackupState()
+  };
+  push("hub_prefs.json", JSON.stringify(prefs, null, 2), "prefs");
+  for (const [id, provider] of providers) {
+    try {
+      const payload = await provider.exportFn({ app, now });
+      if (payload == null) continue;
+      push(`hub_${id}.json`, JSON.stringify(payload, null, 2), id);
+      manifest.providers.push(id);
+    } catch { /* провайдер не должен ломать общий экспорт */ }
+  }
+  entries.unshift({ name: "manifest.json", data: JSON.stringify(manifest, null, 2) });
+  return { entries, manifest };
+}

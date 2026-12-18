@@ -6,6 +6,7 @@ import {
 import { AudioEngine } from "./audio.js";
 import { Library } from "./library.js";
 import { Reader } from "./reader.js";
+import { installHub } from "./hub.js";
 import {
   THEMES, FONT_STYLES, FONT_FAMILIES, APP_ICONS, fontPicker, icon, setIcon, mountStaticIcons, mountDecor, installEmojiIcons,
   miniPlayerVisible, extractDominantColors, applyAmbient, streakFromHistory, FALLBACK_AMBIENT
@@ -1596,13 +1597,14 @@ async function start() {
   const quickMoved = { blur: null, loop: null };
   /* v1.8: контекстная шапка. Все кнопки остаются в DOM (ID сохранены), видимость задаётся ролью и текущим экраном. */
   const SCREEN_TITLES = { library: "Полка", srs: "Слова", profile: "Профиль" };
+  /* v4.0: кнопка Хаба доступна на всех экранах, поэтому у неё своя роль hub. */
   const TB_ALLOWED = {
-    library: ["shelf", "add", "settings"],
-    reader: ["shelf", "title", "mode", "search", "ai", "settings"],
-    srs: ["shelf", "settings"],
-    profile: ["shelf", "sound", "settings"]
+    library: ["hub", "shelf", "add", "settings"],
+    reader: ["hub", "shelf", "title", "mode", "search", "ai", "settings"],
+    srs: ["hub", "shelf", "settings"],
+    profile: ["hub", "shelf", "sound", "settings"]
   };
-  const TB_ID_ROLES = { "library-open": "shelf", "chapter-title": "title", "toc-open": "toc", "library-add": "add", "settings-open": "settings", "ai-status-open": "ai", "profile-sound-button": "sound" };
+  const TB_ID_ROLES = { "btn-open-hub": "hub", "library-open": "shelf", "chapter-title": "title", "toc-open": "toc", "library-add": "add", "settings-open": "settings", "ai-status-open": "ai", "profile-sound-button": "sound" };
   function topbarRole(b) {
     /* v2.7: явный data-tb-role из HTML главнее эвристик; авто-роль помечается tbRoleAuto и может пересчитываться. */
     if (b.dataset.tbRole && !b.dataset.tbRoleAuto) return b.dataset.tbRole;
@@ -1757,6 +1759,7 @@ async function start() {
   }
 
   window.earApp = api;
+  try { installHub(api); } catch (error) { notify("Хаб не запустился: " + error.message); }
   mountFontPreview(); mountScenarioRows();
   initHeaderDeclutter();
   updateShelfButton();

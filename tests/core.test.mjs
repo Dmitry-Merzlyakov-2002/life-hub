@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "3.3");
+  assert.equal(release, version); assert.equal(release, "4.0");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "3.3"); assert.equal(profile30.PROFILE_META.version, "3.3");
+  assert.equal(profile30.APP_VERSION, "4.0"); assert.equal(profile30.PROFILE_META.version, "4.0");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,25 +675,25 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v33-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v33-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"3\.3"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"3\.3"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v40-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v40-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.0"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.0"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
-test("v3.2.1: 66 путей, guide.js и library.json последним", () => {
+test("v4.0: 73 пути, guide.js и library.json последним", () => {
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 66);
+  assert.equal(paths.length, 73);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "Наука", "Сценарии", "Шпаргалка"]);
-  assert.equal(guide.GUIDE_SECTIONS.length, 6);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "Наука", "Сценарии", "Шпаргалка", "Хаб"]);
+  assert.equal(guide.GUIDE_SECTIONS.length, 7);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
   assert.match(source, /export function openGuide/);
@@ -878,4 +878,280 @@ test("v3.3: SRS-настройки — dailyNewWordTarget по умолчани�
 test("v3.3: speedLinkOrder — быстро начинается с Groq/Lite, качественно с Deep", () => {
   assert.deepEqual(aiTutor.speedLinkOrder("fast").slice(0, 2), ["groq", "geminiLite"]);
   assert.equal(aiTutor.speedLinkOrder("quality")[0], "geminiDeep");
+});
+
+/* ===== v4.0 Life Hub, Этап 1 ===== */
+const hub40 = await import("../public/js/hub.js");
+const roadmap40 = await import("../public/js/modules/roadmap.js");
+const backup40 = await import("../public/js/backup_usb.js");
+const cloud40 = await import("../public/js/cloud_sync.js");
+const storage40 = await import("../public/js/storage.js");
+
+const studioCards = [
+  { key: "card:mitigate", lemma: "mitigate", pos: "verb", status: "review", zipf: 3.1, due_at: 0 },
+  { key: "card:benefit", lemma: "benefit", pos: "noun", status: "learning", zipf: 4.4, due_at: 0 },
+  { key: "card:mitigate2", lemma: "Mitigate", pos: "verb", status: "learning", zipf: 3.1, due_at: 0 },
+  { key: "card:scarce", lemma: "scarce", pos: "adj", status: "new", zipf: 2.9, due_at: 0 },
+  { key: "card:the", lemma: "", pos: "article", status: "new", zipf: 6, due_at: 0 }
+];
+
+test("v4.0: selectSentenceStudioWords — 1..3 слов, дедуп лемм, без пустых", () => {
+  const one = srs.selectSentenceStudioWords(studioCards, 1);
+  assert.equal(one.length, 1);
+  assert.equal(srs.selectSentenceStudioWords(studioCards, 9).length <= 3, true);
+  assert.equal(srs.selectSentenceStudioWords(studioCards, 0).length, 1);
+  const three = srs.selectSentenceStudioWords(studioCards, 3);
+  assert.equal(three.length, 3);
+  const lemmas = three.map(card => String(card.lemma).toLowerCase());
+  assert.equal(new Set(lemmas).size, 3);
+  assert.equal(lemmas.includes(""), false);
+  assert.equal(srs.selectSentenceStudioWords([], 2).length, 0);
+});
+
+test("v4.0: selectSentenceStudioWords — exclude и мусорные входы", () => {
+  const picked = srs.selectSentenceStudioWords(studioCards, 2, { exclude: ["benefit", "scarce"] });
+  const lemmas = picked.map(card => String(card.lemma).toLowerCase());
+  assert.equal(lemmas.includes("benefit"), false);
+  assert.equal(lemmas.includes("scarce"), false);
+  assert.equal(srs.selectSentenceStudioWords(null, 1).length, 0);
+  assert.equal(srs.selectSentenceStudioWords([null, 5, "x"], 1).length, 0);
+});
+
+test("v4.0: selectSentenceStudioWords — разные части речи при count > 1", () => {
+  const cards = [
+    { lemma: "alpha", pos: "verb", status: "review", zipf: 4 },
+    { lemma: "beta", pos: "verb", status: "review", zipf: 4 },
+    { lemma: "gamma", pos: "noun", status: "review", zipf: 4 }
+  ];
+  const picked = srs.selectSentenceStudioWords(cards, 2);
+  assert.equal(picked.length, 2);
+  assert.notEqual(picked[0].pos, picked[1].pos);
+});
+
+test("v4.0: detectUsedTargetWords — регистр и суффиксы -s/-ed/-ing/-er/-est/-ly", () => {
+  const forms = [
+    ["We mitigated the risk.", "mitigate", true],
+    ["She mitigates noise.", "mitigate", true],
+    ["He is mitigating the issue.", "mitigate", true],
+    ["They benefit from reading.", "benefit", true],
+    ["A scarcer resource.", "scarce", true],
+    ["The rarest case.", "rare", true],
+    ["He spoke rapidly.", "rapid", true],
+    ["We wrote about gardens.", "garden", true],
+    ["Nothing relevant here.", "mitigate", false]
+  ];
+  for (const [sentence, word, expected] of forms) {
+    assert.equal(srs.detectUsedTargetWords(sentence, [word])[0].used, expected, `${word} in ${sentence}`);
+  }
+  assert.equal(srs.detectUsedTargetWords("totally unrelated", []).length, 0);
+  assert.equal(srs.detectUsedTargetWords("", ["mitigate"])[0].used, false);
+});
+
+test("v4.0: detectUsedTargetWords — фраза из двух слов", () => {
+  const hit = srs.detectUsedTargetWords("We need to carry out the plan.", ["carry out"])[0];
+  assert.equal(hit.used, true);
+  assert.equal(hit.matched, "carry out");
+});
+
+test("v4.0: buildSentenceEvalPrompt — строгий JSON, запрет Band, слова и подсказка", () => {
+  const built = srs.buildSentenceEvalPrompt("We mitigated risk.", ["mitigate", "scarce"], "Работа");
+  assert.equal(typeof built, "object");
+  const prompt = `${built.system}\n${built.user}`;
+  assert.equal(prompt.includes("mitigate"), true);
+  assert.equal(prompt.includes("scarce"), true);
+  assert.equal(prompt.includes("We mitigated risk."), true);
+  assert.equal(prompt.includes("Работа"), true);
+  assert.equal(/FORBIDDEN/i.test(prompt), true);
+  assert.equal(/Band/.test(prompt), true);
+  assert.equal(/JSON/.test(prompt), true);
+  for (const field of ["verdict", "verdict_ru", "target_words", "what_worked_ru", "issues", "nuance_ru", "natural_version", "upgraded_version", "alternatives"]) {
+    assert.equal(prompt.includes(field), true, field);
+  }
+  assert.equal(typeof srs.buildSentenceEvalPrompt("", []).user, "string");
+});
+
+test("v4.0: parseSentenceEvalResponse — ```json```, лишний текст и мусор", () => {
+  const raw = "Вот разбор:\n```json\n{\"verdict\":\"good\",\"verdict_ru\":\"Хорошо\",\"target_words\":[{\"word\":\"mitigate\",\"used\":true,\"correct\":true,\"note_ru\":\"верно\"}],\"issues\":[{\"fragment\":\"a\",\"fix\":\"b\",\"type\":\"grammar\",\"why_ru\":\"c\"}],\"natural_version\":\"Natural.\",\"alternatives\":[{\"phrase\":\"Alt.\",\"tone_ru\":\"нейтрально\"}]}\n```";
+  const parsed = srs.parseSentenceEvalResponse(raw);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.verdict, "good");
+  assert.equal(parsed.target_words[0].word, "mitigate");
+  assert.equal(parsed.issues[0].type, "grammar");
+  assert.equal(parsed.alternatives[0].tone_ru, "нейтрально");
+  const bare = srs.parseSentenceEvalResponse("{\"verdict\":\"ok\"}");
+  assert.equal(bare.ok, true);
+  assert.equal(bare.verdict, "ok");
+  for (const junk of ["", "не JSON", null, undefined, 42]) {
+    const safe = srs.parseSentenceEvalResponse(junk);
+    assert.equal(safe.ok, false);
+    assert.equal(Array.isArray(safe.target_words), true);
+    assert.equal(Array.isArray(safe.issues), true);
+    assert.equal(Array.isArray(safe.alternatives), true);
+  }
+  const blank = srs.parseSentenceEvalResponse("{}");
+  assert.equal(blank.target_words.length, 0);
+  assert.equal(blank.natural_version, "");
+});
+
+test("v4.0: ai_tutor реэкспортирует функции «Своего предложения»", () => {
+  assert.equal(aiTutor.selectSentenceStudioWords, srs.selectSentenceStudioWords);
+  assert.equal(aiTutor.detectUsedTargetWords, srs.detectUsedTargetWords);
+  assert.equal(aiTutor.buildSentenceEvalPrompt, srs.buildSentenceEvalPrompt);
+  assert.equal(aiTutor.parseSentenceEvalResponse, srs.parseSentenceEvalResponse);
+});
+
+test("v4.0: HUB_MODULES — 12 плиток, уникальные id, 3 активных", () => {
+  assert.equal(hub40.HUB_MODULES.length, 12);
+  assert.equal(hub40.HUB_MODULE_COUNT, 12);
+  const ids = hub40.HUB_MODULES.map(item => item.id);
+  assert.equal(new Set(ids).size, 12);
+  assert.deepEqual(hub40.HUB_MODULES_BY_ID.reader_en.id, "reader_en");
+  const active = hub40.HUB_MODULES.filter(item => item.state === "active").map(item => item.id);
+  assert.deepEqual(active.sort(), ["math", "reader_en", "roadmap"]);
+  for (const item of hub40.HUB_MODULES) {
+    assert.equal(typeof item.icon, "string");
+    assert.equal(item.icon.length > 0, true);
+    assert.equal(typeof item.title, "string");
+    assert.equal(typeof item.group, "string");
+    assert.equal(hub40.HUB_GROUPS.some(group => group.id === item.group), true);
+  }
+});
+
+test("v4.0: карта тем модулей — 13 ключей, темы из списка, фолбэк на дефолт", () => {
+  const map = storage40.normalizeModuleThemes({ roadmap: "stalker-pda", math: "не тема", hub: 42 });
+  assert.deepEqual(Object.keys(map).sort(), [...storage40.MODULE_IDS].sort());
+  assert.equal(Object.keys(map).length, 13);
+  assert.equal(map.roadmap, "stalker-pda");
+  assert.equal(map.math, storage40.DEFAULT_MODULE_THEMES.math);
+  assert.equal(map.hub, storage40.DEFAULT_MODULE_THEMES.hub);
+  assert.equal(storage40.getModuleTheme(map, "roadmap"), "stalker-pda");
+  assert.equal(storage40.getModuleTheme(map, "нет-модуля"), storage40.DEFAULT_MODULE_THEMES.hub);
+  assert.equal(storage40.getModuleTheme(null, "news"), storage40.DEFAULT_MODULE_THEMES.news);
+  const updated = storage40.setModuleTheme(map, "reader_en", "editorial-light");
+  assert.equal(updated.reader_en, "editorial-light");
+  assert.equal(storage40.setModuleTheme(map, "reader_en", "bad-theme").reader_en, map.reader_en);
+  assert.equal(storage40.setModuleTheme(map, "nope", "rammstein").hub, map.hub);
+});
+
+test("v4.0: DAILY_QUOTES — не меньше 60 офлайн-цитат с автором", () => {
+  assert.equal(hub40.DAILY_QUOTE_COUNT >= 60, true);
+  assert.equal(hub40.DAILY_QUOTES.length, hub40.DAILY_QUOTE_COUNT);
+  for (const quote of hub40.DAILY_QUOTES) {
+    assert.equal(typeof quote.text, "string");
+    assert.equal(quote.text.length > 10, true);
+    assert.equal(typeof quote.author, "string");
+    assert.equal(quote.author.length > 0, true);
+  }
+});
+
+test("v4.0: цитата дня детерминирована по дате и не повторяется в тот же день", () => {
+  const a = hub40.getDailyQuoteForDate("2026-12-18");
+  const b = hub40.getDailyQuoteForDate("2026-12-18");
+  assert.equal(a.index, b.index);
+  assert.equal(a.quote.text, b.quote.text);
+  const indexes = ["2026-01-01", "2026-02-14", "2026-03-08", "2026-06-01", "2026-12-18", "2027-01-01"].map(key => hub40.getDailyQuoteForDate(key).index);
+  assert.equal(indexes.every(index => Number.isInteger(index) && index >= 0 && index < hub40.DAILY_QUOTE_COUNT), true);
+  assert.equal(new Set(indexes).size > 1, true);
+  assert.equal(hub40.dailyQuoteIndex("2026-12-18", 67), hub40.dailyQuoteIndex("2026-12-18", 67));
+  assert.equal(hub40.shouldShowDailyQuote(null, "2026-12-18"), true);
+  assert.equal(hub40.shouldShowDailyQuote("2026-12-18", "2026-12-18"), false);
+  assert.equal(hub40.shouldShowDailyQuote("2026-12-17", "2026-12-18"), true);
+});
+
+test("v4.0: parseRoadmapMarkdown — фазы, дни, чекбоксы, ссылки, заметки", () => {
+  const md = "# Мой маршрут\n# Неделя 1 · база\n## День 1\n- [ ] Summary Completion [материал](https://example.com/a)\n- [x] Сделано\n> короткая заметка\n## Day 2\n- Matching Headings https://example.com/b\n# Неделя 2\n## День 3\n- [ ] Эссе";
+  const roadmap = roadmap40.parseRoadmapMarkdown(md);
+  assert.equal(roadmap.days.length, 3);
+  assert.equal(roadmap.days[0].tasks.length, 2);
+  assert.equal(roadmap.days[0].tasks[0].done, false);
+  assert.equal(roadmap.days[0].tasks[0].url, "https://example.com/a");
+  assert.equal(roadmap.days[0].tasks[1].done, true);
+  assert.equal(roadmap.days[0].tasks[1].completedAt > 0, true);
+  assert.equal(roadmap.days[0].tasks[1].note.includes("заметка"), true);
+  assert.equal(roadmap.days[1].tasks[0].url, "https://example.com/b");
+  assert.equal(roadmap.days[1].phase.includes("Неделя 1"), true);
+  assert.equal(roadmap.days[2].phase.includes("Неделя 2"), true);
+  assert.equal(roadmap40.parseRoadmapMarkdown("").days.length, 0);
+  assert.equal(roadmap40.parseRoadmapMarkdown(null).days.length, 0);
+});
+
+test("v4.0: parseRoadmapMarkdown — опасные схемы ссылок отбрасываются", () => {
+  assert.equal(roadmap40.safeHttpUrl("javascript:alert(1)"), "");
+  assert.equal(roadmap40.safeHttpUrl("data:text/html,xx"), "");
+  assert.equal(roadmap40.safeHttpUrl("vbscript:x"), "");
+  assert.equal(roadmap40.safeHttpUrl("https://ok.example/x"), "https://ok.example/x");
+  const roadmap = roadmap40.parseRoadmapMarkdown("## День 1\n- [ ] Задача [клик](javascript:alert(1))\n- [ ] Вторая [ок](https://ok.example/z)");
+  assert.equal(roadmap.days[0].tasks[0].url, "");
+  assert.equal(roadmap.days[0].tasks[1].url, "https://ok.example/z");
+  assert.equal(JSON.stringify(roadmap).includes("javascript:"), false);
+});
+
+test("v4.0: getTodayRoadmapTasks — 1–2 незакрытых дела, прогресс и allDone", () => {
+  const demo = roadmap40.buildDemoRoadmap();
+  assert.equal(demo.days.length, 14);
+  assert.equal(demo.days.reduce((sum, day) => sum + day.tasks.length, 0) >= 20, true);
+  const today = roadmap40.getTodayRoadmapTasks(demo);
+  assert.equal(today.tasks.length > 0 && today.tasks.length <= 2, true);
+  assert.equal(today.tasks.every(task => task.done === false), true);
+  assert.equal(today.total > 0, true);
+  assert.equal(today.percent >= 0 && today.percent <= 100, true);
+  assert.equal(roadmap40.getTodayRoadmapTasks(null).allDone, false);
+  const finished = { days: [{ dayIndex: 1, dateLabel: "День 1", phase: "P", tasks: [{ id: "1", title: "t", done: true }] }] };
+  const done = roadmap40.getTodayRoadmapTasks(finished);
+  assert.equal(done.allDone, true);
+  assert.equal(done.percent, 100);
+  assert.equal(done.tasks.length, 0);
+});
+
+test("v4.0: shouldRemindUsbBackup — 30 дней по умолчанию, 0 = выключено", () => {
+  const now = Date.UTC(2026, 11, 18);
+  assert.equal(backup40.shouldRemindUsbBackup(0, 30, now), true);
+  assert.equal(backup40.shouldRemindUsbBackup(now - 29 * 86400000, 30, now), false);
+  assert.equal(backup40.shouldRemindUsbBackup(now - 31 * 86400000, 30, now), true);
+  assert.equal(backup40.shouldRemindUsbBackup(now - 20 * 86400000, 14, now), true);
+  assert.equal(backup40.shouldRemindUsbBackup(now - 400 * 86400000, 0, now), false);
+  assert.equal(backup40.shouldRemindUsbBackup(null, 30, now), true);
+  assert.equal(backup40.USB_DEFAULT_INTERVAL, 30);
+  assert.deepEqual([...backup40.USB_INTERVAL_OPTIONS], [14, 30, 60, 0]);
+});
+
+test("v4.0: createZipBlob — валидная ZIP-подпись и защита имён", () => {
+  const blob = backup40.createZipBlob([
+    { name: "manifest.json", data: JSON.stringify({ app: "earApp", version: "4.0" }) },
+    { name: "hub_roadmap.json", data: "{}" }
+  ], { now: new Date(Date.UTC(2026, 11, 18, 12, 0, 0)) });
+  assert.equal(blob.type, "application/zip");
+  assert.equal(blob.size > 100, true);
+  assert.equal(backup40.createZipBlob([]).size >= 22, true);
+  assert.throws(() => backup40.createZipBlob([{ name: "../evil.txt", data: "x" }]));
+  assert.throws(() => backup40.createZipBlob([{ name: "", data: "x" }]));
+  assert.equal(/^life-hub-backup-\d{4}-\d{2}-\d{2}\.zip$/.test(backup40.BACKUP_FILENAME(new Date(2026, 11, 18))), true);
+});
+
+test("v4.0: cloud_sync — конфиг Firebase, путь пользователя и запрет секретов", () => {
+  assert.equal(cloud40.FIREBASE_CONFIG.projectId, "expense-7f67f");
+  assert.equal(cloud40.FIREBASE_CONFIG.authDomain, "expense-7f67f.firebaseapp.com");
+  assert.equal(cloud40.FIREBASE_CONFIG.storageBucket, "expense-7f67f.firebasestorage.app");
+  assert.equal(cloud40.FIREBASE_CONFIG.messagingSenderId, "877432029282");
+  assert.equal(cloud40.FIREBASE_CONFIG.appId, "1:877432029282:web:9d9758ba756f72c884113b");
+  assert.equal(cloud40.syncDocPath("uid1", "roadmap"), "users/uid1/hub_sync/roadmap");
+  assert.equal(cloud40.workspacePath("ws1", "hub", "doc1"), "workspaces/ws1/hub/doc1");
+  assert.deepEqual([...cloud40.SYNC_SECTIONS], ["reading_state", "srs_summary", "roadmap", "hub_prefs"]);
+  const payload = cloud40.sanitizeSyncPayload("roadmap", { days: [], title: "Маршрут", vault: "secret", apiKey: "sk-x", updatedAt: 5 });
+  assert.equal(payload.title, "Маршрут");
+  assert.equal("vault" in payload, false);
+  assert.equal("apiKey" in payload, false);
+  assert.equal(payload.updatedAt, 5);
+  assert.equal(cloud40.sanitizeSyncPayload("vault", {}), null);
+  assert.equal(cloud40.sanitizeSyncPayload("roadmap", null), null);
+});
+
+test("v4.0: mergeLastWriteWins — побеждает свежий updatedAt, при равенстве локальный", () => {
+  const local = { updatedAt: 10, title: "local" };
+  const remote = { updatedAt: 20, title: "remote" };
+  assert.equal(cloud40.mergeLastWriteWins(local, remote)._source, "remote");
+  assert.equal(cloud40.mergeLastWriteWins(local, { ...remote, updatedAt: 5 })._source, "local");
+  assert.equal(cloud40.mergeLastWriteWins({ updatedAt: 7 }, { updatedAt: 7 })._source, "local");
+  assert.equal(cloud40.mergeLastWriteWins(null, null), null);
+  assert.equal(cloud40.mergeLastWriteWins({ updatedAt: 1 }, null)._source, "local");
 });

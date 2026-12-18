@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v33-1";
+const SHELL_CACHE = "ear-shell-v40-1";
 const DATA_CACHE = "ear-data-v7b-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
 const SHELL_PATHS = [
@@ -69,6 +69,13 @@ const SHELL_PATHS = [
   "./css/zone.css",
   "./js/zone.js",
   "./js/guide.js",
+  "./css/hub.css",
+  "./css/modules/roadmap.css",
+  "./js/hub.js",
+  "./js/cloud_sync.js",
+  "./js/backup_usb.js",
+  "./js/modules/roadmap.js",
+  "./js/modules/math_embed.js",
   "./data/library.json"
 ];
 const scope = new URL(self.registration.scope);
@@ -108,8 +115,13 @@ self.addEventListener("message", event => {
 });
 
 async function navigation(request) {
+  /* v4.0: каркас подменяет только сам документ приложения, вложенные приложения
+     вроде ./apps/math/index.html грузятся по своему адресу (иначе вместо них
+     открывался ридер). */
   const shell = await caches.open(SHELL_CACHE);
-  const cached = await shell.match(scoped("./index.html")) || await shell.match(scoped("./"));
+  const url = new URL(request.url);
+  const appDocument = url.pathname === scope.pathname || url.pathname === new URL("./index.html", scope).pathname;
+  const cached = appDocument ? (await shell.match(scoped("./index.html")) || await shell.match(scoped("./"))) : null;
   if (cached) return cached;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3500);
@@ -139,6 +151,25 @@ async function cacheFirst(request, name, shellFallback = false) {
   return response;
 }
 
+
+/* v4.0: «∑ Живая математика» — самостоятельное приложение в ./apps/math/.
+   Stale-while-revalidate: мгновенный офлайн-старт и тихое обновление файлов при сети. */
+async function staleWhileRevalidate(request, name) {
+  const cache = await caches.open(name);
+  const hit = await cache.match(request);
+  const network = fetch(request).then(response => {
+    if (response.ok && response.type !== "opaque" && response.status !== 206) {
+      cache.put(request, response.clone()).catch(() => { /* квота не должна ломать отдачу */ });
+    }
+    return response;
+  }).catch(() => null);
+  if (hit) return hit;
+  const fetched = await network;
+  return fetched || new Response("Офлайн: приложение математики ещё не загружено.", {
+    status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
+  });
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET" || request.headers.has("Range")) return;
@@ -149,6 +180,10 @@ self.addEventListener("fetch", event => {
   if (url.pathname.startsWith(new URL("./data/dict/", scope).pathname) &&
       /^(?:(?:en_ext|ru_ext)\/|(?:forms_ext|phrases_ext|phrases_index_ext)[^/]*\.json$)/.test(dictRelative)) {
     event.respondWith(cacheFirst(request, EXT_CACHE).catch(() => Response.error()));
+    return;
+  }
+  if (url.pathname.startsWith(new URL("./apps/math/", scope).pathname)) {
+    event.respondWith(staleWhileRevalidate(request, DATA_CACHE).catch(() => Response.error()));
     return;
   }
   if (url.pathname.startsWith(dataPrefix)) {

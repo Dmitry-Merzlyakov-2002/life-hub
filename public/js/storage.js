@@ -12,6 +12,50 @@ export const READING_MODE_IDS = Object.freeze(["sync", "listen", "read"]);
 export const PROGRESS_SCOPE_IDS = Object.freeze(["chapter", "book"]);
 export const PROGRESS_UNIT_IDS = Object.freeze(["percent", "pages"]);
 export const APP_ICON_IDS = Object.freeze(["default", "raven", "cube", "monolith", "wave", "editorial", "zone"]);
+
+/* v4.0: Life Hub — декларативный список модулей и независимая тема для каждого модуля.
+   Карта хранится в settings.app.moduleThemes (бэкапится вместе с настройками) и в localStorage hub_module_themes_v1. */
+export const MODULE_IDS = Object.freeze(["hub", "reader_en", "roadmap", "expenses", "habits", "reader_ru", "translator", "pronunciation", "notes", "vault", "news", "inspiration", "math"]);
+export const DEFAULT_MODULE_THEMES = Object.freeze({
+  hub: "rammstein",
+  reader_en: "rammstein",
+  roadmap: "midnight-glow",
+  expenses: "editorial-light",
+  habits: "rusty-parchment",
+  reader_ru: "rusty-parchment",
+  translator: "midnight-glow",
+  pronunciation: "rusty-lake",
+  notes: "editorial-light",
+  vault: "rammstein",
+  news: "stalker-pda",
+  inspiration: "rusty-lake",
+  math: "rusty-parchment"
+});
+export const MODULE_THEMES_LS = "hub_module_themes_v1";
+
+export function normalizeModuleThemes(value = {}) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const out = {};
+  for (const id of MODULE_IDS) {
+    const picked = source[id];
+    out[id] = THEME_IDS.includes(picked) ? picked : DEFAULT_MODULE_THEMES[id];
+  }
+  return out;
+}
+
+export function getModuleTheme(map, moduleId) {
+  if (!MODULE_IDS.includes(moduleId)) return DEFAULT_MODULE_THEMES.hub;
+  const source = map && typeof map === "object" ? map : {};
+  const picked = source[moduleId];
+  return THEME_IDS.includes(picked) ? picked : DEFAULT_MODULE_THEMES[moduleId];
+}
+
+export function setModuleTheme(map, moduleId, themeId) {
+  const next = normalizeModuleThemes(map);
+  if (!MODULE_IDS.includes(moduleId)) return next;
+  if (THEME_IDS.includes(themeId)) next[moduleId] = themeId;
+  return next;
+}
 const SANS_FAMILIES = Object.freeze(["inter", "jetbrains"]);
 const LEGACY_THEMES = Object.freeze({ oled: "rammstein", sepia: "rusty-parchment", light: "editorial-light" });
 const DEFAULTS = Object.freeze({
@@ -99,7 +143,8 @@ export function normalizeSettings(value = {}) {
     seekStepSec: [5, 10, 15].includes(Number(value.seekStepSec)) ? Number(value.seekStepSec) : 10,
     ambientGlowIntensity: Math.round(number(value.ambientGlowIntensity, 85, 0, 100) / 5) * 5,
     ambientGlowSize: Math.round(number(value.ambientGlowSize, 115, 50, 150) / 5) * 5,
-    rareZipfThreshold: [0, 2.5, 2.8, 3].includes(Number(value.rareZipfThreshold)) && value.rareZipfThreshold !== null && value.rareZipfThreshold !== "" ? Number(value.rareZipfThreshold) : 2.5
+    rareZipfThreshold: [0, 2.5, 2.8, 3].includes(Number(value.rareZipfThreshold)) && value.rareZipfThreshold !== null && value.rareZipfThreshold !== "" ? Number(value.rareZipfThreshold) : 2.5,
+    moduleThemes: normalizeModuleThemes(value.moduleThemes)
   };
 }
 

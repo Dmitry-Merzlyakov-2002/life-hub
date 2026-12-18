@@ -109,7 +109,7 @@ jobs:
                       i += 1
               return "".join(out)
           xss = re.compile(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b")
-          for f in sorted(list(pub.glob("js/*.js")) + [pub / "sw.js"]):
+          for f in sorted([p for p in pub.glob("js/**/*.js") if p.is_file()] + [pub / "sw.js"]):
               if xss.search(strip_js_comments(f.read_text(encoding="utf-8"))):
                   errors.append(f"Zero-XSS: {f.relative_to(pub)} содержит небезопасный HTML/eval")
 
@@ -135,7 +135,7 @@ jobs:
           spec = pathlib.Path("CURRENT_SPEC.md").read_text(encoding="utf-8")
           if sw_cache and f"SHELL_CACHE={sw_cache}" not in spec.replace(" ", ""):
               errors.append(f"CURRENT_SPEC.md: нет SHELL_CACHE={sw_cache}")
-          m_paths = re.search(r"\((\d+)\s+путей", spec)
+          m_paths = re.search(r"\((\d+)\s+пут\w*", spec)
           if not m_paths or int(m_paths.group(1)) != len(sw_paths):
               errors.append(f"CURRENT_SPEC.md: число путей не совпадает с SHELL_PATHS ({len(sw_paths)})")
           prof = (pub / "js/profile.js").read_text(encoding="utf-8")
@@ -150,7 +150,7 @@ jobs:
           if m_release and f"APP_RELEASE={m_release.group(1)}" not in spec.replace(" ", ""):
               errors.append("CURRENT_SPEC.md: нет APP_RELEASE, равного APP_RELEASE из offline.js")
 
-          # 8) v3.1: тема Зоны, отдельные реестры 68/12, 66 путей, 7 иконок и манифестов
+          # 8) v3.1: тема Зоны, отдельные реестры 68/12, 73 пути, 7 иконок и манифестов
           storage_js = (pub / "js/storage.js").read_text(encoding="utf-8")
           icons_js = (pub / "js/icons.js").read_text(encoding="utf-8")
           app_js = (pub / "js/app.js").read_text(encoding="utf-8")
@@ -163,13 +163,13 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 66:
-              errors.append(f"v3.1: SHELL_PATHS должен содержать 66 путей, найдено {len(sw_paths)}")
+          if len(sw_paths) != 73:
+              errors.append(f"v4.0: SHELL_PATHS должен содержать 73 пути, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
-          if not sw_cache or not re.match(r"^ear-shell-v3\d+-\d+$", sw_cache):
-              errors.append(f"v3.3: SHELL_CACHE должен соответствовать ^ear-shell-v3\\d+-\\d+$, найден {sw_cache}")
+          if not sw_cache or not re.match(r"^ear-shell-v\d+-\d+$", sw_cache):
+              errors.append(f"v4.0: SHELL_CACHE должен соответствовать ^ear-shell-v\\d+-\\d+$, найден {sw_cache}")
           manifests = sorted(pub.glob("manifest*.webmanifest"))
           if len(manifests) != 7:
               errors.append(f"v3.1: ожидалось 7 манифестов, найдено {len(manifests)}")
@@ -226,6 +226,56 @@ jobs:
           if not (pub / "css/zone.css").is_file() or not zone_js.strip():
               errors.append("v3.0: отсутствует public/css/zone.css или public/js/zone.js")
 
+          # 9) v4.0 Stage 1: Life Hub, «Своё предложение», Roadmap, Живая математика, бэкап и синхронизация
+          hub_js = (pub / "js/hub.js").read_text(encoding="utf-8")
+          cloud_js = (pub / "js/cloud_sync.js").read_text(encoding="utf-8")
+          backup_js = (pub / "js/backup_usb.js").read_text(encoding="utf-8")
+          roadmap_js = (pub / "js/modules/roadmap.js").read_text(encoding="utf-8")
+          math_js = (pub / "js/modules/math_embed.js").read_text(encoding="utf-8")
+          srs_js = (pub / "js/srs.js").read_text(encoding="utf-8")
+          index_html = (pub / "index.html").read_text(encoding="utf-8")
+          sw_js = (pub / "sw.js").read_text(encoding="utf-8")
+          hub_block = re.search(r"export const HUB_MODULES = Object\.freeze\(\[.*?\n\]\);", hub_js, re.S)
+          if not hub_block or len(re.findall(r"\{ id: \"", hub_block.group(0))) != 12:
+              errors.append("v4.0: HUB_MODULES должен описывать ровно 12 модулей Хаба")
+          quote_block = re.search(r"export const DAILY_QUOTES = Object\.freeze\(\[.*?\n\]\)", hub_js, re.S)
+          if not quote_block or len(re.findall(r"\{ text: \"", quote_block.group(0))) < 60:
+              errors.append("v4.0: «Цитата дня» должна содержать не меньше 60 офлайн-цитат")
+          for needle in ('hub_daily_quote_date', "export function getDailyQuoteForDate", "getModuleTheme",
+                         'import("./modules/roadmap.js")', 'import("./modules/math_embed.js")'):
+              if needle not in hub_js:
+                  errors.append(f"v4.0: hub.js не содержит маркер {needle}")
+          for needle in ('moduleThemes', 'export function setModuleTheme', 'export function normalizeModuleThemes'):
+              if needle not in storage_js:
+                  errors.append(f"v4.0: storage.js не содержит маркер {needle}")
+          if len(re.findall(r"^  [a-z_]+: \"", re.search(r"export const DEFAULT_MODULE_THEMES = Object\.freeze\(\{.*?\}\)", storage_js, re.S).group(0), re.M)) != 13:
+              errors.append("v4.0: DEFAULT_MODULE_THEMES должен содержать 13 модулей (hub + 12 плиток)")
+          for needle in ('id="btn-open-hub"', "./css/hub.css", "./css/modules/roadmap.css"):
+              if needle not in index_html:
+                  errors.append(f"v4.0: index.html не содержит {needle}")
+          for needle in ("projectId: \"expense-7f67f\"", "enablePersistence", "signInWithRedirect", "getRedirectResult",
+                         "users/", "hub_sync", "firebase-firestore-compat.js"):
+              if needle not in cloud_js:
+                  errors.append(f"v4.0: cloud_sync.js не содержит маркер {needle}")
+          for needle in ("export function shouldRemindUsbBackup", "export function createZipBlob", "hub_last_usb_backup_at",
+                         "registerBackupProvider", "manifest.json"):
+              if needle not in backup_js:
+                  errors.append(f"v4.0: backup_usb.js не содержит маркер {needle}")
+          for needle in ("export function parseRoadmapMarkdown", "export function getTodayRoadmapTasks", "hub_roadmap_v1",
+                         "noopener noreferrer", "javascript:"):
+              if needle not in roadmap_js:
+                  errors.append(f"v4.0: modules/roadmap.js не содержит маркер {needle}")
+          for needle in ("apps/math/index.html", "iframe", "export async function mount"):
+              if needle not in math_js:
+                  errors.append(f"v4.0: modules/math_embed.js не содержит маркер {needle}")
+          for needle in ("export function selectSentenceStudioWords", "export function detectUsedTargetWords",
+                         "export function buildSentenceEvalPrompt", "export function parseSentenceEvalResponse",
+                         "active_passes"):
+              if needle not in srs_js:
+                  errors.append(f"v4.0: srs.js не содержит маркер {needle}")
+          if "staleWhileRevalidate" not in sw_js or "apps/math/" not in sw_js:
+              errors.append("v4.0: sw.js должен кэшировать ./apps/math/* (stale-while-revalidate)")
+
           if errors:
               print("Sanity Check FAILED:")
               for e in errors:
@@ -234,7 +284,7 @@ jobs:
           print(f"App Shell OK: {len(sw_paths)} путей, кэш {sw_cache}")
           PY
           # 4) синтаксис JS (ES-модули через stdin; sw.js — классический скрипт)
-          for f in public/js/*.js; do
+          for f in $(find public/js -name '*.js' | sort); do
             node --input-type=module --check < "$f" || { echo "Синтаксическая ошибка: $f"; exit 1; }
           done
           node --check public/sw.js

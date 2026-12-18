@@ -1,4 +1,5 @@
 import { normalizeSettings } from "./storage.js";
+import { wordDiff } from "./ielts.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
 export const AWL_SIZE = AWL_WORDS.size;
 export function isAcademicWord(lemma){return AWL_WORDS.has(keyText(lemma));}
@@ -977,7 +978,7 @@ export function mountSRS(container,app,service){
     const modes=node("section",undefined,"srs-modes"),carousel=node("div",undefined,"srs-carousel");carousel.setAttribute("aria-label","Режимы тренировки");
     const swipeSub=o.gradeMode==="classic"?"Классика":"Тиндер";
     const MODES=[["👆","Свайпы",swipeSub,()=>startStudy(selectedDeck,sess)],["🎯","1 из 4","Quiz EWA",()=>startEwa("quiz")],["🧩","Пары","Memento EWA",()=>startEwa("pairs")],
-      ["🔤","Собери слово","Wordcraft EWA",()=>startEwa("word")],["👂","На слух","Audio-First",()=>startAudioFirst()],["🖼","Визуальный квиз",visualCount()>=4?"Картинка ↔ Слово · Dual Coding":`Нужно ≥ 4 слов с фото или цветом (сейчас ${visualCount()}/4)`,()=>startVisualQuiz()],["🔁","L1 → L2","Вспомни слово",()=>startL1L2()],["🎧","Hands-free","Аудиоповтор",()=>startHF({deck:selectedDeck})]];
+      ["🔤","Собери слово","Wordcraft EWA",()=>startEwa("word")],["👂","На слух","Audio-First",()=>startAudioFirst()],["🖼","Визуальный квиз",visualCount()>=4?"Картинка ↔ Слово · Dual Coding":`Нужно ≥ 4 слов с фото или цветом (сейчас ${visualCount()}/4)`,()=>startVisualQuiz()],["🔁","L1 → L2","Вспомни слово",()=>startL1L2()],["🎧","Hands-free","Аудиоповтор",()=>startHF({deck:selectedDeck})],["✍️","Своё предложение","Свой текст · AI-редактор",()=>openSentenceStudio()]];
     for(const [icon,name,sub,fn]of MODES){const b=button("",fn,"srs-mode-tile");b.append(node("span",icon,"srs-mode-icon"),node("strong",name),node("small",sub));carousel.append(b);}
     modes.append(carousel);
     const bar=node("div",undefined,"srs-hub-actions");
@@ -988,6 +989,177 @@ export function mountSRS(container,app,service){
     const cpairs=contrastPairs();
     if(cpairs.length){const ct=button(`Различение похожих (${cpairs.length})`,()=>runContrast(cpairs),"srs-contrast-tile");ct.id="srs-contrasts-v21";extras.push(ct);}
     home.replaceChildren(hero,...extras,seg,counts,modes,bar);
+  }
+  /* v4.0 Stage 1: «✍️ Своё предложение» — свой текст, разбор от ИИ по 4 критериям. */
+  function openSentenceStudio(){
+    stopAll();
+    const studio=node("dialog",undefined,"srs-fullscreen srs-sentence");studio.setAttribute("aria-label","Своё предложение");
+    let wordCount=1,scaffold="",controller=null,timerId=0,busy=false,lastParsed=null,lastSentence="",startedAt=0;
+    const credited=new Set();
+    let targets=selectSentenceStudioWords(service.cards,1);
+    const head=node("div",undefined,"srs-sentence-head");
+    const titles=node("div",undefined,"srs-sentence-titles");titles.append(node("h2","✍️ Своё предложение","srs-sentence-title"),node("p","Одно своё предложение — честный разбор по 4 критериям","srs-muted"));
+    const closeBtn=button("Закрыть",()=>{abortEval();studio.close();});
+    head.append(titles,closeBtn);
+    const switchRow=node("div",undefined,"srs-sentence-switch");
+    const countGroup=node("div",undefined,"srs-sentence-counts");countGroup.setAttribute("role","radiogroup");countGroup.setAttribute("aria-label","Сколько слов использовать");
+    const countButtons=[];
+    for(const n of [1,2,3]){const b=button(String(n),()=>{wordCount=n;targets=selectSentenceStudioWords(service.cards,n);paintWords();},"srs-sentence-count");b.setAttribute("role","radio");countButtons.push(b);countGroup.append(b);}
+    const another=button("↻ Другие слова",()=>{targets=selectSentenceStudioWords(service.cards,wordCount,{exclude:targets.map(c=>c.key||c.lemma)});paintWords();},"srs-sentence-another");
+    switchRow.append(countGroup,another);
+    const scaffoldRow=node("div",undefined,"srs-sentence-scaffolds");scaffoldRow.setAttribute("role","radiogroup");scaffoldRow.setAttribute("aria-label","Подсказка формата");
+    const scaffoldButtons=[];
+    for(const label of SENTENCE_SCAFFOLDS){const b=button(label,()=>{scaffold=scaffold===label?"":label;paintScaffolds();},"srs-sentence-scaffold");b.setAttribute("role","radio");scaffoldButtons.push([b,label]);scaffoldRow.append(b);}
+    const chips=node("div",undefined,"srs-sentence-chips");
+    const cheat=node("div",undefined,"srs-sentence-cheat");cheat.hidden=true;
+    const input=node("textarea",undefined,"srs-sentence-input");input.setAttribute("aria-label","Ваше предложение на английском");input.placeholder="Write one sentence using the words above…";input.setAttribute("spellcheck","false");input.setAttribute("autocapitalize","sentences");input.rows=4;
+    const counter=node("p","0 / 400","srs-sentence-counter");
+    const actionRow=node("div",undefined,"srs-sentence-run");
+    const deepBtn=button("✦ Качественно",()=>{void runEval("deep");},"srs-sentence-go srs-sentence-deep");
+    const fastBtn=button("⚡ Быстро",()=>{void runEval("fast");},"srs-sentence-go srs-sentence-fast");
+    actionRow.append(deepBtn,fastBtn);
+    const timerLine=node("div",undefined,"srs-sentence-timer");timerLine.hidden=true;
+    const timerText=node("span","","srs-sentence-timer-text");
+    const fasterBtn=button("⚡ Быстрее",()=>{void runEval("fast");},"srs-sentence-faster");fasterBtn.hidden=true;
+    timerLine.append(timerText,fasterBtn);
+    const resultBox=node("div",undefined,"srs-sentence-result");
+    const bottom=node("div",undefined,"srs-sentence-bottom");
+    const body=node("div",undefined,"srs-sentence-body");
+    body.append(switchRow,scaffoldRow,chips,cheat,input,counter,actionRow,timerLine,resultBox);
+    studio.append(head,body,bottom);
+    document.body.append(studio);
+
+    function paintScaffolds(){for(const [b,label]of scaffoldButtons){const on=scaffold===label;b.setAttribute("aria-checked",String(on));b.setAttribute("aria-pressed",String(on));if(on)b.classList.add("is-active");else b.classList.remove("is-active");}}
+    function paintCounts(){for(let i=0;i<countButtons.length;i++){const on=wordCount===i+1, b=countButtons[i];b.setAttribute("aria-checked",String(on));if(on)b.classList.add("is-active");else b.classList.remove("is-active");}}
+    function paintWords(){
+      paintCounts();chips.replaceChildren();cheat.hidden=true;cheat.replaceChildren();
+      if(!targets.length){chips.append(node("p","Пока нет слов для тренировки — добавьте карточки в словарь.","srs-muted"));return;}
+      for(const card of targets){
+        const chip=node("button",undefined,"srs-sentence-chip");chip.type="button";chip.dataset.used="false";
+        chip.append(node("strong",card.lemma||card.surface||"word"),node("small",card.pos||""));
+        chip.addEventListener("click",()=>{
+          cheat.hidden=false;cheat.replaceChildren();
+          cheat.append(node("strong",card.lemma||""),node("span",String(card.pos||"—")+" · "+(Number.isFinite(Number(card.zipf))?"Zipf "+(Number(card.zipf)).toFixed(1):"Zipf —"),"srs-muted"));
+          cheat.append(node("p",shortText(card.meaning_ru||card.translation||card.en_def||"Значение не заполнено.",180),"srs-sentence-cheat-meaning"));
+          const example=card.en_example||card.context||"";if(example)cheat.append(node("p",shortText(example,240),"srs-sentence-cheat-example"));
+        });
+        chips.append(chip);
+      }
+    }
+    function markUsed(list){
+      const byWord=new Map((Array.isArray(list)?list:[]).map(item=>[keyText(item.word),item]));
+      for(const chip of chips.querySelectorAll(".srs-sentence-chip")){
+        const word=keyText(chip.firstChild?.textContent||"");
+        const hit=byWord.get(word);
+        if(hit?.used){chip.dataset.used="true";chip.dataset.correct=String(Boolean(hit.correct));chip.setAttribute("aria-label",`${chip.textContent}: использовано${hit.correct?" верно":" — нужно поправить"}`);}
+      }
+    }
+    function abortEval(){if(controller){try{controller.abort();}catch{/* уже завершён */}controller=null;}if(timerId){clearInterval(timerId);timerId=0;}fasterBtn.hidden=true;}
+    function setBusy(on){busy=on;deepBtn.disabled=on;fastBtn.disabled=on;another.disabled=on;}
+    async function creditProductive(card){
+      try{
+        if(!card?.key||credited.has(card.key))return;
+        const stored=await app.storage.get("srs_cards",card.key);if(!stored)return;
+        stored.active_passes=int(stored.active_passes)+1;stored.updated_at=Date.now();
+        await app.storage.put("srs_cards",stored);credited.add(card.key);
+        emit("ear:srschange",{action:"edit",key:card.key});void service.refresh().catch(report);
+      }catch{/* счётчик не критичен для разбора */}
+    }
+    function creditWords(parsed){
+      const list=Array.isArray(parsed?.target_words)?parsed.target_words:[];
+      for(const item of list){if(!item.used||!item.correct)continue;const card=targets.find(c=>keyText(c.lemma)===keyText(item.word));if(card)void creditProductive(card);}
+    }
+    function section(title,text,className){const box=node("section",undefined,("srs-sentence-card "+(className||"")).trim());box.append(node("h3",title,"srs-sentence-card-title"),node("p",text||"—","srs-sentence-card-text"));return box;}
+    function diffLine(before,after){
+      const line=node("p",undefined,"srs-sentence-diff");
+      for(const part of wordDiff(before,after)){const span=node("span",part.text);span.dataset.kind=part.kind;line.append(span,node("span"," ","srs-sentence-space"));}
+      return line;
+    }
+    function speak(text){try{if(text&&app.dictionary?.speak)void app.dictionary.speak(text,{rate:.95});}catch{/* озвучка не критична */}}
+    function renderResult(parsed,sentence){
+      resultBox.replaceChildren();
+      if(!parsed?.ok){resultBox.append(node("p","Ответ ИИ не удалось разобрать. Нажмите «✦ Качественно» ещё раз — иногда модель возвращает не-JSON.","srs-sentence-error"));return;}
+      markUsed(parsed.target_words);
+      const top=node("div",undefined,"srs-sentence-verdict");
+      const badge=node("strong",verdictLabel(parsed.verdict),"srs-sentence-badge");badge.dataset.verdict=parsed.verdict||"minor";
+      top.append(badge,node("p",parsed.verdict_ru||"Разбор готов.","srs-sentence-verdict-text"));
+      resultBox.append(top);
+      const nat=node("section",undefined,"srs-sentence-card srs-sentence-natural");
+      nat.append(node("h3","Как это звучит по-английски","srs-sentence-card-title"),diffLine(sentence,parsed.natural_version||sentence));
+      if(parsed.natural_version){const say=button("🔊 Озвучить",()=>speak(parsed.natural_version),"srs-sentence-say");nat.append(say);}
+      resultBox.append(nat);
+      if(parsed.target_words.length){
+        const words=node("section",undefined,"srs-sentence-card");
+        words.append(node("h3","Слова","srs-sentence-card-title"));
+        for(const item of parsed.target_words){
+          const row=node("div",undefined,"srs-sentence-word");row.dataset.state=item.used?(item.correct?"ok":"fix"):"miss";
+          row.append(node("strong",item.word),node("span",!item.used?"не использовано":item.correct?"использовано верно":"использовано с ошибкой","srs-sentence-word-state"));
+          if(item.note_ru)row.append(node("p",item.note_ru,"srs-sentence-word-note"));
+          words.append(row);
+        }
+        resultBox.append(words);
+      }
+      if(parsed.what_worked_ru)resultBox.append(section("Что удалось",parsed.what_worked_ru,"srs-sentence-good"));
+      if(parsed.issues.length){
+        const box=node("section",undefined,"srs-sentence-card srs-sentence-issues");box.append(node("h3","Что поправить","srs-sentence-card-title"));
+        for(const issue of parsed.issues){
+          const row=node("div",undefined,"srs-sentence-issue");
+          if(issue.fragment)row.append(node("p",issue.fragment,"srs-sentence-issue-frag"));
+          if(issue.fix)row.append(node("p",issue.fix,"srs-sentence-issue-fix"));
+          if(issue.why_ru)row.append(node("p",issue.why_ru,"srs-muted"));
+          box.append(row);
+        }
+        resultBox.append(box);
+      }
+      if(parsed.nuance_ru)resultBox.append(section("Оттенки и регистр",parsed.nuance_ru,"srs-sentence-nuance"));
+      const alt=node("section",undefined,"srs-sentence-card srs-sentence-alt");alt.append(node("h3","Как сказать иначе","srs-sentence-card-title"));
+      for(const [label,text]of [["Естественнее",parsed.natural_version],["Продвинутее (C1)",parsed.upgraded_version]])if(text){const row=node("div",undefined,"srs-sentence-alt-row");row.append(node("p",text,"srs-sentence-alt-text"));const sp=button("🔊",()=>speak(text),"srs-sentence-say");sp.setAttribute("aria-label","Озвучить вариант");row.append(sp);alt.append(row);}
+      for(const item of parsed.alternatives){const row=node("div",undefined,"srs-sentence-alt-row");row.append(node("p",item.phrase,"srs-sentence-alt-text"));if(item.tone_ru)row.append(node("small",item.tone_ru,"srs-muted"));const sp=button("🔊",()=>speak(item.phrase),"srs-sentence-say");sp.setAttribute("aria-label","Озвучить вариант");row.append(sp);alt.append(row);}
+      if(alt.children.length>1)resultBox.append(alt);
+      bottom.replaceChildren();
+      const rewrite=button("✎ Переписать с учётом правок",()=>{const next=parsed.upgraded_version||parsed.natural_version||"";if(!next)return;input.value=next;updateCounter();input.focus();input.setSelectionRange(next.length,next.length);},'srs-sentence-rewrite srs-primary');
+      const archive=button("★ В Архив фраз",()=>{
+        const phrase=parsed.natural_version||lastSentence;if(!phrase)return;
+        if(typeof app.zone?.savePhrase!=="function"){app.notify("Архив фраз ещё загружается.");return;}
+        try{Promise.resolve(app.zone.savePhrase({text:phrase,source:"Своё предложение",sourceType:"sentence_studio"})).then(()=>app.notify("Фраза сохранена в Профиль → Фразы.")).catch(e=>app.notify(e?.message||"Не удалось сохранить фразу."));}
+        catch(e){app.notify(e?.message||"Не удалось сохранить фразу.");}
+      },"srs-sentence-archive");
+      const nextWords=button("Следующие слова →",()=>{targets=selectSentenceStudioWords(service.cards,wordCount,{exclude:targets.map(c=>c.key||c.lemma)});paintWords();resultBox.replaceChildren();bottom.replaceChildren();input.value="";updateCounter();},'srs-sentence-next');
+      bottom.append(rewrite,archive,nextWords);
+    }
+    function verdictLabel(verdict){return verdict==="ok"?"Верно":verdict==="major"?"Нужно поправить":verdict==="minor"?"Почти":"Разбор";}
+    function updateCounter(){const length=input.value.length;counter.textContent=`${length} / 400`;counter.dataset.state=length>400?"over":"ok";}
+    async function runEval(profile){
+      abortEval();
+      const sentence=input.value.trim();
+      if(!sentence){app.notify("Напишите предложение — хотя бы одно.");return;}
+      if(!targets.length){app.notify("Нет слов для проверки — добавьте карточки в словарь.");return;}
+      if(busy)return;
+      lastSentence=sentence;lastParsed=null;credited.clear();setBusy(true);resultBox.replaceChildren(node("p","Проверяем…","srs-muted"));
+      const prompt=buildSentenceEvalPrompt(sentence,targets.map(c=>c.lemma),scaffold);
+      controller=new AbortController();startedAt=Date.now();
+      const label=profile==="fast"?"⚡ Быстро · Groq / Flash-Lite":"✦ Качественно · Gemini Pro";
+      timerLine.hidden=false;fasterBtn.hidden=false;timerText.textContent=label+" · 0.0 с";
+      timerId=setInterval(()=>{timerText.textContent=label+" · "+((Date.now()-startedAt)/1000).toFixed(1)+" с";},200);
+      try{
+        const res=await app.aiTutor.callJson({system:prompt.system,user:prompt.user,profile,signal:controller.signal,maxTokens:2400,timeoutMs:90000});
+        const parsed=parseSentenceEvalResponse(res?.data??res??"");
+        lastParsed=parsed;renderResult(parsed,sentence);
+        if(parsed.ok)creditWords(parsed);
+        if(res?.model)timerText.textContent=label+" · "+((Date.now()-startedAt)/1000).toFixed(1)+" с · "+res.model;
+      }catch(error){
+        resultBox.replaceChildren();
+        if(error?.name==="AbortError")app.notify("Запрос отменён.");
+        else app.notify("ИИ не ответил: "+(error?.message||"ошибка"));
+      }finally{setBusy(false);if(timerId){clearInterval(timerId);timerId=0;}fasterBtn.hidden=true;controller=null;}
+    }
+    input.addEventListener("input",updateCounter);
+    input.addEventListener("keydown",event=>{if(event.key==="Enter"&&(event.metaKey||event.ctrlKey)){event.preventDefault();void runEval("deep");}});
+    studio.addEventListener("close",()=>{abortEval();studio.remove();});
+    paintScaffolds();paintWords();updateCounter();
+    studio.showModal();
+    setTimeout(()=>input.focus({preventScroll:true}),60);
+    return studio;
   }
   function startAudioFirst(){
     return startStudy(selectedDeck,"day").then(()=>{
@@ -1534,6 +1706,203 @@ export function mountSRS(container,app,service){
     document.querySelector('[data-view="srs"]')?.removeAttribute("data-srs-count");root.remove();
   };
 }
+/* ===== v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора письма ===== */
+export const SENTENCE_STUDIO_MAX_WORDS = 3;
+export const SENTENCE_SCAFFOLDS = Object.freeze(["Свободно", "Разговор", "Работа", "Мнение IELTS"]);
+export const SENTENCE_EVAL_FIELDS = Object.freeze(["verdict", "verdict_ru", "target_words", "what_worked_ru", "issues", "nuance_ru", "natural_version", "upgraded_version", "alternatives"]);
+
+const sentenceText = value => String(value ?? "").replace(/\s+/g, " ").trim();
+const sentenceWord = value => {
+  if (value && typeof value === "object") return sentenceText(value.lemma ?? value.word ?? value.target ?? "");
+  return sentenceText(value);
+};
+const sentenceBool = value => value === true || value === "true" || value === 1;
+
+function sentenceForms(lemma) {
+  const base = sentenceText(lemma).toLocaleLowerCase("en");
+  const forms = new Set();
+  if (!base) return forms;
+  forms.add(base);
+  for (const suffix of ["s", "es", "ed", "d", "ing", "er", "est", "ly"]) forms.add(base + suffix);
+  if (/e$/.test(base)) {
+    const stem = base.slice(0, -1);
+    for (const suffix of ["ing", "ed", "er", "est", "y"]) forms.add(stem + suffix);
+  }
+  if (/[^aeiou]y$/.test(base)) {
+    const stem = base.slice(0, -1);
+    for (const suffix of ["ies", "ied", "ier", "iest"]) forms.add(stem + suffix);
+  }
+  if (/[^aeiouy][aeiou][bcdfgklmnprstvz]$/.test(base)) {
+    const last = base.slice(-1);
+    for (const suffix of ["ed", "ing", "er", "est"]) forms.add(base + last + suffix);
+  }
+  if (/-$/.test(base)) forms.add(base.slice(0, -1));
+  return forms;
+}
+
+/* Использованы ли целевые слова в предложении (регистр и словоформы -s/-es/-ed/-ing/-er/-est/-ly). */
+export function detectUsedTargetWords(sentence, targetWords) {
+  const text = sentenceText(sentence);
+  const lowerText = text.toLocaleLowerCase("en");
+  const tokens = new Set((text.toLocaleLowerCase("en").match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) || []));
+  const list = Array.isArray(targetWords) ? targetWords : [];
+  const out = [];
+  for (const raw of list) {
+    const word = sentenceWord(raw);
+    if (!word) continue;
+    let used = false;
+    let matched = "";
+    if (/\s/.test(word)) {
+      const phrase = word.toLocaleLowerCase("en").replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+      const hit = new RegExp(`(?:^|[^\\p{L}\\p{N}])${phrase}(?:[^\\p{L}\\p{N}]|$)`, "u").exec(lowerText);
+      if (hit) { used = true; matched = hit[0].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""); }
+    } else {
+      for (const form of sentenceForms(word)) {
+        if (tokens.has(form)) { used = true; matched = form; break; }
+      }
+    }
+    out.push({ word, used, matched });
+  }
+  return out;
+}
+
+function sentenceStudioScore(card, now) {
+  let score = 0;
+  const state = String(card?.fsrs_state || card?.status || "");
+  if (state === "learning" || state === "relearning") score += 3.4;
+  else if (state === "review") score += 2.2;
+  else if (state === "new") score += 1.2;
+  else score += 1.6;
+  const due = Number(card?.due_at) || 0;
+  if (due && due <= now) score += 3;
+  if (int(card?.active_passes) < 2) score += 0.8;
+  score += academicScore(card);
+  const zipf = Number.isFinite(Number(card?.zipf)) ? Number(card.zipf) : null;
+  if (zipf !== null) score += zipf >= 2.5 ? Math.min(2, (zipf - 2.5) * 0.6 + 0.6) : -0.4;
+  if (sentenceText(card?.meaning_ru || card?.translation || card?.en_def)) score += 0.4;
+  return score;
+}
+
+/* Выбор 1–3 слов для «Своего предложения»: сначала активные/просроченные/в заучивании, AWL и zipf ≥ 2.5. */
+export function selectSentenceStudioWords(cards, count = 1, opts = {}) {
+  const wanted = Math.max(1, Math.min(SENTENCE_STUDIO_MAX_WORDS, Math.trunc(Number(count) || 1)));
+  const exclude = new Set((Array.isArray(opts?.exclude) ? opts.exclude : []).map(value => keyText(sentenceWord(value) || value?.key || value)));
+  const now = Number.isFinite(Number(opts?.now)) ? Number(opts.now) : Date.now();
+  const pool = [];
+  const seen = new Set();
+  for (const card of Array.isArray(cards) ? cards : []) {
+    if (!card || typeof card !== "object") continue;
+    const lemma = sentenceText(card.lemma);
+    if (!lemma) continue;
+    const key = keyText(lemma);
+    if (!key || seen.has(key) || exclude.has(key) || exclude.has(keyText(card.key || ""))) continue;
+    seen.add(key);
+    pool.push({ card, lemma, key, pos: sentenceText(card.pos).toLocaleLowerCase("en"), score: sentenceStudioScore(card, now) });
+  }
+  pool.sort((a, b) => b.score - a.score || a.lemma.localeCompare(b.lemma));
+  const picked = [];
+  const deferred = [];
+  for (const item of pool) {
+    if (picked.length >= wanted) break;
+    if (wanted > 1 && picked.length && picked.some(other => other.pos && item.pos && other.pos === item.pos)) { deferred.push(item); continue; }
+    picked.push(item);
+  }
+  for (const item of deferred) {
+    if (picked.length >= wanted) break;
+    picked.push(item);
+  }
+  return picked.slice(0, wanted).map(item => item.card);
+}
+
+/* Промпт строгого редактора: 4 критерия, честная оценка, строго валидный JSON. */
+export function buildSentenceEvalPrompt(userSentence, targetWords, contextHint = "") {
+  const sentence = sentenceText(userSentence).slice(0, 1200);
+  const words = (Array.isArray(targetWords) ? targetWords : []).map(sentenceWord).filter(Boolean).slice(0, 3);
+  const hint = sentenceText(contextHint).slice(0, 120);
+  const system = [
+    "You are a strict, kind C2-level English editor for IELTS and academic writing, working with a Russian-speaking learner at B2–C1.",
+    "You check ONE sentence the learner wrote in order to use specific target words productively.",
+    "Judge exactly four criteria:",
+    "1) Grammar: tense, articles, agreement, prepositions and verb patterns (e.g. 'depend on', 'suggest that', 'look forward to -ing').",
+    "2) Naturalness: collocations, word order, idiom; flag Runglish and calques from Russian.",
+    "3) Accuracy of EACH target word: is it used at all, does the meaning match, is the part of speech and word form correct?",
+    "4) Nuance and register: is the tone appropriate (neutral / academic / spoken), is the meaning precise.",
+    "Rules:",
+    "- No empty praise. Be specific and concrete; every remark must point at a fragment of the sentence.",
+    "- Preserve the learner's intent and content: fix language, do not rewrite the idea into a different one.",
+    "- It is FORBIDDEN to invent or guess an IELTS Band score or any numeric band. Never mention band scores at all.",
+    "- If there are no errors, say so plainly, but still show a more expressive variant.",
+    "- Write all Russian explanations naturally, addressing the learner as 'вы'.",
+    "- Return STRICTLY valid JSON, no markdown fences, no commentary outside JSON.",
+    'JSON schema: {"verdict":"ok|minor|major","verdict_ru":"короткий вердикт по-русски","target_words":[{"word":"target word","used":true,"correct":true,"note_ru":"что не так или почему верно"}],"what_worked_ru":"что удалось (1–2 фразы)","issues":[{"fragment":"exact fragment from the sentence","fix":"corrected fragment","type":"grammar|preposition|collocation|word_form|register|naturalness","why_ru":"почему так"}],"nuance_ru":"оттенки и регистр","natural_version":"the same sentence, natural English","upgraded_version":"a slightly more advanced C1 version","alternatives":[{"phrase":"alternative phrasing","tone_ru":"когда уместно"}]}'
+  ].join("\n");
+  const user = [
+    `Learner sentence: ${sentence}`,
+    `Target words (use each one; check each one separately): ${words.length ? words.join(", ") : "(none)"}`,
+    hint ? `Suggested register/scaffold: ${hint}` : "",
+    "",
+    'Return only JSON with the fields: verdict, verdict_ru, target_words, what_worked_ru, issues, nuance_ru, natural_version, upgraded_version, alternatives.'
+  ].filter(Boolean).join("\n");
+  return { system, user };
+}
+
+/* Разбор ответа ИИ: снимает ```json```, вытаскивает {...}, нормализует и никогда не бросает. */
+export function parseSentenceEvalResponse(rawText) {
+  const empty = {
+    ok: false, verdict: "", verdict_ru: "", target_words: [], what_worked_ru: "", issues: [],
+    nuance_ru: "", natural_version: "", upgraded_version: "", alternatives: []
+  };
+  try {
+    let data = rawText;
+    if (typeof rawText === "string") {
+      let text = rawText.replace(/^\uFEFF/, "").trim();
+      if (!text) return { ...empty };
+      const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+      if (fenced) text = fenced[1].trim();
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      if (start < 0 || end <= start) return { ...empty };
+      data = JSON.parse(text.slice(start, end + 1));
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) return { ...empty };
+    const verdictRaw = sentenceText(data.verdict).toLocaleLowerCase("en");
+    const verdict = ["ok", "minor", "major"].includes(verdictRaw) ? verdictRaw : (verdictRaw ? verdictRaw.slice(0, 20) : "");
+    const targetWords = (Array.isArray(data.target_words) ? data.target_words : []).slice(0, 6).map(item => ({
+      word: sentenceText(item?.word ?? item?.lemma ?? ""),
+      used: sentenceBool(item?.used),
+      correct: sentenceBool(item?.correct),
+      note_ru: sentenceText(item?.note_ru ?? item?.note ?? "").slice(0, 300)
+    })).filter(item => item.word);
+    const issues = (Array.isArray(data.issues) ? data.issues : []).slice(0, 12).map(item => ({
+      fragment: sentenceText(item?.fragment ?? "").slice(0, 240),
+      fix: sentenceText(item?.fix ?? "").slice(0, 240),
+      type: sentenceText(item?.type ?? "").toLocaleLowerCase("en").slice(0, 30),
+      why_ru: sentenceText(item?.why_ru ?? item?.why ?? "").slice(0, 320)
+    })).filter(item => item.fragment || item.fix || item.why_ru);
+    const alternatives = (Array.isArray(data.alternatives) ? data.alternatives : []).slice(0, 6).map(item => ({
+      phrase: sentenceText(item?.phrase ?? "").slice(0, 300),
+      tone_ru: sentenceText(item?.tone_ru ?? "").slice(0, 160)
+    })).filter(item => item.phrase);
+    const natural = sentenceText(data.natural_version).slice(0, 600);
+    const upgraded = sentenceText(data.upgraded_version).slice(0, 600);
+    const result = {
+      ok: true,
+      verdict,
+      verdict_ru: sentenceText(data.verdict_ru).slice(0, 200),
+      target_words: targetWords,
+      what_worked_ru: sentenceText(data.what_worked_ru).slice(0, 600),
+      issues,
+      nuance_ru: sentenceText(data.nuance_ru).slice(0, 600),
+      natural_version: natural,
+      upgraded_version: upgraded,
+      alternatives
+    };
+    return result;
+  } catch {
+    return { ...empty };
+  }
+}
+
 export async function installSRS(app){
   if(app.srs)return app.srs;
   if(!app.dictionary)await new Promise(resolve=>{const f=e=>{if(!e.detail||e.detail===app.dictionary){document.removeEventListener("ear:dictionaryready",f);resolve();}};document.addEventListener("ear:dictionaryready",f);});
