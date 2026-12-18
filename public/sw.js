@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v40-1";
+const SHELL_CACHE = "ear-shell-v41-1";
 const DATA_CACHE = "ear-data-v7b-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
 const SHELL_PATHS = [
@@ -71,11 +71,15 @@ const SHELL_PATHS = [
   "./js/guide.js",
   "./css/hub.css",
   "./css/modules/roadmap.css",
+  "./css/modules/expenses.css",
+  "./css/modules/habits.css",
   "./js/hub.js",
   "./js/cloud_sync.js",
   "./js/backup_usb.js",
   "./js/modules/roadmap.js",
   "./js/modules/math_embed.js",
+  "./js/modules/expenses.js",
+  "./js/modules/habits.js",
   "./data/library.json"
 ];
 const scope = new URL(self.registration.scope);

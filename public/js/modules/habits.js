@@ -1,0 +1,1168 @@
+/* v4.1 Life Hub: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
+   Принципы:
+   - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
+     (`users/{uid}/hub_sync/habits`), без входа всё работает локально;
+   - три вида: «Список за N дней», «Теплокарта», «Фокус дня»;
+   - гибкое расписание: каждый день, дни недели, X раз в неделю, раз в N дней;
+   - серия не сбрасывается из-за НЕзапланированного дня;
+   - Zero-XSS: только createElement / createElementNS / textContent;
+   - чистые функции расписания, серий, процентов и теплокарты тестируются в Node. */
+
+import { registerBackupProvider } from "../backup_usb.js";
+
+export const HABITS_DB_NAME = "hub_habits_db";
+export const HABITS_DB_VERSION = 1;
+export const HABITS_CLOUD_SECTION = "habits";
+export const HABITS_SYNC_DOC = uid => `users/${String(uid || "").trim()}/hub_sync/${HABITS_CLOUD_SECTION}`;
+
+export const HABIT_SCHEDULE_TYPES = Object.freeze(["daily", "weekdays", "times_per_week", "every_n_days"]);
+export const HABIT_WEEKDAYS = Object.freeze([
+  { iso: 1, short: "Пн", label: "Понедельник" },
+  { iso: 2, short: "Вт", label: "Вторник" },
+  { iso: 3, short: "Ср", label: "Среда" },
+  { iso: 4, short: "Чт", label: "Четверг" },
+  { iso: 5, short: "Пт", label: "Пятница" },
+  { iso: 6, short: "Сб", label: "Суббота" },
+  { iso: 7, short: "Вс", label: "Воскресенье" }
+]);
+
+export const HABIT_COLORS = Object.freeze([
+  { id: "clay", hex: "#c0503c" },
+  { id: "ocean", hex: "#3f7b8c" },
+  { id: "amber", hex: "#b5892f" },
+  { id: "moss", hex: "#4f8a4a" },
+  { id: "indigo", hex: "#4a63b0" },
+  { id: "plum", hex: "#7a4f9e" },
+  { id: "berry", hex: "#a8477a" },
+  { id: "pine", hex: "#3f7b6b" },
+  { id: "cocoa", hex: "#8a6d3b" },
+  { id: "slate", hex: "#5d6b7a" }
+]);
+
+export const HABIT_ICONS = Object.freeze([
+  "book", "water", "sport", "pill", "broom", "sleep", "coffee", "razor",
+  "news", "meditation", "walk", "language", "money", "vitamins", "sun", "music",
+  "code", "shower", "teeth", "plant", "bike", "stretch", "journal", "focus",
+  "bed", "heart", "flame", "target"
+]);
+
+const ICON_PATHS = Object.freeze({
+  book: ["M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z", "M8 3v18"],
+  water: ["M12 3s6 6.5 6 10.5a6 6 0 0 1-12 0C6 9.5 12 3 12 3z"],
+  sport: ["M4 9v6", "M20 9v6", "M7 7v10", "M17 7v10", "M7 12h10"],
+  pill: ["M14.5 3.5l6 6-11 11-6-6z", "M9.5 8.5l6 6"],
+  broom: ["M14 4l6 6", "M17 7l-9 9", "M8 16l-3 3 1 1 3-3", "M6 18l-1 3 3-1"],
+  sleep: ["M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"],
+  coffee: ["M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z", "M16 9h2a2 2 0 0 1 0 4h-2", "M4 21h14"],
+  razor: ["M4 20l6-6", "M14 4l6 6-8 8-6-6z"],
+  news: ["M4 5h13v14H4z", "M17 9h3v8a2 2 0 0 1-2 2", "M7 9h6", "M7 13h6", "M7 17h4"],
+  meditation: ["M12 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M4 20c2-4 5-6 8-6s6 2 8 6", "M8 12l4-3 4 3"],
+  walk: ["M13 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M11 8l-2 6 3 3 1 5", "M11 8l4 2 2 4"],
+  language: ["M4 6h9", "M8 4v2c0 4-2 7-4 8", "M6 12c1 2 3 4 5 5", "M13 20l4-10 4 10", "M14.5 17h5"],
+  money: ["M3 7h18v10H3z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+  vitamins: ["M12 3l7 4v10l-7 4-7-4V7z", "M12 8v8", "M8 12h8"],
+  sun: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 2v2", "M12 20v2", "M4 12H2", "M22 12h-2", "M5 5l1.5 1.5", "M17.5 17.5L19 19", "M19 5l-1.5 1.5", "M6.5 17.5L5 19"],
+  music: ["M9 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M12 15V4l8-2v11", "M20 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
+  code: ["M9 8l-4 4 4 4", "M15 8l4 4-4 4"],
+  shower: ["M4 20V8a3 3 0 0 1 3-3h3", "M10 5h10", "M7 12h.01", "M11 12h.01", "M15 12h.01", "M9 16h.01", "M13 16h.01", "M17 16h.01"],
+  teeth: ["M6 4h12v6a6 6 0 0 1-12 0z", "M9 16v4", "M15 16v4"],
+  plant: ["M12 21V9", "M12 9c0-4 3-6 6-6 0 4-2 6-6 6z", "M12 13c0-3-2-5-5-5 0 3 2 5 5 5z"],
+  bike: ["M6 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M18 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M6 15l4-6h5l3 6", "M9 9h6"],
+  stretch: ["M12 5v7", "M8 8l4-2 4 2", "M9 20l3-8 3 8"],
+  journal: ["M6 3h12v18H6z", "M9 8h6", "M9 12h6", "M9 16h4"],
+  focus: ["M7 3h10v18H7z", "M11 18h2"],
+  bed: ["M3 18v-6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6", "M3 18h18", "M7 9V6h10v3"],
+  heart: ["M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"],
+  flame: ["M12 3s5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 1-8z"],
+  target: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M12 13h.01"],
+  plus: ["M12 5v14", "M5 12h14"],
+  check: ["M4 12l5 5L20 6"],
+  close: ["M6 6l12 12", "M18 6L6 18"],
+  chart: ["M4 20V10", "M10 20V4", "M16 20v-7", "M2 20h20"],
+  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"],
+  pencil: ["M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"],
+  arrowUp: ["M12 19V5", "M6 11l6-6 6 6"],
+  arrowDown: ["M12 5v14", "M6 13l6 6 6-6"],
+  archive: ["M3 5h18v4H3z", "M5 9h14v10H5z", "M10 13h4"]
+});
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/* ---------- Чистое ядро ---------- */
+
+export function habitDateISO(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function parseISO(dateISO) {
+  const text = String(dateISO || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const date = new Date(`${text}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function addDaysISO(dateISO, days) {
+  const date = parseISO(dateISO);
+  if (!date) return String(dateISO || "");
+  date.setDate(date.getDate() + Number(days || 0));
+  return habitDateISO(date);
+}
+
+export function daysBetweenISO(fromISO, toISO) {
+  const from = parseISO(fromISO);
+  const to = parseISO(toISO);
+  if (!from || !to) return 0;
+  return Math.round((to.getTime() - from.getTime()) / 86400000);
+}
+
+export function isoWeekday(dateISO) {
+  const date = parseISO(dateISO);
+  if (!date) return 0;
+  const day = date.getDay();
+  return day === 0 ? 7 : day;
+}
+
+function scheduleOf(habit) {
+  const raw = habit && typeof habit.schedule === "object" && habit.schedule ? habit.schedule : {};
+  const type = HABIT_SCHEDULE_TYPES.includes(raw.type) ? raw.type : "daily";
+  const days = Array.isArray(raw.days)
+    ? raw.days.map(Number).filter(day => day >= 1 && day <= 7)
+    : [];
+  return {
+    type,
+    days: days.length ? [...new Set(days)].sort((a, b) => a - b) : [1, 3, 5],
+    times: Math.min(7, Math.max(1, Math.round(Number(raw.times) || 3))),
+    every: Math.min(365, Math.max(1, Math.round(Number(raw.every) || 2)))
+  };
+}
+
+export function habitGoal(habit) {
+  return Math.min(20, Math.max(1, Math.round(Number(habit?.goal) || 1)));
+}
+
+/* Запланирована ли привычка на дату. Пропуск НЕзапланированного дня не считается провалом. */
+export function isHabitScheduledForDate(habit, dateISO) {
+  if (!habit || typeof habit !== "object") return false;
+  if (!parseISO(dateISO)) return false;
+  const schedule = scheduleOf(habit);
+  if (schedule.type === "daily") return true;
+  if (schedule.type === "weekdays") return schedule.days.includes(isoWeekday(dateISO));
+  if (schedule.type === "times_per_week") return true;
+  const anchor = typeof habit.startDate === "string" && parseISO(habit.startDate) ? habit.startDate : dateISO;
+  const diff = daysBetweenISO(anchor, dateISO);
+  if (diff < 0) return false;
+  return diff % schedule.every === 0;
+}
+
+function logCountFor(logsMap, habitId, dateISO) {
+  const logs = logsMap && typeof logsMap === "object" ? logsMap[habitId] : null;
+  if (!logs || typeof logs !== "object") return 0;
+  const value = Number(logs[dateISO] ?? 0);
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+export function habitLogCount(logsMap, habitId, dateISO) {
+  return logCountFor(logsMap, habitId, dateISO);
+}
+
+export function isHabitDone(habit, logsMap, dateISO) {
+  return logCountFor(logsMap, habit?.id, dateISO) >= habitGoal(habit);
+}
+
+/* Текущая серия: идём назад, пропускаем незапланированные дни, сегодняшний день прощаем. */
+export function calculateHabitStreak(habit, logsMap, todayISO) {
+  if (!habit || typeof habit !== "object") return 0;
+  const today = parseISO(todayISO) ? todayISO : habitDateISO();
+  const goal = habitGoal(habit);
+  let streak = 0;
+  let cursor = today;
+  for (let step = 0; step < 730; step += 1) {
+    if (isHabitScheduledForDate(habit, cursor)) {
+      const count = logCountFor(logsMap, habit.id, cursor);
+      if (count >= goal) streak += 1;
+      else if (cursor !== today) break;
+    }
+    cursor = addDaysISO(cursor, -1);
+    if (!cursor) break;
+  }
+  return streak;
+}
+
+export function calculateBestHabitStreak(habit, logsMap, todayISO) {
+  if (!habit || typeof habit !== "object") return 0;
+  const today = parseISO(todayISO) ? todayISO : habitDateISO();
+  const goal = habitGoal(habit);
+  let best = 0;
+  let current = 0;
+  for (let step = 364; step >= 0; step -= 1) {
+    const iso = addDaysISO(today, -step);
+    if (!isHabitScheduledForDate(habit, iso)) continue;
+    if (logCountFor(logsMap, habit.id, iso) >= goal) {
+      current += 1;
+      if (current > best) best = current;
+    } else if (iso !== today) current = 0;
+  }
+  return Math.max(best, calculateHabitStreak(habit, logsMap, today));
+}
+
+/* Процент выполнения за окно: только по запланированным дням. */
+export function calculateCompletionRate(habit, logsMap, days, todayISO) {
+  if (!habit || typeof habit !== "object") return 0;
+  const windowDays = Math.min(365, Math.max(1, Math.round(Number(days) || 7)));
+  const today = parseISO(todayISO) ? todayISO : habitDateISO();
+  const goal = habitGoal(habit);
+  let scheduled = 0;
+  let done = 0;
+  for (let step = 0; step < windowDays; step += 1) {
+    const iso = addDaysISO(today, -step);
+    if (!isHabitScheduledForDate(habit, iso)) continue;
+    scheduled += 1;
+    if (logCountFor(logsMap, habit.id, iso) >= goal) done += 1;
+  }
+  if (!scheduled) return 0;
+  return Math.round((done / scheduled) * 100);
+}
+
+/* Матрица теплокарты: недели по 7 дней (Пн–Вс), последняя неделя содержит todayISO. */
+export function buildHabitHeatmapMatrix(habit, logsMap, weeks = 16, todayISO) {
+  const total = Math.min(52, Math.max(4, Math.round(Number(weeks) || 16)));
+  const today = parseISO(todayISO) ? todayISO : habitDateISO();
+  const goal = habitGoal(habit);
+  const weekday = isoWeekday(today) || 1;
+  const lastMonday = addDaysISO(today, -(weekday - 1));
+  const firstMonday = addDaysISO(lastMonday, -(total - 1) * 7);
+  const matrix = [];
+  for (let week = 0; week < total; week += 1) {
+    const column = [];
+    for (let day = 0; day < 7; day += 1) {
+      const iso = addDaysISO(firstMonday, week * 7 + day);
+      const count = logCountFor(logsMap, habit?.id, iso);
+      const scheduled = isHabitScheduledForDate(habit, iso);
+      const done = count >= goal;
+      column.push({
+        date: iso,
+        scheduled,
+        count,
+        goal,
+        done,
+        level: done ? 2 : count > 0 ? 1 : 0
+      });
+    }
+    matrix.push(column);
+  }
+  return matrix;
+}
+
+/* Контрастная галочка для плитки привычки: белая или тёмная, что читаемее. */
+export function channelLuminance(channel) {
+  const value = Math.min(255, Math.max(0, Number(channel) || 0)) / 255;
+  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+export function relativeLuminance(hex) {
+  const text = String(hex || "").replace("#", "");
+  if (text.length !== 6) return 0;
+  const r = parseInt(text.slice(0, 2), 16);
+  const g = parseInt(text.slice(2, 4), 16);
+  const b = parseInt(text.slice(4, 6), 16);
+  if ([r, g, b].some(value => Number.isNaN(value))) return 0;
+  return 0.2126 * channelLuminance(r) + 0.7152 * channelLuminance(g) + 0.0722 * channelLuminance(b);
+}
+
+export function readableOn(hex) {
+  const luminance = relativeLuminance(hex);
+  const withWhite = 1.05 / (luminance + 0.05);
+  const withBlack = (luminance + 0.05) / 0.05;
+  return withBlack >= withWhite ? "#0a0a0a" : "#ffffff";
+}
+
+export function habitScheduleLabel(habit) {
+  const schedule = scheduleOf(habit);
+  if (schedule.type === "daily") return "Каждый день";
+  if (schedule.type === "weekdays") {
+    const names = HABIT_WEEKDAYS.filter(day => schedule.days.includes(day.iso)).map(day => day.short);
+    return names.length ? names.join(", ") : "По дням недели";
+  }
+  if (schedule.type === "times_per_week") return `${schedule.times} раз в неделю`;
+  return schedule.every === 1 ? "Каждый день" : `Раз в ${schedule.every} дн.`;
+}
+
+export function buildHabitLogsMap(records) {
+  const map = {};
+  for (const record of Array.isArray(records) ? records : []) {
+    if (!record || typeof record !== "object") continue;
+    const habitId = String(record.habitId || "");
+    const date = String(record.date || "");
+    if (!habitId || !parseISO(date)) continue;
+    if (!map[habitId]) map[habitId] = {};
+    map[habitId][date] = Math.max(0, Math.round(Number(record.count) || 0));
+  }
+  return map;
+}
+
+export function flattenHabitLogs(logsMap) {
+  const records = [];
+  for (const [habitId, days] of Object.entries(logsMap || {})) {
+    for (const [date, count] of Object.entries(days || {})) {
+      if (Number(count) > 0) records.push({ id: `${habitId}:${date}`, habitId, date, count: Math.round(Number(count)) });
+    }
+  }
+  return records;
+}
+
+/* ---------- Бэкап на флешку: провайдер «habits» ---------- */
+export const HABITS_BACKUP_ID = "habits";
+export const HABITS_BACKUP_TYPE = "hub_habits_backup";
+
+export async function exportHabitsBackup() {
+  const payload = {
+    type: HABITS_BACKUP_TYPE,
+    schema_version: "1.0",
+    exported_at: new Date().toISOString(),
+    habits: [],
+    logs: []
+  };
+  try {
+    const db = await openDb();
+    const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    payload.habits = habits.map(normalizeHabit).filter(Boolean);
+    payload.logs = logs
+      .filter(record => record && typeof record.id === "string" && parseISO(String(record.date || "")))
+      .map(record => ({ id: String(record.id), habitId: String(record.habitId || ""), date: String(record.date), count: Math.max(0, Math.round(Number(record.count) || 0)) }))
+      .filter(record => record.habitId && record.count > 0);
+  } catch { /* без IndexedDB бэкап отдаёт пустой, но валидный набор */ }
+  return payload;
+}
+
+export async function importHabitsBackup(payload) {
+  const data = payload && typeof payload === "object" ? payload : null;
+  if (!data || data.type !== HABITS_BACKUP_TYPE) return { habits: 0, logs: 0, skipped: true };
+  const habits = (Array.isArray(data.habits) ? data.habits : []).map(normalizeHabit).filter(Boolean);
+  const logs = (Array.isArray(data.logs) ? data.logs : [])
+    .filter(record => record && typeof record === "object" && typeof record.habitId === "string" && parseISO(String(record.date || "")))
+    .map(record => ({ id: `${record.habitId}:${record.date}`, habitId: record.habitId, date: record.date, count: Math.max(0, Math.round(Number(record.count) || 0)) }))
+    .filter(record => record.count > 0);
+  let written = 0;
+  try {
+    const db = await openDb();
+    for (const habit of habits) { await idbPut(db, "habits", habit); written += 1; }
+    for (const record of logs) { await idbPut(db, "logs", record); written += 1; }
+  } catch { return { habits: 0, logs: 0, skipped: true }; }
+  return { habits: habits.length, logs: logs.length, written };
+}
+
+try { registerBackupProvider(HABITS_BACKUP_ID, exportHabitsBackup, importHabitsBackup); }
+catch { /* реестр бэкапа недоступен — привычки продолжают работать локально */ }
+
+/* ---------- Хранилище ---------- */
+function openDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") { reject(new Error("IndexedDB недоступен")); return; }
+    let request;
+    try { request = indexedDB.open(HABITS_DB_NAME, HABITS_DB_VERSION); }
+    catch (error) { reject(error); return; }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("habits")) db.createObjectStore("habits", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("logs")) db.createObjectStore("logs", { keyPath: "id" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Не удалось открыть базу привычек"));
+  });
+}
+
+function idbAll(db, store) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(store, "readonly").objectStore(store).getAll();
+    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function idbPut(db, store, value) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(store, "readwrite").objectStore(store).put(value);
+    request.onsuccess = () => resolve(true);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function idbDelete(db, store, key) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(store, "readwrite").objectStore(store).delete(key);
+    request.onsuccess = () => resolve(true);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function createStore() {
+  let db = null;
+  let fallback = false;
+  const memory = { habits: new Map(), logs: new Map() };
+  const cacheKey = store => `hub_habits_cache_${store}`;
+  const mirror = (store) => {
+    try { localStorage.setItem(cacheKey(store), JSON.stringify([...memory[store].values()])); } catch { /* приватный режим */ }
+  };
+  const seed = (store) => {
+    if (memory[store].size) return;
+    try {
+      const raw = localStorage.getItem(cacheKey(store));
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) for (const item of parsed) if (item?.id) memory[store].set(item.id, item);
+    } catch { /* кэш недоступен */ }
+  };
+  return {
+    async init() {
+      if (db || fallback) return;
+      try { db = await openDb(); } catch { fallback = true; }
+      if (fallback) { seed("habits"); seed("logs"); }
+    },
+    async all(store) {
+      if (db) {
+        try {
+          const list = await idbAll(db, store);
+          for (const item of list) if (item?.id) memory[store].set(item.id, item);
+          mirror(store);
+          return list;
+        } catch { /* переходим к кэшу */ }
+      }
+      seed(store);
+      return [...memory[store].values()];
+    },
+    async put(store, value) {
+      if (!value?.id) return false;
+      memory[store].set(value.id, { ...value });
+      if (db) { try { await idbPut(db, store, value); } catch { /* останемся на кэше */ } }
+      mirror(store);
+      return true;
+    },
+    async remove(store, id) {
+      memory[store].delete(id);
+      if (db) { try { await idbDelete(db, store, id); } catch { /* останемся на кэше */ } }
+      mirror(store);
+      return true;
+    },
+    async replace(store, values) {
+      for (const key of [...memory[store].keys()]) await this.remove(store, key);
+      for (const value of values || []) await this.put(store, value);
+      return true;
+    }
+  };
+}
+
+function normalizeHabit(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id || "");
+  if (!id) return null;
+  const scheduleRaw = raw.schedule && typeof raw.schedule === "object" ? raw.schedule : {};
+  const schedule = scheduleOf({ schedule: scheduleRaw });
+  return {
+    id,
+    name: String(raw.name || "").trim().slice(0, 80) || "Привычка",
+    note: String(raw.note || "").trim().slice(0, 200),
+    icon: HABIT_ICONS.includes(raw.icon) ? raw.icon : "target",
+    color: HABIT_COLORS.some(entry => entry.id === raw.color) ? raw.color : "clay",
+    schedule: { type: schedule.type, days: schedule.days, times: schedule.times, every: schedule.every },
+    goal: habitGoal(raw),
+    startDate: typeof raw.startDate === "string" && parseISO(raw.startDate) ? raw.startDate : habitDateISO(),
+    createdAt: Number(raw.createdAt || 0) || Date.now(),
+    order: Number(raw.order || 0) || 0,
+    archived: Boolean(raw.archived),
+    autoEvent: ["reader", "roadmap", "news"].includes(raw.autoEvent) ? raw.autoEvent : ""
+  };
+}
+
+function colorHex(colorId) {
+  return (HABIT_COLORS.find(entry => entry.id === colorId) || HABIT_COLORS[0]).hex;
+}
+
+function svgIcon(name, { size = 20, className = "" } = {}) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  if (className) svg.setAttribute("class", className);
+  for (const d of ICON_PATHS[name] || ICON_PATHS.target) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = String(value);
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key === "style") node.setAttribute("style", String(value));
+    else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (value === true) node.setAttribute(key, "");
+    else node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat(3)) {
+    if (child == null || child === false) continue;
+    node.append(child.nodeType ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+/* ---------- UI ---------- */
+let mounted = null;
+
+export async function mount(container, ctx = {}) {
+  unmount();
+  const store = createStore();
+  await store.init();
+  const root = el("div", { class: "habits-root", "data-testid": "habits-root" });
+  const state = {
+    view: "list",
+    window: 7,
+    screen: "board",
+    range: 7,
+    habits: [],
+    logs: {},
+    syncing: false
+  };
+  const todayISO = () => habitDateISO();
+  const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
+  const playSound = type => { try { ctx.app?.sound?.playUi?.(type); } catch { /* звук запрещён настройками */ } };
+  const activeHabits = () => state.habits.filter(habit => !habit.archived).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+
+  let rerenderTimer = 0;
+  const rerender = () => {
+    if (!mounted) return;
+    if (rerenderTimer) clearTimeout(rerenderTimer);
+    rerenderTimer = setTimeout(() => { rerenderTimer = 0; if (mounted) paint(); }, 0);
+  };
+
+  async function loadAll() {
+    const [habits, logs] = await Promise.all([store.all("habits"), store.all("logs")]);
+    state.habits = habits.map(normalizeHabit).filter(Boolean);
+    state.logs = buildHabitLogsMap(logs);
+  }
+
+  function saveHabitRecord(habit) {
+    return store.put("habits", { ...habit });
+  }
+
+  async function saveHabit(habit) {
+    const record = normalizeHabit(habit);
+    if (!record) return null;
+    const index = state.habits.findIndex(item => item.id === record.id);
+    if (index >= 0) state.habits.splice(index, 1, record);
+    else state.habits.push(record);
+    await saveHabitRecord(record);
+    scheduleCloudSync();
+    paint();
+    return record;
+  }
+
+  async function setLog(habit, dateISO, count) {
+    const habitId = habit.id;
+    const value = Math.max(0, Math.min(20, Math.round(Number(count) || 0)));
+    if (!state.logs[habitId]) state.logs[habitId] = {};
+    if (value === 0) delete state.logs[habitId][dateISO];
+    else state.logs[habitId][dateISO] = value;
+    const record = { id: `${habitId}:${dateISO}`, habitId, date: dateISO, count: value };
+    if (value === 0) await store.remove("logs", record.id);
+    else await store.put("logs", record);
+    scheduleCloudSync();
+    paint();
+  }
+
+  async function toggleHabit(habit, dateISO) {
+    const count = habitLogCount(state.logs, habit.id, dateISO);
+    const goal = habitGoal(habit);
+    if (count >= goal) await setLog(habit, dateISO, 0);
+    else {
+      await setLog(habit, dateISO, count + 1);
+      if (count + 1 >= goal) playSound("good");
+      else playSound("tap");
+    }
+  }
+
+  /* ---------- Облако: личная секция users/{uid}/hub_sync/habits ---------- */
+  let cloudTimer = 0;
+  function scheduleCloudSync() {
+    let status;
+    try { status = ctx.hub?.cloud?.status?.() || {}; } catch { status = {}; }
+    if (status.status !== "signed") return;
+    if (cloudTimer) clearTimeout(cloudTimer);
+    cloudTimer = setTimeout(() => { cloudTimer = 0; void pushCloud(); }, 1500);
+  }
+
+  async function pushCloud() {
+    let cloud = null;
+    try { cloud = ctx.hub?.cloud; } catch { return; }
+    if (!cloud) return;
+    try {
+      const { db } = await cloud.init();
+      const uid = cloud.uid;
+      if (!db || !uid) return;
+      state.syncing = true;
+      await db.doc(HABITS_SYNC_DOC(uid)).set({
+        schema: 1,
+        habits: state.habits,
+        logs: flattenHabitLogs(state.logs),
+        updatedAt: Date.now()
+      }, { merge: true });
+    } catch { /* офлайн: локальные данные уже сохранены */ }
+    finally { state.syncing = false; }
+  }
+
+  async function pullCloud(trigger) {
+    let cloud = null;
+    try { cloud = ctx.hub?.cloud; } catch { return; }
+    if (!cloud) return;
+    const status = (() => { try { return cloud.status(); } catch { return {}; } })();
+    if (status.status !== "signed") { notify("Привычки синхронизируются после входа в Google."); return; }
+    if (trigger) trigger.disabled = true;
+    try {
+      const { db } = await cloud.init();
+      const uid = cloud.uid;
+      if (!db || !uid) return;
+      const snap = await db.doc(HABITS_SYNC_DOC(uid)).get();
+      if (snap?.exists) {
+        const data = snap.data() || {};
+        const remoteHabits = Array.isArray(data.habits) ? data.habits.map(normalizeHabit).filter(Boolean) : [];
+        const remoteLogs = buildHabitLogsMap(Array.isArray(data.logs) ? data.logs : []);
+        if (remoteHabits.length) {
+          const byId = new Map(state.habits.map(habit => [habit.id, habit]));
+          for (const habit of remoteHabits) if (!byId.has(habit.id)) byId.set(habit.id, habit);
+          state.habits = [...byId.values()];
+          await store.replace("habits", state.habits);
+        }
+        const merged = { ...remoteLogs };
+        for (const [habitId, days] of Object.entries(state.logs)) {
+          merged[habitId] = { ...(merged[habitId] || {}), ...days };
+        }
+        state.logs = merged;
+        await store.replace("logs", flattenHabitLogs(merged));
+        notify("Привычки синхронизированы.");
+      } else {
+        await pushCloud();
+        notify("Привычки сохранены в облако.");
+      }
+    } catch { notify("Не удалось синхронизировать привычки."); }
+    finally {
+      if (trigger) trigger.disabled = false;
+      paint();
+    }
+  }
+
+  /* ---------- Диалог привычки ---------- */
+  function openHabitDialog(existing = null) {
+    const draft = existing
+      ? { ...existing, schedule: { ...existing.schedule } }
+      : {
+        id: `hab_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        name: "", note: "", icon: "target", color: "moss",
+        schedule: { type: "daily", days: [1, 3, 5], times: 3, every: 3 },
+        goal: 1, startDate: habitDateISO(), createdAt: Date.now(), order: activeHabits().length, archived: false, autoEvent: ""
+      };
+    let icon = draft.icon;
+    let color = draft.color;
+    let scheduleType = draft.schedule.type;
+    let scheduleDays = [...draft.schedule.days];
+    let scheduleTimes = draft.schedule.times;
+    let scheduleEvery = draft.schedule.every;
+    let goal = draft.goal;
+    let autoEvent = draft.autoEvent || "";
+
+    const dialog = el("dialog", { class: "habits-dialog", "aria-label": "Привычка" });
+    const head = el("div", { class: "sheet-heading" });
+    const closeBtn = el("button", { type: "button", text: "Закрыть" });
+    closeBtn.addEventListener("click", () => dialog.close());
+    head.append(el("h2", { text: existing ? "Изменить привычку" : "Новая привычка" }), closeBtn);
+
+    const nameInput = el("input", { type: "text", placeholder: "Например: вода 8 стаканов", "aria-label": "Название привычки", "data-testid": "habit-name", value: draft.name });
+    const noteInput = el("input", { type: "text", placeholder: "Заметка (необязательно)", "aria-label": "Заметка", value: draft.note });
+
+    const iconGrid = el("div", { class: "habits-icon-grid", role: "radiogroup", "aria-label": "Иконка" });
+    for (const name of HABIT_ICONS) {
+      const btn = el("button", { type: "button", class: "habits-icon-btn", role: "radio", "aria-checked": String(name === icon), "aria-label": name, "data-testid": "habit-icon-" + name });
+      btn.append(svgIcon(name, { size: 20 }));
+      btn.addEventListener("click", () => {
+        icon = name;
+        for (const other of iconGrid.children) other.setAttribute("aria-checked", "false");
+        btn.setAttribute("aria-checked", "true");
+      });
+      iconGrid.append(btn);
+    }
+
+    const colorGrid = el("div", { class: "habits-color-grid", role: "radiogroup", "aria-label": "Цвет" });
+    for (const entry of HABIT_COLORS) {
+      const btn = el("button", { type: "button", class: "habits-color-btn", role: "radio", "aria-checked": String(entry.id === color), "aria-label": entry.id, "data-testid": "habit-color-" + entry.id });
+      btn.style.background = entry.hex;
+      btn.style.color = readableOn(entry.hex);
+      btn.append(svgIcon("check", { size: 14 }));
+      btn.addEventListener("click", () => {
+        color = entry.id;
+        for (const other of colorGrid.children) other.setAttribute("aria-checked", "false");
+        btn.setAttribute("aria-checked", "true");
+      });
+      colorGrid.append(btn);
+    }
+
+    const scheduleRow = el("div", { class: "habits-seg", role: "radiogroup", "aria-label": "Расписание" });
+    const scheduleLabels = [["daily", "Каждый день"], ["weekdays", "По дням"], ["times_per_week", "X в неделю"], ["every_n_days", "Раз в N"]];
+    const params = el("div", { class: "habits-params" });
+    const renderParams = () => {
+      params.replaceChildren();
+      if (scheduleType === "weekdays") {
+        const row = el("div", { class: "habits-weekdays", role: "group", "aria-label": "Дни недели" });
+        for (const day of HABIT_WEEKDAYS) {
+          const btn = el("button", { type: "button", class: "habits-weekday", "aria-pressed": String(scheduleDays.includes(day.iso)), text: day.short, "data-testid": "habit-day-" + day.iso });
+          btn.addEventListener("click", () => {
+            scheduleDays = scheduleDays.includes(day.iso) ? scheduleDays.filter(value => value !== day.iso) : [...scheduleDays, day.iso].sort((a, b) => a - b);
+            btn.setAttribute("aria-pressed", String(scheduleDays.includes(day.iso)));
+          });
+          row.append(btn);
+        }
+        params.append(row);
+      } else if (scheduleType === "times_per_week") {
+        const input = el("input", { type: "number", min: "1", max: "7", value: String(scheduleTimes), "aria-label": "Сколько раз в неделю" });
+        input.addEventListener("input", () => { scheduleTimes = Math.min(7, Math.max(1, Number(input.value) || 1)); });
+        params.append(el("label", { class: "habits-inline" }, el("span", { text: "Раз в неделю" }), input));
+      } else if (scheduleType === "every_n_days") {
+        const input = el("input", { type: "number", min: "1", max: "60", value: String(scheduleEvery), "aria-label": "Раз в сколько дней" });
+        input.addEventListener("input", () => { scheduleEvery = Math.min(60, Math.max(1, Number(input.value) || 1)); });
+        params.append(el("label", { class: "habits-inline" }, el("span", { text: "Раз в N дней" }), input));
+      }
+    };
+    for (const [value, label] of scheduleLabels) {
+      const btn = el("button", { type: "button", role: "radio", "aria-checked": String(value === scheduleType), text: label, "data-testid": "habit-sched-" + value });
+      btn.addEventListener("click", () => {
+        scheduleType = value;
+        for (const other of scheduleRow.children) other.setAttribute("aria-checked", "false");
+        btn.setAttribute("aria-checked", "true");
+        renderParams();
+      });
+      scheduleRow.append(btn);
+    }
+    renderParams();
+
+    const goalInput = el("input", { type: "number", min: "1", max: "20", value: String(goal), "aria-label": "Цель на день", "data-testid": "habit-goal" });
+    goalInput.addEventListener("input", () => { goal = Math.min(20, Math.max(1, Number(goalInput.value) || 1)); });
+
+    const autoSel = el("select", { "aria-label": "Авто-отметка по событию Хаба" });
+    for (const [value, label] of [["", "Выключено"], ["reader", "После чтения книги"], ["roadmap", "После дела Roadmap"], ["news", "После новостей"]]) {
+      autoSel.append(el("option", { value, text: label }));
+    }
+    autoSel.value = autoEvent;
+    autoSel.addEventListener("change", () => { autoEvent = autoSel.value; });
+
+    const error = el("p", { class: "habits-error", hidden: true });
+    const submit = el("button", { type: "button", class: "habits-primary", text: existing ? "Сохранить" : "Создать привычку", "data-testid": "habit-save" });
+    submit.addEventListener("click", () => {
+      const name = String(nameInput.value || "").trim();
+      if (!name) { error.textContent = "Дайте привычке название."; error.hidden = false; nameInput.focus(); return; }
+      if (scheduleType === "weekdays" && !scheduleDays.length) { error.textContent = "Выберите хотя бы один день."; error.hidden = false; return; }
+      void saveHabit({
+        ...draft, name, note: String(noteInput.value || "").trim(), icon, color,
+        schedule: { type: scheduleType, days: scheduleDays, times: scheduleTimes, every: scheduleEvery },
+        goal, autoEvent
+      }).then(() => { dialog.close(); notify(existing ? "Привычка обновлена." : "Привычка создана."); });
+    });
+
+    const actions = el("div", { class: "habits-dialog-actions" });
+    if (existing) {
+      const archive = el("button", { type: "button", class: "habits-secondary", text: existing.archived ? "Вернуть из архива" : "В архив" });
+      archive.addEventListener("click", () => {
+        void saveHabit({ ...draft, name: String(nameInput.value || draft.name).trim() || draft.name, archived: !existing.archived })
+          .then(() => { dialog.close(); notify(existing.archived ? "Привычка возвращена." : "Привычка в архиве."); });
+      });
+      const order = el("div", { class: "habits-order" });
+      const up = el("button", { type: "button", class: "habits-mini", "aria-label": "Выше" });
+      up.append(svgIcon("arrowUp", { size: 16 }));
+      up.addEventListener("click", () => { void shiftHabit(existing, -1).then(() => dialog.close()); });
+      const down = el("button", { type: "button", class: "habits-mini", "aria-label": "Ниже" });
+      down.append(svgIcon("arrowDown", { size: 16 }));
+      down.addEventListener("click", () => { void shiftHabit(existing, 1).then(() => dialog.close()); });
+      order.append(up, down);
+      actions.append(archive, order);
+    }
+    dialog.append(
+      head,
+      el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Название" }), nameInput),
+      el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Заметка" }), noteInput),
+      el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Иконка" }), iconGrid),
+      el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цвет" }), colorGrid),
+      el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Расписание" }), scheduleRow, params),
+      el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цель на день" }), goalInput),
+      el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Авто-отметка" }), autoSel),
+      error, submit, actions
+    );
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.showModal();
+    setTimeout(() => nameInput.focus({ preventScroll: true }), 40);
+  }
+
+  async function shiftHabit(habit, delta) {
+    const list = activeHabits();
+    const index = list.findIndex(item => item.id === habit.id);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= list.length) return;
+    const other = list[target];
+    const orderA = habit.order, orderB = other.order;
+    await saveHabit({ ...habit, order: orderB === orderA ? orderA + delta : orderB });
+    await saveHabit({ ...other, order: orderA === orderB ? orderA : orderA });
+  }
+
+  /* ---------- Экраны ---------- */
+  function headerBar() {
+    const bar = el("header", { class: "habits-top" });
+    const back = el("button", { type: "button", class: "habits-btn habits-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    back.addEventListener("click", () => {
+      if (state.screen === "analytics") { state.screen = "board"; paint(); return; }
+      try { ctx.close?.(); } catch { /* возврат не критичен */ }
+    });
+    const title = el("div", { class: "habits-top-title" });
+    const list = activeHabits();
+    const today = todayISO();
+    const streakTotal = list.reduce((max, habit) => Math.max(max, calculateHabitStreak(habit, state.logs, today)), 0);
+    const scheduledToday = list.filter(habit => isHabitScheduledForDate(habit, today));
+    const doneToday = scheduledToday.filter(habit => isHabitDone(habit, state.logs, today)).length;
+    const subtitle = streakTotal
+      ? `Лучшая серия · ${streakTotal} дн.`
+      : scheduledToday.length ? `Сегодня ${doneToday} из ${scheduledToday.length}` : habitScheduleLabel(list[0] || {});
+    title.append(
+      el("strong", { text: state.screen === "analytics" ? "Аналитика" : "Привычки" }),
+      el("small", { text: subtitle })
+    );
+    const themeBtn = el("button", { type: "button", class: "habits-btn", text: "◐", "aria-label": "Сменить тему привычек", "data-testid": "habit-theme-cycle" });
+    themeBtn.addEventListener("click", () => { try { ctx.cycleTheme?.(); } catch { /* тема не критична */ } });
+    const sync = el("button", { type: "button", class: "habits-btn", "aria-label": "Синхронизировать привычки", "data-testid": "habit-sync" });
+    sync.append(svgIcon("gear", { size: 17 }));
+    sync.addEventListener("click", () => { void pullCloud(sync); });
+    const chart = el("button", { type: "button", class: "habits-btn", "aria-label": "Аналитика привычек", "data-testid": "habit-analytics" });
+    chart.append(svgIcon("chart", { size: 18 }));
+    chart.addEventListener("click", () => { state.screen = state.screen === "analytics" ? "board" : "analytics"; paint(); });
+    bar.append(back, title, themeBtn, sync, chart);
+    return bar;
+  }
+
+  function habitCard(habit, days) {
+    const color = colorHex(habit.color);
+    const streak = calculateHabitStreak(habit, state.logs, todayISO());
+    const card = el("div", { class: "habits-card", "data-testid": "habit-card", "data-id": habit.id });
+    card.style.setProperty("--habit-color", color);
+    const icon = el("button", { type: "button", class: "habits-badge", "aria-label": "Изменить привычку " + habit.name });
+    icon.append(svgIcon(habit.icon, { size: 20 }));
+    icon.addEventListener("click", () => openHabitDialog(habit));
+    const strip = el("button", { type: "button", class: "habits-strip", "aria-label": "Открыть привычку " + habit.name });
+    const stripTitle = el("span", { class: "habits-strip-title", text: habit.name });
+    strip.append(stripTitle);
+    if (streak >= 2) strip.append(el("span", { class: "habits-streak", text: `🔥 ${streak}` }));
+    strip.addEventListener("click", () => openHabitDialog(habit));
+    const cells = el("div", { class: "habits-cells" });
+    const today = todayISO();
+    for (let step = days - 1; step >= 0; step -= 1) {
+      const iso = addDaysISO(today, -step);
+      const count = habitLogCount(state.logs, habit.id, iso);
+      const goal = habitGoal(habit);
+      const done = count >= goal;
+      const scheduled = isHabitScheduledForDate(habit, iso);
+      const cell = el("button", {
+        type: "button", class: "habits-cell", "data-testid": "habit-cell", "data-date": iso,
+        "aria-label": `${habit.name}: ${iso}`, "aria-pressed": String(done)
+      });
+      cell.dataset.done = String(done);
+      cell.dataset.scheduled = String(scheduled);
+      if (!scheduled) cell.dataset.off = "true";
+      if (done) {
+        cell.append(svgIcon("check", { size: 15 }));
+        cell.style.background = color;
+        cell.style.color = readableOn(color);
+      } else if (count > 0) {
+        cell.append(el("span", { class: "habits-cell-count", text: `${count}/${goal}` }));
+      }
+      cell.addEventListener("click", () => { void toggleHabit(habit, iso); });
+      cells.append(cell);
+    }
+    card.append(icon, strip, cells);
+    return card;
+  }
+
+  function listView() {
+    const wrap = el("div", { class: "habits-list" });
+    const toolbar = el("div", { class: "habits-toolbar" });
+    const windowSwitch = el("div", { class: "habits-window", role: "radiogroup", "aria-label": "Окно дней" });
+    for (const value of [2, 5, 7]) {
+      const btn = el("button", { type: "button", class: "habits-window-btn", role: "radio", text: `${value} дн.`, "aria-checked": String(state.window === value), "data-testid": "habit-window-" + value });
+      btn.addEventListener("click", () => { state.window = value; paint(); });
+      windowSwitch.append(btn);
+    }
+    const dates = el("div", { class: "habits-dates", "aria-hidden": "true" });
+    for (let step = state.window - 1; step >= 0; step -= 1) {
+      const iso = addDaysISO(todayISO(), -step);
+      const date = new Date(`${iso}T00:00:00`);
+      const label = new Intl.DateTimeFormat("ru-RU", { weekday: "short" }).format(date).replace(".", "");
+      dates.append(el("span", { text: label }));
+    }
+    toolbar.append(windowSwitch, dates);
+    wrap.append(toolbar);
+    const habits = activeHabits();
+    if (!habits.length) {
+      wrap.append(emptyState());
+      return wrap;
+    }
+    for (const habit of habits) wrap.append(habitCard(habit, state.window));
+    return wrap;
+  }
+
+  function heatmapCard(habit) {
+    const color = colorHex(habit.color);
+    const streak = calculateHabitStreak(habit, state.logs, todayISO());
+    const best = calculateBestHabitStreak(habit, state.logs, todayISO());
+    const card = el("section", { class: "habits-heat-card", "data-testid": "habit-heat" });
+    card.style.setProperty("--habit-color", color);
+    const head = el("div", { class: "habits-heat-head" });
+    const badge = el("span", { class: "habits-badge habits-badge-small" });
+    badge.append(svgIcon(habit.icon, { size: 18 }));
+    const title = el("div", { class: "habits-heat-title" });
+    title.append(
+      el("strong", { text: habit.name }),
+      el("small", { text: `${habitScheduleLabel(habit)} · сейчас ${streak} · рекорд ${best}` })
+    );
+    head.append(badge, title);
+    const scroller = el("div", { class: "habits-heat-scroll" });
+    const matrix = buildHabitHeatmapMatrix(habit, state.logs, 16, todayISO());
+    const grid = el("div", { class: "habits-heat-grid" });
+    for (const week of matrix) {
+      const column = el("div", { class: "habits-heat-col" });
+      for (const cell of week) {
+        const sq = el("button", { type: "button", class: "habits-heat-cell", "data-testid": "habit-heat-cell", "data-date": cell.date, "aria-label": `${habit.name}: ${cell.date}` });
+        sq.dataset.level = String(cell.level);
+        sq.dataset.off = String(!cell.scheduled);
+        if (cell.level === 2) { sq.style.background = color; }
+        else if (cell.level === 1) { sq.style.background = color; sq.style.opacity = "0.45"; }
+        sq.addEventListener("click", () => { void toggleHabit(habit, cell.date); });
+        column.append(sq);
+      }
+      grid.append(column);
+    }
+    scroller.append(grid);
+    card.append(head, scroller);
+    return card;
+  }
+
+  function gridView() {
+    const wrap = el("div", { class: "habits-heats" });
+    const habits = activeHabits();
+    if (!habits.length) { wrap.append(emptyState()); return wrap; }
+    for (const habit of habits) wrap.append(heatmapCard(habit));
+    return wrap;
+  }
+
+  function todayView() {
+    const wrap = el("div", { class: "habits-today" });
+    const today = todayISO();
+    const habits = activeHabits().filter(habit => isHabitScheduledForDate(habit, today));
+    const done = habits.filter(habit => isHabitDone(habit, state.logs, today));
+    const pending = habits.filter(habit => !isHabitDone(habit, state.logs, today));
+    const percent = habits.length ? Math.round((done.length / habits.length) * 100) : 0;
+    const summary = el("section", { class: "habits-today-card" });
+    summary.append(el("p", { class: "habits-kicker", text: "Фокус дня" }));
+    summary.append(el("h2", { class: "habits-today-title", text: `Выполнено ${done.length} из ${habits.length}` }));
+    const bar = el("div", { class: "habits-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(percent) });
+    const fill = el("span", { class: "habits-bar-fill" });
+    fill.style.width = `${percent}%`;
+    bar.append(fill);
+    summary.append(bar);
+    wrap.append(summary);
+    if (!habits.length) {
+      wrap.append(el("p", { class: "habits-muted", text: "Сегодня по расписанию ничего нет. Хороший день, чтобы выдохнуть." }));
+      return wrap;
+    }
+    for (const habit of pending) wrap.append(todayRow(habit, today));
+    if (done.length) {
+      wrap.append(el("h3", { class: "habits-done-title", text: "Выполнено" }));
+      for (const habit of done) wrap.append(todayRow(habit, today));
+    }
+    return wrap;
+  }
+
+  function todayRow(habit, dateISO) {
+    const color = colorHex(habit.color);
+    const count = habitLogCount(state.logs, habit.id, dateISO);
+    const goal = habitGoal(habit);
+    const isDone = count >= goal;
+    const row = el("button", { type: "button", class: "habits-today-row", "data-testid": "habit-today-row", "aria-pressed": String(isDone) });
+    row.dataset.done = String(isDone);
+    row.style.setProperty("--habit-color", color);
+    const circle = el("span", { class: "habits-today-check" });
+    if (isDone) { circle.append(svgIcon("check", { size: 16 })); circle.style.background = color; circle.style.color = readableOn(color); }
+    const body = el("span", { class: "habits-today-body" });
+    body.append(el("span", { class: "habits-today-name", text: habit.name }));
+    const meta = [habitScheduleLabel(habit)];
+    if (goal > 1) meta.push(`${count}/${goal}`);
+    if (habit.note) meta.push(habit.note);
+    body.append(el("span", { class: "habits-today-meta", text: meta.join(" · ") }));
+    row.append(circle, body);
+    row.addEventListener("click", () => { void toggleHabit(habit, dateISO); });
+    return row;
+  }
+
+  function analyticsView() {
+    const wrap = el("div", { class: "habits-analytics" });
+    const today = todayISO();
+    const habits = activeHabits();
+    const rangeSwitch = el("div", { class: "habits-window", role: "radiogroup", "aria-label": "Окно аналитики" });
+    for (const value of [7, 30, 90]) {
+      const btn = el("button", { type: "button", class: "habits-window-btn", role: "radio", text: `${value} дн.`, "aria-checked": String(state.range === value), "data-testid": "habit-range-" + value });
+      btn.addEventListener("click", () => { state.range = value; paint(); });
+      rangeSwitch.append(btn);
+    }
+    wrap.append(rangeSwitch);
+    if (!habits.length) { wrap.append(emptyState()); return wrap; }
+    const overall = Math.round(habits.reduce((sum, habit) => sum + calculateCompletionRate(habit, state.logs, state.range, today), 0) / habits.length);
+    const summary = el("section", { class: "habits-panel habits-summary" });
+    summary.append(
+      el("p", { class: "habits-kicker", text: `Выполнение за ${state.range} дн.` }),
+      el("h2", { class: "habits-big", text: `${overall}%`, "data-testid": "habit-overall" }),
+      el("p", { class: "habits-muted", text: `${habits.length} привычек · цель — спокойный ритм, а не рекорд` })
+    );
+    wrap.append(summary);
+    const list = el("section", { class: "habits-panel" });
+    list.append(el("h2", { class: "habits-h2", text: "По привычкам" }));
+    for (const habit of habits) {
+      const rate = calculateCompletionRate(habit, state.logs, state.range, today);
+      const best = calculateBestHabitStreak(habit, state.logs, today);
+      const row = el("div", { class: "habits-analytics-row" });
+      const head = el("div", { class: "habits-analytics-head" });
+      head.append(el("span", { text: habit.name }), el("span", { text: `${rate}%` }));
+      const bar = el("div", { class: "habits-bar" });
+      const fill = el("span", { class: "habits-bar-fill" });
+      fill.style.width = `${Math.max(rate, 2)}%`;
+      fill.style.background = colorHex(habit.color);
+      bar.append(fill);
+      row.append(head, bar, el("small", { class: "habits-analytics-meta", text: `Рекорд серии ${best} · ${habitScheduleLabel(habit)}` }));
+      list.append(row);
+    }
+    wrap.append(list);
+    const weekdays = el("section", { class: "habits-panel" });
+    weekdays.append(el("h2", { class: "habits-h2", text: "Активность по дням недели" }));
+    const stats = HABIT_WEEKDAYS.map(day => {
+      let scheduled = 0, completed = 0;
+      for (let step = 0; step < 84; step += 1) {
+        const iso = addDaysISO(today, -step);
+        if (isoWeekday(iso) !== day.iso) continue;
+        for (const habit of habits) {
+          if (!isHabitScheduledForDate(habit, iso)) continue;
+          scheduled += 1;
+          if (isHabitDone(habit, state.logs, iso)) completed += 1;
+        }
+      }
+      return { day, percent: scheduled ? Math.round((completed / scheduled) * 100) : 0 };
+    });
+    const maxPercent = Math.max(1, ...stats.map(entry => entry.percent));
+    const bars = el("div", { class: "habits-week-bars" });
+    for (const entry of stats) {
+      const column = el("div", { class: "habits-week-col" });
+      const bar = el("div", { class: "habits-week-bar" });
+      const fill = el("span", { class: "habits-week-fill" });
+      fill.style.height = `${Math.round((entry.percent / maxPercent) * 100)}%`;
+      fill.style.background = "var(--accent)";
+      bar.append(fill);
+      column.append(el("span", { class: "habits-week-value", text: `${entry.percent}%` }), bar, el("span", { class: "habits-week-label", text: entry.day.short }));
+      bars.append(column);
+    }
+    weekdays.append(bars);
+    wrap.append(weekdays);
+    return wrap;
+  }
+
+  function emptyState() {
+    const box = el("div", { class: "habits-empty" });
+    box.append(
+      svgIcon("target", { size: 34 }),
+      el("p", { text: "Пока нет привычек. Начните с одной — воды, прогулки или десяти страниц." }),
+      el("button", { type: "button", class: "habits-primary", text: "+ Первая привычка", "data-testid": "habit-empty-add", onclick: () => openHabitDialog() })
+    );
+    return box;
+  }
+
+  function viewSwitch() {
+    const bar = el("div", { class: "habits-views", role: "tablist", "aria-label": "Вид привычек" });
+    for (const [id, label] of [["list", "Список"], ["grid", "Сетка"], ["today", "Сегодня"]]) {
+      const btn = el("button", { type: "button", class: "habits-view-btn", role: "tab", text: label, "aria-selected": String(state.view === id), "data-testid": "habit-view-" + id });
+      btn.addEventListener("click", () => { state.view = id; paint(); });
+      bar.append(btn);
+    }
+    return bar;
+  }
+
+  function paint() {
+    const shell = el("div", { class: "habits-shell" });
+    const scroll = el("div", { class: "habits-body" });
+    if (state.screen === "analytics") scroll.append(analyticsView());
+    else if (state.view === "grid") scroll.append(gridView());
+    else if (state.view === "today") scroll.append(todayView());
+    else scroll.append(listView());
+    shell.append(headerBar(), scroll);
+    if (state.screen !== "analytics") {
+      const footer = el("div", { class: "habits-footer" });
+      const add = el("button", { type: "button", class: "habits-add", "data-testid": "habit-add", "aria-label": "Добавить привычку" });
+      add.append(svgIcon("plus", { size: 22 }));
+      add.addEventListener("click", () => openHabitDialog());
+      footer.append(viewSwitch(), add);
+      shell.append(footer);
+    }
+    root.replaceChildren(shell);
+  }
+
+  paint();
+  container.replaceChildren(root);
+
+  const onActivity = event => {
+    const source = String(event?.detail?.module || event?.detail?.source || "");
+    if (!source) return;
+    const today = todayISO();
+    let changed = false;
+    for (const habit of activeHabits()) {
+      if (!habit.autoEvent || habit.autoEvent !== source) continue;
+      if (!isHabitScheduledForDate(habit, today)) continue;
+      if (isHabitDone(habit, state.logs, today)) continue;
+      const count = habitLogCount(state.logs, habit.id, today);
+      void setLog(habit, today, count + 1);
+      changed = true;
+    }
+    if (changed) notify("Привычка отмечена по событию Хаба.");
+  };
+  if (typeof window !== "undefined") window.addEventListener("hub:activity", onActivity);
+
+  mounted = {
+    root,
+    cleanup() {
+      if (typeof window !== "undefined") window.removeEventListener("hub:activity", onActivity);
+      if (rerenderTimer) clearTimeout(rerenderTimer);
+      if (cloudTimer) clearTimeout(cloudTimer);
+    }
+  };
+
+  await loadAll();
+  paint();
+  return () => unmount();
+}
+
+export function unmount() {
+  if (!mounted) return;
+  try { mounted.cleanup?.(); } catch { /* очистка не критична */ }
+  mounted.root.remove();
+  mounted = null;
+}

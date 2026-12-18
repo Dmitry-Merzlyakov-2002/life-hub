@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.0");
+  assert.equal(release, version); assert.equal(release, "4.1");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.0"); assert.equal(profile30.PROFILE_META.version, "4.0");
+  assert.equal(profile30.APP_VERSION, "4.1"); assert.equal(profile30.PROFILE_META.version, "4.1");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,18 +675,18 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v40-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v40-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.0"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.0"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v41-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v41-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.1"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.1"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
-test("v4.0: 73 пути, guide.js и library.json последним", () => {
+test("v4.1: 77 путей, guide.js и library.json последним", () => {
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 73);
+  assert.equal(paths.length, 77);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
@@ -1000,14 +1000,14 @@ test("v4.0: ai_tutor реэкспортирует функции «Своего 
   assert.equal(aiTutor.parseSentenceEvalResponse, srs.parseSentenceEvalResponse);
 });
 
-test("v4.0: HUB_MODULES — 12 плиток, уникальные id, 3 активных", () => {
+test("v4.0: HUB_MODULES — 12 плиток, уникальные id, 5 активных", () => {
   assert.equal(hub40.HUB_MODULES.length, 12);
   assert.equal(hub40.HUB_MODULE_COUNT, 12);
   const ids = hub40.HUB_MODULES.map(item => item.id);
   assert.equal(new Set(ids).size, 12);
   assert.deepEqual(hub40.HUB_MODULES_BY_ID.reader_en.id, "reader_en");
   const active = hub40.HUB_MODULES.filter(item => item.state === "active").map(item => item.id);
-  assert.deepEqual(active.sort(), ["math", "reader_en", "roadmap"]);
+  assert.deepEqual(active.sort(), ["expenses", "habits", "math", "reader_en", "roadmap"]);
   for (const item of hub40.HUB_MODULES) {
     assert.equal(typeof item.icon, "string");
     assert.equal(item.icon.length > 0, true);
@@ -1154,4 +1154,199 @@ test("v4.0: mergeLastWriteWins — побеждает свежий updatedAt, п
   assert.equal(cloud40.mergeLastWriteWins({ updatedAt: 7 }, { updatedAt: 7 })._source, "local");
   assert.equal(cloud40.mergeLastWriteWins(null, null), null);
   assert.equal(cloud40.mergeLastWriteWins({ updatedAt: 1 }, null)._source, "local");
+});
+
+/* ===== v4.1 Life Hub, Этап 2: Расходы и Привычки ===== */
+const exp41 = await import("../public/js/modules/expenses.js");
+const hab41 = await import("../public/js/modules/habits.js");
+
+const fxTrades41 = [
+  { fromCurrency: "RUB", fromAmount: 100000, toCurrency: "EUR", toAmount: 1000 },
+  { fromCurrency: "EUR", fromAmount: 1000, toCurrency: "RSD", toAmount: 117000 }
+];
+
+test("v4.1: buildFxGraph — прямые пары в обе стороны и средневзвешенный курс", () => {
+  const graph = exp41.buildFxGraph(fxTrades41);
+  assert.equal(graph.RUB.EUR, 0.01);
+  assert.equal(graph.EUR.RUB, 100);
+  assert.equal(graph.EUR.RSD, 117);
+  assert.equal(exp41.buildFxGraph([]).RUB, undefined);
+  const weighted = exp41.buildFxGraph([
+    { fromCurrency: "USD", fromAmount: 100, toCurrency: "EUR", toAmount: 90 },
+    { fromCurrency: "USD", fromAmount: 100, toCurrency: "EUR", toAmount: 95 }
+  ]);
+  assert.equal(weighted.USD.EUR, 0.925);
+  assert.equal(Object.keys(exp41.buildFxGraph([{ fromCurrency: "EUR", fromAmount: 1, toCurrency: "EUR", toAmount: 1 }])).length, 0);
+});
+
+test("v4.1: findFxRate — прямой и транзитный курс RUB -> EUR -> RSD", () => {
+  const graph = exp41.buildFxGraph(fxTrades41);
+  assert.equal(exp41.findFxRate(graph, "RUB", "EUR"), 0.01);
+  assert.equal(exp41.findFxRate(graph, "RUB", "RSD"), 1.17);
+  assert.ok(Math.abs(exp41.findFxRate(graph, "RSD", "RUB") - 0.8547) < 1e-6);
+  assert.equal(exp41.findFxRate(graph, "RUB", "RUB"), 1);
+  assert.equal(exp41.findFxRate(graph, "GEL", "EUR"), null);
+  assert.equal(exp41.findFxRate({}, "RUB", "EUR"), null);
+});
+
+test("v4.1: convertExpenseToBaseCents — целые центы, транзит и отсутствие курса", () => {
+  const graph = exp41.buildFxGraph(fxTrades41);
+  assert.equal(exp41.convertExpenseToBaseCents(100000, "RUB", "EUR", graph), 1000);
+  assert.equal(exp41.convertExpenseToBaseCents(100000, "RUB", "RSD", graph), 117000);
+  assert.equal(exp41.convertExpenseToBaseCents(1234, "EUR", "EUR", graph), 1234);
+  assert.equal(exp41.convertExpenseToBaseCents(100, "GEL", "EUR", graph), null);
+  assert.equal(exp41.convertExpenseToBaseCents(Number.NaN, "EUR", "EUR", graph), null);
+});
+
+test("v4.1: computeExpenseStats — суммы, доли категорий и среднее в день", () => {
+  const list = [
+    { id: "a", amountCents: 5000, currency: "EUR", catId: "food", type: "one", date: "2026-12-18" },
+    { id: "b", amountCents: 5000, currency: "EUR", catId: "food", type: "recurring", date: "2026-12-17" },
+    { id: "c", amountCents: 100000, currency: "RUB", catId: "housing", type: "one", date: "2026-12-16" }
+  ];
+  const stats = exp41.computeExpenseStats(list, "month", "EUR", exp41.buildFxGraph(fxTrades41));
+  assert.equal(stats.count, 3);
+  assert.equal(stats.totalCents, 5000 + 5000 + 1000);
+  assert.equal(stats.oneCount, 2);
+  assert.equal(stats.recurringCount, 1);
+  assert.equal(stats.recurringCents, 5000);
+  assert.equal(stats.missingRate, 0);
+  assert.equal(stats.byCategory[0].catId, "food");
+  assert.equal(stats.byCategory[0].share, 91);
+  assert.equal(stats.avgPerDayCents, Math.round(stats.totalCents / stats.days));
+});
+
+test("v4.1: точная арифметика в центах — toCents/fromCents без float-мусора", () => {
+  assert.equal(exp41.toCents(19.99), 1999);
+  assert.equal(exp41.toCents(0.1 + 0.2), 30);
+  assert.equal(exp41.fromCents(1999), 19.99);
+  assert.equal(exp41.toCents("12,5"), 0);
+  assert.equal(exp41.fromCents(Number.NaN), 0);
+});
+
+test("v4.1: makeClientTxId детерминирован, dedupeByClientTxId убирает дубликаты", () => {
+  const first = exp41.makeClientTxId("exp", "2026-12-18|10.00|EUR|food");
+  const again = exp41.makeClientTxId("exp", "2026-12-18|10.00|EUR|food");
+  assert.equal(first, again);
+  assert.equal(first.startsWith("exp_"), true);
+  assert.notEqual(exp41.makeClientTxId("exp", "другой seed"), first);
+  const deduped = exp41.dedupeByClientTxId([
+    { clientTxId: "x", amountCents: 100, updatedAt: 1 },
+    { clientTxId: "x", amountCents: 200, updatedAt: 5 },
+    { clientTxId: "y", amountCents: 300, updatedAt: 2 }
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.equal(deduped.find(item => item.clientTxId === "x").amountCents, 200);
+});
+
+test("v4.1: buildExpenseCsv и formatMoney — выгрузка и валютные символы", () => {
+  const csv = exp41.buildExpenseCsv([
+    { id: "a", amountCents: 1234, currency: "EUR", catId: "food", type: "one", method: "card", date: "2026-12-18", comment: "обед" }
+  ]);
+  assert.equal(typeof csv, "string");
+  assert.equal(csv.split("\n").length >= 2, true);
+  assert.equal(csv.includes("2026-12-18"), true);
+  assert.equal(csv.includes("обед"), true);
+  assert.equal(exp41.CURRENCIES.length, 5);
+  assert.equal(exp41.CURRENCY_SYMBOLS.RSD, "дин");
+  assert.equal(exp41.CURRENCY_SYMBOLS.GEL, "₾");
+  assert.equal(exp41.DEFAULT_CATEGORIES.length, 9);
+  assert.equal(exp41.DEFAULT_CATEGORIES.map(cat => cat.id).join(","), "visas,transport_intl,housing,food,furniture,connectivity,medical,local_transport,other");
+});
+
+test("v4.1: Расходы и Привычки — никакого Hello Kitty в коде и стилях", async () => {
+  const { readFileSync } = await import("node:fs");
+  for (const file of ["../public/js/modules/expenses.js", "../public/js/modules/habits.js",
+    "../public/css/modules/expenses.css", "../public/css/modules/habits.css"]) {
+    const text = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.equal(/kitty/i.test(text), false, file);
+    assert.equal(text.includes("ICONS_KITTY"), false, file);
+  }
+});
+
+const habitDaily = { id: "h-daily", goal: 1, startDate: "2026-12-01", schedule: { type: "daily" } };
+const habitMonWedFri = { id: "h-mwf", goal: 1, startDate: "2026-12-01", schedule: { type: "weekdays", days: [1, 3, 5] } };
+const habitEvery3 = { id: "h-e3", goal: 1, startDate: "2026-12-10", schedule: { type: "every_n_days", every: 3 } };
+const habitTimes = { id: "h-tw", goal: 2, startDate: "2026-12-01", schedule: { type: "times_per_week", times: 3 } };
+const TODAY41 = "2026-12-18";
+
+test("v4.1: isHabitScheduledForDate — каждый день и дни недели (Пн/Ср/Пт)", () => {
+  assert.equal(hab41.isHabitScheduledForDate(habitDaily, TODAY41), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitDaily, "2026-12-20"), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitMonWedFri, TODAY41), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitMonWedFri, "2026-12-17"), false);
+  assert.equal(hab41.isHabitScheduledForDate(habitMonWedFri, "2026-12-16"), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitMonWedFri, "2026-12-14"), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitDaily, "18.12.2026"), false);
+  assert.equal(hab41.isHabitScheduledForDate(null, TODAY41), false);
+});
+
+test("v4.1: isHabitScheduledForDate — раз в N дней и X раз в неделю", () => {
+  assert.equal(hab41.isHabitScheduledForDate(habitEvery3, "2026-12-10"), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitEvery3, "2026-12-13"), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitEvery3, "2026-12-16"), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitEvery3, "2026-12-12"), false);
+  assert.equal(hab41.isHabitScheduledForDate(habitEvery3, "2026-12-09"), false);
+  assert.equal(hab41.isHabitScheduledForDate(habitTimes, TODAY41), true);
+  assert.equal(hab41.isHabitScheduledForDate(habitTimes, "2026-12-31"), true);
+});
+
+test("v4.1: calculateHabitStreak — ежедневная привычка и прощение сегодняшнего дня", () => {
+  const logs = { "h-daily": { "2026-12-18": 1, "2026-12-17": 1, "2026-12-16": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitDaily, logs, TODAY41), 3);
+  const noToday = { "h-daily": { "2026-12-17": 1, "2026-12-16": 1, "2026-12-14": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitDaily, noToday, TODAY41), 2);
+  assert.equal(hab41.calculateHabitStreak(habitDaily, {}, TODAY41), 0);
+});
+
+test("v4.1: calculateHabitStreak — «раз в 3 дня» не рвётся на незапланированных днях", () => {
+  const logs = { "h-e3": { "2026-12-16": 1, "2026-12-13": 1, "2026-12-10": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitEvery3, logs, TODAY41), 3);
+  const broken = { "h-e3": { "2026-12-16": 1, "2026-12-10": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitEvery3, broken, TODAY41), 1);
+  const withTodayGap = { "h-e3": { "2026-12-16": 1, "2026-12-13": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitEvery3, withTodayGap, TODAY41), 2);
+});
+
+test("v4.1: calculateHabitStreak — «Пн/Ср/Пт» считает только запланированные дни", () => {
+  const logs = { "h-mwf": { "2026-12-18": 1, "2026-12-16": 1, "2026-12-14": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitMonWedFri, logs, TODAY41), 3);
+  const four = { "h-mwf": { "2026-12-18": 1, "2026-12-16": 1, "2026-12-14": 1, "2026-12-11": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitMonWedFri, four, TODAY41), 4);
+  const skippedTuesday = { "h-mwf": { "2026-12-18": 1, "2026-12-16": 1, "2026-12-15": 1 } };
+  assert.equal(hab41.calculateHabitStreak(habitMonWedFri, skippedTuesday, TODAY41), 2);
+});
+
+test("v4.1: calculateCompletionRate — проценты только по запланированным дням", () => {
+  const logs = { "h-daily": { "2026-12-18": 1, "2026-12-17": 1, "2026-12-16": 1, "2026-12-15": 1, "2026-12-14": 1 } };
+  assert.equal(hab41.calculateCompletionRate(habitDaily, logs, 7, TODAY41), 71);
+  assert.equal(hab41.calculateCompletionRate(habitDaily, {}, 7, TODAY41), 0);
+  const mwf = { "h-mwf": { "2026-12-18": 1, "2026-12-16": 1, "2026-12-14": 1 } };
+  assert.equal(hab41.calculateCompletionRate(habitMonWedFri, mwf, 7, TODAY41), 100);
+  assert.equal(hab41.calculateCompletionRate(habitEvery3, {}, 1, TODAY41), 0);
+});
+
+test("v4.1: buildHabitHeatmapMatrix — матрица недель по 7 дней с todayISO в последней", () => {
+  const logs = { "h-daily": { "2026-12-18": 1, "2026-12-17": 1 } };
+  const matrix = hab41.buildHabitHeatmapMatrix(habitDaily, logs, 16, TODAY41);
+  assert.equal(matrix.length, 16);
+  assert.equal(matrix.every(column => column.length === 7), true);
+  const lastColumn = matrix[matrix.length - 1];
+  assert.equal(lastColumn[4].date, TODAY41);
+  assert.equal(lastColumn[4].done, true);
+  assert.equal(lastColumn[4].level, 2);
+  assert.equal(lastColumn[3].count, 1);
+  assert.equal(matrix[0][0].level, 0);
+  assert.equal(hab41.buildHabitHeatmapMatrix(habitDaily, logs, 2, TODAY41).length, 4);
+});
+
+test("v4.1: привычки — 28 иконок, 10 цветов и читаемая галочка", () => {
+  assert.equal(hab41.HABIT_ICONS.length, 28);
+  assert.equal(hab41.HABIT_COLORS.length, 10);
+  assert.equal(hab41.HABIT_SCHEDULE_TYPES.length, 4);
+  assert.equal(hab41.readableOn("#f0c419"), "#0a0a0a");
+  assert.equal(hab41.readableOn("#1b1b1b"), "#ffffff");
+  assert.equal(hab41.habitGoal({ goal: 99 }), 20);
+  assert.equal(hab41.habitGoal({ goal: 0 }), 1);
+  assert.equal(hab41.relativeLuminance("#000000"), 0);
 });

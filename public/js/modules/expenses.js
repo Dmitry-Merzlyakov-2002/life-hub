@@ -1,0 +1,1621 @@
+/* v4.1 Life Hub: модуль «💳 Расходы» — трекер трат пары.
+   Полностью переписан с нуля (без Alpine.js), совместим с базой Firestore `expense-7f67f`:
+   users/{uid} · workspaces/{wid} · workspaces/{wid}/expenses/{id} · workspaces/{wid}/fxTrades/{id}.
+   Принципы:
+   - офлайн-first: изолированная IndexedDB `hub_expenses_db`, работа без входа в Google;
+   - деньги считаются только в целых центах, без float-погрешностей;
+   - каждая транзакция получает детерминированный clientTxId = docId, поэтому повторная
+     синхронизация офлайн-очереди физически не может создать дубликат;
+   - никаких гонок с таймаутами и двойных очередей поверх enablePersistence;
+   - Zero-XSS: только createElement / createElementNS / textContent.
+   Чистое ядро (курсы, конвертация, статистика, id) не трогает DOM и тестируется в Node. */
+
+import { registerBackupProvider } from "../backup_usb.js";
+
+export const EXPENSES_DB_NAME = "hub_expenses_db";
+export const EXPENSES_DB_VERSION = 1;
+export const EXPENSES_PREFS_LS = "hub_expenses_prefs_v1";
+export const EXPENSES_QUEUE_LS = "hub_expenses_queue_v1";
+
+export const CURRENCIES = Object.freeze(["RUB", "RSD", "GEL", "USD", "EUR"]);
+export const CURRENCY_SYMBOLS = Object.freeze({ RUB: "₽", RSD: "дин", GEL: "₾", USD: "$", EUR: "€" });
+export const EXPENSE_TYPES = Object.freeze(["one", "recurring"]);
+export const PAYMENT_METHODS = Object.freeze(["card", "cash"]);
+export const PERIODS = Object.freeze([
+  { id: "day", label: "День" },
+  { id: "week", label: "Неделя" },
+  { id: "month", label: "Месяц" },
+  { id: "all", label: "Всё время" },
+  { id: "custom", label: "Свой период" }
+]);
+
+/* Ровно те же 9 категорий и id, что в базе пары — история остаётся совместимой. */
+export const DEFAULT_CATEGORIES = Object.freeze([
+  { id: "visas", name: "Документы и визы", icon: "doc" },
+  { id: "transport_intl", name: "Билеты и транспорт", icon: "plane" },
+  { id: "housing", name: "Съём жилья", icon: "home" },
+  { id: "food", name: "Еда и продукты", icon: "cart" },
+  { id: "furniture", name: "Мебель и техника", icon: "sofa" },
+  { id: "connectivity", name: "Связь и интернет", icon: "wifi" },
+  { id: "medical", name: "Медицина и страховка", icon: "heart" },
+  { id: "local_transport", name: "Транспорт (местный)", icon: "car" },
+  { id: "other", name: "Прочее", icon: "dots" }
+]);
+
+/* Гармоничная палитра: средние тона читаются и в светлых, и в тёмных темах. */
+export const EXPENSE_PALETTE = Object.freeze([
+  "#c0503c", "#3f7b8c", "#b5892f", "#4f8a4a", "#4a63b0",
+  "#7a4f9e", "#a8477a", "#3f7b6b", "#8a6d3b"
+]);
+
+/* ---------- Чистое ядро ---------- */
+
+export function toCents(amount) {
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 100);
+}
+
+export function fromCents(cents) {
+  const value = Number(cents);
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value) / 100;
+}
+
+const up = value => String(value ?? "").trim().toUpperCase();
+
+/* Средневзвешенный по суммам курс каждой пары; обе стороны сделки дают обратный курс. */
+export function buildFxGraph(fxTrades) {
+  const graph = {};
+  const totals = {};
+  const list = Array.isArray(fxTrades) ? fxTrades : [];
+  for (const trade of list) {
+    if (!trade || typeof trade !== "object") continue;
+    const from = up(trade.fromCurrency);
+    const to = up(trade.toCurrency);
+    if (!from || !to || from === to) continue;
+    const fromAmount = Number(trade.fromAmount ?? fromCents(trade.fromAmountCents));
+    const toAmount = Number(trade.toAmount ?? fromCents(trade.toAmountCents));
+    if (!Number.isFinite(fromAmount) || !Number.isFinite(toAmount)) continue;
+    if (fromAmount <= 0 || toAmount <= 0) continue;
+    const key = from + "|" + to;
+    if (!totals[key]) totals[key] = { totalFrom: 0, totalTo: 0 };
+    totals[key].totalFrom += fromAmount;
+    totals[key].totalTo += toAmount;
+  }
+  for (const [key, sums] of Object.entries(totals)) {
+    const [from, to] = key.split("|");
+    if (!graph[from]) graph[from] = {};
+    if (!graph[to]) graph[to] = {};
+    if (sums.totalFrom > 0) graph[from][to] = sums.totalTo / sums.totalFrom;
+    if (sums.totalTo > 0) graph[to][from] = sums.totalFrom / sums.totalTo;
+  }
+  return graph;
+}
+
+/* Взвешенный обход в ширину: сначала прямые пары, затем самые короткие цепочки
+   (например RUB -> EUR -> RSD). Возвращает множитель или null. */
+export function findFxRate(graph, from, to) {
+  const source = up(from);
+  const target = up(to);
+  if (!source || !target) return null;
+  if (source === target) return 1;
+  const nodes = graph && typeof graph === "object" ? graph : {};
+  const direct = nodes[source];
+  if (direct && Number.isFinite(direct[target]) && direct[target] > 0) return direct[target];
+  if (!direct) return null;
+  const visited = new Set([source]);
+  const queue = [{ currency: source, rate: 1, hops: 0 }];
+  let best = null;
+  let bestHops = Infinity;
+  while (queue.length) {
+    const current = queue.shift();
+    if (current.hops >= bestHops) continue;
+    const edges = nodes[current.currency];
+    if (!edges) continue;
+    for (const [next, edgeRate] of Object.entries(edges)) {
+      if (visited.has(next)) continue;
+      if (!Number.isFinite(edgeRate) || edgeRate <= 0) continue;
+      const rate = current.rate * edgeRate;
+      if (next === target) {
+        if (current.hops + 1 < bestHops) { best = rate; bestHops = current.hops + 1; }
+        continue;
+      }
+      visited.add(next);
+      queue.push({ currency: next, rate, hops: current.hops + 1 });
+    }
+  }
+  return best;
+}
+
+export function convertExpenseToBaseCents(amountCents, from, base, graph) {
+  const cents = Number(amountCents);
+  if (!Number.isFinite(cents)) return null;
+  const fromCurrency = up(from);
+  const baseCurrency = up(base);
+  if (!fromCurrency || !baseCurrency) return null;
+  if (fromCurrency === baseCurrency) return Math.round(cents);
+  const rate = findFxRate(graph, fromCurrency, baseCurrency);
+  if (rate === null || !Number.isFinite(rate)) return null;
+  return Math.round(cents * rate);
+}
+
+export function localDateISO(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function shiftDays(date, days) {
+  const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  copy.setDate(copy.getDate() + days);
+  return copy;
+}
+
+export function periodWindow(period, now = new Date(), customRange = null) {
+  const today = localDateISO(now);
+  if (period === "day") return { from: today, to: today };
+  if (period === "week") return { from: localDateISO(shiftDays(now, -6)), to: today };
+  if (period === "month") return { from: localDateISO(shiftDays(now, -29)), to: today };
+  if (period === "custom") {
+    const from = typeof customRange?.from === "string" && customRange.from ? customRange.from : "";
+    const to = typeof customRange?.to === "string" && customRange.to ? customRange.to : today;
+    if (!from) return { from: "", to };
+    return from <= to ? { from, to } : { from: to, to: from };
+  }
+  return { from: "", to: "" };
+}
+
+/* Единая статистика: суммы в базовой валюте, разовые/регулярные, среднее в день, доли категорий. */
+export function computeExpenseStats(expenses, period = "month", baseCurrency = "EUR", graph = {}, customRange = null) {
+  const list = Array.isArray(expenses) ? expenses : [];
+  const win = periodWindow(period, new Date(), customRange);
+  const inRange = list.filter(item => {
+    if (!item || typeof item !== "object") return false;
+    const date = typeof item.date === "string" ? item.date : "";
+    if (!date) return false;
+    if (win.from && date < win.from) return false;
+    if (win.to && date > win.to) return false;
+    return true;
+  });
+  const base = up(baseCurrency);
+  const byCategory = new Map();
+  let totalCents = 0;
+  let oneCents = 0, oneCount = 0, recurringCents = 0, recurringCount = 0;
+  let missingRate = 0, converted = 0;
+  let earliest = "";
+  for (const item of inRange) {
+    const cents = Number(item.amountCents ?? toCents(item.amount));
+    const convertedCents = convertExpenseToBaseCents(cents, item.currency || base, base, graph);
+    if (convertedCents === null) { missingRate += 1; continue; }
+    converted += 1;
+    totalCents += convertedCents;
+    if (item.type === "recurring") { recurringCents += convertedCents; recurringCount += 1; }
+    else { oneCents += convertedCents; oneCount += 1; }
+    const catId = String(item.catId || "other");
+    byCategory.set(catId, (byCategory.get(catId) || 0) + convertedCents);
+    if (typeof item.date === "string" && (!earliest || item.date < earliest)) earliest = item.date;
+  }
+  let days = 1;
+  if (period === "custom" && win.from) {
+    days = Math.max(1, Math.round((new Date(win.to + "T00:00:00") - new Date(win.from + "T00:00:00")) / 86400000) + 1);
+  } else if (period === "all") {
+    if (earliest) {
+      const span = Math.round((new Date(localDateISO() + "T00:00:00") - new Date(earliest + "T00:00:00")) / 86400000) + 1;
+      days = Math.max(1, span);
+    }
+  } else {
+    days = Math.max(1, Math.round((new Date(win.to + "T00:00:00") - new Date(win.from + "T00:00:00")) / 86400000) + 1);
+  }
+  const categories = [...byCategory.entries()]
+    .map(([catId, cents]) => ({ catId, totalCents: cents, share: totalCents > 0 ? Math.round((cents / totalCents) * 100) : 0 }))
+    .sort((a, b) => b.totalCents - a.totalCents);
+  return {
+    period, from: win.from, to: win.to, days,
+    count: inRange.length, converted, missingRate,
+    totalCents, oneCents, oneCount, recurringCents, recurringCount,
+    avgPerDayCents: Math.round(totalCents / days),
+    byCategory: categories
+  };
+}
+
+/* Детерминированный идентификатор транзакции: один и тот же seed всегда даёт один docId. */
+export function makeClientTxId(kind = "exp", seed = "") {
+  const prefix = String(kind || "exp").replace(/[^a-z0-9]/gi, "").slice(0, 6).toLowerCase() || "exp";
+  const text = String(seed ?? "");
+  if (!text) {
+    return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return `${prefix}_${hash.toString(36)}`;
+}
+
+export function dedupeByClientTxId(items) {
+  const list = Array.isArray(items) ? items : [];
+  const seen = new Map();
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const key = String(item.clientTxId || item.id || "");
+    if (!key) continue;
+    const previous = seen.get(key);
+    if (!previous) { seen.set(key, { ...item, clientTxId: key, id: String(item.id || key) }); continue; }
+    const prevAt = Number(previous.updatedAt || previous.createdAtLocal || previous.createdAt || 0);
+    const nextAt = Number(item.updatedAt || item.createdAtLocal || item.createdAt || 0);
+    if (nextAt >= prevAt) seen.set(key, { ...item, clientTxId: key, id: String(item.id || key) });
+  }
+  return [...seen.values()];
+}
+
+export function formatMoney(cents, currency = "EUR") {
+  const value = Number(cents);
+  const safe = Number.isFinite(value) ? Math.round(value) : 0;
+  const sign = safe < 0 ? "−" : "";
+  const abs = Math.abs(safe);
+  const whole = String(Math.floor(abs / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const frac = String(abs % 100).padStart(2, "0");
+  const symbol = CURRENCY_SYMBOLS[up(currency)] || up(currency);
+  return `${sign}${whole},${frac} ${symbol}`.trim();
+}
+
+export function sortExpenses(list) {
+  return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
+    const dateA = String(a?.date || "");
+    const dateB = String(b?.date || "");
+    if (dateA !== dateB) return dateB.localeCompare(dateA);
+    return Number(b?.createdAtLocal || 0) - Number(a?.createdAtLocal || 0);
+  });
+}
+
+function csvCell(value) {
+  const text = String(value ?? "").replace(/\r?\n/g, " ");
+  return /[";]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export function buildExpenseCsv(expenses, categories = DEFAULT_CATEGORIES) {
+  const names = new Map((Array.isArray(categories) ? categories : []).map(cat => [cat.id, cat.name]));
+  const header = ["date", "category", "type", "method", "currency", "amount", "amountCents", "comment"];
+  const rows = sortExpenses(expenses).map(item => [
+    item.date || "", names.get(item.catId) || item.catId || "", item.type === "recurring" ? "recurring" : "one",
+    item.method === "cash" ? "cash" : "card", up(item.currency) || "EUR",
+    fromCents(item.amountCents ?? toCents(item.amount)).toFixed(2), String(Math.round(Number(item.amountCents ?? toCents(item.amount)))),
+    item.comment || ""
+  ]);
+  return [header, ...rows].map(row => row.map(csvCell).join(";")).join("\r\n");
+}
+
+/* ---------- Иконки (чистые пути, наследуют currentColor) ---------- */
+const ICON_PATHS = Object.freeze({
+  doc: ["M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z", "M14 2v6h6"],
+  plane: ["M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.3.5-.1 1.1.4 1.4L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.8 5.3c.3.5.9.7 1.4.4l.5-.3c.4-.2.6-.6.5-1.1z"],
+  home: ["M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M9 22V12h6v10"],
+  cart: ["M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6", "M9 21h.01", "M20 21h.01"],
+  sofa: ["M3 9v6a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9", "M5 21v-2", "M19 21v-2", "M3 9a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2", "M5 12H3v4h2", "M19 12h2v4h-2"],
+  wifi: ["M5 13a10 10 0 0 1 14 0", "M8.5 16.5a5 5 0 0 1 7 0", "M12 20h.01"],
+  heart: ["M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"],
+  car: ["M3 13l1.5-4.5A2 2 0 0 1 6.4 7h11.2a2 2 0 0 1 1.9 1.5L21 13", "M3 13h18v5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-1H7v1a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z", "M7.5 16.5h.01", "M16.5 16.5h.01"],
+  dots: ["M5 12h.01", "M12 12h.01", "M19 12h.01"],
+  star: ["M12 3l2.7 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.8 6.5 20.4l1.1-6.3L3 9.7l6.3-.9z"],
+  plus: ["M12 5v14", "M5 12h14"],
+  trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"],
+  pencil: ["M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"],
+  chart: ["M4 20V10", "M10 20V4", "M16 20v-7", "M2 20h20"],
+  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"],
+  refresh: ["M21 12a9 9 0 1 1-3-6.7", "M21 3v6h-6"],
+  search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.3-4.3"],
+  copy: ["M9 9h11v11H9z", "M5 15H4V4h11v1"],
+  chevron: ["M9 6l6 6-6 6"],
+  check: ["M4 12l5 5L20 6"],
+  close: ["M6 6l12 12", "M18 6L6 18"],
+  cloud: ["M17 18a4 4 0 0 0 .5-8 6 6 0 0 0-11.5 1.5A4.5 4.5 0 0 0 6.5 18z"],
+  wallet: ["M3 7h15a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z", "M3 7V6a3 3 0 0 1 3-3h9", "M17 13h.01"],
+  calendar: ["M4 6h16v14H4z", "M8 3v4", "M16 3v4", "M4 10h16"]
+});
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgIcon(name, { size = 20, className = "" } = {}) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  if (className) svg.setAttribute("class", className);
+  const paths = ICON_PATHS[name] || ICON_PATHS.dots;
+  for (const d of paths) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = String(value);
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key === "style") node.setAttribute("style", String(value));
+    else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (value === true) node.setAttribute(key, "");
+    else node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat(3)) {
+    if (child == null || child === false) continue;
+    node.append(child.nodeType ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+/* ---------- Хранилище: IndexedDB + мягкий откат в localStorage ---------- */
+function openDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === "undefined") { reject(new Error("IndexedDB недоступен")); return; }
+    let request;
+    try { request = indexedDB.open(EXPENSES_DB_NAME, EXPENSES_DB_VERSION); }
+    catch (error) { reject(error); return; }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      for (const store of ["expenses", "fx", "queue"]) {
+        if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: "id" });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Не удалось открыть базу расходов"));
+  });
+}
+
+function idbAll(db, store) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(store, "readonly").objectStore(store).getAll();
+    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function idbPut(db, store, value) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(store, "readwrite").objectStore(store).put(value);
+    request.onsuccess = () => resolve(true);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function idbDelete(db, store, key) {
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(store, "readwrite").objectStore(store).delete(key);
+    request.onsuccess = () => resolve(true);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function createStore() {
+  let db = null;
+  const memory = { expenses: new Map(), fx: new Map(), queue: new Map() };
+  let fallback = false;
+  const mirror = (store, list) => {
+    try { localStorage.setItem(`hub_expenses_cache_${store}`, JSON.stringify(list)); } catch { /* приватный режим */ }
+  };
+  const readMirror = store => {
+    try {
+      const raw = localStorage.getItem(`hub_expenses_cache_${store}`);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  };
+  const seed = store => {
+    if (!memory[store].size) for (const item of readMirror(store)) memory[store].set(item.id, item);
+  };
+  return {
+    async init() {
+      if (db || fallback) return;
+      try { db = await openDb(); } catch { fallback = true; }
+      if (fallback) for (const store of Object.keys(memory)) seed(store);
+    },
+    get fallback() { return fallback; },
+    async all(store) {
+      if (db) {
+        try {
+          const list = await idbAll(db, store);
+          mirror(store, list);
+          return list;
+        } catch { /* переходим к кэшу */ }
+      }
+      seed(store);
+      return [...memory[store].values()];
+    },
+    async put(store, value) {
+      const record = { ...value };
+      if (!record.id) return false;
+      memory[store].set(record.id, record);
+      if (db) {
+        try { await idbPut(db, store, record); }
+        catch { /* останемся на кэше */ }
+      }
+      const list = [...memory[store].values()];
+      mirror(store, list);
+      return true;
+    },
+    async remove(store, id) {
+      memory[store].delete(id);
+      if (db) {
+        try { await idbDelete(db, store, id); }
+        catch { /* останемся на кэше */ }
+      }
+      mirror(store, [...memory[store].values()]);
+      return true;
+    },
+    async bulkPut(store, values) {
+      for (const value of Array.isArray(values) ? values : []) await this.put(store, value);
+      return true;
+    }
+  };
+}
+
+function readPrefs() {
+  const defaults = {
+    baseCurrency: "EUR",
+    categories: DEFAULT_CATEGORIES.map(cat => ({ ...cat })),
+    workspaceId: "",
+    lastCurrency: "EUR",
+    lastCatId: "food",
+    lastMethod: "card",
+    lastType: "one"
+  };
+  try {
+    const raw = localStorage.getItem(EXPENSES_PREFS_LS);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return defaults;
+    const categories = Array.isArray(parsed.categories) && parsed.categories.length
+      ? parsed.categories.filter(cat => cat && typeof cat.id === "string" && typeof cat.name === "string")
+        .map(cat => ({ id: cat.id, name: cat.name, icon: typeof cat.icon === "string" ? cat.icon : "dots" }))
+      : defaults.categories;
+    return {
+      baseCurrency: CURRENCIES.includes(parsed.baseCurrency) ? parsed.baseCurrency : defaults.baseCurrency,
+      categories: categories.length ? categories : defaults.categories,
+      workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : "",
+      lastCurrency: CURRENCIES.includes(parsed.lastCurrency) ? parsed.lastCurrency : defaults.lastCurrency,
+      lastCatId: typeof parsed.lastCatId === "string" ? parsed.lastCatId : defaults.lastCatId,
+      lastMethod: PAYMENT_METHODS.includes(parsed.lastMethod) ? parsed.lastMethod : defaults.lastMethod,
+      lastType: EXPENSE_TYPES.includes(parsed.lastType) ? parsed.lastType : defaults.lastType
+    };
+  } catch { return defaults; }
+}
+
+function writePrefs(prefs) {
+  try { localStorage.setItem(EXPENSES_PREFS_LS, JSON.stringify(prefs)); return true; }
+  catch { return false; }
+}
+
+function serverTimestamp() {
+  try {
+    const value = globalThis.firebase?.firestore?.FieldValue?.serverTimestamp?.();
+    return value === undefined ? Date.now() : value;
+  } catch { return Date.now(); }
+}
+
+function normalizeExpense(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id || raw.clientTxId || "");
+  if (!id) return null;
+  const amountCents = Number.isFinite(Number(raw.amountCents)) ? Math.round(Number(raw.amountCents)) : toCents(raw.amount);
+  return {
+    id,
+    clientTxId: String(raw.clientTxId || id),
+    amount: fromCents(amountCents),
+    amountCents,
+    currency: CURRENCIES.includes(up(raw.currency)) ? up(raw.currency) : "EUR",
+    catId: typeof raw.catId === "string" && raw.catId ? raw.catId : "other",
+    type: EXPENSE_TYPES.includes(raw.type) ? raw.type : "one",
+    date: typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : localDateISO(),
+    comment: typeof raw.comment === "string" ? raw.comment.slice(0, 280) : "",
+    method: PAYMENT_METHODS.includes(raw.method) ? raw.method : "card",
+    createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "",
+    createdAt: raw.createdAt ?? null,
+    createdAtLocal: Number(raw.createdAtLocal || 0) || Date.now(),
+    updatedAt: Number(raw.updatedAt || 0) || 0
+  };
+}
+
+function normalizeFx(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id || raw.clientTxId || "");
+  if (!id) return null;
+  const fromAmountCents = Number.isFinite(Number(raw.fromAmountCents)) ? Math.round(Number(raw.fromAmountCents)) : toCents(raw.fromAmount);
+  const toAmountCents = Number.isFinite(Number(raw.toAmountCents)) ? Math.round(Number(raw.toAmountCents)) : toCents(raw.toAmount);
+  return {
+    id,
+    clientTxId: String(raw.clientTxId || id),
+    fromCurrency: up(raw.fromCurrency) || "RUB",
+    fromAmount: fromCents(fromAmountCents),
+    fromAmountCents,
+    toCurrency: up(raw.toCurrency) || "EUR",
+    toAmount: fromCents(toAmountCents),
+    toAmountCents,
+    date: typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : localDateISO(),
+    createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "",
+    createdAt: raw.createdAt ?? null,
+    createdAtLocal: Number(raw.createdAtLocal || 0) || Date.now()
+  };
+}
+
+/* ---------- Бэкап на флешку: провайдер «expenses» ---------- */
+export const EXPENSES_BACKUP_ID = "expenses";
+export const EXPENSES_BACKUP_TYPE = "hub_expenses_backup";
+
+export async function exportExpensesBackup() {
+  const prefs = readPrefs();
+  const payload = {
+    type: EXPENSES_BACKUP_TYPE,
+    schema_version: "1.0",
+    exported_at: new Date().toISOString(),
+    base_currency: prefs.baseCurrency,
+    workspace_id: prefs.workspaceId,
+    categories: prefs.categories.map(cat => ({ ...cat })),
+    expenses: [],
+    fxTrades: []
+  };
+  try {
+    const db = await openDb();
+    const [expenses, fx] = await Promise.all([idbAll(db, "expenses"), idbAll(db, "fx")]);
+    payload.expenses = dedupeByClientTxId(expenses.map(normalizeExpense).filter(Boolean));
+    payload.fxTrades = dedupeByClientTxId(fx.map(normalizeFx).filter(Boolean));
+  } catch { /* без IndexedDB отдаём хотя бы настройки — бэкап не должен падать */ }
+  return payload;
+}
+
+export async function importExpensesBackup(payload) {
+  const data = payload && typeof payload === "object" ? payload : null;
+  if (!data || data.type !== EXPENSES_BACKUP_TYPE) return { expenses: 0, fxTrades: 0, skipped: true };
+  const expenses = dedupeByClientTxId((Array.isArray(data.expenses) ? data.expenses : []).map(normalizeExpense).filter(Boolean));
+  const fxTrades = dedupeByClientTxId((Array.isArray(data.fxTrades) ? data.fxTrades : []).map(normalizeFx).filter(Boolean));
+  let written = 0;
+  try {
+    const db = await openDb();
+    for (const item of expenses) { await idbPut(db, "expenses", item); written += 1; }
+    for (const item of fxTrades) { await idbPut(db, "fx", item); written += 1; }
+  } catch { return { expenses: 0, fxTrades: 0, skipped: true }; }
+  if (CURRENCIES.includes(up(data.base_currency)) || typeof data.workspace_id === "string") {
+    const prefs = readPrefs();
+    writePrefs({
+      ...prefs,
+      baseCurrency: CURRENCIES.includes(up(data.base_currency)) ? up(data.base_currency) : prefs.baseCurrency,
+      workspaceId: typeof data.workspace_id === "string" && data.workspace_id ? data.workspace_id : prefs.workspaceId
+    });
+  }
+  return { expenses: expenses.length, fxTrades: fxTrades.length, written };
+}
+
+try { registerBackupProvider(EXPENSES_BACKUP_ID, exportExpensesBackup, importExpensesBackup); }
+catch { /* реестр бэкапа недоступен — модуль продолжает работать локально */ }
+
+/* ---------- UI ---------- */
+let mounted = null;
+
+export async function mount(container, ctx = {}) {
+  unmount();
+  const store = createStore();
+  await store.init();
+  const root = el("div", { class: "expenses-root", "data-testid": "expenses-root" });
+  const state = {
+    tab: "list",
+    period: "month",
+    customRange: null,
+    type: "all",
+    catId: "all",
+    query: "",
+    expenses: [],
+    fx: [],
+    prefs: readPrefs(),
+    queue: [],
+    syncing: false,
+    lastSync: 0,
+    pendingDelete: null
+  };
+
+  const categories = () => state.prefs.categories;
+  const catById = id => categories().find(cat => cat.id === id) || { id: "other", name: "Прочее", icon: "dots" };
+  const graph = () => buildFxGraph(state.fx);
+  const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
+  const nowDate = () => new Date();
+
+  let toastTimer = 0;
+  let toastNode = null;
+  let rerenderTimer = 0;
+
+  const rerender = () => {
+    if (!mounted) return;
+    if (rerenderTimer) clearTimeout(rerenderTimer);
+    rerenderTimer = setTimeout(() => { rerenderTimer = 0; if (mounted) paint(); }, 0);
+  };
+
+  function online() {
+    return typeof navigator === "undefined" ? true : navigator.onLine !== false;
+  }
+
+  function cloudStatus() {
+    try { return ctx.hub?.cloud?.status?.() || { status: "idle" }; } catch { return { status: "idle" }; }
+  }
+
+  function syncLabel() {
+    const status = cloudStatus();
+    const queued = state.queue.length;
+    if (queued > 0) return { text: `Офлайн · ${queued} в очереди`, tone: "warn" };
+    if (status.status === "signed" && online()) return { text: "Онлайн · Синхронизировано", tone: "ok" };
+    if (status.status === "signed" && !online()) return { text: "Офлайн · 0 в очереди", tone: "warn" };
+    return { text: "Локально · без облака", tone: "idle" };
+  }
+
+  /* ---------- Загрузка и сохранение ---------- */
+  async function loadAll() {
+    const [expenses, fx, queue] = await Promise.all([store.all("expenses"), store.all("fx"), store.all("queue")]);
+    state.expenses = sortExpenses(expenses.map(normalizeExpense).filter(Boolean));
+    state.fx = fx.map(normalizeFx).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    state.queue = queue.filter(item => item && item.id);
+  }
+
+  async function persistPrefs(patch = {}) {
+    state.prefs = { ...state.prefs, ...patch };
+    writePrefs(state.prefs);
+  }
+
+  async function enqueue(op, payload) {
+    const record = { id: `${op}:${payload.id}`, op, payload, at: Date.now() };
+    const existing = state.queue.find(item => item.id === record.id);
+    if (!existing) state.queue.push(record);
+    else Object.assign(existing, { payload, at: Date.now() });
+    await store.put("queue", record);
+  }
+
+  async function dequeue(id) {
+    state.queue = state.queue.filter(item => item.id !== id);
+    await store.remove("queue", id);
+  }
+
+  /* Облако подключается только по действию пользователя: без входа модуль живёт локально. */
+  async function cloudHandle() {
+    const cloud = ctx.hub?.cloud;
+    if (!cloud) return null;
+    try {
+      const { db } = await cloud.init();
+      const uid = cloud.uid;
+      if (!db || !uid) return null;
+      if (!state.prefs.workspaceId) {
+        const userSnap = await db.collection("users").doc(uid).get();
+        const data = userSnap?.exists ? userSnap.data() : null;
+        if (data?.workspaceId) await persistPrefs({ workspaceId: String(data.workspaceId) });
+      }
+      return { db, uid, cloud };
+    } catch { return null; }
+  }
+
+  async function ensureWorkspace(handle) {
+    const { db, uid } = handle;
+    if (state.prefs.workspaceId) {
+      try {
+        const snap = await db.collection("workspaces").doc(state.prefs.workspaceId).get();
+        if (snap?.exists) return state.prefs.workspaceId;
+      } catch { /* попробуем создать заново */ }
+    }
+    const workspaceId = makeClientTxId("ws", `${uid}:${Date.now()}`);
+    const payload = {
+      createdBy: uid,
+      baseCurrency: state.prefs.baseCurrency,
+      categories: categories().map(cat => ({ id: cat.id, name: cat.name, icon: cat.icon })),
+      members: [uid],
+      createdAt: serverTimestamp()
+    };
+    await db.collection("workspaces").doc(workspaceId).set(payload);
+    await db.collection("users").doc(uid).set({ workspaceId, email: cloudStatus().email || "" }, { merge: true });
+    await persistPrefs({ workspaceId });
+    return workspaceId;
+  }
+
+  function expenseDoc(item, uid) {
+    return {
+      amount: fromCents(item.amountCents),
+      amountCents: Math.round(item.amountCents),
+      currency: item.currency,
+      catId: item.catId,
+      type: item.type,
+      date: item.date,
+      comment: item.comment || "",
+      method: item.method,
+      createdBy: item.createdBy || uid,
+      createdAt: item.createdAt ?? serverTimestamp()
+    };
+  }
+
+  function fxDoc(item, uid) {
+    return {
+      fromCurrency: item.fromCurrency,
+      fromAmount: fromCents(item.fromAmountCents),
+      fromAmountCents: Math.round(item.fromAmountCents),
+      toCurrency: item.toCurrency,
+      toAmount: fromCents(item.toAmountCents),
+      toAmountCents: Math.round(item.toAmountCents),
+      date: item.date,
+      createdBy: item.createdBy || uid,
+      createdAt: item.createdAt ?? serverTimestamp()
+    };
+  }
+
+  async function pushExpense(item) {
+    const handle = await cloudHandle();
+    if (!handle) { await enqueue("expense", item); return false; }
+    try {
+      const workspaceId = await ensureWorkspace(handle);
+      await handle.db.collection("workspaces").doc(workspaceId).collection("expenses").doc(item.id).set(expenseDoc(item, handle.uid), { merge: true });
+      await dequeue(`expense:${item.id}`);
+      state.lastSync = Date.now();
+      return true;
+    } catch { await enqueue("expense", item); return false; }
+  }
+
+  async function pushFx(item) {
+    const handle = await cloudHandle();
+    if (!handle) { await enqueue("fx", item); return false; }
+    try {
+      const workspaceId = await ensureWorkspace(handle);
+      await handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").doc(item.id).set(fxDoc(item, handle.uid), { merge: true });
+      await dequeue(`fx:${item.id}`);
+      return true;
+    } catch { await enqueue("fx", item); return false; }
+  }
+
+  async function deleteRemote(kind, id) {
+    const handle = await cloudHandle();
+    if (!handle || !state.prefs.workspaceId) return false;
+    try {
+      await handle.db.collection("workspaces").doc(state.prefs.workspaceId).collection(kind === "fx" ? "fxTrades" : "expenses").doc(id).delete();
+      return true;
+    } catch { return false; }
+  }
+
+  async function syncNow(trigger) {
+    if (state.syncing) return;
+    const status = cloudStatus();
+    if (status.status !== "signed") { notify("Сначала подключите облако в настройках расходов."); openSettings(); return; }
+    if (!online()) { notify("Нет сети: данные останутся в очереди."); return; }
+    state.syncing = true;
+    if (trigger) trigger.disabled = true;
+    paint();
+    try {
+      const handle = await cloudHandle();
+      if (!handle) throw new Error("нет доступа к облаку");
+      const workspaceId = await ensureWorkspace(handle);
+      for (const op of [...state.queue]) {
+        try {
+          if (op.op === "expense") {
+            await handle.db.collection("workspaces").doc(workspaceId).collection("expenses").doc(op.payload.id).set(expenseDoc(op.payload, handle.uid), { merge: true });
+          } else if (op.op === "fx") {
+            await handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").doc(op.payload.id).set(fxDoc(op.payload, handle.uid), { merge: true });
+          } else if (op.op === "delete-expense") {
+            await handle.db.collection("workspaces").doc(workspaceId).collection("expenses").doc(op.payload.id).delete();
+          }
+          await dequeue(op.id);
+        } catch { /* оставим в очереди до следующего раза */ }
+      }
+      const [expSnap, fxSnap] = await Promise.all([
+        handle.db.collection("workspaces").doc(workspaceId).collection("expenses").get(),
+        handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").get()
+      ]);
+      const remoteExpenses = (expSnap?.docs || []).map(doc => normalizeExpense({ id: doc.id, ...doc.data() })).filter(Boolean);
+      const remoteFx = (fxSnap?.docs || []).map(doc => normalizeFx({ id: doc.id, ...doc.data() })).filter(Boolean);
+      const mergedExpenses = dedupeByClientTxId([...state.expenses, ...remoteExpenses]);
+      const mergedFx = dedupeByClientTxId([...state.fx, ...remoteFx]);
+      state.expenses = sortExpenses(mergedExpenses);
+      state.fx = mergedFx.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      await store.bulkPut("expenses", state.expenses);
+      await store.bulkPut("fx", state.fx);
+      state.lastSync = Date.now();
+      notify("Синхронизировано с облаком.");
+    } catch {
+      notify("Не удалось синхронизировать: данные сохранены локально.");
+    } finally {
+      state.syncing = false;
+      paint();
+    }
+  }
+
+  async function saveExpense(draft) {
+    const now = Date.now();
+    const item = normalizeExpense({
+      ...draft,
+      id: draft.id || makeClientTxId("exp", `${draft.date}:${draft.amountCents}:${draft.catId}:${draft.currency}:${now}:${Math.random()}`),
+      clientTxId: draft.id || "",
+      createdAtLocal: draft.createdAtLocal || now,
+      updatedAt: now
+    });
+    if (!item) return null;
+    const existingIndex = state.expenses.findIndex(expense => expense.id === item.id);
+    if (existingIndex >= 0) state.expenses.splice(existingIndex, 1, item);
+    else state.expenses.push(item);
+    state.expenses = sortExpenses(state.expenses);
+    await store.put("expenses", item);
+    await persistPrefs({ lastCurrency: item.currency, lastCatId: item.catId, lastMethod: item.method, lastType: item.type });
+    void pushExpense(item);
+    paint();
+    return item;
+  }
+
+  async function removeExpense(item) {
+    state.expenses = state.expenses.filter(expense => expense.id !== item.id);
+    await store.remove("expenses", item.id);
+    state.pendingDelete = { item, timer: 0 };
+    paint();
+    showUndoToast(item);
+    state.pendingDelete.timer = setTimeout(() => {
+      void (async () => {
+        const handle = await cloudHandle();
+        if (handle) {
+          const done = await deleteRemote("expense", item.id);
+          if (!done) await enqueue("delete-expense", { id: item.id });
+        }
+        state.pendingDelete = null;
+      })();
+    }, 5000);
+  }
+
+  async function undoDelete() {
+    const pending = state.pendingDelete;
+    if (!pending) return;
+    if (pending.timer) clearTimeout(pending.timer);
+    state.pendingDelete = null;
+    state.expenses = sortExpenses([...state.expenses, pending.item]);
+    await store.put("expenses", pending.item);
+    await dequeue(`expense:${pending.item.id}`);
+    hideToast();
+    paint();
+    notify("Трата восстановлена.");
+  }
+
+  function showUndoToast(item) {
+    hideToast();
+    toastNode = el("div", { class: "expenses-toast", role: "status", "data-testid": "exp-undo-toast" });
+    toastNode.append(
+      el("span", { text: `Удалено: ${formatMoney(item.amountCents, item.currency)}` }),
+      el("button", { type: "button", class: "expenses-toast-btn", text: "Вернуть", "data-testid": "exp-undo", onclick: () => { void undoDelete(); } })
+    );
+    root.append(toastNode);
+    toastTimer = setTimeout(() => { hideToast(); }, 5200);
+  }
+
+  function hideToast() {
+    if (toastTimer) { clearTimeout(toastTimer); toastTimer = 0; }
+    if (toastNode) { toastNode.remove(); toastNode = null; }
+  }
+
+  /* ---------- Диалоги ---------- */
+  function openDialog(build) {
+    const dialog = el("dialog", { class: "expenses-dialog", "aria-label": "Расходы" });
+    build(dialog);
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("cancel", () => { setTimeout(() => dialog.remove(), 0); });
+    dialog.showModal();
+    return dialog;
+  }
+
+  function currencyPicker(current, onPick) {
+    const wrap = el("div", { class: "expenses-cur", role: "radiogroup", "aria-label": "Валюта" });
+    for (const code of CURRENCIES) {
+      const btn = el("button", {
+        type: "button", class: "expenses-cur-btn", role: "radio", "aria-checked": String(code === current),
+        "data-testid": "exp-cur-" + code, text: `${CURRENCY_SYMBOLS[code]} ${code}`
+      });
+      btn.addEventListener("click", () => {
+        for (const other of wrap.children) other.setAttribute("aria-checked", "false");
+        btn.setAttribute("aria-checked", "true");
+        onPick(code);
+      });
+      wrap.append(btn);
+    }
+    return wrap;
+  }
+
+  function categoryGrid(current, onPick) {
+    const grid = el("div", { class: "expenses-cats", role: "radiogroup", "aria-label": "Категория" });
+    for (const cat of categories()) {
+      const btn = el("button", {
+        type: "button", class: "expenses-cat", role: "radio", "aria-checked": String(cat.id === current),
+        "data-testid": "exp-cat-" + cat.id
+      });
+      const badge = el("span", { class: "expenses-cat-icon" });
+      badge.append(svgIcon(cat.icon, { size: 22 }));
+      btn.append(badge, el("span", { class: "expenses-cat-name", text: cat.name }));
+      btn.addEventListener("click", () => {
+        for (const other of grid.children) other.setAttribute("aria-checked", "false");
+        btn.setAttribute("aria-checked", "true");
+        onPick(cat.id);
+      });
+      grid.append(btn);
+    }
+    return grid;
+  }
+
+  function openEditor(existing = null, preset = {}) {
+    const draft = existing
+      ? { ...existing }
+      : {
+        id: "", amountCents: 0, currency: preset.currency || state.prefs.lastCurrency || state.prefs.baseCurrency,
+        catId: preset.catId || state.prefs.lastCatId, type: preset.type || state.prefs.lastType,
+        method: preset.method || state.prefs.lastMethod, date: preset.date || localDateISO(),
+        comment: preset.comment || "", createdAtLocal: 0
+      };
+    let currency = draft.currency;
+    let catId = draft.catId;
+    let type = draft.type;
+    let method = draft.method;
+
+    openDialog(dialog => {
+      const head = el("div", { class: "sheet-heading" });
+      const closeBtn = el("button", { type: "button", text: "Закрыть" });
+      closeBtn.addEventListener("click", () => dialog.close());
+      head.append(el("h2", { text: existing ? "Изменить расход" : "Новый расход" }), closeBtn);
+
+      const amountInput = el("input", {
+        class: "expenses-amount-input", type: "text", inputmode: "decimal",
+        placeholder: "0,00", "aria-label": "Сумма", "data-testid": "exp-amount",
+        value: draft.amountCents ? fromCents(draft.amountCents).toFixed(2).replace(".", ",") : ""
+      });
+      const amountRow = el("div", { class: "expenses-amount-row" });
+      amountRow.append(el("span", { class: "expenses-amount-cur", text: CURRENCY_SYMBOLS[currency] }), amountInput);
+
+      const currencyRow = currencyPicker(currency, code => { currency = code; amountRow.firstChild.textContent = CURRENCY_SYMBOLS[code]; });
+      const cats = categoryGrid(catId, id => { catId = id; });
+      const typeRow = el("div", { class: "expenses-seg", role: "radiogroup", "aria-label": "Тип" });
+      for (const [value, label] of [["one", "Разовый"], ["recurring", "Регулярный"]]) {
+        const btn = el("button", { type: "button", role: "radio", "aria-checked": String(value === type), text: label, "data-testid": "exp-type-" + value });
+        btn.addEventListener("click", () => {
+          type = value;
+          for (const other of typeRow.children) other.setAttribute("aria-checked", "false");
+          btn.setAttribute("aria-checked", "true");
+        });
+        typeRow.append(btn);
+      }
+      const methodRow = el("div", { class: "expenses-seg", role: "radiogroup", "aria-label": "Оплата" });
+      for (const [value, label] of [["card", "Карта"], ["cash", "Наличные"]]) {
+        const btn = el("button", { type: "button", role: "radio", "aria-checked": String(value === method), text: label, "data-testid": "exp-method-" + value });
+        btn.addEventListener("click", () => {
+          method = value;
+          for (const other of methodRow.children) other.setAttribute("aria-checked", "false");
+          btn.setAttribute("aria-checked", "true");
+        });
+        methodRow.append(btn);
+      }
+      const dateInput = el("input", { type: "date", value: draft.date, "aria-label": "Дата", "data-testid": "exp-date" });
+      const commentInput = el("input", { type: "text", placeholder: "Комментарий (необязательно)", "aria-label": "Комментарий", "data-testid": "exp-comment", value: draft.comment || "" });
+      const error = el("p", { class: "expenses-error", hidden: true });
+      const submit = el("button", { type: "button", class: "expenses-primary", text: existing ? "Сохранить" : "Добавить расход", "data-testid": "exp-save" });
+
+      const parseAmount = () => {
+        const raw = String(amountInput.value || "").replace(/\s/g, "").replace(",", ".");
+        const value = Number(raw);
+        if (!Number.isFinite(value) || value <= 0) return 0;
+        return toCents(value);
+      };
+
+      submit.addEventListener("click", () => {
+        const cents = parseAmount();
+        if (!cents) {
+          error.textContent = "Введите сумму больше нуля.";
+          error.hidden = false;
+          amountInput.focus();
+          return;
+        }
+        const item = {
+          id: draft.id || "",
+          amountCents: cents,
+          currency,
+          catId,
+          type,
+          method,
+          date: dateInput.value || localDateISO(),
+          comment: String(commentInput.value || "").trim().slice(0, 280),
+          createdAtLocal: draft.createdAtLocal || 0,
+          createdBy: draft.createdBy || ""
+        };
+        void saveExpense(item).then(() => {
+          dialog.close();
+          notify(existing ? "Расход обновлён." : "Расход добавлен.");
+        });
+      });
+
+      const del = existing
+        ? el("button", { type: "button", class: "expenses-danger", text: "Удалить расход", "data-testid": "exp-delete" })
+        : null;
+      if (del) {
+        del.addEventListener("click", () => {
+          dialog.close();
+          void removeExpense(existing);
+        });
+      }
+
+      dialog.append(
+        head,
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Сумма" }), amountRow),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Валюта" }), currencyRow),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Категория" }), cats),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Тип" }), typeRow),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Оплата" }), methodRow),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Дата" }), dateInput),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Комментарий" }), commentInput),
+        error, submit
+      );
+      if (del) dialog.append(del);
+      setTimeout(() => amountInput.focus({ preventScroll: true }), 40);
+    });
+  }
+
+  function openFxDialog() {
+    openDialog(dialog => {
+      const head = el("div", { class: "sheet-heading" });
+      const closeBtn = el("button", { type: "button", text: "Закрыть" });
+      closeBtn.addEventListener("click", () => dialog.close());
+      head.append(el("h2", { text: "Курсы обмена" }), closeBtn);
+
+      const fromSel = el("select", { "aria-label": "Из валюты" });
+      const toSel = el("select", { "aria-label": "В валюту" });
+      for (const code of CURRENCIES) {
+        fromSel.append(el("option", { value: code, text: `${code} ${CURRENCY_SYMBOLS[code]}` }));
+        toSel.append(el("option", { value: code, text: `${code} ${CURRENCY_SYMBOLS[code]}` }));
+      }
+      fromSel.value = "RUB";
+      toSel.value = state.prefs.baseCurrency;
+      const fromAmount = el("input", { type: "text", inputmode: "decimal", placeholder: "Сколько отдали", "aria-label": "Сумма обмена" });
+      const toAmount = el("input", { type: "text", inputmode: "decimal", placeholder: "Сколько получили", "aria-label": "Сумма получения" });
+      const dateInput = el("input", { type: "date", value: localDateISO(), "aria-label": "Дата курса" });
+      const error = el("p", { class: "expenses-error", hidden: true });
+      const addBtn = el("button", { type: "button", class: "expenses-primary", text: "Сохранить курс", "data-testid": "exp-fx-save" });
+
+      addBtn.addEventListener("click", () => {
+        const fromCentsValue = toCents(String(fromAmount.value || "").replace(",", "."));
+        const toCentsValue = toCents(String(toAmount.value || "").replace(",", "."));
+        if (!fromCentsValue || !toCentsValue) { error.textContent = "Укажите обе суммы."; error.hidden = false; return; }
+        if (fromSel.value === toSel.value) { error.textContent = "Валюты должны отличаться."; error.hidden = false; return; }
+        void (async () => {
+          const item = normalizeFx({
+            id: makeClientTxId("fx", `${fromSel.value}:${toSel.value}:${fromCentsValue}:${toCentsValue}:${Date.now()}`),
+            fromCurrency: fromSel.value, fromAmountCents: fromCentsValue,
+            toCurrency: toSel.value, toAmountCents: toCentsValue,
+            date: dateInput.value || localDateISO(), createdAtLocal: Date.now()
+          });
+          state.fx = [item, ...state.fx];
+          await store.put("fx", item);
+          void pushFx(item);
+          dialog.close();
+          paint();
+          notify("Курс сохранён.");
+        })();
+      });
+
+      const list = el("div", { class: "expenses-fx-list" });
+      if (!state.fx.length) list.append(el("p", { class: "expenses-muted", text: "Курсов пока нет. Добавьте обмен, чтобы видеть суммы в базовой валюте." }));
+      for (const trade of state.fx.slice(0, 40)) {
+        const row = el("div", { class: "expenses-fx-row" });
+        row.append(el("span", {
+          text: `${formatMoney(trade.fromAmountCents, trade.fromCurrency)} → ${formatMoney(trade.toAmountCents, trade.toCurrency)} · ${trade.date}`
+        }));
+        const del = el("button", { type: "button", class: "expenses-mini", text: "✕", "aria-label": "Удалить курс" });
+        del.addEventListener("click", () => {
+          void (async () => {
+            state.fx = state.fx.filter(fx => fx.id !== trade.id);
+            await store.remove("fx", trade.id);
+            if (state.prefs.workspaceId) void deleteRemote("fx", trade.id);
+            row.remove();
+            paint();
+          })();
+        });
+        row.append(del);
+        list.append(row);
+      }
+
+      const grid = el("div", { class: "expenses-fx-form" });
+      grid.append(
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Из" }), fromSel),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "В" }), toSel),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Отдали" }), fromAmount),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Получили" }), toAmount),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Дата" }), dateInput)
+      );
+      dialog.append(head, el("p", { class: "expenses-muted", text: "Курсы считаются по средневзвешенным сделкам и работают по цепочке (например RUB → EUR → RSD)." }), grid, error, addBtn, list);
+    });
+  }
+
+  function copyText(text, trigger) {
+    const done = () => { notify("Код пространства скопирован."); if (trigger) trigger.textContent = "Скопировано"; };
+    try {
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(text).then(done).catch(() => fallback());
+        return;
+      }
+    } catch { /* переходим к откату */ }
+    fallback();
+    function fallback() {
+      const area = el("textarea", { class: "expenses-copy-area", "aria-hidden": "true" });
+      area.value = text;
+      root.append(area);
+      area.select?.();
+      try { document.execCommand?.("copy"); } catch { /* без копирования */ }
+      area.remove();
+      done();
+    }
+  }
+
+  function openSettings() {
+    openDialog(dialog => {
+      const head = el("div", { class: "sheet-heading" });
+      const closeBtn = el("button", { type: "button", text: "Закрыть" });
+      closeBtn.addEventListener("click", () => dialog.close());
+      head.append(el("h2", { text: "Настройки расходов" }), closeBtn);
+
+      const baseSel = el("select", { "aria-label": "Базовая валюта", "data-testid": "exp-base" });
+      for (const code of CURRENCIES) baseSel.append(el("option", { value: code, text: `${code} ${CURRENCY_SYMBOLS[code]}` }));
+      baseSel.value = state.prefs.baseCurrency;
+      baseSel.addEventListener("change", () => { void persistPrefs({ baseCurrency: baseSel.value }); paint(); });
+
+      const themeSel = el("select", { "aria-label": "Тема модуля расходов", "data-testid": "exp-theme" });
+      const themeIds = ctx.hub?.themes ? Object.keys(ctx.hub.themes) : ["rammstein"];
+      const currentThemes = ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"];
+      void themeIds;
+      for (const theme of currentThemes) {
+        const option = el("option", { value: theme, text: theme });
+        if (typeof ctx.theme === "function" && ctx.theme() === theme) option.selected = true;
+        themeSel.append(option);
+      }
+      themeSel.addEventListener("change", () => { try { ctx.setTheme?.(themeSel.value); } catch { /* тема не критична */ } });
+
+      const codeText = state.prefs.workspaceId || "пространство ещё не создано";
+      const codeValue = el("code", { class: "expenses-code", text: codeText, "data-testid": "exp-ws-code" });
+      const copyBtn = el("button", { type: "button", class: "expenses-mini-wide", text: "Скопировать" });
+      copyBtn.addEventListener("click", () => copyText(state.prefs.workspaceId || "", copyBtn));
+
+      const joinInput = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра" });
+      const joinBtn = el("button", { type: "button", class: "expenses-secondary", text: "Присоединиться" });
+      joinBtn.addEventListener("click", () => {
+        const code = String(joinInput.value || "").trim();
+        if (!code) return;
+        void (async () => {
+          await persistPrefs({ workspaceId: code });
+          notify("Код сохранён. Нажмите ↻, чтобы подтянуть данные.");
+          paint();
+          joinBtn.textContent = "Код сохранён";
+        })();
+      });
+
+      const connectBtn = el("button", { type: "button", class: "expenses-secondary", text: cloudStatus().status === "signed" ? "Подключено: Google" : "Подключить облако (Google)" });
+      connectBtn.addEventListener("click", () => {
+        void (async () => {
+          try { await ctx.hub?.cloud?.signIn?.(); connectBtn.textContent = "Подключено: Google"; notify("Облако подключено."); }
+          catch { notify("Вход не выполнен."); }
+          paint();
+        })();
+      });
+
+      const csvBtn = el("button", { type: "button", class: "expenses-secondary", text: "Экспорт CSV", "data-testid": "exp-csv" });
+      csvBtn.addEventListener("click", () => {
+        const csv = buildExpenseCsv(state.expenses, categories());
+        const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = el("a", { href: url, download: `expenses-${localDateISO()}.csv` });
+        root.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      });
+
+      const fxBtn = el("button", { type: "button", class: "expenses-secondary", text: "Курсы обмена", "data-testid": "exp-fx-open" });
+      fxBtn.addEventListener("click", () => { dialog.close(); openFxDialog(); });
+
+      dialog.append(
+        head,
+        el("p", { class: "expenses-muted", text: "Настройки хранятся только на устройстве. Данные пары синхронизируются через ваше пространство." }),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Базовая валюта" }), baseSel),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Тема модуля" }), themeSel),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Код пространства" }), el("div", { class: "expenses-code-row" }, codeValue, copyBtn)),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Присоединиться по коду" }), el("div", { class: "expenses-code-row" }, joinInput, joinBtn)),
+        el("div", { class: "expenses-settings-actions" }, fxBtn, connectBtn, csvBtn)
+      );
+    });
+  }
+
+  /* ---------- Представления ---------- */
+  function headerBar() {
+    const bar = el("header", { class: "expenses-top" });
+    const back = el("button", { type: "button", class: "expenses-btn expenses-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
+    const title = el("div", { class: "expenses-top-title" });
+    title.append(
+      el("strong", { text: "Расходы" }),
+      el("small", { text: state.prefs.workspaceId ? "Общее пространство пары" : "Локальный кошелёк пары" })
+    );
+    const themeBtn = el("button", { type: "button", class: "expenses-btn", text: "◐", "aria-label": "Сменить тему расходов", "data-testid": "exp-theme-cycle" });
+    themeBtn.addEventListener("click", () => { try { ctx.cycleTheme?.(); } catch { /* тема не критична */ } });
+    const sync = el("button", { type: "button", class: "expenses-btn expenses-sync", "aria-label": "Синхронизировать", "data-testid": "exp-sync" });
+    sync.append(svgIcon("refresh", { size: 18 }));
+    sync.addEventListener("click", () => { void syncNow(sync); });
+    const gear = el("button", { type: "button", class: "expenses-btn", "aria-label": "Настройки расходов", "data-testid": "exp-settings" });
+    gear.append(svgIcon("gear", { size: 18 }));
+    gear.addEventListener("click", () => openSettings());
+    bar.append(back, title, themeBtn, sync, gear);
+    return bar;
+  }
+
+  function statusLine() {
+    const label = syncLabel();
+    const row = el("div", { class: "expenses-status", "data-testid": "exp-status" });
+    row.dataset.tone = label.tone;
+    row.append(
+      el("span", { class: "expenses-dot" }),
+      el("span", { text: label.text }),
+      el("span", { class: "expenses-status-total", text: formatMoney(computeExpenseStats(state.expenses, state.period, state.prefs.baseCurrency, graph(), state.customRange).totalCents, state.prefs.baseCurrency) })
+    );
+    return row;
+  }
+
+  function tabBar() {
+    const bar = el("div", { class: "expenses-tabs", role: "tablist", "aria-label": "Разделы расходов" });
+    for (const [id, label] of [["list", "Расходы"], ["stats", "Статистика"], ["regular", "Регулярные"]]) {
+      const btn = el("button", {
+        type: "button", class: "expenses-tab", role: "tab", text: label,
+        "aria-selected": String(state.tab === id), "data-testid": "exp-tab-" + id
+      });
+      btn.addEventListener("click", () => { state.tab = id; paint(); });
+      bar.append(btn);
+    }
+    return bar;
+  }
+
+  function filterBar() {
+    const wrap = el("div", { class: "expenses-filters" });
+    const search = el("div", { class: "expenses-search" });
+    search.append(svgIcon("search", { size: 16 }));
+    const searchInput = el("input", { type: "search", placeholder: "Поиск по комментарию или сумме", "aria-label": "Поиск расходов", value: state.query, "data-testid": "exp-search" });
+    searchInput.addEventListener("input", () => { state.query = searchInput.value; rerender(); });
+    search.append(searchInput);
+
+    const periods = el("div", { class: "expenses-chips", role: "radiogroup", "aria-label": "Период" });
+    for (const item of PERIODS) {
+      const btn = el("button", {
+        type: "button", class: "expenses-chip", role: "radio", text: item.label,
+        "aria-checked": String(state.period === item.id), "data-testid": "exp-period-" + item.id
+      });
+      btn.addEventListener("click", () => { state.period = item.id; if (item.id !== "custom") state.customRange = null; paint(); });
+      periods.append(btn);
+    }
+
+    const selects = el("div", { class: "expenses-selects" });
+    const catSel = el("select", { "aria-label": "Фильтр по категории", "data-testid": "exp-filter-cat" });
+    catSel.append(el("option", { value: "all", text: "Все категории" }));
+    for (const cat of categories()) catSel.append(el("option", { value: cat.id, text: cat.name }));
+    catSel.value = state.catId;
+    catSel.addEventListener("change", () => { state.catId = catSel.value; paint(); });
+    const typeSel = el("select", { "aria-label": "Фильтр по типу", "data-testid": "exp-filter-type" });
+    for (const [value, label] of [["all", "Все типы"], ["one", "Разовые"], ["recurring", "Регулярные"]]) typeSel.append(el("option", { value, text: label }));
+    typeSel.value = state.type;
+    typeSel.addEventListener("change", () => { state.type = typeSel.value; paint(); });
+    selects.append(catSel, typeSel);
+    wrap.append(search, periods);
+    if (state.period === "custom") {
+      const from = el("input", { type: "date", "aria-label": "С даты", value: state.customRange?.from || "" });
+      const to = el("input", { type: "date", "aria-label": "По дату", value: state.customRange?.to || localDateISO() });
+      const apply = el("button", { type: "button", class: "expenses-secondary", text: "Показать" });
+      apply.addEventListener("click", () => { state.customRange = { from: from.value, to: to.value }; paint(); });
+      wrap.append(el("div", { class: "expenses-range" }, from, to, apply));
+    }
+    wrap.append(selects);
+    return wrap;
+  }
+
+  function visibleExpenses() {
+    const statsWindow = computeExpenseStats(state.expenses, state.period, state.prefs.baseCurrency, graph(), state.customRange);
+    const query = state.query.trim().toLowerCase();
+    return state.expenses.filter(item => {
+      if (statsWindow.from && item.date < statsWindow.from) return false;
+      if (statsWindow.to && item.date > statsWindow.to) return false;
+      if (state.catId !== "all" && item.catId !== state.catId) return false;
+      if (state.type !== "all" && item.type !== state.type) return false;
+      if (query) {
+        const haystack = `${item.comment} ${fromCents(item.amountCents).toFixed(2)} ${formatMoney(item.amountCents, item.currency)} ${catById(item.catId).name}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      return true;
+    });
+  }
+
+  function expenseRow(item) {
+    const cat = catById(item.catId);
+    const wrap = el("div", { class: "expenses-row-wrap" });
+    const row = el("button", { type: "button", class: "expenses-row", "data-testid": "exp-row", "data-id": item.id });
+    const badge = el("span", { class: "expenses-row-icon" });
+    badge.append(svgIcon(cat.icon, { size: 20 }));
+    const main = el("span", { class: "expenses-row-main" });
+    main.append(
+      el("span", { class: "expenses-row-title", text: cat.name }),
+      el("span", { class: "expenses-row-meta", text: [item.date, item.method === "cash" ? "наличные" : "карта", item.comment].filter(Boolean).join(" · ") })
+    );
+    const amount = el("span", { class: "expenses-row-amount", text: formatMoney(item.amountCents, item.currency) });
+    if (item.type === "recurring") amount.dataset.recurring = "true";
+    row.append(badge, main, amount);
+    row.addEventListener("click", () => openEditor(item));
+    wrap.append(row);
+    const converted = convertExpenseToBaseCents(item.amountCents, item.currency, state.prefs.baseCurrency, graph());
+    if (converted === null) {
+      const hint = el("button", { type: "button", class: "expenses-row-fx", text: "+ Добавить курс", "data-testid": "exp-need-fx" });
+      hint.addEventListener("click", () => openFxDialog());
+      wrap.append(hint);
+    } else if (item.currency !== state.prefs.baseCurrency) {
+      wrap.append(el("p", { class: "expenses-row-base", text: `≈ ${formatMoney(converted, state.prefs.baseCurrency)}` }));
+    }
+    return wrap;
+  }
+
+  function listView() {
+    const body = el("div", { class: "expenses-list" });
+    const items = visibleExpenses();
+    if (!items.length) {
+      const empty = el("div", { class: "expenses-empty" });
+      empty.append(
+        svgIcon("wallet", { size: 34 }),
+        el("p", { text: state.expenses.length ? "За этот период трат нет." : "Пока пусто. Добавьте первую трату — это займёт полминуты." })
+      );
+      body.append(empty);
+      return body;
+    }
+    let lastDate = "";
+    for (const item of items) {
+      if (item.date !== lastDate) {
+        lastDate = item.date;
+        body.append(el("p", { class: "expenses-date", text: formatDateLabel(item.date) }));
+      }
+      body.append(expenseRow(item));
+    }
+    return body;
+  }
+
+  function formatDateLabel(dateISO) {
+    const date = new Date(`${dateISO}T00:00:00`);
+    if (Number.isNaN(date.getTime())) return dateISO;
+    const today = localDateISO();
+    if (dateISO === today) return "Сегодня";
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (dateISO === localDateISO(yesterday)) return "Вчера";
+    try {
+      return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", weekday: "short" }).format(date);
+    } catch { return dateISO; }
+  }
+
+  function donutChart(stats) {
+    const size = 190;
+    const radius = 70;
+    const stroke = 24;
+    const circumference = 2 * Math.PI * radius;
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+    svg.setAttribute("class", "expenses-donut");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("data-testid", "exp-donut");
+    svg.setAttribute("aria-label", `Расходы по категориям: ${formatMoney(stats.totalCents, state.prefs.baseCurrency)}`);
+    const track = document.createElementNS(SVG_NS, "circle");
+    track.setAttribute("cx", String(size / 2));
+    track.setAttribute("cy", String(size / 2));
+    track.setAttribute("r", String(radius));
+    track.setAttribute("fill", "none");
+    track.setAttribute("stroke", "var(--border)");
+    track.setAttribute("stroke-width", String(stroke));
+    svg.append(track);
+    let offset = 0;
+    stats.byCategory.forEach((slice, index) => {
+      if (slice.totalCents <= 0) return;
+      const share = stats.totalCents > 0 ? slice.totalCents / stats.totalCents : 0;
+      const length = circumference * share;
+      const circle = document.createElementNS(SVG_NS, "circle");
+      circle.setAttribute("cx", String(size / 2));
+      circle.setAttribute("cy", String(size / 2));
+      circle.setAttribute("r", String(radius));
+      circle.setAttribute("fill", "none");
+      circle.setAttribute("stroke", EXPENSE_PALETTE[index % EXPENSE_PALETTE.length]);
+      circle.setAttribute("stroke-width", String(stroke));
+      circle.setAttribute("stroke-dasharray", `${Math.max(length - 1.5, 0.5)} ${circumference}`);
+      circle.setAttribute("stroke-dashoffset", String(-offset));
+      circle.setAttribute("transform", `rotate(-90 ${size / 2} ${size / 2})`);
+      circle.setAttribute("stroke-linecap", "butt");
+      svg.append(circle);
+      offset += length;
+    });
+    const center = document.createElementNS(SVG_NS, "text");
+    center.setAttribute("x", String(size / 2));
+    center.setAttribute("y", String(size / 2 - 2));
+    center.setAttribute("text-anchor", "middle");
+    center.setAttribute("class", "expenses-donut-value");
+    center.textContent = formatMoney(stats.totalCents, state.prefs.baseCurrency);
+    svg.append(center);
+    const caption = document.createElementNS(SVG_NS, "text");
+    caption.setAttribute("x", String(size / 2));
+    caption.setAttribute("y", String(size / 2 + 18));
+    caption.setAttribute("text-anchor", "middle");
+    caption.setAttribute("class", "expenses-donut-caption");
+    caption.textContent = `${stats.count} трат`;
+    svg.append(caption);
+    return svg;
+  }
+
+  function kpiCard(label, value, hint) {
+    const card = el("div", { class: "expenses-kpi" });
+    card.append(el("span", { class: "expenses-kpi-label", text: label }), el("strong", { class: "expenses-kpi-value", text: value }));
+    if (hint) card.append(el("span", { class: "expenses-kpi-hint", text: hint }));
+    return card;
+  }
+
+  function statsView() {
+    const stats = computeExpenseStats(state.expenses, state.period, state.prefs.baseCurrency, graph(), state.customRange);
+    const base = state.prefs.baseCurrency;
+    const body = el("div", { class: "expenses-stats" });
+    const kpis = el("div", { class: "expenses-kpis" });
+    kpis.append(
+      kpiCard("Всего", formatMoney(stats.totalCents, base), `${stats.count} записей`),
+      kpiCard("Разовые", formatMoney(stats.oneCents, base), `${stats.oneCount}`),
+      kpiCard("Регулярные", formatMoney(stats.recurringCents, base), `${stats.recurringCount}`),
+      kpiCard("Среднее в день", formatMoney(stats.avgPerDayCents, base), `${stats.days} дн.`)
+    );
+    body.append(kpis);
+    if (stats.missingRate > 0) {
+      const warn = el("div", { class: "expenses-warn", role: "status" });
+      warn.append(
+        el("p", { text: `Нет курса для ${stats.missingRate} трат — суммы не вошли в итог.` }),
+        el("button", { type: "button", class: "expenses-secondary", text: "+ Добавить курс", onclick: () => openFxDialog() })
+      );
+      body.append(warn);
+    }
+    const chartCard = el("section", { class: "expenses-card" });
+    chartCard.append(el("h2", { class: "expenses-h2", text: "По категориям" }));
+    if (!stats.byCategory.length) {
+      chartCard.append(el("p", { class: "expenses-muted", text: "Данных за период пока нет." }));
+    } else {
+      const chartRow = el("div", { class: "expenses-chart-row" });
+      chartRow.append(donutChart(stats));
+      const legend = el("div", { class: "expenses-legend" });
+      stats.byCategory.forEach((slice, index) => {
+        const cat = catById(slice.catId);
+        const row = el("div", { class: "expenses-legend-row" });
+        const dot = el("span", { class: "expenses-legend-dot" });
+        dot.style.background = EXPENSE_PALETTE[index % EXPENSE_PALETTE.length];
+        row.append(dot, el("span", { class: "expenses-legend-name", text: cat.name }), el("span", { class: "expenses-legend-share", text: `${slice.share}%` }));
+        legend.append(row);
+      });
+      chartRow.append(legend);
+      chartCard.append(chartRow);
+      const bars = el("div", { class: "expenses-bars" });
+      stats.byCategory.forEach((slice, index) => {
+        const cat = catById(slice.catId);
+        const row = el("div", { class: "expenses-bar-row" });
+        const head = el("div", { class: "expenses-bar-head" });
+        head.append(el("span", { text: cat.name }), el("span", { text: `${formatMoney(slice.totalCents, base)} · ${slice.share}%` }));
+        const bar = el("div", { class: "expenses-bar" });
+        const fill = el("span", { class: "expenses-bar-fill" });
+        fill.style.width = `${Math.max(slice.share, 2)}%`;
+        fill.style.background = EXPENSE_PALETTE[index % EXPENSE_PALETTE.length];
+        bar.append(fill);
+        row.append(head, bar);
+        bars.append(row);
+      });
+      chartCard.append(bars);
+    }
+    body.append(chartCard);
+    return body;
+  }
+
+  function regularView() {
+    const body = el("div", { class: "expenses-regular" });
+    const recurring = state.expenses.filter(item => item.type === "recurring");
+    if (!recurring.length) {
+      body.append(el("p", { class: "expenses-muted", text: "Регулярных платежей пока нет. Отметьте трату как «Регулярный» — и она появится здесь." }));
+      return body;
+    }
+    const groups = new Map();
+    for (const item of recurring) {
+      if (!groups.has(item.catId)) groups.set(item.catId, []);
+      groups.get(item.catId).push(item);
+    }
+    for (const [catId, items] of groups) {
+      const cat = catById(catId);
+      const card = el("section", { class: "expenses-card" });
+      const head = el("div", { class: "expenses-card-head" });
+      const badge = el("span", { class: "expenses-row-icon" });
+      badge.append(svgIcon(cat.icon, { size: 18 }));
+      head.append(badge, el("h2", { class: "expenses-h2", text: cat.name }));
+      card.append(head);
+      for (const item of items.slice(0, 4)) {
+        const row = el("div", { class: "expenses-regular-row" });
+        row.append(
+          el("span", { class: "expenses-regular-amount", text: formatMoney(item.amountCents, item.currency) }),
+          el("span", { class: "expenses-regular-meta", text: `${item.date}${item.comment ? " · " + item.comment : ""}` })
+        );
+        const again = el("button", { type: "button", class: "expenses-secondary", text: "Повторить", "data-testid": "exp-repeat" });
+        again.addEventListener("click", () => {
+          void saveExpense({
+            amountCents: item.amountCents, currency: item.currency, catId: item.catId, type: "recurring",
+            method: item.method, date: localDateISO(), comment: item.comment, createdAtLocal: 0
+          }).then(() => { state.tab = "list"; notify("Платёж повторён сегодняшней датой."); });
+        });
+        row.append(again);
+        card.append(row);
+      }
+      body.append(card);
+    }
+    return body;
+  }
+
+  function addButton() {
+    const btn = el("button", { type: "button", class: "expenses-add", "data-testid": "exp-add" });
+    btn.append(svgIcon("plus", { size: 22 }), el("span", { text: "Расход" }));
+    btn.addEventListener("click", () => openEditor());
+    return btn;
+  }
+
+  function paint() {
+    hideToast();
+    const shell = el("div", { class: "expenses-shell" });
+    let content;
+    if (state.tab === "stats") content = statsView();
+    else if (state.tab === "regular") content = regularView();
+    else content = listView();
+    const scroll = el("div", { class: "expenses-body" });
+    if (state.tab === "list") scroll.append(filterBar());
+    scroll.append(content);
+    shell.append(headerBar(), statusLine(), tabBar(), scroll);
+    const footer = el("div", { class: "expenses-footer" });
+    footer.append(addButton());
+    shell.append(footer);
+    root.replaceChildren(shell);
+  }
+
+  paint();
+  container.replaceChildren(root);
+
+  const onOnline = () => paint();
+  const onOffline = () => paint();
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+  }
+  mounted = {
+    root,
+    cleanup() {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", onOnline);
+        window.removeEventListener("offline", onOffline);
+      }
+      if (toastTimer) clearTimeout(toastTimer);
+      if (rerenderTimer) clearTimeout(rerenderTimer);
+      if (state.pendingDelete?.timer) clearTimeout(state.pendingDelete.timer);
+    }
+  };
+
+  await loadAll();
+  paint();
+  if (cloudStatus().status === "signed" && online()) void syncNow(null);
+  return () => unmount();
+}
+
+export function unmount() {
+  if (!mounted) return;
+  try { mounted.cleanup?.(); } catch { /* очистка не критична */ }
+  mounted.root.remove();
+  mounted = null;
+}

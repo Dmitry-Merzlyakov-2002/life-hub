@@ -201,7 +201,7 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
   const entries = [];
   const manifest = {
     app: "life-hub",
-    version: "4.0",
+    version: "4.1",
     created_at: new Date(now).toISOString(),
     files: [],
     providers: []

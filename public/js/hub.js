@@ -29,8 +29,8 @@ export const HUB_GROUPS = Object.freeze([
 export const HUB_MODULES = Object.freeze([
   { id: "reader_en", icon: "📖", title: "Книги EN", group: "daily", stage: 1, state: "active", kind: "reader", subtitle: "Английский ридер · ежедневный вход" },
   { id: "roadmap", icon: "🗺️", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
-  { id: "expenses", icon: "💳", title: "Расходы", group: "daily", stage: 2, state: "soon", subtitle: "Кошелёк пары" },
-  { id: "habits", icon: "✅", title: "Привычки", group: "daily", stage: 2, state: "soon", subtitle: "Мягкие серии" },
+  { id: "expenses", icon: "💳", title: "Расходы", group: "daily", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
+  { id: "habits", icon: "✅", title: "Привычки", group: "daily", stage: 2, state: "active", kind: "module", entry: "habits", subtitle: "Серии · теплокарта · фокус дня" },
   { id: "reader_ru", icon: "📚", title: "Книги RU", group: "tools", stage: 3, state: "soon", subtitle: "Русский ридер" },
   { id: "translator", icon: "🔤", title: "Переводчик", group: "tools", stage: 3, state: "soon", subtitle: "Офлайн-словари" },
   { id: "pronunciation", icon: "🎙️", title: "Произношение", group: "tools", stage: 3, state: "soon", subtitle: "Слух и голос" },
@@ -47,6 +47,8 @@ export const HUB_MODULE_COUNT = HUB_MODULES.length;
 /* Тяжёлые модули: только по клику. Ключ — entry из HUB_MODULES. */
 const MODULE_LOADERS = Object.freeze({
   roadmap: () => import("./modules/roadmap.js"),
+  expenses: () => import("./modules/expenses.js"),
+  habits: () => import("./modules/habits.js"),
   math: () => import("./modules/math_embed.js")
 });
 
@@ -435,7 +437,7 @@ export function installHub(app, options = {}) {
     const themeBtn = el("button", { type: "button", class: "hub-icon-btn", "aria-label": "Сменить тему Хаба", title: "Тема Хаба", text: "◐" });
     themeBtn.addEventListener("click", () => { cycleTheme("hub"); refreshThemeDots(); });
     titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.0" }),
+      el("p", { class: "hub-kicker", text: "Life Hub · v4.1" }),
       el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
     );
     const headActions = el("div", { class: "hub-head-actions" });
