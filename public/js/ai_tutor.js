@@ -18,6 +18,13 @@ export const LEVELS = Object.freeze(["A1", "A2", "B1", "B2", "C1", "C2"]);
 export const NOTE_TYPES = Object.freeze(["grammar", "collocation", "idiom", "punctuation", "tone", "culture", "false_friend"]);
 export const REGISTER_TAGS = Object.freeze(["academic", "neutral", "spoken", "literary", "slang"]);
 export const REGISTER_LABELS = Object.freeze({ academic: "академ.", neutral: "нейтр.", spoken: "разг.", literary: "книжн.", slang: "сленг" });
+/* v4.6 (P1-4): модели для Google Search Grounding на бесплатном ключе (ветка 2.5, 500 запросов/сутки). */
+export const GROUNDING_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-2.5-flash"]);
+export function groundingErrorMessage(status, detail = "") {
+  const tail = String(detail || "").trim().slice(0, 160);
+  if (Number(status) === 429) return "Лимит бесплатного поиска Google исчерпан (около 500 запросов в сутки на ключ Gemini). Попробуйте завтра или подключите платный ключ." + (tail ? " · " + tail : "");
+  return "Сводка с поиском Google недоступна для этого ключа Gemini: проверьте, что ключ действителен и поиск разрешён в вашем проекте." + (tail ? " · " + tail : "");
+}
 export const DEFAULT_MODELS = Object.freeze({
   geminiDeep: "gemini-4-hydrogen", geminiMain: "gemini-3.8-flash", groqMain: "openai/gpt-oss-120b",
   openrouterMain: "openrouter/free", geminiLite: "gemini-3.5-flash-lite"
@@ -3179,15 +3186,18 @@ export function installAiTutor(app) {
       if (!online()) throw new AiError("Нет сети: сводка с поиском недоступна офлайн.", 0);
       const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
       if (!links.length) throw new AiError("Для сводки с поиском Google нужен ключ Gemini.", 0);
+      /* v4.6 (P1-4): бесплатный Google Search Grounding (500 запросов/сутки) есть на ветке Gemini 2.5,
+         а не на 3.x. Поэтому grounding идёт на собственном слоте: 2.5-flash-lite → 2.5-flash. */
+      const link = links[0];
       let lastError = null;
-      for (const link of links.slice(0, 3)) {
+      for (const model of GROUNDING_MODELS) {
         const ctl = new AbortController();
         const limit = Math.max(5000, Number(timeoutMs) || 30000);
         const timer = setTimeout(() => ctl.abort(), limit);
         const relay = () => ctl.abort();
         try {
           if (signal) { if (signal.aborted) throw new AiError("Запрос отменён.", 0); signal.addEventListener("abort", relay, { once: true }); }
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
           const res = await fetch(url, {
             method: "POST",
             signal: ctl.signal,
@@ -3199,11 +3209,20 @@ export function installAiTutor(app) {
               generationConfig: { temperature: 0.3, maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)) }
             })
           });
-          if (!res.ok) { lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id); continue; }
+          if (!res.ok) {
+            const body = await res.text();
+            if (res.status === 429 || res.status === 403) {
+              /* Лимит или ключ — другая модель не поможет, перебор бесполезен. */
+              lastError = new AiError(groundingErrorMessage(res.status, rawApiError(res.status, body)), res.status, link.id);
+              break;
+            }
+            lastError = new AiError("Gemini: " + rawApiError(res.status, body), res.status, link.id);
+            continue;
+          }
           const data = await res.json();
-          const text = extractText(link, data);
+          const text = extractText({ ...link, model }, data);
           bumpUsage("requests");
-          return { text, provider: "gemini", model: link.model };
+          return { text, provider: "gemini", model };
         } catch (error) {
           const aborted = error?.name === "AbortError";
           lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
@@ -3288,5 +3307,3 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
-
-

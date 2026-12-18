@@ -2,7 +2,7 @@
    Модуль — тонкая обёртка: компактная полоса сверху и полноэкранный iframe с офлайн-книгой.
    Никаких CSS/JS-конфликтов с ридером: всё живёт внутри своего контейнера. */
 
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const MATH_APP_PATH = "./apps/math/index.html";
 export const MATH_TOP_HEIGHT = 48;
@@ -235,6 +235,7 @@ export async function mount(container, ctx = {}) {
       title: "Живая математика",
       loading: "eager",
       allow: "fullscreen",
+      sandbox: "allow-scripts allow-same-origin",
       referrerpolicy: "no-referrer"
     });
     frame.style.width = "100%";
@@ -314,4 +315,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

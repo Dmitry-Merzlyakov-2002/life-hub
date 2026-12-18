@@ -5,7 +5,7 @@
    Чистое ядро (PHONEME_GUIDES, extractPitchContour, buildPronunciationPrompt,
    parsePronunciationFeedback) не трогает DOM. Разметка — только createElement/createElementNS. */
 
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const PRON_PREFS_LS = "hub_pronunciation_prefs_v1";
 export const PRON_PROGRESS_LS = "hub_pronunciation_progress_v1";
@@ -845,4 +845,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

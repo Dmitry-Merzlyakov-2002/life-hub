@@ -596,7 +596,7 @@ export class SoundEngine {
   }
 }
 /* ===== v4.5 Atmosphere: слои природы =====
-   Гибридный источник: родная запись `./audio/ambience/<id>.ogg` (+ mp3),
+   Гибридный источник: родная запись `./audio/ambience/<id>.m4a` (+ опциональный фолбэк .mp3),
    а если файла нет — бесшовный процедурный синтез. Ошибки сети глушим:
    в консоли не должно быть ни одной строки. */
 export const NATURE_SPECS = Object.freeze({
@@ -637,4 +637,3 @@ export function natureVisualMood(ids = [], bookActive = false) {
 }
 
 export function createSound(options) { return new SoundEngine(options); }
-

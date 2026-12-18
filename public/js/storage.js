@@ -920,4 +920,63 @@ class Storage {
 
 export const storage = new Storage();
 
+/* ---------- v4.6 (P1-3): защита хранилища от автоочистки ---------- */
+export const PERSIST_STATUS_LS = "hub_storage_persist_v1";
+export const SAFARI_BANNER_DISMISS_LS = "hub_a2hs_banner_dismissed_v1";
+export const SAFARI_BANNER_TEXT = "Добавьте Life Hub на экран «Домой», чтобы Safari не очистил локальные книги и данные через 7 дней простоя";
 
+/* Запрашивает persist() не чаще одного раза: результат кешируется в localStorage.
+   Вызывается после первого значимого локального сохранения и при старте. */
+export async function ensurePersistentStorage({ force = false } = {}) {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(PERSIST_STATUS_LS) || "null"); } catch { cached = null; }
+  if (!force && cached && typeof cached.persisted === "boolean" && cached.persisted) return cached.persisted;
+  if (!force && cached?.asked && typeof cached.persisted === "boolean" && Date.now() - Number(cached.at || 0) < 7 * 86400000) return cached.persisted;
+  let persisted = false;
+  try {
+    if (navigator.storage?.persisted && await navigator.storage.persisted()) persisted = true;
+    else if (navigator.storage?.persist) persisted = Boolean(await navigator.storage.persist());
+  } catch { persisted = false; }
+  try { localStorage.setItem(PERSIST_STATUS_LS, JSON.stringify({ asked: true, persisted, at: Date.now() })); } catch { /* приватный режим */ }
+  return persisted;
+}
+
+export function isIosLike(nav = globalThis.navigator) {
+  const ua = String(nav?.userAgent || "");
+  if (/iPad|iPhone|iPod/.test(ua)) return true;
+  /* iPadOS 13+ маскируется под Mac, но имеет сенсорный экран. */
+  return /Macintosh/.test(ua) && Number(nav?.maxTouchPoints) > 1;
+}
+
+export function isStandaloneDisplay(nav = globalThis.navigator, win = globalThis) {
+  try {
+    if (nav?.standalone) return true;
+    return Boolean(win?.matchMedia?.("(display-mode: standalone)")?.matches);
+  } catch { return false; }
+}
+
+/* Чистое решение: показывать ли баннер «Добавьте на экран Домой». */
+export function shouldShowHomeScreenBanner({ ios, standalone, persisted, dismissed }) {
+  return Boolean(ios) && !standalone && persisted === false && !dismissed;
+}
+
+export function formatBytesRu(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return "—";
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(n >= 10 * 1024 ** 3 ? 0 : 1)} ГБ`;
+  return `${Math.max(0, Math.round(n / 1024 ** 2))} МБ`;
+}
+
+/* «Занято X МБ из Y ГБ · Хранилище защищено / обычное» */
+export function formatStorageLine(usage, quota, persisted) {
+  const state = persisted ? "Хранилище защищено" : "Хранилище обычное";
+  if (!Number.isFinite(Number(usage)) || !Number.isFinite(Number(quota)) || !Number(quota)) return state;
+  return `Занято ${formatBytesRu(usage)} из ${formatBytesRu(quota)} · ${state}`;
+}
+
+export async function readStorageStatus() {
+  let usage = null, quota = null, persisted = false;
+  try { const est = await navigator.storage?.estimate?.(); usage = est?.usage ?? null; quota = est?.quota ?? null; } catch { /* нет estimate */ }
+  try { persisted = Boolean(await navigator.storage?.persisted?.()); } catch { persisted = false; }
+  return { usage, quota, persisted, line: formatStorageLine(usage, quota, persisted) };
+}

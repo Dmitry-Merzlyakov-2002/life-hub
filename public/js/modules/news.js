@@ -4,7 +4,7 @@
    Чистое ядро (DEFAULT_NEWS_SPHERES, parseNewsDigestResponse, buildNewsDigestPrompt,
    groupDigestBySphere) не трогает DOM; разметка — только createElement/textContent. */
 
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const NEWS_LS = "hub_news_digest_v1";
 export const NEWS_PREFS_LS = "hub_news_prefs_v1";
@@ -262,7 +262,9 @@ export async function mount(container, ctx = {}) {
           if (!state.summary) notify("Сводка пустая: модель не вернула текст.");
         } catch (error) {
           const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
-          notify("Сводка не собрана: " + reason + ".");
+          /* v4.6 (P1-4): 429/403 от поиска Google — объясняем причину (лимит бесплатного поиска или ключ). */
+          if (error?.status === 429 || error?.status === 403) notify(reason);
+          else notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
         } finally {
           state.summaryBusy = false;
           paint();
@@ -430,4 +432,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

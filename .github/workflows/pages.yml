@@ -168,8 +168,8 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 96:
-              errors.append(f"v4.5: SHELL_PATHS должен содержать 96 путей, найдено {len(sw_paths)}")
+          if len(sw_paths) != 99:
+              errors.append(f"v4.6: SHELL_PATHS должен содержать 99 путей, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -383,8 +383,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v45-1" not in sw_js or "ear-shell-v45-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v4.5: SHELL_CACHE=ear-shell-v45-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v46-1" not in sw_js or "ear-shell-v46-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v4.6: SHELL_CACHE=ear-shell-v46-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -463,8 +463,24 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "4.5"' not in prof or 'APP_RELEASE = "4.5"' not in offline_js:
-              errors.append("v4.5: APP_VERSION и APP_RELEASE должны быть 4.5")
+          if 'APP_VERSION = "4.6"' not in prof or 'APP_RELEASE = "4.6"' not in offline_js:
+              errors.append("v4.5: APP_VERSION и APP_RELEASE должны быть 4.6")
+          # 9e-3) v4.6: новые модули, приватность Сейфа, .m4a
+          for new_path in ("./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"):
+              if sw_paths.count(new_path) != 1:
+                  errors.append(f"v4.6: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
+          if sw_paths[-1] != "./data/library.json":
+              errors.append("v4.6: ./data/library.json должен быть последним в SHELL_PATHS")
+          vault_files_js = (pub / "js/vault_files.js").read_text(encoding="utf-8")
+          if "hub_vault_db" not in vault_files_js or "encrypted_files" not in vault_files_js:
+              errors.append("v4.6: vault_files.js без hub_vault_db / encrypted_files")
+          for forbidden in ("fetch(", "XMLHttpRequest", "firebase", "sendBeacon"):
+              if forbidden in vault_files_js:
+                  errors.append(f"v4.6: vault_files.js не должен содержать {forbidden} (фото не покидают устройство)")
+          if "PBKDF2_ITERATIONS = 600000" not in (pub / "js/crypto_local.js").read_text(encoding="utf-8"):
+              errors.append("v4.6: PBKDF2_ITERATIONS должен быть 600000")
+          if ".m4a" not in (pub / "js/ambience_catalog.js").read_text(encoding="utf-8"):
+              errors.append("v4.6: ambience_catalog.js должен ссылаться на .m4a")
           # 9e-2) v4.5: Atmosphere, живой туман, 72 иконки привычек, PWA-иконки
           themes_css = (pub / "css/themes.css").read_text(encoding="utf-8")
           habit_icons_js = (pub / "js/habit_icons.js").read_text(encoding="utf-8")
@@ -684,8 +700,3 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
-
-
-
-
-

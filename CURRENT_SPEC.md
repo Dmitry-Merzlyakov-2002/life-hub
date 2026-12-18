@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v4.5
+# CURRENT_SPEC — earApp v4.6
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v45-1` (96 путей, `library.json` последним), `APP_RELEASE=4.5`, `APP_VERSION=4.5`, `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v46-1` (99 путей, `library.json` последним), `APP_RELEASE=4.6`, `APP_VERSION=4.6`, `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -251,3 +251,17 @@
 - `css/themes.css`: «живой туман» — два полупрозрачных слоя `#ambient-fog .ambient-fog-a/.ambient-fog-b` с GPU-дрейфом `hub-fog-drift-a` 28 c и `hub-fog-drift-b` 38 c (только `transform`), управление `--glow-intensity`/`--glow-size`; выключен на «Бумаге», при `data-glow="off"` и reduced-motion. Дневные палитры: `#ece7e1`, `#f2e8d5`, `#e6efe9`, `#e8f1f6`, `#f6f2ea`, `#e7eadc`.
 - `js/habit_icons.js`: 72+ детализированные SVG-иконки в 7 категориях (Здоровье, Спорт и движение, Ум и учёба, Дом и быт, Уход за собой, Ритм и фокус, Финансы/люди/хобби), все 28 старых ID сохранены; `modules/habits.js` — фильтр по категориям и поиск по русскому названию, 20 цветов палитры и `resolveHabitColor(colorId, themeId, mode, bgHex)` с контрастом ≥4.5:1.
 - PWA: единая эмблема (компас-роза / кристальный портал) в 30 PNG (`public/icons/`), maskable с safe zone 80%, `short_name` «Life Hub», описательные `name` для тематических манифестов.
+
+## v4.6 — Доверие, приватность, спокойствие и единый .m4a
+- Новые файлы в `SHELL_PATHS` (синхронно в `sw.js` и `js/offline.js`, `./data/library.json` последним): `js/backup_registry.js` (0 импортов; `registerBackupProvider`/`getBackupProviders`), `js/vault_files.js`, `js/time.js` (`localDayKey`, `monthKey`, `diffInLocalDays`).
+- Сейф: фото/PDF шифруются по одному (`encryptBytes`, AES-256-GCM, случайный IV 12 Б) и пишутся в IndexedDB `hub_vault_db/encrypted_files`; ключ файла лежит только внутри зашифрованного контейнера. Скидочные карты: необязательное фото в `hub_cards_db/card_images` (без пароля), «Режим кассы» на белой подложке. Фото и карты НИКОГДА не уходят по сети (ни Firebase, ни ИИ).
+- Крипто: `PBKDF2_ITERATIONS=600000` для новых контейнеров, старые (250000) открываются по `header.iterations`; новый пароль сейфа ≥ 8 символов + мягкий индикатор.
+- USB-бэкап: `manifest.schema_version=2`, `vault_files/<id>.enc` (шифротекст as is); при импорте предупреждение о более новой версии.
+- Расходы: схема Firebase не менялась (без `where("updatedAt")`); `syncedIds` в `hub_expenses_db`; первый серверный снимок (`fromCache:false`) авторитетен, `fromCache:true` ничего не удаляет; `sortExpenses` стабилен.
+- Хранилище: `navigator.storage.persist()` один раз; на iOS Safari вне standalone — мягкий баннер «Добавьте Life Hub на экран „Домой“…»; строка «Занято X МБ из Y ГБ».
+- `callGroundedText`: `gemini-2.5-flash-lite` → `gemini-2.5-flash`, 429/403 — понятное сообщение без перебора моделей.
+- Atmosphere: все 18 слоёв `./audio/ambience/<id>.m4a` (+ `.mp3` резерв); при 404 процедурный fallback; `sw.js` кеширует m4a/mp3 лениво в `ear-ambience-v1`.
+- Привычки: `frozenDates[]`, `freezePerMonth` (0–3, по умолчанию 2), ручная «❄ Пауза»; «Новая серия · Лучшая: N».
+- `cloud_sync.js`: очередь в `localStorage` `hub_cloud_queue_v1`, `flush()` на `visibilitychange→hidden`, `pagehide`, `online`.
+- Touch: `.hub-theme-dot` 44×44 (визуально 28×28), `.ambience-tab` и кнопки микшера ≥ 44 px. `guide.js` берёт счётчики из `HUB_MODULES`, `HABIT_ICON_IDS`, `BACKUP_SECTIONS`.
+- `math_embed`: iframe `sandbox="allow-scripts allow-same-origin"` + `referrerpolicy="no-referrer"`; MutationObserver'ы `app.js` отключаются.

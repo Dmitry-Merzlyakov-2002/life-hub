@@ -519,3 +519,10 @@
   .habits-root * { animation: none !important; transition: none !important; }
 }
 
+/* v4.6: заморозка серии — спокойно, без очков и штрафов */
+.habits-streak-calm { color: var(--muted); font-style: normal; }
+.habits-root .habits-cell[data-frozen="true"] { border-style: dashed; opacity: .75; }
+.habits-root .habits-cell[data-frozen="true"]::after { content: "❄"; font-size: 10px; color: var(--muted); }
+.habits-freeze { display: grid; gap: 8px; }
+.habits-freeze select, .habits-freeze .habits-secondary { min-height: 44px; }
+.habits-freeze-note { margin: 0; font-size: 12.5px; color: var(--muted); }

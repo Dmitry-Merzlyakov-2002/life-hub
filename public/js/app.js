@@ -271,7 +271,19 @@ async function start() {
   });
   let overlayTimer = 0;
   const overlayFlush = () => { overlayTimer = 0; overlayHistory.sync(); wake.update(); };
+  /* v4.6 (P3-2): все MutationObserver сохраняются и отключаются при выгрузке страницы / destroy(). */
+  const mutationObservers = [];
+  const watchMutations = (target, options, callback) => {
+    if (!target || !globalThis.MutationObserver) return null;
+    const observer = new MutationObserver(callback);
+    observer.observe(target, options);
+    mutationObservers.push(observer);
+    return observer;
+  };
+  const disconnectObservers = () => { for (const observer of mutationObservers.splice(0)) { try { observer.disconnect(); } catch { /* уже отключён */ } } };
+  window.addEventListener("pagehide", event => { if (!event?.persisted) disconnectObservers(); });
   const overlayObserver = new MutationObserver(() => { if (!overlayTimer) overlayTimer = setTimeout(overlayFlush, 40); });
+  mutationObservers.push(overlayObserver);
   overlayObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open", "hidden"] });
   const settingsBody = id => document.querySelector(`#settings-group-${id} .settings-body`) ||
     document.querySelector("#bottom-sheet-settings .settings-grid");
@@ -1074,7 +1086,7 @@ async function start() {
       g.hidden = settingsTab === "reading" ? !inReading : inReading;
     }
   }
-  if (settingsGridEl && globalThis.MutationObserver) new MutationObserver(() => applySettingsTab(settingsTab)).observe(settingsGridEl, { childList: true });
+  watchMutations(settingsGridEl, { childList: true }, () => applySettingsTab(settingsTab));
   applySettingsTab("reading");
   const showSettings = (tab, scrollTo) => {
     applySettingsTab(typeof tab === "string" ? tab : view === "reader" ? "reading" : "system");
@@ -1702,15 +1714,16 @@ async function start() {
     $("chapter-title")?.addEventListener("click", () => $("toc-open")?.click());
     hideHeaderQuick(); mountQuickToggles(); renderMood();
     const bar = $("topbar");
-    if (bar && globalThis.MutationObserver) new MutationObserver(() => hideHeaderQuick()).observe(bar, { childList: true, subtree: true });
+    watchMutations(bar, { childList: true, subtree: true }, () => hideHeaderQuick());
     for (const name of ["ear:learningready", "ear:settingschange", "ear:navigate"]) document.addEventListener(name, () => { hideHeaderQuick(); syncQuickToggles(); });
     audio.addEventListener?.("chunkloopchange", syncQuickToggles);
     const sheet = $("bottom-sheet-settings");
-    if (sheet && globalThis.MutationObserver) new MutationObserver(() => { if (sheet.open) syncQuickToggles(); }).observe(sheet, { attributes: true, attributeFilter: ["open"] });
+    watchMutations(sheet, { attributes: true, attributeFilter: ["open"] }, () => { if (sheet.open) syncQuickToggles(); });
   }
 
   const api = {
-    version: "4.5", appVersion: "4.5",
+    version: "4.6", appVersion: "4.6",
+    destroy: disconnectObservers,
     storage,
     audio,
     reader,
@@ -1828,5 +1841,3 @@ start().catch(error => {
   console.error(error);
   notify("Ошибка запуска: " + error.message);
 });
-
-

@@ -4,7 +4,7 @@
    Чистое ядро (INSPIRATION_TAGS, normalizeInspirationCard, filterInspirationCards,
    pickRandomCard, groupInspirationCards) не трогает DOM. */
 
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const INSPIRATION_BOARD_LS = "hub_inspiration_board_v1";
 /* v4.4 (P0-2.4): старое хранилище цитат из Хаба. Данные не теряются — они
@@ -322,4 +322,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

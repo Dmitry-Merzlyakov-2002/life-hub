@@ -395,38 +395,44 @@ body.hub-open { overflow: hidden; }
 .hub-legal { display: grid; gap: 2px; }
 .hub-legal-line { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text); }
 .hub-legal-sub { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
-.hub-theme-dots { display: flex; gap: 8px; }
-.hub-root .hub-theme-dot {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
+.hub-theme-dots { display: flex; gap: 0; }
+/* v4.6 (P2-4): зона нажатия 44×44, визуальный кружок остаётся 28×28 (псевдоэлемент). */
+.hub-root .hub-theme-dot,
+.hub-theme-dot {
+  position: relative;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   padding: 0;
+  border: 0;
   border-radius: 999px;
-  border: 1px solid var(--border);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--bg) 65%, transparent);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
   cursor: pointer;
   touch-action: manipulation;
 }
-.hub-root .hub-theme-dot.is-active { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hub-theme-dot {
-  width: 26px;
-  height: 26px;
+.hub-theme-dot::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
+  background: var(--dot-bg, transparent);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--bg) 65%, transparent);
 }
-.hub-theme-dot[data-theme-id="rammstein"] { background: #0d0f12; }
-.hub-theme-dot[data-theme-id="rusty-parchment"] { background: #e8dcc4; }
-.hub-theme-dot[data-theme-id="rusty-lake"] { background: #16221f; }
-.hub-theme-dot[data-theme-id="midnight-glow"] { background: #6ee7d8; }
-.hub-theme-dot[data-theme-id="editorial-light"] { background: #f5f5f7; }
-.hub-theme-dot[data-theme-id="stalker-pda"] { background: #121711; }
-.hub-theme-dots[data-current="rammstein"] .hub-theme-dot[data-theme-id="rammstein"],
-.hub-theme-dots[data-current="rusty-parchment"] .hub-theme-dot[data-theme-id="rusty-parchment"],
-.hub-theme-dots[data-current="rusty-lake"] .hub-theme-dot[data-theme-id="rusty-lake"],
-.hub-theme-dots[data-current="midnight-glow"] .hub-theme-dot[data-theme-id="midnight-glow"],
-.hub-theme-dots[data-current="editorial-light"] .hub-theme-dot[data-theme-id="editorial-light"],
-.hub-theme-dots[data-current="stalker-pda"] .hub-theme-dot[data-theme-id="stalker-pda"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-root .hub-theme-dot.is-active::before,
+.hub-theme-dot.is-active::before { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-theme-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hub-theme-dot[data-theme-id="rammstein"] { --dot-bg: #0d0f12; }
+.hub-theme-dot[data-theme-id="rusty-parchment"] { --dot-bg: #e8dcc4; }
+.hub-theme-dot[data-theme-id="rusty-lake"] { --dot-bg: #16221f; }
+.hub-theme-dot[data-theme-id="midnight-glow"] { --dot-bg: #6ee7d8; }
+.hub-theme-dot[data-theme-id="editorial-light"] { --dot-bg: #f5f5f7; }
+.hub-theme-dot[data-theme-id="stalker-pda"] { --dot-bg: #121711; }
+.hub-banner-calm { border-left-color: var(--ai-ok, var(--accent)); }
+.hub-storage-line { font-size: 12.5px; color: var(--muted); }
 .hub-zip-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); max-height: 30dvh; overflow-y: auto; }
 .hub-muted { margin: 0; font-size: 12.5px; color: var(--muted); }
 

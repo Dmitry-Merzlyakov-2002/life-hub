@@ -3,8 +3,9 @@
 import { relicSvg, iceCubeSvg, tvSvg, setTvText, RELIC_IDS, ARTIFACT_IDS } from "./art.js";
 import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js";
 import { icon } from "./icons.js";
+import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "4.5";
+export const APP_VERSION = "4.6";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";
@@ -13,7 +14,10 @@ export function createAppFooter(doc = document) {
   const footer = doc.createElement("footer"); footer.className = "ear-app-footer";
   const line1 = doc.createElement("p"); line1.className = "ear-app-footer-line"; line1.textContent = `Версия ${APP_VERSION} · Разработано ${APP_AUTHOR_CREDIT}`;
   const line2 = doc.createElement("p"); line2.className = "ear-app-footer-line"; line2.textContent = APP_COPYRIGHT;
-  footer.append(line1, line2); return footer;
+  const line3 = doc.createElement("p"); line3.className = "ear-app-footer-line ear-storage-line"; line3.setAttribute("data-testid", "storage-line");
+  /* v4.6 (P1-3): честная строка про хранилище — сколько занято и защищено ли оно от автоочистки. */
+  readStorageStatus().then(status => { line3.textContent = status.line; }).catch(() => { line3.hidden = true; });
+  footer.append(line1, line2, line3); return footer;
 }
 export const PROFILE_KEY = "profile";
 export const THEME_LIST = Object.freeze(["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
@@ -1197,6 +1201,3 @@ export async function installProfile(app, options = {}) {
 function boot(app) { installProfile(app).catch(error => app.notify?.("Кабинет памяти: " + error.message)); }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
-
-
-

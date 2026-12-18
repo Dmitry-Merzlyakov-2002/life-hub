@@ -1,4 +1,4 @@
-/* v4.5 Life Hub: каталог звуков природы «Atmosphere».
+/* v4.6 Life Hub (v4.5 → .m4a): каталог звуков природы «Atmosphere».
    Чистые данные + чистые функции: без DOM, без AudioContext — поэтому
    каталог импортируется и в браузере, и в Node-тестах.
    18 слоёв в 5 категориях, 5 готовых пресетов и до 6 пользовательских миксов. */
@@ -18,28 +18,28 @@ export const AMBIENCE_CATEGORIES = Object.freeze([
 
 /* file — путь к «родной» записи; если файла нет, звук синтезируется процедурно. */
 export const AMBIENCE_LAYERS = Object.freeze([
-  { id: "rain", cat: "rain", name: "Дождь", file: "./audio/ambience/rain.ogg", fallback: "./audio/ambience/rain.mp3", gain: 0.5 },
-  { id: "heavy_rain", cat: "rain", name: "Ливень", file: "./audio/ambience/heavy_rain.ogg", fallback: "./audio/ambience/heavy_rain.mp3", gain: 0.55 },
-  { id: "thunder", cat: "rain", name: "Гроза", file: "./audio/ambience/thunder.ogg", fallback: "./audio/ambience/thunder.mp3", gain: 0.42 },
-  { id: "tent_rain", cat: "rain", name: "Дождь по тенту", file: "./audio/ambience/tent_rain.ogg", fallback: "./audio/ambience/tent_rain.mp3", gain: 0.46 },
+  { id: "rain", cat: "rain", name: "Дождь", file: "./audio/ambience/rain.m4a", fallback: "./audio/ambience/rain.mp3", gain: 0.5 },
+  { id: "heavy_rain", cat: "rain", name: "Ливень", file: "./audio/ambience/heavy_rain.m4a", fallback: "./audio/ambience/heavy_rain.mp3", gain: 0.55 },
+  { id: "thunder", cat: "rain", name: "Гроза", file: "./audio/ambience/thunder.m4a", fallback: "./audio/ambience/thunder.mp3", gain: 0.42 },
+  { id: "tent_rain", cat: "rain", name: "Дождь по тенту", file: "./audio/ambience/tent_rain.m4a", fallback: "./audio/ambience/tent_rain.mp3", gain: 0.46 },
 
-  { id: "waves", cat: "water", name: "Волны", file: "./audio/ambience/waves.ogg", fallback: "./audio/ambience/waves.mp3", gain: 0.5 },
-  { id: "seagulls", cat: "water", name: "Чайки", file: "./audio/ambience/seagulls.ogg", fallback: "./audio/ambience/seagulls.mp3", gain: 0.3 },
-  { id: "stream", cat: "water", name: "Ручей", file: "./audio/ambience/stream.ogg", fallback: "./audio/ambience/stream.mp3", gain: 0.46 },
-  { id: "waterfall", cat: "water", name: "Водопад", file: "./audio/ambience/waterfall.ogg", fallback: "./audio/ambience/waterfall.mp3", gain: 0.52 },
+  { id: "waves", cat: "water", name: "Волны", file: "./audio/ambience/waves.m4a", fallback: "./audio/ambience/waves.mp3", gain: 0.5 },
+  { id: "seagulls", cat: "water", name: "Чайки", file: "./audio/ambience/seagulls.m4a", fallback: "./audio/ambience/seagulls.mp3", gain: 0.3 },
+  { id: "stream", cat: "water", name: "Ручей", file: "./audio/ambience/stream.m4a", fallback: "./audio/ambience/stream.mp3", gain: 0.46 },
+  { id: "waterfall", cat: "water", name: "Водопад", file: "./audio/ambience/waterfall.m4a", fallback: "./audio/ambience/waterfall.mp3", gain: 0.52 },
 
-  { id: "forest_wind", cat: "forest", name: "Ветер в лесу", file: "./audio/ambience/forest_wind.ogg", fallback: "./audio/ambience/forest_wind.mp3", gain: 0.44 },
-  { id: "birds", cat: "forest", name: "Птицы", file: "./audio/ambience/birds.ogg", fallback: "./audio/ambience/birds.mp3", gain: 0.34 },
-  { id: "crickets", cat: "forest", name: "Сверчки", file: "./audio/ambience/crickets.ogg", fallback: "./audio/ambience/crickets.mp3", gain: 0.32 },
-  { id: "leaves", cat: "forest", name: "Шелест листвы", file: "./audio/ambience/leaves.ogg", fallback: "./audio/ambience/leaves.mp3", gain: 0.38 },
+  { id: "forest_wind", cat: "forest", name: "Ветер в лесу", file: "./audio/ambience/forest_wind.m4a", fallback: "./audio/ambience/forest_wind.mp3", gain: 0.44 },
+  { id: "birds", cat: "forest", name: "Птицы", file: "./audio/ambience/birds.m4a", fallback: "./audio/ambience/birds.mp3", gain: 0.34 },
+  { id: "crickets", cat: "forest", name: "Сверчки", file: "./audio/ambience/crickets.m4a", fallback: "./audio/ambience/crickets.mp3", gain: 0.32 },
+  { id: "leaves", cat: "forest", name: "Шелест листвы", file: "./audio/ambience/leaves.m4a", fallback: "./audio/ambience/leaves.mp3", gain: 0.38 },
 
-  { id: "campfire", cat: "fire", name: "Костёр", file: "./audio/ambience/campfire.ogg", fallback: "./audio/ambience/campfire.mp3", gain: 0.48 },
-  { id: "fireplace", cat: "fire", name: "Камин", file: "./audio/ambience/fireplace.ogg", fallback: "./audio/ambience/fireplace.mp3", gain: 0.46 },
-  { id: "coffee_shop", cat: "fire", name: "Кофейня", file: "./audio/ambience/coffee_shop.ogg", fallback: "./audio/ambience/coffee_shop.mp3", gain: 0.38 },
-  { id: "vinyl", cat: "fire", name: "Винил", file: "./audio/ambience/vinyl.ogg", fallback: "./audio/ambience/vinyl.mp3", gain: 0.34 },
+  { id: "campfire", cat: "fire", name: "Костёр", file: "./audio/ambience/campfire.m4a", fallback: "./audio/ambience/campfire.mp3", gain: 0.48 },
+  { id: "fireplace", cat: "fire", name: "Камин", file: "./audio/ambience/fireplace.m4a", fallback: "./audio/ambience/fireplace.mp3", gain: 0.46 },
+  { id: "coffee_shop", cat: "fire", name: "Кофейня", file: "./audio/ambience/coffee_shop.m4a", fallback: "./audio/ambience/coffee_shop.mp3", gain: 0.38 },
+  { id: "vinyl", cat: "fire", name: "Винил", file: "./audio/ambience/vinyl.m4a", fallback: "./audio/ambience/vinyl.mp3", gain: 0.34 },
 
-  { id: "train", cat: "road", name: "Ночной поезд", file: "./audio/ambience/train.ogg", fallback: "./audio/ambience/train.mp3", gain: 0.5 },
-  { id: "zone_drone", cat: "road", name: "Гул Зоны", file: "./audio/ambience/zone_drone.ogg", fallback: "./audio/ambience/zone_drone.mp3", gain: 0.4 }
+  { id: "train", cat: "road", name: "Ночной поезд", file: "./audio/ambience/train.m4a", fallback: "./audio/ambience/train.mp3", gain: 0.5 },
+  { id: "zone_drone", cat: "road", name: "Гул Зоны", file: "./audio/ambience/zone_drone.m4a", fallback: "./audio/ambience/zone_drone.mp3", gain: 0.4 }
 ]);
 
 export const AMBIENCE_PRESETS = Object.freeze([

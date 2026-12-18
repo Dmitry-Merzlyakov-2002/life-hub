@@ -3,7 +3,7 @@
    Чистое ядро (parseFb2Chapters, buildRuFunFactsPrompt, normalizeGenre, chapterShortLabel)
    не трогает DOM. Разметка — только createElement/textContent. */
 
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const RU_DB_NAME = "hub_ru_reader_db";
 export const RU_DB_VERSION = 1;
@@ -1418,4 +1418,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

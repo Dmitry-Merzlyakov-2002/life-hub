@@ -92,7 +92,7 @@ export class ZipArchive {
     let stream = this.file.slice(start, start + entry.compressed).stream();
     if (entry.method === 8) {
       try { stream = stream.pipeThrough(new DecompressionStream("deflate-raw")); }
-      catch { throw new Error("Браузер не поддерживает DecompressionStream(deflate-raw). Обновите Chrome или создайте ZIP без сжатия (Store)."); }
+      catch { throw new Error("Браузер не поддерживает DecompressionStream(deflate-raw). Обновите браузер или создайте ZIP без сжатия (Store)."); }
     }
     const reader = stream.getReader();
     const chunks = [];

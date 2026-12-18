@@ -30,7 +30,7 @@
   background: var(--surface-raised, var(--surface));
   border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
   border-radius: 11px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
   cursor: pointer;
 }
@@ -152,3 +152,32 @@
 .vault-barcode-cashier .vault-barcode { padding: 12px; height: 96px; }
 .vault-barcode-cashier .vault-barcode-bar { fill: #000000; }
 .vault-barcode-cashier .vault-barcode-label { fill: #222222; }
+
+/* v4.6: файлы документов, просмотрщик, индикатор пароля, режим кассы с фото */
+.vault-mini { min-height: 44px; padding: 6px 12px; }
+.vault-file-input { display: none !important; }
+.vault-files { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.vault-file-chip, .vault-attach {
+  min-height: 44px; padding: 6px 12px; text-align: left; font: inherit; color: var(--text);
+  background: var(--surface-raised, var(--surface)); border: 1px solid var(--border, rgba(255, 255, 255, 0.16)); border-radius: 11px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.vault-file-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vault-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.vault-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+.vault-dialog .vault-check input { width: 22px; height: 22px; margin: 0; }
+.vault-strength { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; min-height: 20px; font-size: 13px; color: var(--muted); }
+.vault-strength-bar { flex: 0 0 90px; height: 6px; border-radius: 3px; background: var(--border, rgba(255, 255, 255, 0.2)); position: relative; overflow: hidden; }
+.vault-strength-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 0; background: var(--muted); transition: width .2s; }
+.vault-strength[data-level="1"] .vault-strength-bar::after { width: 33%; }
+.vault-strength[data-level="2"] .vault-strength-bar::after { width: 66%; }
+.vault-strength[data-level="3"] .vault-strength-bar::after { width: 100%; background: var(--ai-ok); }
+.vault-viewer { width: min(960px, 100vw - 12px); max-height: 96dvh; }
+.vault-viewer-stage { overflow: auto; max-height: 72dvh; border-radius: 10px; }
+.vault-viewer-img { display: block; max-width: 100%; height: auto; }
+.vault-viewer-pdf { width: 100%; height: 70dvh; border: 0; background: #fff; }
+.vault-cashier { background: #ffffff; color: #111111; }
+.vault-cashier h2, .vault-cashier .vault-mono { color: #111111; }
+.vault-cashier .sheet-heading button { min-height: 44px; }
+.vault-cashier-code { text-align: center; font-size: 18px; }
+.vault-cashier-photo { display: block; width: 100%; max-height: 50dvh; object-fit: contain; margin-top: 10px; background: #ffffff; }

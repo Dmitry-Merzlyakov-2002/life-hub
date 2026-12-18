@@ -10,14 +10,16 @@ import {
   THEME_IDS, THEME_LABELS, MODULE_IDS, DEFAULT_MODULE_THEMES, MODULE_THEMES_LS,
   MODULE_MODES_LS, getModuleTheme, setModuleTheme, normalizeModuleThemes,
   getModuleMode, setModuleMode, toggleModuleMode, normalizeModuleModes, THEME_DEFAULT_MODE,
-  syncBus
+  syncBus, ensurePersistentStorage, isIosLike, isStandaloneDisplay, shouldShowHomeScreenBanner,
+  readStorageStatus, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT
 } from "./storage.js";
 import { createCloudSync } from "./cloud_sync.js";
 import {
   buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue,
   shouldRemindUsbBackup, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
   BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
-  loadAllBackupProviders, getBackupProvider, backupEntryName, BACKUP_SECTIONS, importResultCount
+  loadAllBackupProviders, getBackupProvider, backupEntryName, BACKUP_SECTIONS, importResultCount,
+  checkBackupCompat
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 
@@ -585,7 +587,7 @@ export function installHub(app, options = {}) {
     paintMode();
     modeBtn.addEventListener("click", () => { toggleMode("hub"); paintMode(); });
     titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.5" }),
+      el("p", { class: "hub-kicker", text: "Life Hub · v4.6" }),
       el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
     );
     const headActions = el("div", { class: "hub-head-actions" });
@@ -634,7 +636,7 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "Life Hub v4.5 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "Life Hub v4.6 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
@@ -656,6 +658,26 @@ export function installHub(app, options = {}) {
       dot.classList.toggle("is-active", active);
       dot.setAttribute("aria-pressed", active ? "true" : "false");
     }
+  }
+
+  /* v4.6 (P1-3): один спокойный, закрываемый баннер для Safari вне режима «Домой». */
+  function renderHomeScreenBanner() {
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(SAFARI_BANNER_DISMISS_LS) === "1"; } catch { /* нет доступа */ }
+    if (!isIosLike() || isStandaloneDisplay() || dismissed) return;
+    const host = bannerHost;
+    void ensurePersistentStorage().then(persisted => {
+      if (host !== bannerHost || !host.isConnected) return;
+      if (!shouldShowHomeScreenBanner({ ios: true, standalone: false, persisted, dismissed })) return;
+      const banner = el("div", { class: "hub-banner hub-banner-calm", role: "status", "data-testid": "hub-a2hs-banner" });
+      const close = el("button", { type: "button", class: "hub-banner-ghost", text: "Понятно", "aria-label": "Закрыть подсказку" });
+      close.addEventListener("click", () => {
+        try { localStorage.setItem(SAFARI_BANNER_DISMISS_LS, "1"); } catch { /* приватный режим */ }
+        banner.remove();
+      });
+      banner.append(el("p", { text: SAFARI_BANNER_TEXT + "." }), close);
+      host.append(banner);
+    }).catch(() => {});
   }
 
   function renderBackupBanner() {
@@ -727,7 +749,7 @@ export function installHub(app, options = {}) {
       row.append(el("span", { class: "hub-theme-row-name", text: `${module.icon} ${module.title}` }), select, modeSelect);
       themeList.append(row);
     }
-    body.append(themeList, backupLine);
+    body.append(themeList);
 
     const intervalLabel = el("label", { class: "hub-setting-line" });
     const interval = el("select", { "aria-label": "Напоминание о бэкапе" });
@@ -766,7 +788,7 @@ export function installHub(app, options = {}) {
     });
     aiRow.append(el("span", { text: "BYOK-ключи ИИ (Gemini / Groq / OpenRouter) хранятся только на устройстве" }), aiBtn);
 
-    body.append(intervalLabel, quoteLabel, aiRow);
+    body.append(backupLine, intervalLabel, quoteLabel, aiRow);
     const importRow = el("div", { class: "hub-setting-line" });
     const importBtn = el("button", { type: "button", class: "hub-banner-ghost", text: "Импорт из .zip" });
     const fileInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true });
@@ -774,6 +796,13 @@ export function installHub(app, options = {}) {
     fileInput.addEventListener("change", () => { void previewBackupImport(fileInput.files?.[0]); });
     importRow.append(el("span", { text: "Восстановление данных из архива" }), importBtn, fileInput);
     body.append(importRow);
+
+    /* v4.6 (P1-3): сколько занято и защищено ли хранилище от автоочистки. */
+    const storageRow = el("div", { class: "hub-setting-line" });
+    const storageText = el("span", { class: "hub-storage-line", "data-testid": "hub-storage-line", text: "Хранилище: проверяю…" });
+    storageRow.append(storageText);
+    body.append(storageRow);
+    readStorageStatus().then(status => { storageText.textContent = status.line; }).catch(() => { storageText.textContent = "Хранилище: нет данных"; });
 
     const helpRow = el("div", { class: "hub-setting-line" });
     const helpBtn = el("button", { type: "button", class: "hub-banner-ghost", text: "Справка и форматы", "data-testid": "hub-help" });
@@ -835,6 +864,13 @@ export function installHub(app, options = {}) {
         bump(importResultCount(await provider.importFn(payload)));
       } catch { /* один модуль не должен ломать восстановление остальных */ }
     }
+    /* v4.6 (P1-1): зашифрованные файлы Сейфа (vault_files/<id>.enc) возвращаются на устройство как есть. */
+    if (names.some(name => name.startsWith("vault_files/"))) {
+      try {
+        const vf = await import("./vault_files.js");
+        bump(await vf.restoreEncryptedFilesFromArchive(archive));
+      } catch { /* файлы Сейфа восстановятся при следующем импорте */ }
+    }
     return { records, modules, restartNeeded: modules > 0 };
   }
 
@@ -853,6 +889,10 @@ export function installHub(app, options = {}) {
     const closeBtn = el("button", { type: "button", text: "Закрыть" });
     closeBtn.addEventListener("click", () => dialog.close());
     head.append(el("h2", { text: "Содержимое архива" }), closeBtn);
+    /* v4.6 (P3-10): архив из более новой схемы — честное предупреждение до восстановления. */
+    let manifest = null;
+    if (names.includes("manifest.json")) { try { manifest = await archive.json("manifest.json"); } catch { manifest = null; } }
+    const compat = checkBackupCompat(manifest);
     const list = el("ul", { class: "hub-zip-list" });
     for (const name of names.slice(0, 24)) list.append(el("li", { text: name }));
     const restore = el("button", { type: "button", class: "hub-quote-primary", text: "Восстановить" });
@@ -872,7 +912,12 @@ export function installHub(app, options = {}) {
         if (summary.restartNeeded) notify("Откройте восстановленные модули заново, чтобы увидеть данные.");
       })();
     });
-    dialog.append(head, el("p", { class: "hub-muted", text: `Файлов: ${names.length}` }), list, restore);
+    if (!compat.ok) {
+      restore.textContent = "Всё равно восстановить";
+      dialog.append(head, el("p", { class: "hub-banner-warn vault-error", role: "alert", text: compat.message }));
+      notify(compat.message);
+    } else dialog.append(head);
+    dialog.append(el("p", { class: "hub-muted", text: `Файлов: ${names.length}` }), list, restore);
     document.body.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
@@ -885,6 +930,7 @@ export function installHub(app, options = {}) {
     state.open = true;
     buildLauncher();
     renderBackupBanner();
+    renderHomeScreenBanner();
     applyTheme("hub");
     backdrop.hidden = false;
     backdrop.setAttribute("aria-hidden", "false");
@@ -1031,6 +1077,10 @@ export function installHub(app, options = {}) {
   };
   document.addEventListener("ear:bookchange", onBookChange);
 
+  /* v4.6 (P1-3): просим браузер не очищать хранилище — один раз на старте и после смены книги. */
+  setTimeout(() => { void ensurePersistentStorage().catch(() => {}); }, 2500);
+  document.addEventListener("ear:bookchange", () => { void ensurePersistentStorage().catch(() => {}); });
+
   /* Первый запуск календарных суток: атмосферная карточка поверх ридера. */
   if (typeof window !== "undefined") {
     setTimeout(() => { try { showDailyQuote(); } catch { /* цитата не должна мешать запуску */ } }, 300);
@@ -1038,5 +1088,3 @@ export function installHub(app, options = {}) {
 
   return api;
 }
-
-

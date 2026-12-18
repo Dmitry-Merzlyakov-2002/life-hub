@@ -8,7 +8,7 @@
    - Zero-XSS: только createElement / createElementNS / textContent;
    - чистые функции расписания, серий, процентов и теплокарты тестируются в Node. */
 
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 import {
   HABIT_ICON_CATEGORIES, HABIT_ICONS_DATA, HABIT_ICON_IDS, HABIT_ICON_PATHS,
   HABIT_ICON_LABELS, habitIconsByCategory, searchHabitIcons
@@ -209,40 +209,104 @@ export function isHabitDone(habit, logsMap, dateISO) {
   return logCountFor(logsMap, habit?.id, dateISO) >= habitGoal(habit);
 }
 
-/* Текущая серия: идём назад, пропускаем незапланированные дни, сегодняшний день прощаем. */
-export function calculateHabitStreak(habit, logsMap, todayISO) {
-  if (!habit || typeof habit !== "object") return 0;
+/* ---------- v4.6 (P2-7): Calm Tech «Заморозка серии» ----------
+   - 2 автоматические заморозки в календарный месяц (0–3, по умолчанию 2 у сохранённой привычки);
+   - ручная «❄ Пауза»: дни из habit.frozenDates;
+   - замороженный день не увеличивает серию и не обнуляет её;
+   - никаких очков, уровней и штрафов. */
+export const HABIT_FREEZE_DEFAULT = 2;
+export const HABIT_FREEZE_MAX = 3;
+const STREAK_WINDOW_DAYS = 730;
+
+/* У «сырого» объекта без поля freezePerMonth автозаморозок нет (старое поведение чистой функции);
+   normalizeHabit подставляет 2 каждой сохранённой привычке. */
+export function habitFreezeAllowance(habit) {
+  if (!habit || typeof habit !== "object" || habit.freezePerMonth === undefined || habit.freezePerMonth === null) return 0;
+  const value = Math.round(Number(habit.freezePerMonth));
+  return Number.isFinite(value) ? Math.min(HABIT_FREEZE_MAX, Math.max(0, value)) : 0;
+}
+
+export function normalizeFrozenDates(list) {
+  const out = new Set();
+  for (const value of Array.isArray(list) ? list : []) {
+    const iso = String(value || "");
+    if (parseISO(iso)) out.add(iso);
+  }
+  return [...out].sort().slice(-400);
+}
+
+export function isHabitFrozenDate(habit, dateISO) {
+  return normalizeFrozenDates(habit?.frozenDates).includes(String(dateISO));
+}
+
+/* Включает/выключает ручную паузу на день. Возвращает НОВЫЙ массив frozenDates. */
+export function toggleFrozenDate(habit, dateISO) {
+  const current = normalizeFrozenDates(habit?.frozenDates);
+  if (!parseISO(dateISO)) return current;
+  return current.includes(dateISO) ? current.filter(item => item !== dateISO) : normalizeFrozenDates([...current, dateISO]);
+}
+
+/* «Был в отпуске»: замораживает запланированные, но пропущенные дни до вчера (не дальше maxDays назад). */
+export function freezeMissedDays(habit, logsMap, todayISO, maxDays = 21) {
+  const today = parseISO(todayISO) ? todayISO : habitDateISO();
+  const limit = Math.min(60, Math.max(1, Math.round(Number(maxDays) || 21)));
+  const goal = habitGoal(habit);
+  let frozen = normalizeFrozenDates(habit?.frozenDates);
+  for (let step = 1; step <= limit; step += 1) {
+    const iso = addDaysISO(today, -step);
+    if (!iso || !isHabitScheduledForDate(habit, iso)) continue;
+    if (logCountFor(logsMap, habit?.id, iso) >= goal) continue;
+    frozen = normalizeFrozenDates([...frozen, iso]);
+  }
+  return frozen;
+}
+
+/* Единый проход вперёд: текущая и лучшая серия с учётом заморозок.
+   Сегодняшний день нейтрален (прощается), незапланированные дни пропускаются. */
+export function computeHabitStreaks(habit, logsMap, todayISO) {
+  const result = { current: 0, best: 0, freezesUsed: 0 };
+  if (!habit || typeof habit !== "object") return result;
   const today = parseISO(todayISO) ? todayISO : habitDateISO();
   const goal = habitGoal(habit);
-  let streak = 0;
-  let cursor = today;
-  for (let step = 0; step < 730; step += 1) {
-    if (isHabitScheduledForDate(habit, cursor)) {
-      const count = logCountFor(logsMap, habit.id, cursor);
-      if (count >= goal) streak += 1;
-      else if (cursor !== today) break;
+  const allowance = habitFreezeAllowance(habit);
+  const manual = new Set(normalizeFrozenDates(habit.frozenDates));
+  const usedByMonth = new Map();
+  let run = 0;
+  for (let step = STREAK_WINDOW_DAYS - 1; step >= 0; step -= 1) {
+    const iso = addDaysISO(today, -step);
+    if (!iso || !isHabitScheduledForDate(habit, iso)) continue;
+    if (logCountFor(logsMap, habit.id, iso) >= goal) {
+      run += 1;
+      if (run > result.best) result.best = run;
+    } else if (iso === today || manual.has(iso)) {
+      continue; /* нейтральный день: серия не растёт и не рвётся */
+    } else if (run > 0 && allowance > 0 && (usedByMonth.get(iso.slice(0, 7)) || 0) < allowance) {
+      usedByMonth.set(iso.slice(0, 7), (usedByMonth.get(iso.slice(0, 7)) || 0) + 1);
+      result.freezesUsed += 1;
+    } else {
+      run = 0;
     }
-    cursor = addDaysISO(cursor, -1);
-    if (!cursor) break;
   }
-  return streak;
+  result.current = run;
+  return result;
+}
+
+/* Текущая серия: пропуск внутри лимита заморозок и ручные паузы серию не рвут. */
+export function calculateHabitStreak(habit, logsMap, todayISO) {
+  return computeHabitStreaks(habit, logsMap, todayISO).current;
 }
 
 export function calculateBestHabitStreak(habit, logsMap, todayISO) {
-  if (!habit || typeof habit !== "object") return 0;
-  const today = parseISO(todayISO) ? todayISO : habitDateISO();
-  const goal = habitGoal(habit);
-  let best = 0;
-  let current = 0;
-  for (let step = 364; step >= 0; step -= 1) {
-    const iso = addDaysISO(today, -step);
-    if (!isHabitScheduledForDate(habit, iso)) continue;
-    if (logCountFor(logsMap, habit.id, iso) >= goal) {
-      current += 1;
-      if (current > best) best = current;
-    } else if (iso !== today) current = 0;
-  }
-  return Math.max(best, calculateHabitStreak(habit, logsMap, today));
+  const { best, current } = computeHabitStreaks(habit, logsMap, todayISO);
+  return Math.max(best, current);
+}
+
+/* Спокойная подпись серии: вместо резкого «🔥 0» — «Новая серия · Лучшая: N». */
+export function habitStreakLabel(habit, logsMap, todayISO) {
+  const { current, best } = computeHabitStreaks(habit, logsMap, todayISO);
+  if (current >= 2) return { kind: "active", text: `🔥 ${current}`, current, best: Math.max(best, current) };
+  if (current < 2 && best >= 3) return { kind: "fresh", text: `Новая серия · Лучшая: ${best}`, current, best };
+  return { kind: "none", text: "", current, best: Math.max(best, current) };
 }
 
 /* Процент выполнения за окно: только по запланированным дням. */
@@ -509,6 +573,10 @@ function normalizeHabit(raw) {
     order: Number(raw.order || 0) || 0,
     archived: Boolean(raw.archived),
     autoEvent: ["reader", "roadmap", "news"].includes(raw.autoEvent) ? raw.autoEvent : "",
+    /* v4.6: заморозка серии — ручные дни паузы и число автозаморозок в месяц (0–3, по умолчанию 2). */
+    frozenDates: normalizeFrozenDates(raw.frozenDates),
+    freezePerMonth: raw.freezePerMonth === undefined || raw.freezePerMonth === null
+      ? HABIT_FREEZE_DEFAULT : Math.min(HABIT_FREEZE_MAX, Math.max(0, Math.round(Number(raw.freezePerMonth)) || 0)),
     /* v4.4 (P0-3): версия записи и надгробие — без них синхронизация воскрешала удалённое. */
     updatedAt: Number(raw.updatedAt || 0) || Number(raw.createdAt || 0) || Date.now(),
     deleted: Boolean(raw.deleted),
@@ -793,7 +861,8 @@ export async function mount(container, ctx = {}) {
         id: `hab_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
         name: "", note: "", icon: "target", color: "moss",
         schedule: { type: "daily", days: [1, 3, 5], times: 3, every: 3 },
-        goal: 1, startDate: habitDateISO(), createdAt: Date.now(), order: activeHabits().length, archived: false, autoEvent: ""
+        goal: 1, startDate: habitDateISO(), createdAt: Date.now(), order: activeHabits().length, archived: false, autoEvent: "",
+        frozenDates: [], freezePerMonth: HABIT_FREEZE_DEFAULT
       };
     let icon = draft.icon;
     let color = draft.color;
@@ -803,6 +872,8 @@ export async function mount(container, ctx = {}) {
     let scheduleEvery = draft.schedule.every;
     let goal = draft.goal;
     let autoEvent = draft.autoEvent || "";
+    let frozenDates = normalizeFrozenDates(draft.frozenDates);
+    let freezePerMonth = Number.isFinite(Number(draft.freezePerMonth)) ? Math.min(HABIT_FREEZE_MAX, Math.max(0, Number(draft.freezePerMonth))) : HABIT_FREEZE_DEFAULT;
 
     const dialog = el("dialog", { class: "habits-dialog", "aria-label": "Привычка" });
     const head = el("div", { class: "sheet-heading" });
@@ -937,6 +1008,26 @@ export async function mount(container, ctx = {}) {
     autoSel.value = autoEvent;
     autoSel.addEventListener("change", () => { autoEvent = autoSel.value; });
 
+    /* v4.6: «Заморозка серии» — спокойная защита без очков и штрафов. */
+    const freezeSel = el("select", { "aria-label": "Автозаморозок в месяц", "data-testid": "habit-freeze-per-month" });
+    for (let n = 0; n <= HABIT_FREEZE_MAX; n += 1) freezeSel.append(el("option", { value: String(n), text: n === 0 ? "Выключены" : `${n} в месяц` }));
+    freezeSel.value = String(freezePerMonth);
+    freezeSel.addEventListener("change", () => { freezePerMonth = Number(freezeSel.value) || 0; });
+    const freezeNote = el("p", { class: "habits-freeze-note", role: "status" });
+    const refreshFreezeNote = () => {
+      const todayFrozen = frozenDates.includes(todayISO());
+      freezeToday.textContent = todayFrozen ? "❄ Снять паузу с сегодня" : "❄ Пауза на сегодня";
+      freezeToday.setAttribute("aria-pressed", String(todayFrozen));
+      freezeNote.textContent = frozenDates.length ? `Дней паузы: ${frozenDates.length}. Они не растят серию и не рвут её.` : "Дни паузы не растят серию и не рвут её.";
+    };
+    const freezeToday = el("button", { type: "button", class: "habits-secondary", "data-testid": "habit-freeze-today" });
+    freezeToday.addEventListener("click", () => { frozenDates = toggleFrozenDate({ frozenDates }, todayISO()); refreshFreezeNote(); });
+    const freezeVacation = el("button", { type: "button", class: "habits-secondary", text: "Был в отпуске: заморозить пропуски", "data-testid": "habit-freeze-vacation" });
+    freezeVacation.addEventListener("click", () => { frozenDates = freezeMissedDays({ ...draft, frozenDates }, state.logs, todayISO()); refreshFreezeNote(); });
+    refreshFreezeNote();
+    const freezeBox = el("div", { class: "habits-field habits-freeze" },
+      el("span", { class: "habits-label", text: "❄ Заморозка серии" }), freezeSel, freezeToday, freezeVacation, freezeNote);
+
     const error = el("p", { class: "habits-error", hidden: true });
     const submit = el("button", { type: "button", class: "habits-primary", text: existing ? "Сохранить" : "Создать привычку", "data-testid": "habit-save" });
     submit.addEventListener("click", () => {
@@ -946,7 +1037,7 @@ export async function mount(container, ctx = {}) {
       void saveHabit({
         ...draft, name, note: String(noteInput.value || "").trim(), icon, color,
         schedule: { type: scheduleType, days: scheduleDays, times: scheduleTimes, every: scheduleEvery },
-        goal, autoEvent
+        goal, autoEvent, frozenDates, freezePerMonth
       }).then(() => { dialog.close(); notify(existing ? "Привычка обновлена." : "Привычка создана."); });
     });
 
@@ -976,6 +1067,7 @@ export async function mount(container, ctx = {}) {
       el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Расписание" }), scheduleRow, params),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цель на день" }), goalInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Авто-отметка" }), autoSel),
+      freezeBox,
       error, submit, actions
     );
     root.append(dialog);
@@ -1047,7 +1139,9 @@ export async function mount(container, ctx = {}) {
     const strip = el("button", { type: "button", class: "habits-strip", "aria-label": "Открыть привычку " + habit.name });
     const stripTitle = el("span", { class: "habits-strip-title", text: habit.name });
     strip.append(stripTitle);
-    if (streak >= 2) strip.append(el("span", { class: "habits-streak", text: `🔥 ${streak}` }));
+    const streakInfo = habitStreakLabel(habit, state.logs, todayISO());
+    if (streakInfo.kind === "active") strip.append(el("span", { class: "habits-streak", text: streakInfo.text }));
+    else if (streakInfo.kind === "fresh") strip.append(el("span", { class: "habits-streak habits-streak-calm", text: streakInfo.text }));
     strip.addEventListener("click", () => openHabitDialog(habit));
     const cells = el("div", { class: "habits-cells" });
     const today = todayISO();
@@ -1064,6 +1158,7 @@ export async function mount(container, ctx = {}) {
       cell.dataset.done = String(done);
       cell.dataset.scheduled = String(scheduled);
       if (!scheduled) cell.dataset.off = "true";
+      if (!done && isHabitFrozenDate(habit, iso)) cell.dataset.frozen = "true";
       if (done) {
         cell.append(svgIcon("check", { size: 15 }));
         cell.style.background = color;
@@ -1117,7 +1212,7 @@ export async function mount(container, ctx = {}) {
     const title = el("div", { class: "habits-heat-title" });
     title.append(
       el("strong", { text: habit.name }),
-      el("small", { text: `${habitScheduleLabel(habit)} · сейчас ${streak} · рекорд ${best}` })
+      el("small", { text: streak >= 1 || best < 3 ? `${habitScheduleLabel(habit)} · сейчас ${streak} · рекорд ${best}` : `${habitScheduleLabel(habit)} · Новая серия · Лучшая: ${best}` })
     );
     head.append(badge, title);
     const scroller = el("div", { class: "habits-heat-scroll" });
@@ -1367,5 +1462,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-
-

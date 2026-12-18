@@ -57,7 +57,7 @@
 .ambience-sleep { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
 .ambience-sleep-select,
 .ambience-save-input {
-  min-height: 42px;
+  min-height: 44px;
   padding: 7px 10px;
   border-radius: 11px;
   border: 1px solid var(--border);
@@ -68,7 +68,7 @@
 }
 .ambience-reset {
   margin-left: auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -85,7 +85,7 @@
 }
 .ambience-tab {
   flex: none;
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -163,7 +163,7 @@
 .ambience-save-input { flex: 1 1 150px; min-width: 120px; }
 .ambience-save-btn {
   flex: none;
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: 11px;
   border: 1px solid var(--accent-fill, var(--accent));
@@ -192,3 +192,7 @@ body.ambience-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .ambience-sheet { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+/* v4.6: все кнопки микшера — тач-зона не меньше 44 px */
+.ambience-sheet button { min-height: 44px; }
+.ambience-sheet .ambience-close, .ambience-sheet .ambience-preset-remove { min-width: 44px; }

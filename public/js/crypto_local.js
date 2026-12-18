@@ -3,7 +3,11 @@
    Пароли нигде не хранятся — в контейнере лежат лишь соль, итерации и canary. */
 
 export const CRYPTO_VERSION = 1;
-export const PBKDF2_ITERATIONS = 250000;
+/* v4.6 (P1-5): 600 000 итераций (рекомендация OWASP) для ВСЕХ НОВЫХ контейнеров.
+   Старые контейнеры (250 000) продолжают открываться: итерации читаются из header.iterations. */
+export const PBKDF2_ITERATIONS = 600000;
+export const LEGACY_PBKDF2_ITERATIONS = 250000;
+export const FILE_KEY_BYTES = 32;
 export const IV_BYTES = 12;
 export const SALT_BYTES = 16;
 export const CANARY_TEXT = "life-hub-vault-canary-v1";
@@ -64,6 +68,17 @@ export async function deriveAesKey(password, saltBytes, iterations = PBKDF2_ITER
     false,
     ["encrypt", "decrypt"]
   );
+}
+
+/* v4.6: случайный ключ AES-256 для отдельного файла Сейфа (хранится только внутри шифроконтейнера). */
+export function randomFileKeyBytes() {
+  return randomBytes(FILE_KEY_BYTES);
+}
+
+export async function importAesKey(rawBytes) {
+  const raw = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes || []);
+  if (raw.length !== FILE_KEY_BYTES) throw new Error("Некорректный ключ файла.");
+  return subtle().importKey("raw", raw, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
 
 export async function encryptBytes(plainUint8, key) {
@@ -156,4 +171,3 @@ export async function openSealed(container, password) {
     return null;
   }
 }
-

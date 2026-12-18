@@ -3,6 +3,16 @@
    Провайдеры данных регистрируются снаружи (registerBackupProvider), поэтому Этапы 2–4
    добавляют свои файлы в тот же .zip без правок этого модуля. */
 
+import { registerBackupProvider, getBackupProviders, listBackupProviders, getBackupProvider } from "./backup_registry.js";
+import { localDayKey } from "./time.js";
+
+/* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
+export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
+
+export const APP_VERSION = "4.6";
+/* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
+export const BACKUP_SCHEMA_VERSION = 2;
+
 export const USB_LAST_LS = "hub_last_usb_backup_at";
 export const USB_INTERVAL_LS = "hub_usb_backup_interval_days";
 export const USB_INTERVAL_OPTIONS = Object.freeze([14, 30, 60, 0]);
@@ -12,12 +22,6 @@ export const USB_SNOOZE_LS = "hub_usb_backup_snooze_until";
 export const BACKUP_FILENAME = (date = new Date()) => `life-hub-backup-${localDayKey(date)}.zip`;
 
 const DAY_MS = 86400000;
-
-export function localDayKey(date = new Date()) {
-  const d = date instanceof Date ? date : new Date(date);
-  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 
 /* Ровно один вопрос: «пора напомнить про флешку?». Ничего не блокирует Ридер. */
 export function shouldRemindUsbBackup(lastTs, intervalDays, nowTs = Date.now()) {
@@ -141,26 +145,6 @@ export function createZipBlob(entries, { now = new Date() } = {}) {
   return all;
 }
 
-/* ---------- Реестр провайдеров: Этапы 2–4 добавляют свои данные ---------- */
-const providers = new Map();
-
-export function registerBackupProvider(id, exportFn, importFn) {
-  const key = String(id || "").trim();
-  if (!key) throw new Error("Провайдеру бэкапа нужно имя.");
-  if (typeof exportFn !== "function") throw new Error("Провайдеру бэкапа нужна функция экспорта.");
-  providers.set(key, { exportFn, importFn: typeof importFn === "function" ? importFn : null });
-  return () => providers.delete(key);
-}
-
-export function listBackupProviders() {
-  return [...providers.keys()];
-}
-
-/* v4.4: восстановление обращается к провайдеру по id, а не через скрытую Map. */
-export function getBackupProvider(id) {
-  return providers.get(String(id || "").trim()) || null;
-}
-
 /* v4.4 (P0-2/P1-11): 12 сфер Life Hub. Раньше провайдер регистрировался только при открытии
    модуля, поэтому «Экспортировать» из Хаба сохранял 2–3 секции вместо всех. */
 export const BACKUP_SECTIONS = Object.freeze([
@@ -190,7 +174,7 @@ export async function loadAllBackupProviders() {
   if (loadingProviders) return loadingProviders;
   loadingProviders = (async () => {
     for (const [id, load] of Object.entries(PROVIDER_LOADERS)) {
-      if (providers.has(id)) continue;
+      if (getBackupProviders().has(id)) continue;
       try { await load(); } catch { /* модуль недоступен — остальные секции всё равно соберутся */ }
     }
     return listBackupProviders();
@@ -280,7 +264,8 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
   const entries = [];
   const manifest = {
     app: "life-hub",
-    version: "4.5",
+    version: APP_VERSION,
+    schema_version: BACKUP_SCHEMA_VERSION,
     created_at: new Date(now).toISOString(),
     files: [],
     providers: [],
@@ -302,7 +287,7 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
     usb: readUsbBackupState()
   };
   push("hub_prefs.json", JSON.stringify(prefs, null, 2), "prefs");
-  for (const [id, provider] of providers) {
+  for (const [id, provider] of getBackupProviders()) {
     try {
       const payload = await provider.exportFn({ app, now });
       if (payload == null) continue;
@@ -313,6 +298,17 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
       if (secret) manifest.encrypted.push(id);
     } catch { /* провайдер не должен ломать общий экспорт */ }
   }
+  /* v4.6 (P1-1): зашифрованные файлы Сейфа — СЫРОЙ шифротекст vault_files/<id>.enc.
+     Без Пароля №2 они бесполезны, а в сеть (Firebase, ИИ) не уходят никогда. */
+  try {
+    if (manifest.providers.includes("vault_docs")) {
+      const vf = await import("./vault_files.js");
+      const files = await vf.exportEncryptedFilesForBackup();
+      for (const file of files) push(file.name, file.data, "vault_file");
+      manifest.vault_files = Math.max(0, files.length - 1);
+      if (files.length) manifest.encrypted.push("vault_files");
+    }
+  } catch { /* файлы Сейфа не должны ломать общий экспорт */ }
   /* v4.4: честный подсчёт секций. reader_en и roadmap лежат отдельными файлами,
      остальные — провайдеры модулей. Считаем только реально попавшие в архив. */
   const included = new Set([...BACKUP_BUILTIN_SECTIONS, ...manifest.providers]);
@@ -322,4 +318,13 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
   return { entries, manifest };
 }
 
-
+/* v4.6 (P3-10): совместимость архива по manifest.schema_version.
+   Архив без schema_version (v4.5 и старше) считается совместимым. */
+export function checkBackupCompat(manifest) {
+  if (!manifest || typeof manifest !== "object") return { ok: true, level: "unknown", message: "" };
+  const schema = Number(manifest.schema_version);
+  if (Number.isFinite(schema) && schema > BACKUP_SCHEMA_VERSION) {
+    return { ok: false, level: "future", message: `Архив создан более новой версией Life Hub (схема ${schema}, у вас ${BACKUP_SCHEMA_VERSION}). Часть данных может не восстановиться — обновите приложение.` };
+  }
+  return { ok: true, level: "ok", message: "" };
+}

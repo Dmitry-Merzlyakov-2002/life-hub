@@ -99,6 +99,48 @@ export function sanitizeSyncPayload(section, payload) {
   return picked;
 }
 
+
+/* ---------- v4.6 (P2-2): очередь переживает перезапуск ----------
+   В localStorage лежит только уже очищенный sanitizeSyncPayload набор несекретных полей. */
+export const CLOUD_QUEUE_LS = "hub_cloud_queue_v1";
+
+function defaultStorage() {
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+
+export function serializeCloudQueue(entries) {
+  const out = {};
+  for (const [section, payload] of entries) {
+    const clean = sanitizeSyncPayload(section, payload);
+    if (clean) out[section] = clean;
+  }
+  return JSON.stringify({ v: 1, items: out });
+}
+
+export function loadPersistedQueue(storage = defaultStorage()) {
+  const map = new Map();
+  if (!storage) return map;
+  try {
+    const parsed = JSON.parse(storage.getItem(CLOUD_QUEUE_LS) || "null");
+    const items = parsed && typeof parsed === "object" ? parsed.items : null;
+    if (!items || typeof items !== "object") return map;
+    for (const [section, payload] of Object.entries(items)) {
+      const clean = sanitizeSyncPayload(section, payload);
+      if (clean) map.set(section, clean);
+    }
+  } catch { /* повреждённая очередь не должна ломать запуск */ }
+  return map;
+}
+
+export function savePersistedQueue(queue, storage = defaultStorage()) {
+  if (!storage) return false;
+  try {
+    if (!queue.size) storage.removeItem(CLOUD_QUEUE_LS);
+    else storage.setItem(CLOUD_QUEUE_LS, serializeCloudQueue(queue.entries()));
+    return true;
+  } catch { return false; }
+}
+
 /* last-write-wins по updatedAt; при равенстве побеждает локальная запись. */
 export function mergeLastWriteWins(localDoc, remoteDoc) {
   const local = isPlainObject(localDoc) ? localDoc : null;
@@ -166,7 +208,8 @@ export function createCloudSync(app) {
   let firebaseApp = null, auth = null, db = null, user = null;
   let state = { status: "idle", uid: "", email: "", message: "" };
   const listeners = new Set();
-  const queue = new Map();
+  const queue = loadPersistedQueue();
+  const persist = () => { savePersistedQueue(queue); };
   let timer = 0, flushing = false, queuePending = 0;
 
   const notify = () => { for (const fn of listeners) { try { fn({ ...state }); } catch { /* подписчик не должен ломать синк */ } } };
@@ -284,6 +327,7 @@ export function createCloudSync(app) {
   function enqueue(section, payload) {
     if (!SYNC_SECTIONS.includes(section)) return;
     queue.set(section, { ...payload, updatedAt: Date.now() });
+    persist();
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = 0; void flush(); }, SYNC_DEBOUNCE_MS);
   }
@@ -315,6 +359,7 @@ export function createCloudSync(app) {
         if (!current || Number(current.updatedAt) < Number(payload.updatedAt)) queue.set(section, payload);
       }
       queuePending = queue.size;
+      persist();
       if (failed.length) {
         setState({ status: "error", message: `Ожидают синхронизации: ${queue.size}` });
         return { ok: false, reason: "partial", failed: failed.map(item => item[0]), pending: queue.size };
@@ -329,6 +374,16 @@ export function createCloudSync(app) {
   /* v4.4: вызывающему коду нужен честный размер очереди для «Ожидают синхронизации: N». */
   function pendingCount() { return queue.size; }
 
+  /* Сбрасываем очередь, когда вкладка уходит в фон, закрывается или возвращается сеть. */
+  const flushSoon = () => { if (queue.size) void flush(); };
+  try {
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSoon(); });
+    if (typeof window !== "undefined") {
+      window.addEventListener("pagehide", flushSoon);
+      window.addEventListener("online", flushSoon);
+    }
+  } catch { /* среда без DOM */ }
+  if (queue.size) setTimeout(flushSoon, SYNC_DEBOUNCE_MS);
+
   return { init, signIn, signOut, completeRedirect, status, subscribe, push, pull, enqueue, flush, pendingCount, path, get uid() { return user?.uid || ""; } };
 }
-

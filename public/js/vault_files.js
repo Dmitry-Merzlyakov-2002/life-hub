@@ -1,0 +1,245 @@
+/* v4.6 Life Hub: локальное зашифрованное хранилище файлов Сейфа документов (P1-1).
+   - Файлы (фото/сканы/PDF) шифруются AES-256-GCM (encryptBytes, случайный IV) ДО записи.
+   - Шифротекст лежит в IndexedDB `hub_vault_db`, store `encrypted_files` (по одной записи на файл).
+     В localStorage файлы НЕ кладутся.
+   - Ключ каждого файла — случайный 256-бит, хранится только внутри шифроконтейнера документов
+     (под Паролем №2). Без пароля файл не расшифровать даже с флешки.
+   - СТРОГАЯ ПРИВАТНОСТЬ: модуль не делает сетевых запросов; файлы не уходят ни в Firebase, ни в ИИ.
+   - Фото скидочных карт — отдельная база `hub_cards_db` (без пароля, только на устройстве).
+   Ядро (pack/unpack, in-memory запасной стор) работает и в Node для тестов. */
+
+import { encryptBytes, decryptBytes, importAesKey, randomFileKeyBytes, bytesToBase64, base64ToBytes, IV_BYTES } from "./crypto_local.js";
+
+export const VAULT_DB_NAME = "hub_vault_db";
+export const VAULT_FILES_STORE = "encrypted_files";
+export const CARDS_DB_NAME = "hub_cards_db";
+export const CARDS_IMAGES_STORE = "card_images";
+export const VAULT_FILES_BACKUP_DIR = "vault_files";
+export const VAULT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const VAULT_FILE_MIME_RE = /^(image\/[a-z0-9.+-]+|application\/pdf)$/i;
+
+/* ---------- Формат .enc: 12 байт IV + шифротекст (AES-GCM с тегом) ---------- */
+export function packEncrypted(payload) {
+  const iv = base64ToBytes(payload?.ivB64);
+  const ct = base64ToBytes(payload?.ctB64);
+  const out = new Uint8Array(iv.length + ct.length);
+  out.set(iv, 0);
+  out.set(ct, iv.length);
+  return out;
+}
+
+export function unpackEncrypted(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (data.length <= IV_BYTES + 16) throw new Error("Файл Сейфа повреждён.");
+  return { ivB64: bytesToBase64(data.subarray(0, IV_BYTES)), ctB64: bytesToBase64(data.subarray(IV_BYTES)) };
+}
+
+export function normalizeFileMeta(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  const keyB64 = String(raw.keyB64 || "");
+  if (!id || !keyB64) return null;
+  const mime = String(raw.mime || "application/octet-stream").slice(0, 80);
+  return {
+    id,
+    keyB64,
+    name: String(raw.name || "файл").slice(0, 120),
+    mime,
+    size: Math.max(0, Number(raw.size) || 0),
+    kind: /^image\//i.test(mime) ? "image" : (/pdf/i.test(mime) ? "pdf" : "file"),
+    createdAt: Number(raw.createdAt || 0) || Date.now()
+  };
+}
+
+export function newFileId() {
+  return `vf_${Date.now().toString(36)}${Array.from(randomFileKeyBytes().subarray(0, 4), b => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/* ---------- Низкоуровневый key-value поверх IndexedDB (с запасным in-memory) ---------- */
+function createStore(dbName, storeName) {
+  const memory = new Map();
+  let dbPromise = null;
+  const hasIdb = () => typeof indexedDB !== "undefined" && indexedDB;
+  function open() {
+    if (!hasIdb()) return Promise.resolve(null);
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(resolve => {
+      try {
+        const req = indexedDB.open(dbName, 1);
+        req.onupgradeneeded = () => {
+          if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName, { keyPath: "id" });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+        req.onblocked = () => resolve(null);
+      } catch { resolve(null); }
+    });
+    return dbPromise;
+  }
+  async function run(mode, fn) {
+    const db = await open();
+    if (!db) return null;
+    return new Promise((resolve, reject) => {
+      try {
+        const tx = db.transaction(storeName, mode);
+        const req = fn(tx.objectStore(storeName));
+        tx.oncomplete = () => resolve(req?.result ?? true);
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB: ошибка записи."));
+        tx.onabort = () => reject(tx.error || new Error("IndexedDB: транзакция отменена."));
+      } catch (error) { reject(error); }
+    });
+  }
+  return {
+    async put(record) {
+      const db = await open();
+      if (!db) { memory.set(record.id, record); return true; }
+      return run("readwrite", store => store.put(record));
+    },
+    async get(id) {
+      const db = await open();
+      if (!db) return memory.get(id) || null;
+      return (await run("readonly", store => store.get(id))) || null;
+    },
+    async remove(id) {
+      const db = await open();
+      if (!db) { memory.delete(id); return true; }
+      return run("readwrite", store => store.delete(id));
+    },
+    async keys() {
+      const db = await open();
+      if (!db) return [...memory.keys()];
+      const list = await run("readonly", store => store.getAllKeys());
+      return Array.isArray(list) ? list.map(String) : [];
+    },
+    async clear() {
+      const db = await open();
+      if (!db) { memory.clear(); return true; }
+      return run("readwrite", store => store.clear());
+    }
+  };
+}
+
+const vaultStore = createStore(VAULT_DB_NAME, VAULT_FILES_STORE);
+const cardsStore = createStore(CARDS_DB_NAME, CARDS_IMAGES_STORE);
+
+/* ---------- Файлы Сейфа ---------- */
+/* Шифрует байты и пишет в IndexedDB. Возвращает метаданные (с ключом — их кладут В ШИФРОКОНТЕЙНЕР). */
+export async function storeEncryptedFile(bytes, { name = "файл", mime = "application/octet-stream" } = {}) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (!data.length) throw new Error("Файл пустой.");
+  if (data.length > VAULT_FILE_MAX_BYTES) throw new Error("Файл больше 20 МБ.");
+  if (!VAULT_FILE_MIME_RE.test(String(mime))) throw new Error("Допустимы только фото и PDF.");
+  const keyBytes = randomFileKeyBytes();
+  const key = await importAesKey(keyBytes);
+  const sealed = await encryptBytes(data, key);
+  const id = newFileId();
+  const packed = packEncrypted(sealed);
+  await vaultStore.put({ id, blob: packed, size: packed.length, createdAt: Date.now() });
+  return normalizeFileMeta({ id, keyB64: bytesToBase64(keyBytes), name, mime, size: data.length });
+}
+
+export async function loadDecryptedFile(meta) {
+  const info = normalizeFileMeta(meta);
+  if (!info) throw new Error("Нет данных о файле.");
+  const record = await vaultStore.get(info.id);
+  if (!record?.blob) throw new Error("Файл не найден на этом устройстве.");
+  const key = await importAesKey(base64ToBytes(info.keyB64));
+  return decryptBytes(unpackEncrypted(record.blob), key);
+}
+
+export async function deleteEncryptedFile(id) {
+  try { await vaultStore.remove(String(id)); return true; } catch { return false; }
+}
+
+export async function listEncryptedFileIds() {
+  try { return await vaultStore.keys(); } catch { return []; }
+}
+
+/* Удаляет «осиротевшие» шифрофайлы, на которые не ссылается ни один документ. */
+export async function purgeOrphans(keepIds) {
+  const keep = new Set((keepIds || []).map(String));
+  let removed = 0;
+  for (const id of await listEncryptedFileIds()) {
+    if (keep.has(id)) continue;
+    if (await deleteEncryptedFile(id)) removed += 1;
+  }
+  return removed;
+}
+
+/* ---------- USB-бэкап: СЫРОЙ шифротекст (vault_files/<id>.enc) + метаданные ---------- */
+export function vaultFileEntryName(id) { return `${VAULT_FILES_BACKUP_DIR}/${String(id).replace(/[^A-Za-z0-9_-]/g, "")}.enc`; }
+export const VAULT_FILES_INDEX = `${VAULT_FILES_BACKUP_DIR}/index.json`;
+
+export async function exportEncryptedFilesForBackup() {
+  const entries = [];
+  const index = { kind: "vault_files", cipher: "AES-256-GCM", format: "iv12+ciphertext", files: [] };
+  for (const id of await listEncryptedFileIds()) {
+    try {
+      const record = await vaultStore.get(id);
+      if (!record?.blob) continue;
+      const bytes = record.blob instanceof Uint8Array ? record.blob : new Uint8Array(record.blob);
+      entries.push({ name: vaultFileEntryName(id), data: bytes });
+      index.files.push({ id, bytes: bytes.length, createdAt: record.createdAt || 0 });
+    } catch { /* один файл не ломает бэкап */ }
+  }
+  if (!entries.length) return [];
+  entries.unshift({ name: VAULT_FILES_INDEX, data: JSON.stringify(index, null, 2) });
+  return entries;
+}
+
+/* Восстановление: archive — ZipArchive (entries/blob/json). Возвращает число файлов. */
+export async function restoreEncryptedFilesFromArchive(archive) {
+  let restored = 0;
+  const names = archive?.entries ? [...archive.entries.keys()] : [];
+  for (const name of names) {
+    const m = /^vault_files\/([A-Za-z0-9_-]+)\.enc$/.exec(name);
+    if (!m) continue;
+    try {
+      const bytes = new Uint8Array(await (await archive.blob(name)).arrayBuffer());
+      unpackEncrypted(bytes); /* валидация формата */
+      await vaultStore.put({ id: m[1], blob: bytes, size: bytes.length, createdAt: Date.now() });
+      restored += 1;
+    } catch { /* повреждённый файл пропускаем */ }
+  }
+  return restored;
+}
+
+/* ---------- Фото скидочных карт (без пароля, только на устройстве) ---------- */
+export async function putCardImage(id, bytes, mime = "image/jpeg") {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (!data.length || data.length > VAULT_FILE_MAX_BYTES) throw new Error("Фото карты слишком большое.");
+  if (!/^image\//i.test(String(mime))) throw new Error("Нужно изображение.");
+  await cardsStore.put({ id: String(id), bytes: data, mime: String(mime), createdAt: Date.now() });
+  return true;
+}
+export async function getCardImage(id) {
+  try { return await cardsStore.get(String(id)); } catch { return null; }
+}
+export async function deleteCardImage(id) {
+  try { await cardsStore.remove(String(id)); return true; } catch { return false; }
+}
+
+/* ---------- Сжатие фото через canvas (браузер) ---------- */
+export function fitSize(width, height, maxSide = 1600) {
+  const w = Math.max(1, Number(width) || 1), h = Math.max(1, Number(height) || 1);
+  const scale = Math.min(1, maxSide / Math.max(w, h));
+  return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+}
+
+export async function compressImageFile(file, { maxSide = 1600, quality = 0.82 } = {}) {
+  if (!file || !/^image\//i.test(file.type) || typeof document === "undefined") return file;
+  let bitmap = null;
+  try {
+    bitmap = typeof createImageBitmap === "function" ? await createImageBitmap(file) : null;
+    if (!bitmap) return file;
+    const { width, height } = fitSize(bitmap.width, bitmap.height, maxSide);
+    const canvas = document.createElement("canvas");
+    canvas.width = width; canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+    return blob && blob.size > 0 && blob.size < file.size ? blob : file;
+  } catch { return file; }
+  finally { try { bitmap?.close?.(); } catch { /* не критично */ } }
+}

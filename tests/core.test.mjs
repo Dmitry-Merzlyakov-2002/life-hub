@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.5");
+  assert.equal(release, version); assert.equal(release, "4.6");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.5"); assert.equal(profile30.PROFILE_META.version, "4.5");
+  assert.equal(profile30.APP_VERSION, "4.6"); assert.equal(profile30.PROFILE_META.version, "4.6");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,25 +675,26 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v45-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v45-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.5"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.5"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v46-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v46-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.6"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.6"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
-test("v4.5: 96 путей, guide.js и library.json последним", () => {
+test("v4.6: 99 путей, guide.js, новые модули и library.json последним", () => {
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 96);
+  assert.equal(paths.length, 99);
+  for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб"]);
-  assert.equal(guide.GUIDE_SECTIONS.length, 9);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб", "v4.6"]);
+  assert.equal(guide.GUIDE_SECTIONS.length, 10);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
   assert.match(source, /export function openGuide/);
@@ -1617,7 +1618,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /Life Hub v4\.5 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /Life Hub v4\.6 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -1634,7 +1635,7 @@ const ai43 = await import("../public/js/ai_tutor.js");
 
 test("v4.3: crypto_local — параметры AES-256-GCM и PBKDF2", () => {
   assert.equal(crypto43.CRYPTO_VERSION, 1);
-  assert.equal(crypto43.PBKDF2_ITERATIONS, 250000);
+  assert.equal(crypto43.PBKDF2_ITERATIONS, 600000);
   assert.equal(crypto43.IV_BYTES, 12);
   assert.equal(crypto43.SALT_BYTES, 16);
   assert.equal(crypto43.CANARY_TEXT, "life-hub-vault-canary-v1");
@@ -1651,7 +1652,7 @@ test("v4.3: crypto_local — base64 и текст переживают круг�
 test("v4.3: crypto_local — seal/open возвращают исходный объект и не принимают чужой пароль", async () => {
   const container = await crypto43.sealWithPassword({ title: "Паспорт", number: "123" }, "parol-1");
   assert.equal(container.version, 1);
-  assert.equal(container.iterations, 250000);
+  assert.equal(container.iterations, 600000);
   assert.equal(typeof container.saltB64, "string");
   assert.equal(container.body && typeof container.body.ivB64, "string", true);
   assert.deepEqual(await crypto43.openSealed(container, "parol-1"), { title: "Паспорт", number: "123" });
@@ -2289,7 +2290,7 @@ test("v4.5: 18 слоёв природы в 5 категориях", () => {
   const counts = ambCat45.AMBIENCE_CATEGORIES.map(category => ambCat45.ambienceByCategory(category.id).length);
   assert.deepEqual(counts, [4, 4, 4, 4, 2]);
   for (const layer of ambCat45.AMBIENCE_LAYERS) {
-    assert.equal(layer.file, `./audio/ambience/${layer.id}.ogg`);
+    assert.equal(layer.file, `./audio/ambience/${layer.id}.m4a`);
     assert.equal(layer.fallback, `./audio/ambience/${layer.id}.mp3`);
     assert.ok(layer.name.length > 2);
   }
@@ -2435,4 +2436,196 @@ test("v4.5: дневные палитры тем синхронны с THEME_MET
   }
   assert.equal(hub.includes('"editorial-light:light": "#ffffff"'), false);
   assert.match(css, /#f6f2ea/);
+});
+
+/* ================= v4.6: Доверие, приватность, спокойствие и единый .m4a ================= */
+const exp46 = await import("../public/js/modules/expenses.js");
+const crypto46 = await import("../public/js/crypto_local.js");
+const habits46 = await import("../public/js/modules/habits.js");
+const cloud46 = await import("../public/js/cloud_sync.js");
+const amb46 = await import("../public/js/ambience_catalog.js");
+const guide46 = await import("../public/js/guide.js");
+const registry46 = await import("../public/js/backup_registry.js");
+const vault46 = await import("../public/js/modules/vault.js");
+const vaultFiles46 = await import("../public/js/vault_files.js");
+const time46 = await import("../public/js/time.js");
+
+test("v4.6: expenses — холодный старт: серверный снимок fromCache:false удаляет «зомби»", () => {
+  const local = [{ id: "z1", createdAt: 1700000000000, date: "2026-12-01" }, { id: "a1", createdAt: 1700000001000, date: "2026-12-02" }];
+  const remote = [{ id: "a1", createdAt: 1700000001000, date: "2026-12-02" }];
+  const result = exp46.reconcileSnapshot({ local, remote, known: new Set(["z1", "a1"]), authoritative: true, fromCache: false });
+  assert.deepEqual(result.removed, ["z1"]);
+  assert.deepEqual(result.merged.map(item => item.id), ["a1"]);
+});
+
+test("v4.6: expenses — fromCache:true ничего не удаляет, очередь отправки защищена", () => {
+  const local = [{ id: "z1", createdAt: 1700000000000 }, { id: "p1" }];
+  const cached = exp46.reconcileSnapshot({ local, remote: [], known: new Set(["z1"]), authoritative: true, fromCache: true });
+  assert.deepEqual(cached.removed, []);
+  assert.equal(cached.merged.length, 2);
+  const server = exp46.reconcileSnapshot({ local, remote: [{ id: "x" }], known: new Set(["z1"]), pendingIds: new Set(["p1"]), authoritative: true, fromCache: false });
+  assert.ok(server.merged.some(item => item.id === "p1"));
+  assert.deepEqual(server.removed, ["z1"]);
+});
+
+test("v4.6: expenses — sortExpenses стабилен без createdAtLocal", () => {
+  const items = [
+    { id: "b", date: "2026-12-10", createdAt: 1700000002000 },
+    { id: "a", date: "2026-12-10", createdAt: 1700000002000 },
+    { id: "c", date: "2026-12-11", createdAt: 1 }
+  ];
+  const first = exp46.sortExpenses(items).map(item => item.id);
+  const second = exp46.sortExpenses([...items].reverse()).map(item => item.id);
+  assert.deepEqual(first, second);
+  assert.equal(first[0], "c");
+});
+
+test("v4.6: crypto_local — PBKDF2 600000 и совместимость со старыми контейнерами 250000", async () => {
+  assert.equal(crypto46.PBKDF2_ITERATIONS, 600000);
+  const salt = crypto46.randomBytes(16);
+  const key = await crypto46.deriveAesKey("parol-8-old", salt, 250000);
+  const legacy = {
+    version: 1, saltB64: crypto46.bytesToBase64(salt), iterations: 250000,
+    canary: await crypto46.encryptBytes(crypto46.textToBytes(crypto46.CANARY_TEXT), key),
+    body: await crypto46.encryptJson([{ title: "Старый" }], key)
+  };
+  assert.deepEqual(await crypto46.openSealed(legacy, "parol-8-old"), [{ title: "Старый" }]);
+  assert.equal(await crypto46.openSealed(legacy, "wrong-pass"), null);
+  const fresh = await crypto46.sealWithPassword([1], "new-parol-8");
+  assert.equal(fresh.iterations, 600000);
+});
+
+test("v4.6: crypto_local — encryptBytes/decryptBytes: бинарный круговой обход со случайным IV", async () => {
+  const key = await crypto46.importAesKey(crypto46.randomFileKeyBytes());
+  const data = new Uint8Array(4096).map((_, index) => (index * 31) % 256);
+  const one = await crypto46.encryptBytes(data, key);
+  const two = await crypto46.encryptBytes(data, key);
+  assert.notEqual(one.ivB64, two.ivB64);
+  assert.equal(crypto46.base64ToBytes(one.ivB64).length, 12);
+  assert.deepEqual([...await crypto46.decryptBytes(one, key)], [...data]);
+});
+
+test("v4.6: vault_files — файл шифруется, шифротекст не содержит открытых данных, ключ нужен", async () => {
+  const bytes = new TextEncoder().encode("PASSPORT-SECRET-PHOTO-0123456789");
+  const meta = await vaultFiles46.storeEncryptedFile(bytes, { name: "паспорт.jpg", mime: "image/jpeg" });
+  assert.equal(meta.kind, "image");
+  assert.deepEqual([...await vaultFiles46.loadDecryptedFile(meta)], [...bytes]);
+  await assert.rejects(vaultFiles46.loadDecryptedFile({ ...meta, keyB64: crypto46.bytesToBase64(crypto46.randomFileKeyBytes()) }));
+  await vaultFiles46.deleteEncryptedFile(meta.id);
+  await assert.rejects(vaultFiles46.loadDecryptedFile(meta));
+  await assert.rejects(vaultFiles46.storeEncryptedFile(bytes, { name: "x.exe", mime: "application/x-msdownload" }));
+});
+
+test("v4.6: vault — минимум 8 символов и мягкий индикатор надёжности", () => {
+  assert.equal(vault46.MIN_VAULT_PASSWORD, 8);
+  assert.equal(vault46.passwordStrength("abc").label, "слабый");
+  assert.equal(vault46.passwordStrength("abcdefgh").label, "слабый");
+  assert.equal(vault46.passwordStrength("Abcdefgh12").label, "нормальный");
+  assert.equal(vault46.passwordStrength("Abcdefgh12!xyz").label, "надёжный");
+  const doc = vault46.normalizeDoc({ title: "Паспорт", files: [{ id: "f1", keyB64: "AAAA", name: "p.jpg", mime: "image/jpeg" }, { bad: true }] });
+  assert.equal(doc.files.length, 1);
+});
+
+test("v4.6: habits — автозаморозка внутри лимита не рвёт серию, сверх лимита рвёт", () => {
+  const habit = { id: "h", schedule: { type: "daily" }, goal: 1, freezePerMonth: 2 };
+  const logs = { h: { "2026-12-18": 1, "2026-12-17": 1, "2026-12-15": 1, "2026-12-14": 1 } };
+  assert.equal(habits46.calculateHabitStreak(habit, logs, "2026-12-18"), 4);
+  const tooMany = { h: { "2026-12-18": 1, "2026-12-17": 1, "2026-12-13": 1, "2026-12-12": 1, "2026-12-10": 1 } };
+  assert.equal(habits46.calculateHabitStreak({ ...habit, freezePerMonth: 1 }, tooMany, "2026-12-18"), 2);
+  assert.equal(habits46.calculateHabitStreak({ ...habit, freezePerMonth: 0 }, logs, "2026-12-18"), 2);
+});
+
+test("v4.6: habits — ручная пауза не растит и не рвёт, подпись «Новая серия · Лучшая: N»", () => {
+  const habit = { id: "h", schedule: { type: "daily" }, goal: 1, freezePerMonth: 0, frozenDates: ["2026-12-16"] };
+  const logs = { h: { "2026-12-18": 1, "2026-12-17": 1, "2026-12-15": 1 } };
+  assert.equal(habits46.calculateHabitStreak(habit, logs, "2026-12-18"), 3);
+  assert.deepEqual(habits46.toggleFrozenDate({ frozenDates: ["2026-12-16"] }, "2026-12-16"), []);
+  const broken = { id: "b", schedule: { type: "daily" }, goal: 1, freezePerMonth: 0 };
+  const brokenLogs = { b: { "2026-12-10": 1, "2026-12-09": 1, "2026-12-08": 1, "2026-12-07": 1 } };
+  const label = habits46.habitStreakLabel(broken, brokenLogs, "2026-12-18");
+  assert.equal(label.kind, "fresh");
+  assert.equal(label.text, "Новая серия · Лучшая: 4");
+  assert.doesNotMatch(label.text, /🔥 0/);
+  assert.equal(habits46.normalizeFrozenDates(["2026-12-16", "bad", "2026-12-16"]).length, 1);
+});
+
+test("v4.6: cloud_sync — очередь переживает перезапуск (hub_cloud_queue_v1)", () => {
+  assert.equal(cloud46.CLOUD_QUEUE_LS, "hub_cloud_queue_v1");
+  const store = new Map();
+  const storage = { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)), removeItem: key => store.delete(key) };
+  const queue = new Map([["roadmap", { done: 3, updatedAt: 5 }], ["vault", { x: 1 }]]);
+  assert.equal(cloud46.savePersistedQueue(queue, storage), true);
+  assert.ok(store.has("hub_cloud_queue_v1"));
+  assert.doesNotMatch(store.get("hub_cloud_queue_v1"), /vault/);
+  const restored = cloud46.loadPersistedQueue(storage);
+  assert.ok(restored.has("roadmap"));
+  assert.equal(restored.has("vault"), false);
+  cloud46.savePersistedQueue(new Map(), storage);
+  assert.equal(store.has("hub_cloud_queue_v1"), false);
+  store.set("hub_cloud_queue_v1", "{broken");
+  assert.equal(cloud46.loadPersistedQueue(storage).size, 0);
+});
+
+test("v4.6: ambience_catalog — 18 слоёв с .m4a и резервом .mp3", () => {
+  assert.equal(amb46.AMBIENCE_LAYERS.length, 18);
+  for (const layer of amb46.AMBIENCE_LAYERS) {
+    assert.equal(layer.file, `./audio/ambience/${layer.id}.m4a`);
+    assert.equal(layer.fallback, `./audio/ambience/${layer.id}.mp3`);
+  }
+  const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+  assert.match(sw, /m4a\|mp3/);
+  assert.match(sw, /ear-ambience-v1/);
+});
+
+test("v4.6: guide — счётчики живые, устаревших утверждений нет", () => {
+  const facts = guide46.guideFacts();
+  assert.equal(facts.MODULE_COUNT, "12");
+  assert.equal(facts.ICON_COUNT, "74");
+  assert.ok(Number(facts.BACKUP_COUNT) >= 12);
+  const text = guide46.GUIDE_SECTIONS.map(section => guide46.resolveGuideMarkdown(section.markdown)).join("\n");
+  assert.doesNotMatch(text, /5 модулей|28 иконок|4 файла|\{\{/);
+  assert.match(text, /\.\/audio\/ambience\/<id>\.m4a/);
+  assert.match(text, /Сейф документов/);
+});
+
+test("v4.6: backup_registry — 0 импортов, регистрация и список провайдеров", () => {
+  const source = readFileSync(new URL("../public/js/backup_registry.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /^\s*import\s/m);
+  registry46.registerBackupProvider("test46", () => ({ ok: 1 }), null);
+  assert.ok(registry46.getBackupProviders().test46 || registry46.hasBackupProvider("test46"));
+});
+
+test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
+  const usb = await import("../public/js/backup_usb.js");
+  assert.equal(usb.APP_VERSION, "4.6");
+  const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
+  assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
+  const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
+  assert.notEqual(same.ok, false);
+});
+
+test("v4.6: time.js — локальные ключи дня и месяца", () => {
+  assert.equal(time46.localDayKey(new Date(2026, 11, 5, 23, 59)), "2026-12-05");
+  assert.equal(time46.monthKey(new Date(2026, 0, 31)), "2026-01");
+  assert.equal(time46.diffInLocalDays("2026-12-01", "2026-12-18"), 17);
+});
+
+test("v4.6: приватность — файлы Сейфа не используют сеть, Zero-XSS во всех новых модулях", () => {
+  for (const name of ["vault_files.js", "backup_registry.js", "time.js", "modules/vault.js", "modules/habits.js", "cloud_sync.js", "guide.js", "storage.js"]) {
+    const text = readFileSync(new URL(`../public/js/${name}`, import.meta.url), "utf8");
+    assert.doesNotMatch(text, /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b|\beval\(|new Function/, name);
+  }
+  const files = readFileSync(new URL("../public/js/vault_files.js", import.meta.url), "utf8");
+  assert.doesNotMatch(files.replace(/\/\*[\s\S]*?\*\//g, ""), /\bfetch\(|XMLHttpRequest|sendBeacon|firebase/i);
+  const vault = readFileSync(new URL("../public/js/modules/vault.js", import.meta.url), "utf8");
+  assert.match(vault, /revokeObjectURL/);
+  assert.match(vault, /closeViewers\(\);\s*\n\s*if \(!state\.docsUnlocked\)/);
+});
+
+test("v4.6: math_embed iframe и zip.js — sandbox, referrerpolicy, понятное сообщение", () => {
+  const math = readFileSync(new URL("../public/js/modules/math_embed.js", import.meta.url), "utf8");
+  assert.match(math, /allow-scripts allow-same-origin/);
+  assert.match(math, /no-referrer/);
+  const zip = readFileSync(new URL("../public/js/zip.js", import.meta.url), "utf8");
+  assert.match(zip, /Обновите браузер/);
 });

@@ -10,10 +10,12 @@
    - Zero-XSS: только createElement / createElementNS / textContent.
    Чистое ядро (курсы, конвертация, статистика, id) не трогает DOM и тестируется в Node. */
 
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const EXPENSES_DB_NAME = "hub_expenses_db";
-export const EXPENSES_DB_VERSION = 1;
+export const EXPENSES_DB_VERSION = 2;
+export const EXPENSES_META_STORE = "meta";
+export const EXPENSES_SYNCED_META_ID = "synced_ids";
 export const EXPENSES_PREFS_LS = "hub_expenses_prefs_v1";
 export const EXPENSES_QUEUE_LS = "hub_expenses_queue_v1";
 
@@ -265,13 +267,63 @@ export function formatMoney(cents, currency = "EUR") {
   return `${sign}${whole},${frac} ${symbol}`.trim();
 }
 
+/* v4.6 (P3-4): стабильная «метка создания» без Date.now(). Цепочка: createdAtLocal → createdAt → date → 0.
+   Раньше для легаси-записей подставлялся Date.now(), и порядок «прыгал» между загрузками. */
+export function timestampMs(value) {
+  if (value == null || value === "") return 0;
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") { const t = Date.parse(value); return Number.isNaN(t) ? 0 : t; }
+  if (typeof value.toMillis === "function") { try { return Number(value.toMillis()) || 0; } catch { return 0; } }
+  if (Number.isFinite(Number(value.seconds))) return Number(value.seconds) * 1000 + Math.floor(Number(value.nanoseconds || 0) / 1e6);
+  if (Number.isFinite(Number(value._seconds))) return Number(value._seconds) * 1000;
+  return 0;
+}
+
+export function stableCreatedAt(item) {
+  const local = Number(item?.createdAtLocal);
+  if (Number.isFinite(local) && local > 0) return local;
+  const created = timestampMs(item?.createdAt);
+  if (created > 0) return created;
+  const date = Date.parse(`${String(item?.date || "")}T00:00:00Z`);
+  return Number.isNaN(date) ? 0 : date;
+}
+
 export function sortExpenses(list) {
   return [...(Array.isArray(list) ? list : [])].sort((a, b) => {
     const dateA = String(a?.date || "");
     const dateB = String(b?.date || "");
     if (dateA !== dateB) return dateB.localeCompare(dateA);
-    return Number(b?.createdAtLocal || 0) - Number(a?.createdAtLocal || 0);
+    const diff = stableCreatedAt(b) - stableCreatedAt(a);
+    if (diff) return diff;
+    return String(b?.id || "").localeCompare(String(a?.id || ""));
   });
+}
+
+/* v4.6 (P1-2): чистая сверка живого снимка Firestore с локальными записями.
+   - fromCache === true (офлайн-старт, кэш SDK): НИЧЕГО не удаляем — кэш может быть неполным;
+   - первый серверный снимок после mount авторитетен: запись, которой нет на сервере и которой нет в
+     очереди неотправленных, удаляется, если она когда-либо приходила с сервера (createdAt) или была
+     подтверждена (persisted syncedIds). Чисто локальные, ни разу не отправленные записи защищены. */
+export function reconcileSnapshot({ local = [], remote = [], known = new Set(), pendingIds = new Set(), pendingDeleteIds = new Set(), authoritative = false, fromCache = false } = {}) {
+  const remoteIds = new Set(remote.map(item => String(item.id)));
+  const pending = pendingIds instanceof Set ? pendingIds : new Set(pendingIds);
+  const knownSet = known instanceof Set ? known : new Set(known);
+  const deleting = pendingDeleteIds instanceof Set ? pendingDeleteIds : new Set(pendingDeleteIds);
+  const removed = [];
+  const kept = [];
+  for (const item of local) {
+    const id = String(item.id);
+    if (remoteIds.has(id) || pending.has(id)) { kept.push(item); continue; }
+    if (fromCache) { kept.push(item); continue; }
+    const fromServerBefore = item.createdAt != null && item.createdAt !== "" && timestampMs(item.createdAt) > 0;
+    const confirmedBefore = knownSet.has(id) || (authoritative && fromServerBefore);
+    if (confirmedBefore && !(authoritative && remoteIds.size === 0 && knownSet.size === 0)) removed.push(id);
+    else kept.push(item);
+  }
+  const remoteVisible = remote.filter(item => !deleting.has(String(item.id)));
+  const merged = dedupeByClientTxId([...kept, ...remoteVisible]);
+  const syncedIds = fromCache ? new Set([...knownSet, ...remoteIds]) : remoteIds;
+  return { merged, removed, syncedIds };
 }
 
 function csvCell(value) {
@@ -517,7 +569,7 @@ function openDb() {
     catch (error) { reject(error); return; }
     request.onupgradeneeded = () => {
       const db = request.result;
-      for (const store of ["expenses", "fx", "queue"]) {
+      for (const store of ["expenses", "fx", "queue", EXPENSES_META_STORE]) {
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: "id" });
       }
     };
@@ -552,7 +604,7 @@ function idbDelete(db, store, key) {
 
 function createStore() {
   let db = null;
-  const memory = { expenses: new Map(), fx: new Map(), queue: new Map() };
+  const memory = { expenses: new Map(), fx: new Map(), queue: new Map(), [EXPENSES_META_STORE]: new Map() };
   let fallback = false;
   const mirror = (store, list) => {
     try { localStorage.setItem(`hub_expenses_cache_${store}`, JSON.stringify(list)); } catch { /* приватный режим */ }
@@ -674,7 +726,7 @@ function normalizeExpense(raw) {
     method: PAYMENT_METHODS.includes(raw.method) ? raw.method : "card",
     createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "",
     createdAt: raw.createdAt ?? null,
-    createdAtLocal: Number(raw.createdAtLocal || 0) || Date.now(),
+    createdAtLocal: stableCreatedAt(raw),
     updatedAt: Number(raw.updatedAt || 0) || 0
   };
 }
@@ -697,7 +749,7 @@ function normalizeFx(raw) {
     date: typeof raw.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : localDateISO(),
     createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "",
     createdAt: raw.createdAt ?? null,
-    createdAtLocal: Number(raw.createdAtLocal || 0) || Date.now()
+    createdAtLocal: stableCreatedAt(raw)
   };
 }
 
@@ -777,7 +829,26 @@ export async function mount(container, ctx = {}) {
 
   /* v4.4 (P0-9): живые подписки Firestore вместо разового .get(). */
   const liveUnsubs = [];
+  /* v4.6 (P1-2): syncedIds персистентны (hub_expenses_db / meta), а не только в памяти. */
   const syncedIds = { expenses: new Set(), fx: new Set() };
+  const authoritativeDone = { expenses: false, fx: false };
+  async function loadSyncedIds() {
+    try {
+      const rows = await store.all(EXPENSES_META_STORE);
+      const row = rows.find(item => item?.id === EXPENSES_SYNCED_META_ID);
+      syncedIds.expenses = new Set((row?.expenses || []).map(String));
+      syncedIds.fx = new Set((row?.fx || []).map(String));
+    } catch { /* без истории подтверждений работаем по серверному снимку */ }
+  }
+  async function saveSyncedIds() {
+    try {
+      await store.put(EXPENSES_META_STORE, { id: EXPENSES_SYNCED_META_ID, expenses: [...syncedIds.expenses], fx: [...syncedIds.fx], at: Date.now() });
+    } catch { /* метаданные не критичны */ }
+  }
+  async function markSynced(kind, id) {
+    syncedIds[kind === "fx" ? "fx" : "expenses"].add(String(id));
+    await saveSyncedIds();
+  }
 
   const stopLiveSync = () => {
     for (const off of liveUnsubs.splice(0)) { try { if (typeof off === "function") off(); } catch { /* подписка уже закрыта */ } }
@@ -822,6 +893,7 @@ export async function mount(container, ctx = {}) {
     state.expenses = sortExpenses(expenses.map(normalizeExpense).filter(Boolean));
     state.fx = fx.map(normalizeFx).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     state.queue = queue.filter(item => item && item.id);
+    await loadSyncedIds();
   }
 
   async function persistPrefs(patch = {}) {
@@ -996,6 +1068,7 @@ export async function mount(container, ctx = {}) {
       if (!workspaceId) { await enqueue("expense", item); return false; }
       await handle.db.collection("workspaces").doc(workspaceId).collection("expenses").doc(item.id).set(expenseDoc(item, handle.uid), { merge: true });
       await dequeue(`expense:${item.id}`);
+      await markSynced("expenses", item.id);
       state.lastSync = Date.now();
       return true;
     } catch { await enqueue("expense", item); return false; }
@@ -1009,6 +1082,7 @@ export async function mount(container, ctx = {}) {
       if (!workspaceId) { await enqueue("fx", item); return false; }
       await handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").doc(item.id).set(fxDoc(item, handle.uid), { merge: true });
       await dequeue(`fx:${item.id}`);
+      await markSynced("fx", item.id);
       return true;
     } catch { await enqueue("fx", item); return false; }
   }
@@ -1024,29 +1098,32 @@ export async function mount(container, ctx = {}) {
 
   /* Слияние живого снимка: удалённые в облаке записи исчезают и локально,
      но несинхронизированная очередь никогда не теряется. */
-  function applyLiveSnapshot(kind, docs) {
+  function applyLiveSnapshot(kind, docs, meta = {}) {
     const list = Array.isArray(docs) ? docs : [];
     const normalized = list
       .map(doc => (kind === "fx"
         ? normalizeFx({ id: doc.id, ...(doc.data?.() || doc) })
         : normalizeExpense({ id: doc.id, ...(doc.data?.() || doc) })))
       .filter(Boolean);
-    const remoteIds = new Set(normalized.map(item => String(item.id)));
     const bucket = kind === "fx" ? "fx" : "expenses";
-    const known = syncedIds[kind];
-    const local = state[bucket].filter(item => !known.has(String(item.id)) || remoteIds.has(String(item.id)));
-    for (const item of state[bucket]) {
-      if (known.has(String(item.id)) && !remoteIds.has(String(item.id))) {
-        try { void store.remove(bucket, item.id); } catch { /* запись уже удалена */ }
-      }
+    /* fromCache === true (или нет metadata) — снимок мог прийти из кэша SDK: ничего не удаляем. */
+    const fromCache = meta.fromCache !== false;
+    const ops = Array.isArray(state.queue) ? state.queue : [];
+    const pendingIds = new Set(ops.filter(op => op.op === kind || (kind === "expenses" && op.op === "expense")).map(op => String(op.payload?.id || "")));
+    const pendingDeleteIds = new Set(ops.filter(op => op.op === "delete-expense").map(op => String(op.payload?.id || "")));
+    const authoritative = !fromCache && !authoritativeDone[bucket];
+    const result = reconcileSnapshot({
+      local: state[bucket], remote: normalized, known: syncedIds[bucket],
+      pendingIds, pendingDeleteIds: kind === "fx" ? new Set() : pendingDeleteIds,
+      authoritative, fromCache
+    });
+    if (!fromCache) authoritativeDone[bucket] = true;
+    for (const id of result.removed) {
+      try { void store.remove(bucket, id); } catch { /* запись уже удалена */ }
     }
-    syncedIds[kind] = remoteIds;
-    const merged = dedupeByClientTxId([...local, ...normalized]);
-    state[bucket] = kind === "fx" ? merged.sort((a, b) => String(b.date).localeCompare(String(a.date))) : sortExpenses(merged);
-    if (Array.isArray(state.queue) && state.queue.length) {
-      const pending = new Set(state.queue.map(op => String(op.payload?.id || "")));
-      state[bucket] = state[bucket].filter(item => remoteIds.has(String(item.id)) || pending.has(String(item.id)) || !known.has(String(item.id)));
-    }
+    syncedIds[bucket] = result.syncedIds;
+    void saveSyncedIds();
+    state[bucket] = kind === "fx" ? result.merged.sort((a, b) => String(b.date).localeCompare(String(a.date))) : sortExpenses(result.merged);
     try { void store.bulkPut(bucket, state[bucket]); } catch { /* локальный кэш не критичен */ }
     paint();
   }
@@ -1061,11 +1138,11 @@ export async function mount(container, ctx = {}) {
       const offWs = wsRef.onSnapshot(snap => { adoptWorkspaceDoc(snap); paint(); }, () => {});
       if (typeof offWs === "function") liveUnsubs.push(offWs);
       const offExp = wsRef.collection("expenses").onSnapshot(snap => {
-        applyLiveSnapshot("expenses", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
+        applyLiveSnapshot("expenses", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: snap?.metadata ? Boolean(snap.metadata.fromCache) : true });
       }, () => {});
       if (typeof offExp === "function") liveUnsubs.push(offExp);
       const offFx = wsRef.collection("fxTrades").onSnapshot(snap => {
-        applyLiveSnapshot("fx", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
+        applyLiveSnapshot("fx", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: snap?.metadata ? Boolean(snap.metadata.fromCache) : true });
       }, () => {});
       if (typeof offFx === "function") liveUnsubs.push(offFx);
     } catch { stopLiveSync(); }
@@ -1099,8 +1176,8 @@ export async function mount(container, ctx = {}) {
         handle.db.collection("workspaces").doc(workspaceId).collection("expenses").get(),
         handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").get()
       ]);
-      applyLiveSnapshot("expenses", (expSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
-      applyLiveSnapshot("fx", (fxSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })));
+      applyLiveSnapshot("expenses", (expSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: expSnap?.metadata ? Boolean(expSnap.metadata.fromCache) : true });
+      applyLiveSnapshot("fx", (fxSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: fxSnap?.metadata ? Boolean(fxSnap.metadata.fromCache) : true });
       state.lastSync = Date.now();
       /* v4.4: после ручной синхронизации переподписываемся на живые обновления. */
       if (!liveUnsubs.length) void startLiveSync();
@@ -2043,4 +2120,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

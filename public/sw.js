@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v45-1";
+const SHELL_CACHE = "ear-shell-v46-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 const DATA_CACHE = "ear-data-v7b-1";
@@ -101,6 +101,9 @@ const SHELL_PATHS = [
   "./js/habit_icons.js",
   "./js/ambience_catalog.js",
   "./js/ambient_fx.js",
+  "./js/backup_registry.js",
+  "./js/vault_files.js",
+  "./js/time.js",
   "./data/library.json"
 ];
 const scope = new URL(self.registration.scope);
@@ -238,7 +241,7 @@ self.addEventListener("fetch", event => {
     return;
   }
   if (url.pathname.startsWith(new URL("./audio/ambience/", scope).pathname) &&
-      /\.(?:ogg|mp3)$/i.test(url.pathname)) {
+      /\.(?:m4a|mp3|ogg)$/i.test(url.pathname)) {
     event.respondWith(cacheFirst(request, AMBIENCE_CACHE).catch(() => Response.error()));
     return;
   }
@@ -252,6 +255,3 @@ self.addEventListener("fetch", event => {
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE));
 });
-
-
-

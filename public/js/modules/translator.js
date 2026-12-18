@@ -5,7 +5,7 @@
    parseTranslateResult) не трогает DOM. Разметка — только createElement/textContent. */
 
 import { COLOR_SWATCHES } from "../dictionary.js";
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const TRANSLATOR_HISTORY_LS = "hub_translator_history_v1";
 export const TRANSLATOR_PREFS_LS = "hub_translator_prefs_v1";
@@ -620,4 +620,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

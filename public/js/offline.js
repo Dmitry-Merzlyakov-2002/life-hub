@@ -1,4 +1,4 @@
-export const SHELL_CACHE = "ear-shell-v45-1";
+export const SHELL_CACHE = "ear-shell-v46-1";
 export const DATA_CACHE = "ear-data-v7b-1";
 export const EXT_CACHE = "ear-dict-ext-v7b-1";
 export const SHELL_PATHS = [
@@ -97,6 +97,9 @@ export const SHELL_PATHS = [
   "./js/habit_icons.js",
   "./js/ambience_catalog.js",
   "./js/ambient_fx.js",
+  "./js/backup_registry.js",
+  "./js/vault_files.js",
+  "./js/time.js",
   "./data/library.json"
 ];
 
@@ -592,7 +595,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "4.5";
+export const APP_RELEASE = "4.6";
 function mountShelfTools(app, api) {
   const lib = document.getElementById("view-library");
   if (!lib || document.getElementById("shelf-update-tools")) return;
@@ -635,6 +638,3 @@ export function installOffline(app) {
 function boot(app) { try { installOffline(app); } catch (error) { app.notify("Офлайн-модуль: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
-
-
-

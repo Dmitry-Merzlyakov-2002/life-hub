@@ -1,14 +1,21 @@
 /* v4.3 Life Hub: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
-   - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 250 000 итераций);
+   - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
    - «Скидочные карты» — без пароля, но с локальным штрихкодом (EAN-13 / Code 128).
    Ни документы, ни карты НИКОГДА не уходят в Firebase и НИКОГДА не отправляются в ИИ.
    В бэкап на флешку документы попадают строго зашифрованным контейнером.
+   v4.6: фото и PDF документов шифруются по одному (AES-256-GCM, случайный IV) и лежат в IndexedDB
+   hub_vault_db/encrypted_files; ключ файла хранится ТОЛЬКО внутри зашифрованного контейнера.
+   Фото скидочных карт — локально в hub_cards_db, без пароля и без сети.
    Чистое ядро (encodeEan13Bits, encodeCode128Bits, daysUntilExpiry, normalizeCard)
    не трогает DOM; разметка строится через createElement / createElementNS. */
 
 import { sealWithPassword, openSealed } from "../crypto_local.js";
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
+import {
+  storeEncryptedFile, loadDecryptedFile, deleteEncryptedFile, normalizeFileMeta,
+  putCardImage, getCardImage, deleteCardImage, compressImageFile, VAULT_FILE_MAX_BYTES
+} from "../vault_files.js";
 
 export const VAULT_LS = "hub_vault_docs_v1";
 export const VAULT_CARDS_LS = "hub_vault_cards_v1";
@@ -31,6 +38,24 @@ export function shouldAutolock(hiddenSince, now, minutes) {
   const limit = normalizeIdleMinutes(minutes) * 60000;
   return Number(now) - since >= limit;
 }
+export const MIN_VAULT_PASSWORD = 8;
+
+/* Мягкий индикатор надёжности: подсказка, а не запрет (запрещает только длина < 8). */
+export function passwordStrength(password) {
+  const text = String(password || "");
+  if (!text) return { level: 0, label: "", score: 0 };
+  let score = 0;
+  if (text.length >= MIN_VAULT_PASSWORD) score += 1;
+  if (text.length >= 12) score += 1;
+  if (/[a-zа-яё]/.test(text) && /[A-ZА-ЯЁ]/.test(text)) score += 1;
+  if (/\d/.test(text)) score += 1;
+  if (/[^A-Za-zА-Яа-яЁё0-9]/.test(text)) score += 1;
+  if (text.length < MIN_VAULT_PASSWORD) return { level: 1, label: "слабый", score: Math.min(score, 1) };
+  if (score >= 4) return { level: 3, label: "надёжный", score };
+  if (score >= 3) return { level: 2, label: "нормальный", score };
+  return { level: 1, label: "слабый", score };
+}
+
 export const CARD_FORMATS = Object.freeze(["ean13", "code128"]);
 export const EXPIRY_WARN_DAYS = 30;
 
@@ -154,6 +179,7 @@ export function normalizeCard(raw) {
     format,
     note: String(raw.note || "").slice(0, 160),
     expires: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.expires || "")) ? raw.expires : "",
+    photo: Boolean(raw.photo),
     createdAt: Number(raw.createdAt || 0) || Date.now()
   };
 }
@@ -168,6 +194,7 @@ export function normalizeDoc(raw) {
     number: String(raw.number || "").slice(0, 80),
     note: String(raw.note || "").slice(0, 400),
     expires: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.expires || "")) ? raw.expires : "",
+    files: (Array.isArray(raw.files) ? raw.files : []).map(normalizeFileMeta).filter(Boolean).slice(0, 12),
     createdAt: Number(raw.createdAt || 0) || Date.now()
   };
 }
@@ -273,7 +300,22 @@ export async function mount(container, ctx = {}) {
   };
   let idleTimer = 0;
   let hiddenAt = 0;
+  /* v4.6: все blob:-ссылки на расшифрованные файлы отслеживаются и гарантированно освобождаются. */
+  const objectUrls = new Set();
+  const openViewers = new Set();
+  const makeUrl = (bytes, mime) => {
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    objectUrls.add(url);
+    return url;
+  };
+  const revokeUrl = url => { if (objectUrls.delete(url)) { try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ } } };
+  const closeViewers = () => {
+    for (const dialog of [...openViewers]) { try { dialog.close(); } catch { /* уже закрыт */ } try { dialog.remove(); } catch { /* уже убран */ } }
+    openViewers.clear();
+    for (const url of [...objectUrls]) revokeUrl(url);
+  };
   const lockDocs = () => {
+    closeViewers();
     if (!state.docsUnlocked) return;
     state.docsUnlocked = false;
     state.docsPassword = "";
@@ -289,6 +331,7 @@ export async function mount(container, ctx = {}) {
   const onVaultVisibility = () => {
     if (document.visibilityState === "hidden") {
       hiddenAt = Date.now();
+      closeViewers();
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
       return;
     }
@@ -378,12 +421,26 @@ export async function mount(container, ctx = {}) {
         card.append(el("p", { class: `vault-expiry${days !== null && days <= EXPIRY_WARN_DAYS ? " vault-expiry-warn" : ""}`, text: `${doc.expires} · ${expiryLabel(days)}` }));
       }
       if (doc.note) card.append(el("p", { class: "vault-note", text: doc.note }));
+      if (doc.files?.length) {
+        const fileList = el("div", { class: "vault-files", "data-testid": "vault-doc-files" });
+        for (const meta of doc.files) {
+          const open = el("button", { type: "button", class: "vault-file-chip", text: `${meta.kind === "pdf" ? "PDF" : "Фото"} · ${meta.name}`, "aria-label": `Открыть ${meta.name}` });
+          open.addEventListener("click", () => { void openViewer(meta); });
+          fileList.append(open);
+        }
+        card.append(fileList);
+      }
       const actions = el("div", { class: "vault-actions" });
       const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить" });
       edit.addEventListener("click", () => openDocDialog(doc));
       const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить" });
       remove.addEventListener("click", () => {
-        void (async () => { if (await persistDocs(state.docs.filter(item => item.id !== doc.id))) { paint(); notify("Документ удалён."); } })();
+        void (async () => {
+          if (await persistDocs(state.docs.filter(item => item.id !== doc.id))) {
+            for (const file of doc.files || []) { try { await deleteEncryptedFile(file.id); } catch { /* файл уже удалён */ } }
+            paint(); notify("Документ удалён.");
+          }
+        })();
       });
       actions.append(edit, remove);
       card.append(actions);
@@ -413,11 +470,13 @@ export async function mount(container, ctx = {}) {
       }
       if (card.note) item.append(el("p", { class: "vault-note", text: card.note }));
       const actions = el("div", { class: "vault-actions" });
+      const cashier = el("button", { type: "button", class: "vault-mini", text: "Режим кассы", "data-testid": "vault-cashier" });
+      cashier.addEventListener("click", () => { void openCashier(card); });
       const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить" });
       edit.addEventListener("click", () => openCardDialog(card));
       const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить" });
-      remove.addEventListener("click", () => saveCards(state.cards.filter(entry => entry.id !== card.id)));
-      actions.append(edit, remove);
+      remove.addEventListener("click", () => { void deleteCardImage(card.id); saveCards(state.cards.filter(entry => entry.id !== card.id)); });
+      actions.append(cashier, edit, remove);
       item.append(actions);
       list.append(item);
     }
@@ -435,10 +494,20 @@ export async function mount(container, ctx = {}) {
     const passInput = el("input", { type: "password", placeholder: "Пароль №2", "aria-label": "Пароль сейфа", "data-testid": "vault-pass", autocomplete: "new-password" });
     const repeat = hasVault ? null : el("input", { type: "password", placeholder: "Повторите пароль", "aria-label": "Повтор пароля", "data-testid": "vault-pass-repeat", autocomplete: "new-password" });
     const error = el("p", { class: "vault-error", hidden: true });
+    const meter = el("div", { class: "vault-strength", "data-level": "0", role: "status", "aria-live": "polite", hidden: hasVault }, el("span", { class: "vault-strength-bar" }), el("span", { class: "vault-strength-label" }));
+    if (!hasVault) {
+      passInput.addEventListener("input", () => {
+        const result = passwordStrength(passInput.value);
+        meter.dataset.level = String(result.level);
+        meter.querySelector(".vault-strength-label").textContent = result.label ? `Пароль: ${result.label}` : "";
+      });
+    }
     const submit = el("button", { type: "button", class: "vault-primary", text: hasVault ? "Открыть" : "Задать Пароль №2", "data-testid": "vault-unlock-submit" });
     submit.addEventListener("click", () => {
       const password = passInput.value || "";
-      if (password.length < 6) { error.textContent = "Пароль должен быть не короче 6 символов."; error.hidden = false; return; }
+      /* Минимум 8 символов — только при создании: уже созданные сейфы с короткими паролями продолжают открываться. */
+      if (!hasVault && password.length < MIN_VAULT_PASSWORD) { error.textContent = `Пароль должен быть не короче ${MIN_VAULT_PASSWORD} символов.`; error.hidden = false; return; }
+      if (hasVault && !password) { error.textContent = "Введите пароль."; error.hidden = false; return; }
       if (!hasVault && repeat && repeat.value !== password) { error.textContent = "Пароли не совпадают."; error.hidden = false; return; }
       submit.disabled = true;
       void (async () => {
@@ -460,7 +529,7 @@ export async function mount(container, ctx = {}) {
     });
     dialog.append(headRow, el("p", { class: "vault-hint", text: "Пароль №2 не связан с Паролем №1 из Заметок. Восстановить его нельзя." }), passInput);
     if (repeat) dialog.append(repeat);
-    dialog.append(error, submit);
+    dialog.append(meter, error, submit);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
@@ -478,17 +547,79 @@ export async function mount(container, ctx = {}) {
     const expires = el("input", { type: "date", "aria-label": "Действует до", "data-testid": "vault-doc-expires", value: existing?.expires || "" });
     const note = el("textarea", { rows: 3, placeholder: "Заметка", "aria-label": "Заметка", "data-testid": "vault-doc-note" });
     note.value = existing?.note || "";
+    /* v4.6: фото и PDF. Шифруются на устройстве до записи в IndexedDB. */
+    let keptFiles = [...(existing?.files || [])];
+    const pendingFiles = [];
+    const filesBox = el("div", { class: "vault-files", "data-testid": "vault-doc-filelist" });
+    const drawFiles = () => {
+      filesBox.replaceChildren();
+      const rows = [...keptFiles.map(meta => ({ meta })), ...pendingFiles.map(file => ({ file }))];
+      if (!rows.length) { filesBox.append(el("p", { class: "vault-hint", text: "Файлы не добавлены." })); return; }
+      for (const row of rows) {
+        const name = row.meta ? row.meta.name : row.file.name;
+        const chip = el("span", { class: "vault-file-row" }, el("span", { class: "vault-file-name", text: name }));
+        const drop = el("button", { type: "button", class: "vault-mini", text: "Убрать", "aria-label": `Убрать ${name}` });
+        drop.addEventListener("click", () => {
+          if (row.meta) keptFiles = keptFiles.filter(item => item.id !== row.meta.id);
+          else pendingFiles.splice(pendingFiles.indexOf(row.file), 1);
+          drawFiles();
+        });
+        chip.append(drop);
+        filesBox.append(chip);
+      }
+    };
+    const addFiles = list => {
+      for (const file of Array.from(list || [])) {
+        if (!/^(image\/|application\/pdf$)/i.test(file.type || "")) { error.textContent = "Допустимы только фото и PDF."; error.hidden = false; continue; }
+        if (file.size > VAULT_FILE_MAX_BYTES) { error.textContent = "Файл больше 20 МБ."; error.hidden = false; continue; }
+        pendingFiles.push(file);
+      }
+      drawFiles();
+    };
+    const pickInput = el("input", { type: "file", accept: "image/*,application/pdf", multiple: true, class: "vault-file-input", "aria-label": "Выбрать фото или PDF", "data-testid": "vault-file-input" });
+    const camInput = el("input", { type: "file", accept: "image/*", capture: "environment", class: "vault-file-input", "aria-label": "Сфотографировать документ", "data-testid": "vault-camera-input" });
+    pickInput.addEventListener("change", () => { addFiles(pickInput.files); pickInput.value = ""; });
+    camInput.addEventListener("change", () => { addFiles(camInput.files); camInput.value = ""; });
+    const pickBtn = el("button", { type: "button", class: "vault-mini vault-attach", text: "＋ Фото или PDF" });
+    pickBtn.addEventListener("click", () => pickInput.click());
+    const camBtn = el("button", { type: "button", class: "vault-mini vault-attach", text: "📷 Камера" });
+    camBtn.addEventListener("click", () => camInput.click());
+    const compress = el("input", { type: "checkbox", id: "vault-compress", checked: true, "data-testid": "vault-compress" });
+    const compressLabel = el("label", { class: "vault-check", for: "vault-compress" }, compress, el("span", { text: "Сжать для экономии (иначе — оригинал)" }));
     const error = el("p", { class: "vault-error", hidden: true });
     const save = el("button", { type: "button", class: "vault-primary", text: "Сохранить", "data-testid": "vault-doc-save" });
     save.addEventListener("click", () => {
-      const draft = normalizeDoc({ ...existing, title: title.value, number: number.value, note: note.value, expires: expires.value });
+      const draft = normalizeDoc({ ...existing, title: title.value, number: number.value, note: note.value, expires: expires.value, files: keptFiles });
       if (!draft) { error.textContent = "Нужно название документа."; error.hidden = false; return; }
+      save.disabled = true;
       void (async () => {
-        const next = existing ? state.docs.map(item => item.id === draft.id ? draft : item) : [...state.docs, draft];
-        if (await persistDocs(next)) { dialog.close(); paint(); notify("Документ сохранён."); }
+        const stored = [];
+        try {
+          for (const file of pendingFiles) {
+            const source = compress.checked && /^image\//i.test(file.type) ? await compressImageFile(file) : file;
+            const bytes = new Uint8Array(await source.arrayBuffer());
+            const mime = source.type || file.type;
+            stored.push(await storeEncryptedFile(bytes, { name: file.name || "файл", mime }));
+          }
+          draft.files = [...keptFiles, ...stored].slice(0, 12);
+          const next = existing ? state.docs.map(item => item.id === draft.id ? draft : item) : [...state.docs, draft];
+          if (await persistDocs(next)) {
+            const removed = (existing?.files || []).filter(meta => !draft.files.some(item => item.id === meta.id));
+            for (const meta of removed) { try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ } }
+            dialog.close(); paint(); notify("Документ сохранён.");
+          } else {
+            for (const meta of stored) { try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ } }
+          }
+        } catch (failure) {
+          for (const meta of stored) { try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ } }
+          error.textContent = String(failure?.message || "Не удалось сохранить файл."); error.hidden = false;
+        } finally { save.disabled = false; }
       })();
     });
-    dialog.append(headRow, title, number, el("label", { class: "vault-label", text: "Действует до" }), expires, note, error, save);
+    drawFiles();
+    dialog.append(headRow, title, number, el("label", { class: "vault-label", text: "Действует до" }), expires, note,
+      el("span", { class: "vault-label", text: "Фото и PDF (шифруются на устройстве, в сеть не уходят)" }),
+      filesBox, el("div", { class: "vault-actions" }, pickBtn, camBtn), pickInput, camInput, compressLabel, error, save);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
@@ -511,6 +642,19 @@ export async function mount(container, ctx = {}) {
     }
     const expires = el("input", { type: "date", "aria-label": "Действует до", "data-testid": "vault-card-expires", value: existing?.expires || "" });
     const note = el("input", { type: "text", placeholder: "Заметка (необязательно)", "aria-label": "Заметка", "data-testid": "vault-card-note", value: existing?.note || "" });
+    let cardPhoto = null; /* File или null */
+    let dropPhoto = false;
+    const photoInput = el("input", { type: "file", accept: "image/*", class: "vault-file-input", "aria-label": "Фото карты", "data-testid": "vault-card-photo" });
+    const photoNote = el("p", { class: "vault-hint", text: existing?.photo ? "Фото карты сохранено на устройстве." : "Фото или скриншот карты (необязательно)." });
+    photoInput.addEventListener("change", () => {
+      const file = photoInput.files?.[0];
+      if (file && /^image\//i.test(file.type)) { cardPhoto = file; dropPhoto = false; photoNote.textContent = `Выбрано: ${file.name}`; }
+      photoInput.value = "";
+    });
+    const photoBtn = el("button", { type: "button", class: "vault-mini vault-attach", text: "＋ Фото карты" });
+    photoBtn.addEventListener("click", () => photoInput.click());
+    const photoDrop = el("button", { type: "button", class: "vault-mini", text: "Убрать фото" });
+    photoDrop.addEventListener("click", () => { cardPhoto = null; dropPhoto = true; photoNote.textContent = "Фото будет удалено при сохранении."; });
     const preview = el("div", { class: "vault-preview" });
     const refresh = () => {
       const draft = normalizeCard({ title: title.value || "—", code: code.value, format: format.value });
@@ -524,16 +668,89 @@ export async function mount(container, ctx = {}) {
     save.addEventListener("click", () => {
       const draft = normalizeCard({ ...existing, title: title.value, code: code.value, format: format.value, expires: expires.value, note: note.value });
       if (!draft) { error.textContent = "Нужны название и номер карты."; error.hidden = false; return; }
-      const next = existing ? state.cards.map(item => item.id === draft.id ? draft : item) : [...state.cards, draft];
-      dialog.close();
-      saveCards(next);
-      notify("Карта сохранена.");
+      void (async () => {
+        draft.photo = Boolean(existing?.photo) && !dropPhoto;
+        try {
+          if (cardPhoto) {
+            const source = await compressImageFile(cardPhoto, { maxSide: 1800, quality: 0.85 });
+            await putCardImage(draft.id, new Uint8Array(await source.arrayBuffer()), source.type || cardPhoto.type || "image/jpeg");
+            draft.photo = true;
+          } else if (dropPhoto) await deleteCardImage(draft.id);
+        } catch (failure) { notify(String(failure?.message || "Не удалось сохранить фото карты.")); }
+        const next = existing ? state.cards.map(item => item.id === draft.id ? draft : item) : [...state.cards, draft];
+        dialog.close();
+        saveCards(next);
+        notify("Карта сохранена.");
+      })();
     });
-    dialog.append(headRow, title, code, format, el("label", { class: "vault-label", text: "Действует до" }), expires, note, preview, error, save);
+    dialog.append(headRow, title, code, format, el("label", { class: "vault-label", text: "Действует до" }), expires, note, preview, photoNote, el("div", { class: "vault-actions" }, photoBtn, photoDrop), photoInput, error, save);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
     setTimeout(() => title.focus({ preventScroll: true }), 40);
+  }
+
+  /* Полноэкранный просмотр: фото с увеличением, PDF и «Скачать». */
+  async function openViewer(meta) {
+    let bytes;
+    try { bytes = await loadDecryptedFile(meta); }
+    catch (failure) { notify(String(failure?.message || "Не удалось открыть файл.")); return; }
+    const url = makeUrl(bytes, meta.mime);
+    const dialog = el("dialog", { class: "vault-dialog vault-viewer", "aria-label": `Просмотр: ${meta.name}`, "data-testid": "vault-viewer" });
+    const headRow = el("div", { class: "sheet-heading" });
+    const close = el("button", { type: "button", text: "Закрыть", "data-testid": "vault-viewer-close" });
+    close.addEventListener("click", () => dialog.close());
+    headRow.append(el("h2", { text: meta.name }), close);
+    const stage = el("div", { class: "vault-viewer-stage" });
+    let zoom = 1;
+    const tools = el("div", { class: "vault-actions" });
+    if (meta.kind === "image") {
+      const img = el("img", { class: "vault-viewer-img", src: url, alt: meta.name });
+      const apply = () => { img.style.transform = `scale(${zoom})`; img.style.transformOrigin = "top left"; };
+      const zoomIn = el("button", { type: "button", class: "vault-mini", text: "＋", "aria-label": "Увеличить" });
+      const zoomOut = el("button", { type: "button", class: "vault-mini", text: "－", "aria-label": "Уменьшить" });
+      zoomIn.addEventListener("click", () => { zoom = Math.min(5, zoom + 0.5); apply(); });
+      zoomOut.addEventListener("click", () => { zoom = Math.max(1, zoom - 0.5); apply(); });
+      img.addEventListener("dblclick", () => { zoom = zoom > 1 ? 1 : 2.5; apply(); });
+      stage.append(img);
+      tools.append(zoomOut, zoomIn);
+    } else if (meta.kind === "pdf") {
+      stage.append(el("iframe", { class: "vault-viewer-pdf", src: url, title: meta.name }));
+    } else stage.append(el("p", { class: "vault-hint", text: "Предпросмотр недоступен — используйте «Скачать»." }));
+    const download = el("button", { type: "button", class: "vault-mini", text: "Скачать", "data-testid": "vault-viewer-download" });
+    download.addEventListener("click", () => {
+      const link = el("a", { href: url, download: meta.name });
+      root.append(link); link.click(); link.remove();
+    });
+    tools.append(download);
+    dialog.append(headRow, tools, stage);
+    root.append(dialog);
+    openViewers.add(dialog);
+    dialog.addEventListener("close", () => { openViewers.delete(dialog); revokeUrl(url); dialog.remove(); });
+    dialog.showModal();
+  }
+
+  /* Режим кассы: белая подложка, крупный штрихкод и (если есть) фото карты. */
+  async function openCashier(card) {
+    const dialog = el("dialog", { class: "vault-dialog vault-cashier", "aria-label": `Касса: ${card.title}`, "data-testid": "vault-cashier-dialog" });
+    const headRow = el("div", { class: "sheet-heading" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    headRow.append(el("h2", { text: card.title }), close);
+    const code = el("div", { class: "vault-barcode-cashier" }, buildBarcodeSvg(card.code, card.format));
+    dialog.append(headRow, code, el("p", { class: "vault-mono vault-cashier-code", text: card.code }));
+    let url = "";
+    if (card.photo) {
+      const record = await getCardImage(card.id);
+      if (record?.bytes) {
+        url = makeUrl(record.bytes, record.mime || "image/jpeg");
+        dialog.append(el("img", { class: "vault-cashier-photo", src: url, alt: `Фото карты ${card.title}` }));
+      }
+    }
+    root.append(dialog);
+    openViewers.add(dialog);
+    dialog.addEventListener("close", () => { openViewers.delete(dialog); if (url) revokeUrl(url); dialog.remove(); });
+    dialog.showModal();
   }
 
   paint();
@@ -568,4 +785,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-

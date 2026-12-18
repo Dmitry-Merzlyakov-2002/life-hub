@@ -7,7 +7,7 @@
    не трогает DOM; разметка строится только через createElement/textContent. */
 
 import { sealWithPassword, openSealed } from "../crypto_local.js";
-import { registerBackupProvider } from "../backup_usb.js";
+import { registerBackupProvider } from "../backup_registry.js";
 
 export const NOTES_LS = "hub_notes_v1";
 export const NOTES_SECRET_LS = "hub_notes_secret_v1";
@@ -591,4 +591,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-
