@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="ru" data-theme="rammstein" data-font="literata">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description"
+        content="Аудиоридер для изучения английского">
+  <title>Аудиоридер</title>
+  <link rel="icon" id="app-icon-link" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="manifest" id="app-manifest-link" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./css/fonts.css">
+  <link rel="stylesheet" href="./css/themes.css">
+  <link rel="stylesheet" href="./css/layout.css">
+  <link rel="stylesheet" href="./css/reader.css">
+  <link rel="stylesheet" href="./css/dictionary.css">
+  <link rel="stylesheet" href="./css/srs.css">
+  <link rel="stylesheet" href="./css/learning.css">
+  <link rel="stylesheet" href="./css/profile.css" />
+  <link rel="stylesheet" href="./css/ai_tutor.css" />
+  <link rel="stylesheet" href="./css/ielts.css" />
+  <link rel="stylesheet" href="./css/reading.css">
+  <link rel="stylesheet" href="./css/zone.css">
+  <script type="module" src="./js/icons.js"></script>
+  <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/dictionary.js"></script>
+  <script type="module" src="./js/srs.js"></script>
+  <script type="module" src="./js/offline.js"></script>
+  <script type="module" src="./js/learning.js"></script>
+  <script type="module" src="./js/profile.js"></script>
+  <script type="module" src="./js/ai_tutor.js"></script>
+  <script type="module" src="./js/ielts.js"></script>
+  <script type="module" src="./js/reading.js"></script>
+  <script type="module" src="./js/zone.js"></script>
+</head>
+<body>
+  <div id="app" data-screen="library">
+    <header class="topbar" id="topbar">
+      <button id="library-open" data-tb-role="shelf" class="tb-button tb-shelf" type="button" aria-label="Полка">
+        <span class="tb-shelf-icon" data-icon="shelf"></span><span class="tb-shelf-label">Полка</span><span class="tb-dot" hidden aria-hidden="true"></span>
+      </button>
+      <button id="chapter-title" data-tb-role="title" class="topbar-title" type="button" aria-label="Оглавление: название главы">Аудиоридер</button>
+      <div id="topbar-screen-title" class="topbar-screen" aria-live="polite">Полка</div>
+      <button id="mode-pill" data-tb-role="mode" class="mode-pill" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="mode-menu" aria-label="Режим чтения"><span class="mode-pill-label">Вместе</span><span class="mode-pill-caret" aria-hidden="true">▾</span></button>
+      <div class="topbar-actions" id="topbar-actions">
+        <button id="toc-open" data-tb-role="toc" class="tb-button tb-reader" type="button"
+                data-icon="list" aria-label="Оглавление и закладки"></button>
+        <button id="ai-status-open" data-tb-role="ai" class="tb-button tb-reader tb-ai" type="button" data-ai-state="off" aria-label="ИИ-репетитор: статус" aria-haspopup="dialog" aria-expanded="false"><span class="ai-st-glyph" aria-hidden="true">✦</span><span class="ai-st-count"></span></button>
+        <button id="library-add" data-tb-role="add" class="tb-button tb-add tb-library" type="button"
+                data-icon="plus" aria-label="Добавить книгу (.zip)"></button>
+        <button id="settings-open" data-tb-role="settings" class="tb-button" type="button"
+                data-icon="settings" aria-label="Настройки"></button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section id="view-library" class="view" aria-label="Полка">
+        <h1>Полка</h1>
+        <div id="resume-box" hidden>
+          <button id="resume-button" type="button">Продолжить чтение</button>
+        </div>
+        <div id="library-list" aria-live="polite"></div>
+      </section>
+
+      <section id="view-reader" class="view" aria-label="Чтение" hidden>
+        <div id="reader-scroll" tabindex="0" aria-label="Текст книги">
+          <article id="reader-content" lang="en">
+            <p class="empty-state">Выберите книгу на полке.</p>
+          </article>
+        </div>
+        <button id="return-current" class="return-current btn-jump-current"
+                type="button" hidden>К текущему месту</button>
+      </section>
+
+      <section id="view-srs" class="view" aria-label="Слова" hidden>
+        <h1>Слова</h1>
+        <div id="srs-content" class="empty-state">
+          Тренажёр слов загружается…
+          <span class="ear-skeleton" aria-hidden="true"></span>
+          <span class="ear-skeleton ear-skeleton-short" aria-hidden="true"></span>
+        </div>
+      </section>
+
+      <section id="view-profile" class="view" aria-label="Профиль" hidden>
+        <h1>Профиль</h1>
+        <div id="profile-root"></div>
+        <section id="profile-cabinet" aria-label="Кабинет памяти">
+          <p class="srs-muted" aria-live="polite">Загрузка…</p>
+        </section>
+      </section>
+    </main>
+
+    <aside id="mini-player" aria-label="Мини-плеер" hidden>
+      <button id="mini-open" type="button" aria-label="Вернуться к чтению">
+        <img id="mini-cover" alt="" src="./icons/icon.svg">
+        <span id="mini-title">Аудио</span>
+        <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+      <button id="mini-toggle" type="button" aria-label="Пауза"></button>
+    </aside>
+
+    <section id="player" aria-label="Аудиоплеер" hidden>
+      <div class="player-caption">
+        <span id="player-chapter">Аудио не подключено</span>
+        <span id="player-time">0:00 / 0:00</span>
+      </div>
+      <input id="chapter-seek" type="range" min="0" max="1000"
+             value="0" step="1" aria-label="Позиция в текущей главе">
+      <button id="btn-next-chapter" class="next-chapter-btn" type="button" hidden>Следующая глава →</button>
+      <div class="player-controls">
+        <button type="button" class="player-skip" data-action="prev-chunk" data-icon="skipprev" data-icon-size="20" aria-label="Предыдущая фраза"><span class="player-skip-label">Фраза назад</span></button>
+        <button type="button" data-action="play" data-icon="play" data-icon-size="30" aria-label="Воспроизвести"></button>
+        <button type="button" class="player-skip" data-action="next-chunk" data-icon="skipnext" data-icon-size="20" aria-label="Следующая фраза"><span class="player-skip-label">Фраза вперёд</span></button>
+      </div>
+      <div class="player-chips" id="player-chips">
+        <button id="rate-indicator" class="chip-button" type="button"
+                aria-label="Настроить скорость">1.00×</button>
+        <button id="sleep-indicator" class="chip-button" type="button"
+                aria-label="Настроить таймер сна"><span id="sleep-label"></span></button>
+        <button id="player-more" class="chip-button" type="button"
+                data-icon="more" aria-label="Дополнительные опции"></button>
+      </div>
+    </section>
+
+    <nav class="bottom-nav" aria-label="Основная навигация">
+      <button type="button" data-view="reader"><span data-icon="reader"></span><span class="dock-label">Книга</span></button>
+      <button type="button" data-view="srs"><span data-icon="words"></span><span class="dock-label">Слова</span></button>
+      <button type="button" data-view="profile"><span data-icon="profile"></span><span class="dock-label">Профиль</span></button>
+    </nav>
+  </div>
+
+  <dialog id="bottom-sheet-toc" class="bottom-sheet">
+    <div class="sheet-heading">
+      <h2>Главы · Закладки · Поиск</h2>
+      <button type="button" data-close-sheet aria-label="Закрыть">Закрыть</button>
+    </div>
+    <div id="toc-list"><p>Сначала откройте книгу.</p></div>
+  </dialog>
+
+  <dialog id="bottom-sheet-more" class="bottom-sheet" aria-label="Дополнительные опции">
+    <div class="sheet-heading">
+      <h2>Ещё</h2>
+      <button type="button" data-close-sheet aria-label="Закрыть">Закрыть</button>
+    </div>
+    <div class="more-grid" id="more-grid">
+      <button type="button" data-action="forward" data-icon="forward5">Вперёд 5 секунд</button>
+      <button type="button" id="night-open" data-icon="moon">Ночное подглядывание</button>
+      <button type="button" id="more-settings" data-icon="settings">Настройки</button>
+      <div id="learning-more-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="bottom-sheet-settings" class="bottom-sheet">
+    <div class="sheet-heading">
+      <h2>Настройки</h2>
+      <button id="btn-open-guide" class="guide-open" type="button" aria-label="Руководство и методика" title="Руководство и методика">?</button>
+      <button type="button" data-close-sheet>Закрыть</button>
+    </div>
+
+    <div class="settings-grid" id="settings-grid">
+      <details class="settings-group" id="settings-group-appearance" open>
+        <summary><span data-icon="sun"></span>Внешний вид и чтение</summary>
+        <div class="settings-body">
+          <select id="setting-font-style" hidden aria-hidden="true" tabindex="-1"><option value="serif" selected></option><option value="sans"></option></select>
+          <div class="setting-block" id="settings-mood">
+            <span class="setting-block-title">Настроение</span>
+            <div id="settings-mood-strip" class="mood-strip"></div>
+          </div>
+          <label class="setting-legacy" hidden aria-hidden="true">Тема
+            <select id="setting-theme" tabindex="-1">
+              <option value="rammstein">Rammstein · Industrial OLED</option>
+              <option value="rusty-parchment">Rusty Lake · Пергамент</option>
+              <option value="rusty-lake">Rusty Lake · Ночное озеро</option>
+              <option value="midnight-glow">Midnight Glow · Яндекс</option>
+              <option value="editorial-light">Editorial · Золотое Яблоко</option>
+              <option value="stalker-pda">S.T.A.L.K.E.R. · КПК Зоны</option>
+            </select>
+          </label>
+          <div class="setting-block" id="setting-font-family-block">
+            <span class="setting-block-title">Шрифт книги (сетка 3×3)</span>
+            <div id="setting-font-family" data-font-grid="3x3"></div>
+          </div>
+          <label>Размер текста
+            <input id="setting-font" type="range" min="16" max="26" step="1">
+            <output id="font-value"></output>
+          </label>
+          <label>Межстрочный интервал
+            <input id="setting-line" type="range"
+                   min="1.4" max="2.2" step="0.05">
+            <output id="line-value"></output>
+          </label>
+          <label>Режим чтения
+            <select id="setting-reading-mode">
+              <option value="sync">Слушать + читать</option>
+              <option value="listen">Только слушать</option>
+              <option value="read">Только читать</option>
+            </select>
+          </label>
+          <details class="settings-advanced">
+            <summary>Расширенная типографика и прогресс</summary>
+          <label>Выравнивание текста
+            <select id="setting-text-align">
+              <option value="justify">По ширине</option>
+              <option value="left">По левому краю</option>
+              <option value="center">По центру</option>
+              <option value="right">По правому краю</option>
+            </select>
+          </label>
+          <label>Поля страницы
+            <select id="setting-text-margins">
+              <option value="narrow">Узкие</option>
+              <option value="medium">Средние</option>
+              <option value="wide">Широкие</option>
+            </select>
+          </label>
+          <label>Абзацы
+            <select id="setting-paragraph-style">
+              <option value="spacing">Отступ между абзацами</option>
+              <option value="indent">Красная строка</option>
+            </select>
+          </label>
+          <label>Плотность шрифта
+            <select id="setting-font-weight">
+              <option value="400">Обычный</option>
+              <option value="500">Средний</option>
+              <option value="600">Плотный</option>
+            </select>
+          </label>
+          <label class="check">
+            <input id="setting-hyphenation" type="checkbox">
+            Автопереносы слов
+          </label>
+          <label>Прогресс в режиме «Только читать»
+            <select id="setting-progress-scope">
+              <option value="chapter">По главе</option>
+              <option value="book">По книге</option>
+            </select>
+          </label>
+          <label>Формат прогресса
+            <select id="setting-progress-unit">
+              <option value="percent">Проценты</option>
+              <option value="pages">Страницы</option>
+            </select>
+          </label>
+          <div class="setting-block" id="setting-app-icon-block">
+            <span class="setting-block-title">Иконка приложения</span>
+            <div id="setting-app-icon" class="icon-picker" role="radiogroup" aria-label="Иконка приложения"></div>
+            <p class="muted small">Для смены ярлыка на рабочем столе Samsung нажмите ⋮ в Chrome → «Добавить на главный экран».</p>
+          </div>
+          </details>
+          <label class="check">
+            <input id="setting-karaoke" type="checkbox">
+            Подсвечивать слово — караоке
+          </label>
+          <label class="check">
+            <input id="setting-speakers" type="checkbox">
+            Показывать метки спикеров
+          </label>
+          <label class="check">
+            <input id="setting-simplified" type="checkbox">
+            Подчёркивать упрощённые C2-слова
+          </label>
+          <label class="check">
+            <input id="setting-immersiveScroll" type="checkbox">
+            Режим погружения при прокрутке
+          </label>
+        </div>
+      </details>
+
+      <details class="settings-group" id="settings-group-audio">
+        <summary><span data-icon="headphones"></span>Аудио и наушники</summary>
+        <div class="settings-body">
+          <label>Скорость
+            <select id="setting-rate">
+              <option value="0.80">0.80×</option>
+              <option value="0.85">0.85×</option>
+              <option value="0.90">0.90×</option>
+              <option value="0.95">0.95×</option>
+              <option value="1.00">1.00×</option>
+              <option value="1.05">1.05×</option>
+              <option value="1.10">1.10×</option>
+              <option value="1.15">1.15×</option>
+              <option value="1.20">1.20×</option>
+            </select>
+          </label>
+          <label>Таймер сна
+            <select id="setting-sleep">
+              <option value="off">Выключен</option>
+              <option value="15">15 минут</option>
+              <option value="30">30 минут</option>
+              <option value="45">45 минут</option>
+              <option value="chapter">До конца текущей главы</option>
+            </select>
+          </label>
+          <p class="muted small">
+            При заморозке процесса Android веб-таймер не может дать
+            абсолютную гарантию. Проверьте работу на своём устройстве.
+          </p>
+        </div>
+      </details>
+
+      <details class="settings-group" id="settings-group-study">
+        <summary><span data-icon="words"></span>Учёба и тренажёр</summary>
+        <div class="settings-body">
+          <label class="check">
+            <input id="setting-app-badge" type="checkbox">
+            Число повторов на значке приложения
+          </label>
+          <div class="setting-block" id="settings-quick-learning"></div>
+        </div>
+      </details>
+
+      <details class="settings-group" id="settings-group-memory">
+        <summary><span data-icon="replace"></span>Память, офлайн и бэкапы</summary>
+        <div class="settings-body">
+          <div class="button-row">
+            <button id="export-data" type="button">Экспорт настроек и прогресса</button>
+            <button id="import-data" type="button">Импорт</button>
+            <input id="import-file" type="file" accept=".json,application/json" hidden>
+          </div>
+          <details id="diagnostics-details">
+            <summary>Диагностика</summary>
+            <button id="diagnostics-refresh" type="button">Обновить</button>
+            <pre id="diagnostics">Откройте книгу для проверки.</pre>
+          </details>
+        </div>
+      </details>
+    </div>
+  </dialog>
+
+  <dialog id="bottom-sheet-word" class="bottom-sheet"
+          aria-label="Слово и перевод"></dialog>
+
+  <section id="night-peek" hidden aria-label="Ночное подглядывание">
+    <div class="night-top">
+      <span id="night-clock"></span>
+      <button id="night-close" type="button">Выйти</button>
+    </div>
+    <div id="night-chapter"></div>
+    <div id="night-phrase" lang="en" aria-live="off"></div>
+    <button id="night-reveal" class="night-reveal"
+            type="button">Подглядеть текст</button>
+    <div class="night-controls">
+      <button type="button" data-action="repeat">Повторить фразу</button>
+      <button type="button" data-action="back">−5с</button>
+      <button type="button" data-action="play">▶</button>
+    </div>
+  </section>
+
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript>Для работы аудиоридера включите JavaScript.</noscript>
+</body>
+</html>

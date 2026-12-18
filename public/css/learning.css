@@ -1,0 +1,126 @@
+.learning-header-button { flex: 0 0 44px; padding: 0; }
+.learning-chip { gap: 6px; }
+.learning-control[aria-pressed="true"], .learning-header-button[aria-pressed="true"] { color: var(--accent); background: var(--active); border-color: var(--accent); }
+.learning-shadow-indicator { width: 100%; margin-top: 6px; color: var(--accent); font-size: 12px; min-height: 44px; border-radius: var(--radius-pill); }
+.learning-night-bookmark { min-height: 60px; width: 100%; margin-top: 12px; }
+#reader-content .word-srs-active {
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-thickness: 2.5px;
+  text-decoration-color: var(--speaker-ibrahim);
+  text-underline-offset: 0.32em;
+}
+#reader-content .word-srs-active.word-simplified {
+  text-decoration-style: dotted;
+  text-decoration-color: var(--accent);
+  box-shadow: inset 0 -2.5px 0 var(--speaker-ibrahim);
+}
+#reader-content .learning-injected {
+  font: 14px / 1.65 var(--font-ui);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 12px;
+  margin-block: 14px 22px;
+  white-space: normal;
+}
+#reader-content .learning-injected p { white-space: normal; margin: 6px 0; }
+#reader-content .learning-injected h3 { font: 500 17px / 1.5 var(--font-ui); color: var(--accent); margin: 0 0 10px; }
+.learning-metric { color: var(--muted); font: 12px / 1.7 system-ui, sans-serif; }
+.learning-chapter-vocab summary { color: var(--accent); }
+.learning-vocabulary-list { display: grid; gap: 10px; }
+.learning-vocab-unit { padding-block: 10px; border-bottom: 1px solid var(--border); font: 14px / 1.6 system-ui, sans-serif; }
+.learning-vocab-unit strong { display: block; font-size: 17px; font-weight: 500; color: var(--accent); }
+.learning-vocab-unit small { display: block; color: var(--muted); font-size: 11px; }
+.learning-vocab-unit button { margin: 4px 6px 0 0; min-height: 44px; font-size: 12px; }
+.learning-ipa { color: var(--muted); font-size: 13px; }
+.learning-mini-grades { display: grid; grid-template-columns: repeat(2, minmax(44px, 1fr)); gap: 6px; margin-block: 10px; }
+.learning-mini-word { color: var(--accent); font-size: 21px; }
+.learning-translation { color: var(--translation); white-space: pre-wrap; }
+.learning-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 16px; }
+.learning-tabs [aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.learning-bookmark, .learning-search-result { padding: 14px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.learning-bookmark p, .learning-search-result p { white-space: pre-wrap; }
+.learning-bookmark small, .learning-search-result small { display: block; color: var(--muted); font-size: 12px; }
+.learning-bookmark button, .learning-search-result button { margin: 5px 5px 0 0; }
+.learning-search-result mark { color: var(--text); background: var(--word-active); border-radius: 3px; }
+#bottom-sheet-toc input[type="search"] { min-height: 48px; width: 100%; padding: 10px; font: 16px / 1.5 system-ui; color: var(--text); background: var(--surface-raised); border: 1px solid var(--border); border-radius: 12px; }
+.learning-srs-summary { padding: 12px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 14px; }
+.learning-backup-reminder { padding-top: 12px; border-top: 1px dashed var(--border); }
+.learning-backup-reminder button { margin: 4px 8px 0 0; }
+.learning-settings { display: grid; gap: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.learning-settings h3 { margin: 0; font-size: 17px; font-weight: 500; }
+#reader-content > p { position: relative; }
+#reader-content > p > .chunk { transition: filter 180ms ease; }
+#reader-content.learning-blur > p:not(.learning-revealed) > .chunk { filter: blur(5.5px); user-select: none; }
+#reader-content.learning-blur > p.learning-current-paragraph { border-left: 2px solid var(--accent); padding-left: 10px; }
+.learning-hide-para { display: none; }
+#reader-content.learning-blur > p.learning-revealed > .learning-hide-para { display: inline-block; float: right; min-height: 44px; margin: 0 0 4px 8px; padding: 5px 8px; font: 12px / 1.5 system-ui; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { #reader-content > p > .chunk { transition: none; } }
+
+.learning-header-button.tb-button { display: none; }
+#app[data-screen="reader"] .learning-header-button.tb-button { display: inline-grid; }
+#learning-more-body { display: grid; gap: 12px; }
+#learning-more-body label { display: grid; gap: 8px; }
+.learning-vocab-unit button .ui-icon, .learning-mini-grades button .ui-icon { margin-right: 4px; }
+
+
+/* v1.1A: buttons injected into the "More" sheet follow the same left-aligned column. */
+#learning-more-body > * { text-align: left; justify-content: flex-start; }
+#learning-more-body details, #learning-more-body section { width: 100%; }
+
+
+/* ===== Release v1.4А: unified card rhythm ===== */
+.learning-injected { border-radius: var(--card-radius); }
+.learning-ritual, .learning-chapter-top { background: var(--card-bg); border: var(--card-border); box-shadow: var(--card-shadow); padding: var(--card-pad); margin-block: var(--space-4); }
+.learning-ritual h3 { font: 700 var(--fs-card) / 1.3 var(--font-heading); margin: 0 0 var(--space-3); }
+#reader-content h2.chapter-hero + .learning-chapter-top { margin-top: 0; }
+
+
+/* ===== Release v2.3: очередь «С прогулки» для одной руки ===== */
+.walk-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 10px; }
+.walk-more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+.walk-more[hidden], .walk-saved[hidden] { display: none; }
+.walk-act:last-child { color: var(--text); border-color: var(--border); }
+.walk-act-done { color: var(--ai-ok, #4fd18b); border-color: var(--ai-ok, #4fd18b); }
+.walk-saved { display: inline-block; margin-top: 8px; padding: 4px 10px; border-radius: var(--radius-pill, 999px); border: 1px solid var(--ai-ok, #4fd18b); color: var(--ai-ok, #4fd18b); font: 600 12.5px var(--font-ui); }
+@media (max-width: 380px) { .walk-act { font-size: 12.5px; padding: 6px 4px; } }
+
+
+/* ===== v3.2.1: «Ещё» — скорость и строка размытого текста ===== */
+#bottom-sheet-more #learning-more-body .phrase-training-speed .phrase-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+#bottom-sheet-more #learning-more-body .phrase-training-row.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#bottom-sheet-more #learning-more-body .phrase-training-row.check > input[type="checkbox"] {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+
+/* ===== v3.2.3: ровная сетка конца главы ===== */
+.learning-ritual { display: grid; gap: 10px; }
+.learning-ritual > h3 { margin: 0; }
+.learning-ritual .learning-act, .learning-ritual > button {
+  display: inline-flex; align-items: center; justify-content: center; width: 100%; box-sizing: border-box;
+  min-height: 46px; padding: 8px 14px; text-align: center; border-radius: 12px; margin: 0; font-size: 15px; line-height: 1.25;
+  background: transparent; color: var(--text); border: 1px solid var(--border);
+}
+.learning-ritual .learning-act-primary { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); border-color: transparent; font-weight: 600; }
+.learning-ritual .learning-mini-grades button { min-height: 46px; border-radius: 12px; }

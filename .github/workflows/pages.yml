@@ -1,0 +1,314 @@
+name: Deploy reader to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Sanity Check (App Shell, Fonts & JS syntax)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, sys, pathlib
+          pub = pathlib.Path("public")
+          errors = []
+
+          def shell_info(path):
+              text = (pub / path).read_text(encoding="utf-8")
+              cache = re.search(r'SHELL_CACHE\s*=\s*"([^"]+)"', text)
+              block = re.search(r'SHELL_PATHS\s*=\s*\[(.*?)\]\s*;', text, re.S)
+              if not cache or not block:
+                  errors.append(f"{path}: не найден SHELL_CACHE или SHELL_PATHS")
+                  return None, []
+              return cache.group(1), re.findall(r'"([^"]+)"', block.group(1))
+
+          sw_cache, sw_paths = shell_info("sw.js")
+          of_cache, of_paths = shell_info("js/offline.js")
+
+          # 1) sw.js и offline.js совпадают на 100%
+          if sw_cache != of_cache:
+              errors.append(f"SHELL_CACHE различается: sw.js={sw_cache} offline.js={of_cache}")
+          if sw_paths != of_paths:
+              diff = sorted(set(sw_paths) ^ set(of_paths))
+              errors.append(f"SHELL_PATHS различаются (разница: {diff[:10]}) или отличается порядок")
+          if sw_paths and sw_paths[-1] != "./data/library.json":
+              errors.append("./data/library.json должен быть последним в SHELL_PATHS")
+
+          # 2) каждый путь существует и не пустой
+          for p in sw_paths:
+              rel = "index.html" if p == "./" else p[2:] if p.startswith("./") else p
+              f = pub / rel
+              if not f.is_file():
+                  errors.append(f"SHELL_PATHS: нет файла public/{rel}")
+              elif f.stat().st_size <= 0:
+                  errors.append(f"SHELL_PATHS: пустой файл public/{rel}")
+
+          # 3) url(...) из fonts.css существуют и есть в SHELL_PATHS
+          css = (pub / "css/fonts.css").read_text(encoding="utf-8")
+          shell_set = set(sw_paths)
+          for raw in re.findall(r'url\(\s*[\'"]?([^\'")\s]+)[\'"]?\s*\)', css):
+              if raw.startswith("data:"):
+                  continue
+              target = (pub / "css" / raw).resolve()
+              try:
+                  rel = target.relative_to(pub.resolve()).as_posix()
+              except ValueError:
+                  errors.append(f"fonts.css: путь вне public/: {raw}")
+                  continue
+              if not target.is_file() or target.stat().st_size <= 0:
+                  errors.append(f"fonts.css: нет файла или он пустой: public/{rel}")
+              if "./" + rel not in shell_set:
+                  errors.append(f"fonts.css: ./{rel} отсутствует в SHELL_PATHS")
+
+          # 5) Zero-XSS guard: никакого innerHTML/outerHTML/insertAdjacentHTML вне комментариев
+          def strip_js_comments(src):
+              out, i, n, mode = [], 0, len(src), None
+              while i < n:
+                  ch, nxt = src[i], src[i + 1] if i + 1 < n else ""
+                  if mode is None:
+                      if ch == "/" and nxt == "/": mode = "line"; i += 2; continue
+                      if ch == "/" and nxt == "*": mode = "block"; i += 2; continue
+                      if ch in "\"'`": mode = ch; out.append(ch); i += 1; continue
+                      out.append(ch); i += 1
+                  elif mode == "line":
+                      if ch == "\n": mode = None; out.append(ch)
+                      i += 1
+                  elif mode == "block":
+                      if ch == "*" and nxt == "/": mode = None; i += 2; continue
+                      i += 1
+                  else:
+                      out.append(ch)
+                      if ch == "\\": out.append(nxt); i += 2; continue
+                      if ch == mode: mode = None
+                      i += 1
+              return "".join(out)
+          xss = re.compile(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b")
+          for f in sorted(list(pub.glob("js/*.js")) + [pub / "sw.js"]):
+              if xss.search(strip_js_comments(f.read_text(encoding="utf-8"))):
+                  errors.append(f"Zero-XSS: {f.relative_to(pub)} содержит небезопасный HTML/eval")
+
+          # 6) CSS semantic guard
+          def strip_css_comments(src):
+              return re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+          ai_css = strip_css_comments((pub / "css/ai_tutor.css").read_text(encoding="utf-8"))
+          ok_sel = (".ai-fix-new", ".ai-check-list li.ok", ".ai-live-result .ok", '.ai-live-status[data-state="active"]')
+          for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", ai_css):
+              if any(s in sel for s in ok_sel) and "var(--accent-2)" in body:
+                  errors.append(f"ai_tutor.css: --accent-2 в правиле успеха: {sel.strip()[:60]}")
+          for f in sorted((pub / "css").glob("*.css")):
+              if f.name in ("themes.css", "fonts.css"):
+                  continue
+              text = strip_css_comments(f.read_text(encoding="utf-8"))
+              if "accent-contrast" in text:
+                  errors.append(f"{f.name}: найден accent-contrast")
+              for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", text):
+                  if re.search(r"button|btn|tab\b|-tab|chip|pill", sel, re.I) and re.search(r"background(?:-color)?\s*:\s*var\(--accent\)\s*(?:;|$)", body.strip()):
+                      errors.append(f"{f.name}: голый background: var(--accent) у {sel.strip()[:60]}")
+
+          # 7) Spec & Version sync
+          spec = pathlib.Path("CURRENT_SPEC.md").read_text(encoding="utf-8")
+          if sw_cache and f"SHELL_CACHE={sw_cache}" not in spec.replace(" ", ""):
+              errors.append(f"CURRENT_SPEC.md: нет SHELL_CACHE={sw_cache}")
+          m_paths = re.search(r"\((\d+)\s+путей", spec)
+          if not m_paths or int(m_paths.group(1)) != len(sw_paths):
+              errors.append(f"CURRENT_SPEC.md: число путей не совпадает с SHELL_PATHS ({len(sw_paths)})")
+          prof = (pub / "js/profile.js").read_text(encoding="utf-8")
+          offline_js = (pub / "js/offline.js").read_text(encoding="utf-8")
+          m_ver = re.search(r'APP_VERSION\s*=\s*"([^"]+)"', prof)
+          m_release = re.search(r'APP_RELEASE\s*=\s*"([^"]+)"', offline_js)
+          m_head = re.match(r"#\s*CURRENT_SPEC\s*—\s*earApp\s*v([\d.]+)", spec)
+          if not m_ver or not m_release or m_ver.group(1) != m_release.group(1):
+              errors.append("APP_RELEASE в offline.js не совпадает с APP_VERSION в profile.js")
+          if not m_ver or not m_head or m_ver.group(1) != m_head.group(1):
+              errors.append("APP_VERSION в profile.js не совпадает с версией в заголовке CURRENT_SPEC.md")
+          if m_release and f"APP_RELEASE={m_release.group(1)}" not in spec.replace(" ", ""):
+              errors.append("CURRENT_SPEC.md: нет APP_RELEASE, равного APP_RELEASE из offline.js")
+
+          # 8) v3.1: тема Зоны, отдельные реестры 68/12, 66 путей, 7 иконок и манифестов
+          storage_js = (pub / "js/storage.js").read_text(encoding="utf-8")
+          icons_js = (pub / "js/icons.js").read_text(encoding="utf-8")
+          app_js = (pub / "js/app.js").read_text(encoding="utf-8")
+          art_js = (pub / "js/art.js").read_text(encoding="utf-8")
+          sound_js = (pub / "js/sound.js").read_text(encoding="utf-8")
+          zone_js = (pub / "js/zone.js").read_text(encoding="utf-8")
+          for name, text in (("storage.js", storage_js), ("icons.js", icons_js), ("app.js", app_js), ("profile.js", prof)):
+              if "stalker-pda" not in text:
+                  errors.append(f"{name}: нет шестой темы stalker-pda")
+          for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
+              if needle not in icons_js + app_js:
+                  errors.append(f"v3.0: не найден реестровый маркер {needle}")
+          if len(sw_paths) != 66:
+              errors.append(f"v3.1: SHELL_PATHS должен содержать 66 путей, найдено {len(sw_paths)}")
+          for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
+              if sw_paths.count(new_path) != 1:
+                  errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
+          if not sw_cache or not re.match(r"^ear-shell-v3\d+-\d+$", sw_cache):
+              errors.append(f"v3.3: SHELL_CACHE должен соответствовать ^ear-shell-v3\\d+-\\d+$, найден {sw_cache}")
+          manifests = sorted(pub.glob("manifest*.webmanifest"))
+          if len(manifests) != 7:
+              errors.append(f"v3.1: ожидалось 7 манифестов, найдено {len(manifests)}")
+          expected_manifest_icons = {
+              "manifest.webmanifest": "./icons/icon.svg", "manifest-raven.webmanifest": "./icons/icon-raven.svg",
+              "manifest-cube.webmanifest": "./icons/icon-cube.svg", "manifest-monolith.webmanifest": "./icons/icon-monolith.svg",
+              "manifest-wave.webmanifest": "./icons/icon-wave.svg", "manifest-editorial.webmanifest": "./icons/icon-editorial.svg",
+              "manifest-zone.webmanifest": "./icons/icon-zone.svg"}
+          import json
+          for mf in manifests:
+              data = json.loads(mf.read_text(encoding="utf-8"))
+              want = expected_manifest_icons.get(mf.name)
+              if not want:
+                  errors.append(f"v3.1: неожиданный манифест {mf.name}")
+                  continue
+              if data.get("start_url") != "./" or data.get("scope") != "./" or data.get("id") != "./":
+                  errors.append(f"{mf.name}: start_url/scope/id должны быть ./")
+              if not data.get("theme_color") or not data.get("background_color"):
+                  errors.append(f"{mf.name}: нет theme_color/background_color")
+              icons = data.get("icons") if isinstance(data.get("icons"), list) else []
+              if len(icons) != 2 or {x.get("purpose") for x in icons} != {"any", "maskable"} or any(x.get("src") != want for x in icons):
+                  errors.append(f"{mf.name}: нужны ровно any+maskable для {want}")
+              shortcuts = data.get("shortcuts") if isinstance(data.get("shortcuts"), list) else []
+              if not any(x.get("url") == "./?expedition=1" and "Вылазка" in str(x.get("name", "")) for x in shortcuts):
+                  errors.append(f"{mf.name}: нет shortcut «Вылазка · 60 сек»")
+          icon_files = sorted((pub / "icons").glob("*.svg"))
+          if len(icon_files) != 7:
+              errors.append(f"v3.1: ожидалось 7 SVG-иконок, найдено {len(icon_files)}")
+          for icon in icon_files:
+              head = icon.read_text(encoding="utf-8")[:1000]
+              if 'viewBox="0 0 512 512"' not in head:
+                  errors.append(f"{icon.name}: нет viewBox 0 0 512 512")
+          if './icons/icon-zone.svg' not in icons_js or './manifest-zone.webmanifest' not in icons_js or 'name: "КПК Зоны"' not in icons_js:
+              errors.append("icons.js: нет седьмой иконки «КПК Зоны»")
+          if '"zone"' not in storage_js or 'APP_ICON_IDS' not in storage_js:
+              errors.append("storage.js: appIcon zone не зарегистрирован")
+          def shape_count(name):
+              block = re.search(rf"export const {name} = \{{(.*?)\n\}};", art_js, re.S)
+              return len(re.findall(r"^  [a-z0-9_]+:", block.group(1), re.M)) if block else -1
+          if shape_count("RELIC_SHAPES") != 68:
+              errors.append(f"art.js: RELIC_SHAPES должен содержать 68 записей, найдено {shape_count('RELIC_SHAPES')}")
+          if shape_count("ARTIFACT_SHAPES") != 12:
+              errors.append(f"art.js: ARTIFACT_SHAPES должен содержать 12 записей, найдено {shape_count('ARTIFACT_SHAPES')}")
+          artifact_ids = ["medusa", "stone_flower", "flash", "moonlight", "goldfish", "soul", "compass", "fireball", "crystal", "thorn", "night_star", "oasis_heart"]
+          artifact_block = re.search(r"export const ARTIFACT_SHAPES = \{(.*?)\n\};", art_js, re.S)
+          found_ids = re.findall(r"^  ([a-z0-9_]+):", artifact_block.group(1), re.M) if artifact_block else []
+          if found_ids != artifact_ids:
+              errors.append("art.js: порядок ARTIFACT_SHAPES не совпадает с релизом v3.0")
+          if '"zone"' not in sound_js or 'UI_TYPES' not in sound_js or '"stash"' not in sound_js or '"expedition"' not in sound_js:
+              errors.append("sound.js: нет погоды zone или UI stash/expedition")
+          for name in ("pickExpeditionPlan", "memoryHorizon", "growthStats", "surpriseForDay"):
+              if f"export function {name}" not in zone_js:
+                  errors.append(f"zone.js: нет экспорта {name}")
+          if not (pub / "css/zone.css").is_file() or not zone_js.strip():
+              errors.append("v3.0: отсутствует public/css/zone.css или public/js/zone.js")
+
+          if errors:
+              print("Sanity Check FAILED:")
+              for e in errors:
+                  print(" -", e)
+              sys.exit(1)
+          print(f"App Shell OK: {len(sw_paths)} путей, кэш {sw_cache}")
+          PY
+          # 4) синтаксис JS (ES-модули через stdin; sw.js — классический скрипт)
+          for f in public/js/*.js; do
+            node --input-type=module --check < "$f" || { echo "Синтаксическая ошибка: $f"; exit 1; }
+          done
+          node --check public/sw.js
+          echo "JS syntax OK"
+
+      - name: WCAG Contrast Check (6 themes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re, sys, pathlib
+          css = re.sub(r"/\*.*?\*/", "", pathlib.Path("public/css/themes.css").read_text(encoding="utf-8"), flags=re.S)
+          THEMES = ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]
+          tokens = {t: {} for t in THEMES}
+          for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+              m = re.fullmatch(r'\s*:root\[data-theme="([^"]+)"\]\s*', sel)
+              if m and m.group(1) in tokens:
+                  for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body):
+                      tokens[m.group(1)][k] = v.strip()
+                  cs = re.search(r"color-scheme\s*:\s*(dark|light)", body)
+                  if cs:
+                      tokens[m.group(1)]["color-scheme"] = cs.group(1)
+          def lum(h):
+              h = h.lstrip("#")
+              if len(h) == 3:
+                  h = "".join(c * 2 for c in h)
+              r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+              f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+              return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+          def ratio(a, b):
+              la, lb = lum(a), lum(b)
+              return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+          PAIRS = [("--text", "--bg", 7.0), ("--text", "--surface-raised", 7.0), ("--muted", "--surface-raised", 4.5), ("--accent", "--surface-raised", 4.5), ("--on-accent", "--accent-fill", 4.5)]
+          errors = []
+          for theme in THEMES:
+              t = tokens[theme]
+              if "color-scheme" not in t:
+                  errors.append(f"{theme}: нет color-scheme")
+              for fg, bg, need in PAIRS:
+                  if not (re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get(fg, "")) and re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get(bg, ""))):
+                      errors.append(f"{theme}: нет hex-значения {fg} или {bg}")
+                      continue
+                  r = ratio(t[fg], t[bg])
+                  if r < need:
+                      errors.append(f"{theme}: {fg} на {bg} = {r:.2f} (< {need})")
+          reader_css = re.sub(r"/\*.*?\*/", "", pathlib.Path("public/css/reader.css").read_text(encoding="utf-8"), flags=re.S)
+          for surface, bg, fg, secondary in (("paper", "#f7f3ea", "#1a1917", "#4d4a45"), ("night", "#0b0c0e", "#dde2e6", "#aab4bc")):
+              if not re.search(rf'data-reading-surface="{surface}"[^{{}}]*\{{[^{{}}]*background:\s*{bg}', reader_css):
+                  errors.append(f"reader: нет фона {surface}")
+              if ratio(fg, bg) < 12:
+                  errors.append(f"reader: основной текст {surface} < 12:1")
+              if ratio(secondary, bg) < 5:
+                  errors.append(f"reader: вторичный текст {surface} < 5:1")
+          if re.search(r'data-reading-surface="(?:paper|night)"[^{}]*\{[^{}]*text-shadow:(?!\s*none\b)', reader_css):
+              errors.append("reader: тень текста в Paper/Night")
+          if errors:
+              print("Contrast check FAILED:")
+              for e in errors:
+                  print(" -", e)
+              sys.exit(1)
+          print("Contrast OK:", ", ".join(THEMES))
+          PY
+
+      - name: Unit Tests
+        run: node --test tests/core.test.mjs
+
+      - name: Upload public
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ./public
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+
+

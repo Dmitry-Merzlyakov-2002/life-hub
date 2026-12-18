@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Живая математика — Перельман</title>
+<meta name="description" content="Галерея головоломок Я. И. Перельмана «Живая математика»">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f1ede4" id="meta-theme">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Живая математика">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script>
+(function () {
+  try {
+    var t = JSON.parse(localStorage.getItem('perelman.theme.v1') || '"auto"');
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip" href="#view">К содержимому</a>
+<header class="topbar" id="topbar">
+  <a class="brand" href="#/" aria-label="На главную">
+    <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span class="brand-text">Живая<br>математика</span>
+  </a>
+  <div class="top-actions">
+    <a class="who" id="who" href="#/profile" aria-label="Профиль"></a>
+    <button class="icon-btn" id="theme-btn" type="button" aria-label="Сменить тему"></button>
+  </div>
+</header>
+<main id="view" tabindex="-1" aria-live="polite">
+  <div class="boot"><div class="boot-shapes" aria-hidden="true"><i></i><i></i><i></i></div><p>Открываем галерею…</p></div>
+</main>
+<nav class="tabbar" id="tabbar" aria-label="Разделы"></nav>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="lightbox" id="lightbox" hidden>
+  <div class="lb-bar">
+    <button type="button" class="lb-btn" id="lb-zoom" aria-label="Увеличить">+</button>
+    <button type="button" class="lb-btn" id="lb-close" aria-label="Закрыть">×</button>
+  </div>
+  <div class="lb-scroll" id="lb-scroll"><img id="lb-img" alt=""></div>
+</div>
+<noscript><p style="padding:2rem">Для работы приложения нужен JavaScript.</p></noscript>
+<script src="js/app.js"></script>
+</body>
+</html>

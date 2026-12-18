@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Ночная волна">
+  <defs><radialGradient id="b" cx=".5" cy=".4" r=".8"><stop stop-color="#161a33"/><stop offset="1" stop-color="#07080e"/></radialGradient><linearGradient id="w" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#5f79d9"/><stop offset="1" stop-color="#b8c8ff"/></linearGradient></defs>
+  <rect width="512" height="512" fill="url(#b)"/>
+  <circle cx="256" cy="256" r="188" fill="#0c0f1f"/>
+  <circle cx="256" cy="218" r="104" fill="#11162c" stroke="#3f4c80" stroke-width="4"/>
+  <path d="M142 270c38-52 76-52 114 0s76 52 114 0M142 300c38-52 76-52 114 0s76 52 114 0M164 330c30-40 60-40 92 0s60 40 92 0" fill="none" stroke="url(#w)" stroke-width="9" stroke-linecap="round"/>
+  <path d="M184 202c21-34 43-34 66 0s45 34 68 0M196 174c18-26 36-26 56 0s38 26 58 0" fill="none" stroke="#7489dc" stroke-width="6" stroke-linecap="round" opacity=".8"/>
+  <circle cx="256" cy="214" r="10" fill="#d9e3ff"/><circle cx="256" cy="214" r="25" fill="none" stroke="#8c9fe7" stroke-width="4" opacity=".75"/>
+  <path d="M167 370h178" stroke="#5667b0" stroke-width="4" stroke-linecap="round" opacity=".7"/>
+</svg>

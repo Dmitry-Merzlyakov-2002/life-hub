@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Огненный монолит">
+  <defs><linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#16120b"/><stop offset="1" stop-color="#030303"/></linearGradient><linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#33291a"/><stop offset="1" stop-color="#090909"/></linearGradient></defs>
+  <rect width="512" height="512" fill="url(#b)"/>
+  <circle cx="256" cy="256" r="188" fill="#0b0906"/>
+  <path d="M209 106l94 18 18 270-126-16z" fill="url(#m)" stroke="#d58b2f" stroke-width="6"/>
+  <path d="M229 130l51 10 10 212-68-9z" fill="none" stroke="#ffb44e" stroke-width="5" opacity=".8"/>
+  <path d="M250 160v176M270 166v170" stroke="#d58b2f" stroke-width="4" opacity=".65"/>
+  <path d="M164 397h184M184 417h144" stroke="#b96d21" stroke-width="8" stroke-linecap="round"/>
+  <path d="M320 196l24-34M330 246l34-22M315 300l38 3" stroke="#e59a3c" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+  <circle cx="256" cy="256" r="188" fill="none" stroke="#6f431c" stroke-width="3" opacity=".45"/>
+</svg>
