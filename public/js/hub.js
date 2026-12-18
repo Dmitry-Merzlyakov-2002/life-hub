@@ -31,9 +31,9 @@ export const HUB_MODULES = Object.freeze([
   { id: "roadmap", icon: "🗺️", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
   { id: "expenses", icon: "💳", title: "Расходы", group: "daily", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "habits", icon: "✅", title: "Привычки", group: "daily", stage: 2, state: "active", kind: "module", entry: "habits", subtitle: "Серии · теплокарта · фокус дня" },
-  { id: "reader_ru", icon: "📚", title: "Книги RU", group: "tools", stage: 3, state: "soon", subtitle: "Русский ридер" },
-  { id: "translator", icon: "🔤", title: "Переводчик", group: "tools", stage: 3, state: "soon", subtitle: "Офлайн-словари" },
-  { id: "pronunciation", icon: "🎙️", title: "Произношение", group: "tools", stage: 3, state: "soon", subtitle: "Слух и голос" },
+  { id: "reader_ru", icon: "📚", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
+  { id: "translator", icon: "🔤", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
+  { id: "pronunciation", icon: "🎙️", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 14 звуков" },
   { id: "notes", icon: "📝", title: "Заметки", group: "tools", stage: 4, state: "soon", subtitle: "Секретная папка" },
   { id: "vault", icon: "🔐", title: "Сейф и Карты", group: "personal", stage: 4, state: "soon", subtitle: "Документы и скидки" },
   { id: "news", icon: "🌍", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "soon", subtitle: "Спокойный дайджест" },
@@ -49,7 +49,20 @@ const MODULE_LOADERS = Object.freeze({
   roadmap: () => import("./modules/roadmap.js"),
   expenses: () => import("./modules/expenses.js"),
   habits: () => import("./modules/habits.js"),
+  reader_ru: () => import("./modules/ru_reader.js"),
+  translator: () => import("./modules/translator.js"),
+  pronunciation: () => import("./modules/pronunciation.js"),
   math: () => import("./modules/math_embed.js")
+});
+
+/* Человеческие названия тем — для aria-label и title переключателя в подвале Хаба. */
+export const HUB_THEME_LABELS = Object.freeze({
+  "rammstein": "Rammstein",
+  "rusty-parchment": "Rusty Parchment",
+  "rusty-lake": "Rusty Lake",
+  "midnight-glow": "Midnight Glow",
+  "editorial-light": "Editorial Light",
+  "stalker-pda": "Stalker PDA"
 });
 
 export const DAILY_QUOTE_DATE_LS = "hub_daily_quote_date";
@@ -58,73 +71,71 @@ export const INSPIRATION_LS = "hub_inspiration_v1";
 
 /* ---------- «Цитата дня»: вшитая офлайн-коллекция ---------- */
 export const DAILY_QUOTES = Object.freeze([
-  { text: "Лучший способ отомстить — не уподобляться.", author: "Марк Аврелий", source: "Размышления", motif: "engraving" },
-  { text: "Не растрачивай остаток жизни на мысли о других людях, если это не служит общему благу.", author: "Марк Аврелий", source: "Размышления", motif: "archive" },
-  { text: "Не действуй так, будто тебе предстоит жить тысячу лет.", author: "Марк Аврелий", source: "Размышления", motif: "pda" },
-  { text: "Мы страдаем чаще в воображении, чем в реальности.", author: "Сенека", source: "Нравственные письма к Луцилию", motif: "lake" },
-  { text: "Пока мы откладываем жизнь, она проходит.", author: "Сенека", source: "Нравственные письма к Луцилию", motif: "archive" },
-  { text: "Не потому мы не решаемся, что трудно; потому и трудно, что не решаемся.", author: "Сенека", source: "Нравственные письма к Луцилию", motif: "engraving" },
-  { text: "Нет попутного ветра для того, кто не знает, куда плыть.", author: "Сенека", source: "", motif: "lake" },
-  { text: "Тот, кто везде, — нигде.", author: "Сенека", source: "Нравственные письма к Луцилию", motif: "pda" },
-  { text: "Учимся не для школы, а для жизни.", author: "Сенека", source: "", motif: "archive" },
-  { text: "Не события расстраивают людей, а их мнение о событиях.", author: "Эпиктет", source: "Энхиридион", motif: "engraving" },
-  { text: "Сначала скажи себе, кем ты хочешь быть, затем делай то, что должен.", author: "Эпиктет", source: "Беседы", motif: "dune" },
-  { text: "Нельзя дважды войти в одну и ту же реку.", author: "Гераклит", source: "Фрагменты", motif: "lake" },
-  { text: "Характер — это судьба.", author: "Гераклит", source: "Фрагменты", motif: "pda" },
-  { text: "Пока дышим — надеемся.", author: "Цицерон", source: "", motif: "archive" },
-  { text: "Лови день, меньше всего веря грядущему.", author: "Гораций", source: "Оды", motif: "dune" },
-  { text: "Я знаю, что ничего не знаю.", author: "Сократ", source: "по Платону", motif: "engraving" },
-  { text: "Учиться и не размышлять — напрасно; размышлять и не учиться — опасно.", author: "Конфуций", source: "Лунь юй", motif: "archive" },
-  { text: "Путь в тысячу ли начинается с одного шага.", author: "Лао-цзы", source: "Дао дэ цзин", motif: "lake" },
-  { text: "Знающий других — умён; знающий себя — прозорлив.", author: "Лао-цзы", source: "Дао дэ цзин", motif: "engraving" },
-  { text: "Все несчастья людей происходят от того, что они не умеют спокойно сидеть в своей комнате.", author: "Блез Паскаль", source: "Мысли", motif: "archive" },
-  { text: "Я мыслю, следовательно, существую.", author: "Рене Декарт", source: "Рассуждение о методе", motif: "engraving" },
-  { text: "Не плакать, не смеяться, но понимать.", author: "Бенедикт Спиноза", source: "Политический трактат", motif: "pda" },
-  { text: "Имей мужество пользоваться собственным умом.", author: "Иммануил Кант", source: "Что такое Просвещение?", motif: "dune" },
-  { text: "Талант попадает в цель, в которую никто не может попасть; гений — в цель, которую никто не видит.", author: "Артур Шопенгауэр", source: "Мир как воля и представление", motif: "engraving" },
-  { text: "Жизнь можно понять только назад, но жить надо вперёд.", author: "Сёрен Кьеркегор", source: "Дневники", motif: "lake" },
-  { text: "Кто сражается с монстрами, пусть следит, чтобы самому не стать монстром.", author: "Фридрих Ницше", source: "По ту сторону добра и зла", motif: "pda" },
-  { text: "Тот, у кого есть зачем жить, вынесет почти любое как.", author: "Фридрих Ницше", source: "Сумерки идолов", motif: "engraving" },
-  { text: "Моя жизнь была полна несчастий, большинства из которых не случилось.", author: "Мишель Монтень", source: "Опыты", motif: "archive" },
-  { text: "Если я видел дальше других, то потому, что стоял на плечах гигантов.", author: "Исаак Ньютон", source: "письмо Роберту Гуку", motif: "orbit" },
-  { text: "Невежество чаще порождает уверенность, чем знание.", author: "Чарльз Дарвин", source: "Происхождение человека", motif: "dune" },
-  { text: "В жизни нет ничего, чего стоило бы бояться, есть только то, что нужно понять.", author: "Мария Кюри", source: "", motif: "orbit" },
-  { text: "Настоящее принадлежит им; будущее, ради которого я действительно работал, — моё.", author: "Никола Тесла", source: "", motif: "orbit" },
-  { text: "Первый принцип — вы не должны обманывать себя, а обмануть себя проще всего.", author: "Ричард Фейнман", source: "Речь в Калтехе, 1974", motif: "engraving" },
-  { text: "Чего я не могу создать, того я не понимаю.", author: "Ричард Фейнман", source: "запись на доске", motif: "orbit" },
-  { text: "Воображение важнее знания.", author: "Альберт Эйнштейн", source: "интервью, 1929", motif: "orbit" },
-  { text: "Гений — это один процент вдохновения и девяносто девять процентов пота.", author: "Томас Эдисон", source: "", motif: "pda" },
-  { text: "Я не терпел поражений. Я просто нашёл десять тысяч способов, которые не работают.", author: "Томас Эдисон", source: "", motif: "archive" },
-  { text: "Границы моего языка — границы моего мира.", author: "Людвиг Витгенштейн", source: "Логико-философский трактат", motif: "engraving" },
-  { text: "В глубине зимы я наконец понял, что внутри меня — непобедимое лето.", author: "Альбер Камю", source: "Возвращение в Типасу", motif: "dune" },
-  { text: "Нужно представлять себе Сизифа счастливым.", author: "Альбер Камю", source: "Миф о Сизифе", motif: "lake" },
-  { text: "Я всегда воображал, что рай будет похож на библиотеку.", author: "Хорхе Луис Борхес", source: "", motif: "archive" },
-  { text: "Время — река, унесшая меня, но эта река — я сам.", author: "Хорхе Луис Борхес", source: "Новое опровержение времени", motif: "lake" },
-  { text: "Успех — это движение от неудачи к неудаче без потери энтузиазма.", author: "Уинстон Черчилль", source: "", motif: "pda" },
-  { text: "Никогда, никогда, никогда не сдавайтесь.", author: "Уинстон Черчилль", source: "речь, 1941", motif: "engraving" },
-  { text: "Если вы идёте через ад, продолжайте идти.", author: "Уинстон Черчилль", source: "", motif: "dune" },
-  { text: "Пусть всё случится с тобой: красота и ужас. Только иди.", author: "Райнер Мария Рильке", source: "Часослов", motif: "engraving" },
-  { text: "Живите вопросами сейчас. Не ищите ответов, которых не можете вынести.", author: "Райнер Мария Рильке", source: "Письма к молодому поэту", motif: "archive" },
-  { text: "Весь мир — театр, а люди в нём — актёры.", author: "Уильям Шекспир", source: "Как вам это понравится", motif: "pda" },
-  { text: "Это не в наших звёздах, а в нас самих.", author: "Уильям Шекспир", source: "Юлий Цезарь", motif: "orbit" },
-  { text: "Краткость — душа ума.", author: "Уильям Шекспир", source: "Гамлет", motif: "archive" },
-  { text: "Мы в ответе за тех, кого приручили.", author: "Антуан де Сент-Экзюпери", source: "Маленький принц", motif: "dune" },
-  { text: "Мир ломает каждого, но многие становятся сильнее в сломанных местах.", author: "Эрнест Хемингуэй", source: "Прощай, оружие!", motif: "engraving" },
-  { text: "Через двадцать лет вы будете больше разочарованы тем, чего не сделали.", author: "Марк Твен", source: "", motif: "pda" },
-  { text: "Живи так, будто умрёшь завтра. Учись так, будто будешь жить вечно.", author: "Махатма Ганди", source: "", motif: "lake" },
-  { text: "Красота спасёт мир.", author: "Фёдор Достоевский", source: "Идиот", motif: "engraving" },
-  { text: "Человек есть тайна. Её надо разгадать, и ежели будешь её разгадывать всю жизнь, не говори, что потерял время.", author: "Фёдор Достоевский", source: "письмо брату", motif: "archive" },
-  { text: "Краткость — сестра таланта.", author: "Антон Чехов", source: "письмо брату", motif: "pda" },
-  { text: "В человеке всё должно быть прекрасно: и лицо, и одежда, и душа, и мысли.", author: "Антон Чехов", source: "Дядя Ваня", motif: "dune" },
-  { text: "Если хочешь, чтобы у тебя было мало времени, — ничего не делай.", author: "Антон Чехов", source: "письмо", motif: "archive" },
-  { text: "Все счастливые семьи похожи друг на друга, каждая несчастливая семья несчастлива по-своему.", author: "Лев Толстой", source: "Анна Каренина", motif: "engraving" },
-  { text: "И какой же русский не любит быстрой езды?", author: "Николай Гоголь", source: "Мёртвые души", motif: "dune" },
-  { text: "Что пройдёт, то будет мило.", author: "Александр Пушкин", source: "Евгений Онегин", motif: "lake" },
-  { text: "Нам не дано предугадать, как слово наше отзовётся.", author: "Фёдор Тютчев", source: "стихотворение", motif: "engraving" },
-  { text: "Рукописи не горят.", author: "Михаил Булгаков", source: "Мастер и Маргарита", motif: "archive" },
-  { text: "Счастье для всех, даром, и пусть никто не уйдёт обиженный.", author: "Аркадий и Борис Стругацкие", source: "Пикник на обочине", motif: "orbit" },
-  { text: "Быть знаменитым некрасиво.", author: "Борис Пастернак", source: "стихотворение", motif: "pda" },
-  { text: "Не выходи из комнаты, не совершай ошибку.", author: "Иосиф Бродский", source: "стихотворение", motif: "lake" }
+  { text: "Лучший способ отомстить — не уподобляться.", author: "Марк Аврелий", source: "«Размышления», VI, 6", motif: "engraving" },
+  { text: "Не растрачивай остаток жизни на мысли о других людях, если это не служит общему благу.", author: "Марк Аврелий", source: "«Размышления», III, 4", motif: "archive" },
+  { text: "Не действуй так, будто тебе предстоит жить тысячу лет.", author: "Марк Аврелий", source: "«Размышления», IV, 17", motif: "pda" },
+  { text: "Смотри внутрь себя: там источник блага, который не иссякнет, если будешь копать.", author: "Марк Аврелий", source: "«Размышления», VII, 59", motif: "lake" },
+  { text: "Совершенство характера — проживать каждый день как последний, без исступления, без оцепенения, без притворства.", author: "Марк Аврелий", source: "«Размышления», VII, 69", motif: "dune" },
+  { text: "Мы страдаем чаще в воображении, чем в реальности.", author: "Сенека", source: "«Нравственные письма к Луцилию», XIII", motif: "lake" },
+  { text: "Пока мы откладываем жизнь, она проходит.", author: "Сенека", source: "«Нравственные письма к Луцилию», I", motif: "archive" },
+  { text: "Не потому мы не решаемся, что трудно; потому и трудно, что не решаемся.", author: "Сенека", source: "«Нравственные письма к Луцилию», CIV", motif: "engraving" },
+  { text: "Нет попутного ветра для того, кто не знает, куда плыть.", author: "Сенека", source: "«Нравственные письма к Луцилию», LXXI", motif: "lake" },
+  { text: "Тот, кто везде, — нигде.", author: "Сенека", source: "«Нравственные письма к Луцилию», II", motif: "pda" },
+  { text: "Учимся не для школы, а для жизни.", author: "Сенека", source: "«Нравственные письма к Луцилию», CVI", motif: "archive" },
+  { text: "Не события расстраивают людей, а их мнение о событиях.", author: "Эпиктет", source: "«Энхиридион», V", motif: "engraving" },
+  { text: "Из всех вещей одни зависят от нас, другие — нет.", author: "Эпиктет", source: "«Энхиридион», I", motif: "orbit" },
+  { text: "Сначала скажи себе, кем ты хочешь быть, затем делай то, что должен.", author: "Эпиктет", source: "«Беседы», III, 23", motif: "dune" },
+  { text: "Не требуй, чтобы события шли, как ты хочешь; желай, чтобы они шли, как идут, и жизнь твоя потечёт спокойно.", author: "Эпиктет", source: "«Энхиридион», VIII", motif: "lake" },
+  { text: "Характер — это судьба.", author: "Гераклит", source: "«Фрагменты», B 119", motif: "pda" },
+  { text: "Нельзя дважды войти в одну и ту же реку.", author: "Гераклит", source: "«Фрагменты», B 12", motif: "lake" },
+  { text: "Лови день, меньше всего веря грядущему.", author: "Гораций", source: "«Оды», I, 11", motif: "dune" },
+  { text: "Я знаю, что ничего не знаю.", author: "Сократ", source: "Платон, «Апология Сократа»", motif: "engraving" },
+  { text: "Учиться и не размышлять — напрасно; размышлять и не учиться — опасно.", author: "Конфуций", source: "«Лунь юй», II, 15", motif: "archive" },
+  { text: "Благородный муж требователен к себе, низкий человек — к другим.", author: "Конфуций", source: "«Лунь юй», XV, 20", motif: "dune" },
+  { text: "Путь в тысячу ли начинается с одного шага.", author: "Лао-цзы", source: "«Дао дэ цзин», глава 64", motif: "lake" },
+  { text: "Знающий других — умён; знающий себя — прозорлив.", author: "Лао-цзы", source: "«Дао дэ цзин», глава 33", motif: "engraving" },
+  { text: "Знающий не говорит, говорящий не знает.", author: "Лао-цзы", source: "«Дао дэ цзин», глава 56", motif: "pda" },
+  { text: "Все несчастья людей происходят от того, что они не умеют спокойно сидеть в своей комнате.", author: "Блез Паскаль", source: "«Мысли», 139", motif: "archive" },
+  { text: "Я мыслю, следовательно, существую.", author: "Рене Декарт", source: "«Рассуждение о методе», IV", motif: "engraving" },
+  { text: "Не плакать, не смеяться, но понимать.", author: "Бенедикт Спиноза", source: "«Политический трактат», I, 4", motif: "pda" },
+  { text: "Имей мужество пользоваться собственным умом.", author: "Иммануил Кант", source: "«Ответ на вопрос: что такое Просвещение?»", motif: "dune" },
+  { text: "Талант попадает в цель, в которую никто не может попасть; гений — в цель, которую никто не видит.", author: "Артур Шопенгауэр", source: "«Мир как воля и представление», II", motif: "engraving" },
+  { text: "Жизнь можно понять только назад, но жить надо вперёд.", author: "Сёрен Кьеркегор", source: "«Дневники», 1843", motif: "lake" },
+  { text: "Кто сражается с монстрами, пусть следит, чтобы самому не стать монстром.", author: "Фридрих Ницше", source: "«По ту сторону добра и зла», афоризм 146", motif: "pda" },
+  { text: "Тот, у кого есть зачем жить, вынесет почти любое как.", author: "Фридрих Ницше", source: "«Сумерки идолов», «Изречения и стрелы», 12", motif: "engraving" },
+  { text: "Моя жизнь была полна несчастий, большинства из которых не случилось.", author: "Мишель Монтень", source: "«Опыты», книга I, глава 18", motif: "archive" },
+  { text: "Величайшая вещь в мире — уметь принадлежать себе.", author: "Мишель Монтень", source: "«Опыты», книга I, глава 39", motif: "dune" },
+  { text: "Чтение делает человека полным, беседа — находчивым, а письмо — точным.", author: "Фрэнсис Бэкон", source: "«Опыты», «О занятиях»", motif: "engraving" },
+  { text: "Если я видел дальше других, то потому, что стоял на плечах гигантов.", author: "Исаак Ньютон", source: "письмо Роберту Гуку, 5 февраля 1675", motif: "orbit" },
+  { text: "Невежество чаще порождает уверенность, чем знание.", author: "Чарльз Дарвин", source: "«Происхождение человека», глава 5", motif: "dune" },
+  { text: "Первый принцип — вы не должны обманывать себя, а обмануть себя проще всего.", author: "Ричард Фейнман", source: "речь в Калтехе «Наука самолётных петель», 1974", motif: "engraving" },
+  { text: "Чего я не могу создать, того я не понимаю.", author: "Ричард Фейнман", source: "запись на доске, Калтех, 1988", motif: "orbit" },
+  { text: "Границы моего языка — границы моего мира.", author: "Людвиг Витгенштейн", source: "«Логико-философский трактат», 5.6", motif: "engraving" },
+  { text: "В глубине зимы я наконец понял, что внутри меня — непобедимое лето.", author: "Альбер Камю", source: "«Возвращение в Типасу»", motif: "dune" },
+  { text: "Нужно представлять себе Сизифа счастливым.", author: "Альбер Камю", source: "«Миф о Сизифе»", motif: "lake" },
+  { text: "Время — река, унесшая меня, но эта река — я сам.", author: "Хорхе Луис Борхес", source: "«Новое опровержение времени»", motif: "lake" },
+  { text: "Весь мир — театр, а люди в нём — актёры.", author: "Уильям Шекспир", source: "«Как вам это понравится», акт II, сцена 7", motif: "pda" },
+  { text: "Это не в наших звёздах, а в нас самих.", author: "Уильям Шекспир", source: "«Юлий Цезарь», акт I, сцена 2", motif: "orbit" },
+  { text: "Краткость — душа ума.", author: "Уильям Шекспир", source: "«Гамлет», акт II, сцена 2", motif: "archive" },
+  { text: "Мы в ответе за тех, кого приручили.", author: "Антуан де Сент-Экзюпери", source: "«Маленький принц», глава 21", motif: "dune" },
+  { text: "Мир ломает каждого, но многие становятся сильнее в сломанных местах.", author: "Эрнест Хемингуэй", source: "«Прощай, оружие!», XXVII", motif: "engraving" },
+  { text: "Никогда, никогда, никогда не сдавайтесь.", author: "Уинстон Черчилль", source: "речь в школе Хэрроу, 29 октября 1941", motif: "engraving" },
+  { text: "Пусть всё случится с тобой: красота и ужас. Только иди.", author: "Райнер Мария Рильке", source: "«Часослов», книга I", motif: "dune" },
+  { text: "Живите вопросами сейчас. Не ищите ответов, которых не можете вынести.", author: "Райнер Мария Рильке", source: "«Письма к молодому поэту», 16 июля 1903", motif: "archive" },
+  { text: "Красота спасёт мир.", author: "Фёдор Достоевский", source: "«Идиот», часть III, глава 5", motif: "engraving" },
+  { text: "Человек есть тайна. Её надо разгадать, и ежели будешь её разгадывать всю жизнь, не говори, что потерял время.", author: "Фёдор Достоевский", source: "письмо брату Михаилу, 16 августа 1839", motif: "archive" },
+  { text: "Краткость — сестра таланта.", author: "Антон Чехов", source: "письмо брату Александру, 11 апреля 1889", motif: "pda" },
+  { text: "В человеке всё должно быть прекрасно: и лицо, и одежда, и душа, и мысли.", author: "Антон Чехов", source: "«Дядя Ваня», акт II", motif: "dune" },
+  { text: "Все счастливые семьи похожи друг на друга, каждая несчастливая семья несчастлива по-своему.", author: "Лев Толстой", source: "«Анна Каренина», часть I, глава 1", motif: "engraving" },
+  { text: "И какой же русский не любит быстрой езды?", author: "Николай Гоголь", source: "«Мёртвые души», том I, глава 11", motif: "dune" },
+  { text: "Что пройдёт, то будет мило.", author: "Александр Пушкин", source: "«Евгений Онегин», глава 8, строфа LI", motif: "lake" },
+  { text: "Нам не дано предугадать, как слово наше отзовётся.", author: "Фёдор Тютчев", source: "«Нам не дано предугадать…», 1869", motif: "engraving" },
+  { text: "Рукописи не горят.", author: "Михаил Булгаков", source: "«Мастер и Маргарита», глава 24", motif: "archive" },
+  { text: "Счастье для всех, даром, и пусть никто не уйдёт обиженный.", author: "Аркадий и Борис Стругацкие", source: "«Пикник на обочине»", motif: "orbit" },
+  { text: "Быть знаменитым некрасиво.", author: "Борис Пастернак", source: "«Быть знаменитым некрасиво…», 1956", motif: "pda" },
+  { text: "Не выходи из комнаты, не совершай ошибку.", author: "Иосиф Бродский", source: "«Не выходи из комнаты…», 1970", motif: "lake" },
+  { text: "Когда мы не в силах изменить ситуацию, мы вынуждены изменить себя.", author: "Виктор Франкл", source: "«Сказать жизни „Да!“»", motif: "dune" },
+  { text: "Страдание перестаёт быть страданием в тот момент, когда обретает смысл.", author: "Виктор Франкл", source: "«Сказать жизни „Да!“»", motif: "orbit" }
 ]);
 
 export const DAILY_QUOTE_COUNT = DAILY_QUOTES.length;
@@ -204,50 +215,101 @@ const svg = (name, attrs = {}) => {
   return node;
 };
 
-/* Процедурная «гравюра»: детерминирована датой и мотивом цитаты, без картинок из сети. */
-export function buildQuoteVignette(seed, motif = "engraving") {
+/* Печатная эмблема цитаты: симметричный центрированный орнамент, чистый SVG.
+   Мотив выбирает сюжет (компас, песочные часы, фонарь, окно кабинета, печать, орбита),
+   геометрия всегда выровнена по центру 100×100 — без «случайных» пятен. */
+export function buildQuoteEmblem(seed, motif = "engraving") {
   const rnd = mulberry32((Number(seed) || 1) * 2654435761);
-  const root = svg("svg", { viewBox: "0 0 320 180", role: "presentation", "aria-hidden": "true", class: "hub-vignette", focusable: "false" });
-  const frame = svg("rect", { x: 0.5, y: 0.5, width: 319, height: 179, fill: "none", class: "hub-vignette-frame" });
-  root.append(frame);
-  const horizon = 118 + Math.round(rnd() * 14);
-  root.append(svg("line", { x1: 12, y1: horizon, x2: 308, y2: horizon, class: "hub-vignette-rule" }));
-  const rings = 3 + Math.floor(rnd() * 3);
-  for (let i = 0; i < rings; i++) {
-    const r = 26 + i * (10 + rnd() * 8);
-    const cx = 70 + rnd() * 170, cy = horizon - 22 - rnd() * 46;
-    root.append(svg("ellipse", { cx: cx.toFixed(1), cy: cy.toFixed(1), rx: r.toFixed(1), ry: (r * (0.34 + rnd() * 0.3)).toFixed(1), class: "hub-vignette-ring", opacity: (0.5 - i * 0.07).toFixed(2) }));
+  const root = svg("svg", { viewBox: "0 0 200 200", role: "presentation", "aria-hidden": "true", class: "hub-emblem", focusable: "false" });
+  const cx = 100, cy = 100;
+
+  root.append(svg("circle", { cx, cy, r: 86, class: "hub-emblem-ring" }));
+  root.append(svg("circle", { cx, cy, r: 78, class: "hub-emblem-ring-inner" }));
+
+  const ticks = 24 + Math.floor(rnd() * 3) * 4;
+  for (let i = 0; i < ticks; i++) {
+    const angle = (i / ticks) * Math.PI * 2 - Math.PI / 2;
+    const major = i % 4 === 0;
+    const r1 = major ? 70 : 74;
+    const r2 = 78;
+    root.append(svg("line", {
+      x1: (cx + Math.cos(angle) * r1).toFixed(2), y1: (cy + Math.sin(angle) * r1).toFixed(2),
+      x2: (cx + Math.cos(angle) * r2).toFixed(2), y2: (cy + Math.sin(angle) * r2).toFixed(2),
+      class: major ? "hub-emblem-tick is-major" : "hub-emblem-tick"
+    }));
   }
-  if (motif === "lake" || motif === "dune") {
+
+  const body = svg("g", { class: `hub-emblem-body is-${motif}` });
+
+  if (motif === "compass") {
+    body.append(svg("circle", { cx, cy, r: 56, class: "hub-emblem-hair" }));
+    body.append(svg("path", { d: "M100 46 L112 100 L100 154 L88 100 Z", class: "hub-emblem-solid" }));
+    body.append(svg("path", { d: "M100 46 L112 100 L88 100 Z", class: "hub-emblem-accent" }));
+    body.append(svg("circle", { cx, cy, r: 5, class: "hub-emblem-dot" }));
+  } else if (motif === "hourglass") {
+    body.append(svg("rect", { x: 62, y: 40, width: 76, height: 6, rx: 3, class: "hub-emblem-solid" }));
+    body.append(svg("rect", { x: 62, y: 154, width: 76, height: 6, rx: 3, class: "hub-emblem-solid" }));
+    body.append(svg("path", { d: "M68 46 H132 L104 100 L132 154 H68 L96 100 Z", class: "hub-emblem-line" }));
+    body.append(svg("path", { d: "M100 100 L112 148 H88 Z", class: "hub-emblem-accent" }));
+    body.append(svg("line", { x1: 100, y1: 52, x2: 100, y2: 100, class: "hub-emblem-line" }));
+  } else if (motif === "lantern") {
+    body.append(svg("path", { d: "M100 34 a24 24 0 0 1 24 24", class: "hub-emblem-line" }));
+    body.append(svg("path", { d: "M100 34 a24 24 0 0 0 -24 24", class: "hub-emblem-line" }));
+    body.append(svg("path", { d: "M64 62 H136 L124 76 H76 Z", class: "hub-emblem-solid" }));
+    body.append(svg("rect", { x: 74, y: 76, width: 52, height: 62, rx: 6, class: "hub-emblem-line" }));
+    body.append(svg("path", { d: "M100 88 L110 118 H90 Z", class: "hub-emblem-accent" }));
+    body.append(svg("rect", { x: 68, y: 138, width: 64, height: 8, rx: 4, class: "hub-emblem-solid" }));
+    body.append(svg("line", { x1: 88, y1: 76, x2: 88, y2: 138, class: "hub-emblem-hair" }));
+    body.append(svg("line", { x1: 112, y1: 76, x2: 112, y2: 138, class: "hub-emblem-hair" }));
+  } else if (motif === "window") {
+    body.append(svg("rect", { x: 56, y: 46, width: 88, height: 108, rx: 8, class: "hub-emblem-line" }));
+    body.append(svg("line", { x1: 100, y1: 50, x2: 100, y2: 150, class: "hub-emblem-hair" }));
+    body.append(svg("line", { x1: 60, y1: 100, x2: 140, y2: 100, class: "hub-emblem-hair" }));
+    body.append(svg("path", { d: "M78 150 v-26 a22 22 0 0 1 44 0 v26", class: "hub-emblem-accent" }));
+    body.append(svg("circle", { cx: 100, cy: 74, r: 12, class: "hub-emblem-hair" }));
+  } else if (motif === "orbit") {
+    body.append(svg("circle", { cx, cy, r: 16, class: "hub-emblem-solid" }));
+    body.append(svg("ellipse", { cx, cy, rx: 62, ry: 26, class: "hub-emblem-line" }));
+    body.append(svg("ellipse", { cx, cy, rx: 62, ry: 26, class: "hub-emblem-line", transform: "rotate(60 100 100)" }));
+    body.append(svg("ellipse", { cx, cy, rx: 62, ry: 26, class: "hub-emblem-line", transform: "rotate(-60 100 100)" }));
+    body.append(svg("circle", { cx: 162, cy: 100, r: 5, class: "hub-emblem-accent" }));
+  } else if (motif === "lake" || motif === "dune") {
     for (let i = 0; i < 5; i++) {
-      const y = horizon + 8 + i * (7 + rnd() * 4);
-      root.append(svg("path", {
-        d: `M 14 ${y.toFixed(1)} q 40 ${(4 + rnd() * 6).toFixed(1)} 78 0 t 78 0 t 78 0 t 52 0`,
-        fill: "none", class: "hub-vignette-wave", opacity: (0.55 - i * 0.08).toFixed(2)
+      const y = 86 + i * 14;
+      const spread = 46 - i * 3;
+      body.append(svg("path", {
+        d: `M${100 - spread} ${y} q ${spread / 2} ${i % 2 ? -8 : 8} ${spread} 0 q ${spread / 2} ${i % 2 ? 8 : -8} ${spread} 0`,
+        class: i === 0 ? "hub-emblem-accent" : "hub-emblem-hair"
       }));
     }
-  } else if (motif === "pda") {
-    for (let i = 0; i < 9; i++) {
-      const y = 24 + i * 15;
-      root.append(svg("line", { x1: 18, y1: y, x2: 90 + rnd() * 190, y2: y, class: "hub-vignette-scan", opacity: (0.14 + rnd() * 0.16).toFixed(2) }));
-    }
-  } else if (motif === "orbit") {
-    for (let i = 0; i < 3; i++) {
-      root.append(svg("ellipse", { cx: 160, cy: 90, rx: (40 + i * 34).toFixed(0), ry: (16 + i * 13).toFixed(0), fill: "none", class: "hub-vignette-orbit", opacity: (0.5 - i * 0.1).toFixed(2), transform: `rotate(${(-14 + i * 9).toFixed(1)} 160 90)` }));
-    }
+    body.append(svg("circle", { cx: 100, cy: 62, r: 14, class: "hub-emblem-solid" }));
   } else if (motif === "archive") {
-    for (let i = 0; i < 7; i++) {
-      const x = 20 + i * 40 + rnd() * 6;
-      root.append(svg("rect", { x: x.toFixed(1), y: (24 + rnd() * 16).toFixed(1), width: (18 + rnd() * 12).toFixed(1), height: (70 + rnd() * 30).toFixed(1), class: "hub-vignette-slab", opacity: (0.32 + rnd() * 0.2).toFixed(2) }));
+    [72, 100, 128].forEach((x, i) => {
+      body.append(svg("rect", { x: x - 9, y: 62 + (i === 1 ? 0 : 6), width: 18, height: 82 - (i === 1 ? 0 : 6), rx: 3, class: i === 1 ? "hub-emblem-solid" : "hub-emblem-line" }));
+    });
+    body.append(svg("line", { x1: 56, y1: 152, x2: 144, y2: 152, class: "hub-emblem-hair" }));
+  } else if (motif === "pda") {
+    body.append(svg("rect", { x: 60, y: 50, width: 80, height: 100, rx: 10, class: "hub-emblem-line" }));
+    for (let i = 0; i < 5; i++) {
+      const y = 72 + i * 16;
+      const w = i === 4 ? 30 : 54;
+      body.append(svg("line", { x1: 100 - w / 2, y1: y, x2: 100 + w / 2, y2: y, class: i === 0 ? "hub-emblem-accent" : "hub-emblem-hair" }));
     }
   } else {
-    for (let i = 0; i < 12; i++) {
-      const x1 = rnd() * 300, y1 = rnd() * 100, x2 = x1 + 12 + rnd() * 70, y2 = y1 + (rnd() - 0.5) * 26;
-      root.append(svg("line", { x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1), class: "hub-vignette-hatch", opacity: (0.2 + rnd() * 0.3).toFixed(2) }));
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * Math.PI * 2;
+      body.append(svg("line", {
+        x1: (cx + Math.cos(angle) * 18).toFixed(2), y1: (cy + Math.sin(angle) * 18).toFixed(2),
+        x2: (cx + Math.cos(angle) * 58).toFixed(2), y2: (cy + Math.sin(angle) * 58).toFixed(2),
+        class: "hub-emblem-hair"
+      }));
     }
+    body.append(svg("circle", { cx, cy, r: 20, class: "hub-emblem-line" }));
+    body.append(svg("circle", { cx, cy, r: 8, class: "hub-emblem-accent" }));
+    body.append(svg("circle", { cx, cy, r: 62, class: "hub-emblem-hair" }));
   }
-  const moon = svg("circle", { cx: (238 + rnd() * 40).toFixed(1), cy: (34 + rnd() * 18).toFixed(1), r: (9 + rnd() * 7).toFixed(1), class: "hub-vignette-moon" });
-  root.append(moon);
+
+  root.append(body);
   return root;
 }
 
@@ -308,9 +370,16 @@ export function installHub(app, options = {}) {
   }
 
   /* ---------- Цитата дня ---------- */
+  /* Режим показа: "open" — при каждом открытии (по умолчанию), "daily" — раз в день, "off" — выкл. */
+  function quotePrefMode() {
+    const raw = readJsonLS(DAILY_QUOTE_PREF_LS, "open");
+    if (raw === false) return "off";
+    if (raw === true) return "open";
+    return raw === "daily" || raw === "off" ? raw : "open";
+  }
+
   function quotePrefEnabled() {
-    const raw = readJsonLS(DAILY_QUOTE_PREF_LS, true);
-    return raw !== false;
+    return quotePrefMode() !== "off";
   }
 
   function saveQuoteToInspiration(quote) {
@@ -326,7 +395,7 @@ export function installHub(app, options = {}) {
   function renderQuoteLayer(quote, index) {
     const card = el("section", { class: "hub-quote-card", role: "dialog", "aria-modal": "true", "aria-label": "Цитата дня" });
     const art = el("div", { class: "hub-quote-art" });
-    art.append(buildQuoteVignette(index + 7, quote.motif));
+    art.append(buildQuoteEmblem(index + 7, quote.motif));
     const body = el("div", { class: "hub-quote-body" });
     body.append(
       el("p", { class: "hub-quote-kicker", text: "Цитата дня" }),
@@ -334,7 +403,7 @@ export function installHub(app, options = {}) {
       el("p", { class: "hub-quote-meta" }, el("span", { class: "hub-quote-author", text: quote.author }), quote.source ? el("span", { class: "hub-quote-source", text: quote.source }) : null)
     );
     const actions = el("div", { class: "hub-quote-actions" });
-    const more = el("button", { type: "button", class: "hub-quote-ghost", text: "↻ Ещё одну" });
+    const more = el("button", { type: "button", class: "hub-quote-ghost", text: "↻ Другая" });
     const save = el("button", { type: "button", class: "hub-quote-ghost", text: "★ Сохранить в Вдохновение" });
     const open = el("button", { type: "button", class: "hub-quote-primary", text: "Открыть Ридер →" });
     actions.append(more, save, open);
@@ -385,11 +454,13 @@ export function installHub(app, options = {}) {
   }
 
   function showDailyQuote({ force = false } = {}) {
-    if (!force && !quotePrefEnabled()) return false;
+    const mode = quotePrefMode();
+    if (!force && mode === "off") return false;
     const today = localDayKey();
     let last = "";
     try { last = localStorage.getItem(DAILY_QUOTE_DATE_LS) || ""; } catch { last = ""; }
-    if (!force && !shouldShowDailyQuote(last, today)) return false;
+    /* "open" — показываем при каждом открытии Хаба; "daily" — только раз в календарный день. */
+    if (!force && mode === "daily" && !shouldShowDailyQuote(last, today)) return false;
     const { quote, index } = getDailyQuoteForDate(today);
     quoteLayer.replaceChildren(renderQuoteLayer(quote, index));
     quoteLayer.hidden = false;
@@ -437,7 +508,7 @@ export function installHub(app, options = {}) {
     const themeBtn = el("button", { type: "button", class: "hub-icon-btn", "aria-label": "Сменить тему Хаба", title: "Тема Хаба", text: "◐" });
     themeBtn.addEventListener("click", () => { cycleTheme("hub"); refreshThemeDots(); });
     titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.1" }),
+      el("p", { class: "hub-kicker", text: "Life Hub · v4.2" }),
       el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
     );
     const headActions = el("div", { class: "hub-head-actions" });
@@ -475,20 +546,38 @@ export function installHub(app, options = {}) {
     }
 
     const footer = el("div", { class: "hub-footer" });
-    const dots = el("div", { class: "hub-theme-dots", id: "hub-theme-dots", "aria-hidden": "true" });
+    const dots = el("div", { class: "hub-theme-dots", id: "hub-theme-dots", role: "group", "aria-label": "Тема Хаба" });
     dots.dataset.current = getModuleTheme(state.themes, "hub");
-    for (const theme of THEME_IDS) { const dot = el("span", { class: "hub-theme-dot" }); dot.dataset.themeId = theme; dots.append(dot); }
-    footer.append(dots, el("p", { class: "hub-muted", text: "Все модули работают офлайн. Файлы книг и ключи ИИ не покидают устройство." }));
+    for (const theme of THEME_IDS) {
+      const label = HUB_THEME_LABELS[theme] || theme;
+      const dot = el("button", { type: "button", class: "hub-theme-dot", "aria-label": "Тема: " + label, title: "Тема: " + label });
+      dot.dataset.themeId = theme;
+      dot.addEventListener("click", () => { setTheme("hub", theme); refreshThemeDots(); });
+      dots.append(dot);
+    }
+    const legal = el("div", { class: "hub-legal" },
+      el("p", { class: "hub-legal-line", text: "Life Hub v4.2 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
+    );
+    footer.append(dots, legal);
 
     const root = el("div", { class: "hub-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Life Hub" });
     root.append(header, statusRow, bannerHost, groups, footer);
     backdrop.replaceChildren(root);
+    refreshThemeDots();
     return root;
   }
 
   function refreshThemeDots() {
     const dots = document.getElementById("hub-theme-dots");
-    if (dots) dots.dataset.current = getModuleTheme(state.themes, "hub");
+    if (!dots) return;
+    const current = getModuleTheme(state.themes, "hub");
+    dots.dataset.current = current;
+    for (const dot of dots.querySelectorAll(".hub-theme-dot")) {
+      const active = dot.dataset.themeId === current;
+      dot.classList.toggle("is-active", active);
+      dot.setAttribute("aria-pressed", active ? "true" : "false");
+    }
   }
 
   function renderBackupBanner() {
@@ -571,11 +660,14 @@ export function installHub(app, options = {}) {
     });
     intervalLabel.append(el("span", { text: "Напоминание о бэкапе на флешку" }), interval);
 
-    const quoteLabel = el("label", { class: "hub-setting-check" });
-    const quoteToggle = el("input", { type: "checkbox" });
-    quoteToggle.checked = quotePrefEnabled();
-    quoteToggle.addEventListener("change", () => writeJsonLS(DAILY_QUOTE_PREF_LS, quoteToggle.checked));
-    quoteLabel.append(quoteToggle, el("span", { text: "Показывать «Цитату дня» при первом запуске суток" }));
+    const quoteLabel = el("label", { class: "hub-setting-line" });
+    const quoteSelect = el("select", { "aria-label": "Показ «Цитаты дня»", id: "hub-quote-pref" });
+    for (const [value, text] of [["open", "При каждом открытии"], ["daily", "1 раз в день"], ["off", "Выкл"]]) {
+      quoteSelect.append(el("option", { value, text }));
+    }
+    quoteSelect.value = quotePrefMode();
+    quoteSelect.addEventListener("change", () => writeJsonLS(DAILY_QUOTE_PREF_LS, quoteSelect.value));
+    quoteLabel.append(el("span", { text: "«Цитата дня»" }), quoteSelect);
 
     const aiRow = el("div", { class: "hub-setting-line" });
     const aiBtn = el("button", { type: "button", class: "hub-banner-ghost", text: "Открыть кошелёк ключей ИИ" });
@@ -754,6 +846,8 @@ export function installHub(app, options = {}) {
 
   const onEscape = event => {
     if (event.key !== "Escape") return;
+    /* Открытая модалка внутри модуля закрывается сама: не уводим пользователя из модуля. */
+    if (document.querySelector("dialog[open]")) return;
     if (!quoteLayer.hidden) { event.preventDefault(); closeQuote(true); }
     else if (!moduleHost.hidden) { event.preventDefault(); void closeModule(); }
     else if (state.open) { event.preventDefault(); closeHub(); }
@@ -765,6 +859,21 @@ export function installHub(app, options = {}) {
     state.readerTheme = document.documentElement.dataset.theme || state.readerTheme;
   };
   document.addEventListener("ear:settingschange", onSettingsChange);
+
+  /* Переход между модулями изнутри (например, «Читать по-русски» из EN-ридера). */
+  const onOpenModule = event => {
+    const moduleId = event?.detail?.moduleId;
+    if (!moduleId) return;
+    void openModule(moduleId);
+  };
+  document.addEventListener("ear:openmodule", onOpenModule);
+
+  /* Новая книга — повод показать «Цитату дня», если выбран режим «При каждом открытии». */
+  const onBookChange = () => {
+    if (state.open) return;
+    try { showDailyQuote(); } catch { /* цитата не должна мешать чтению */ }
+  };
+  document.addEventListener("ear:bookchange", onBookChange);
 
   /* Первый запуск календарных суток: атмосферная карточка поверх ридера. */
   if (typeof window !== "undefined") {

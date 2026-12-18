@@ -202,7 +202,9 @@ summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .view { padding-bottom: calc(var(--nav-h) + var(--space-5)); }
 
 /* Shelf button in the top-left corner */
-.tb-shelf { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 14px 0 12px; font: 600 13px var(--font-ui); position: relative; white-space: nowrap; }
+/* v4.2: у «Назад к книге» ровно одна стрелка (иконка), текст без «←», выравнивание по центру. */
+.tb-shelf { display: inline-flex; align-items: center; justify-content: center; gap: 6px; line-height: 1; width: auto; padding: 0 14px 0 12px; font: 600 13px var(--font-ui); position: relative; white-space: nowrap; }
+.tb-shelf .tb-shelf-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
 .tb-shelf .tb-shelf-icon { display: inline-grid; place-items: center; }
 .tb-shelf[data-mode="back"] { color: var(--accent); border-color: var(--accent); }
 .tb-dot { position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-fill); box-shadow: 0 0 0 2px var(--bg), 0 0 10px var(--glow); animation: dot-pulse 2.2s ease-in-out infinite; }

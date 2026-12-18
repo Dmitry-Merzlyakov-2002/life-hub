@@ -1,0 +1,244 @@
+/* v4.2 Life Hub: «📚 Книги RU» — спокойная читалка и аудиоплеер.
+   Тема модуля независима; поверхности «Бумага»/«Ночь» — только для текста чтения. */
+
+.rur-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  padding: max(8px, env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  background: var(--bg);
+  font: 15px/1.55 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+.rur-root[data-surface="paper"] { background: #f7f3ea; color: #1a1917; }
+.rur-root[data-surface="night"] { background: #0b0c0e; color: #dde2e6; }
+
+.rur-top { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+
+.rur-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  flex: 0 0 auto;
+}
+.rur-btn:active { background: var(--active); }
+.rur-back { white-space: nowrap; font-size: 13px; }
+.rur-chapter-label { max-width: 108px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rur-facts { color: var(--accent); }
+
+.rur-modes {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.rur-mode {
+  flex: 1 1 0;
+  min-height: 38px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rur-mode.is-active { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font-weight: 600; }
+
+.rur-read { display: grid; gap: 10px; }
+.rur-read-head { display: grid; gap: 2px; }
+.rur-book-title { margin: 0; font-size: 19px; font-weight: 650; color: inherit; }
+.rur-book-meta { margin: 0; font-size: 12px; color: var(--muted); }
+
+.rur-read-tools { display: flex; gap: 8px; align-items: center; }
+.rur-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.rur-mark { font-size: 12.5px; }
+
+.rur-text {
+  max-width: 100%;
+  padding: 14px;
+  border-radius: var(--radius-card, 14px);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+}
+.rur-root[data-surface="paper"] .rur-text { background: #fffdf7; border: 1px solid #ded4bf; }
+.rur-root[data-surface="night"] .rur-text { background: #121417; border: 1px solid #23282d; }
+
+.rur-para {
+  margin: 0 0 .9em;
+  font-size: var(--rur-size, 18px);
+  line-height: var(--rur-leading, 1.6);
+  color: inherit;
+  text-wrap: pretty;
+}
+.rur-para:last-child { margin-bottom: 0; }
+.rur-root[data-align="justify"] .rur-para { text-align: justify; hyphens: auto; }
+.rur-root[data-align="left"] .rur-para { text-align: left; }
+.rur-root[data-indent="on"] .rur-para { text-indent: 1.6em; }
+.rur-root[data-margins="narrow"] .rur-text { padding-inline: 8px; }
+.rur-root[data-margins="wide"] .rur-text { padding-inline: 22px; }
+.rur-root[data-font="serif"] .rur-text { font-family: "Literata", Georgia, "Times New Roman", serif; }
+.rur-root[data-font="antiqua"] .rur-text { font-family: "PT Serif", Georgia, serif; }
+.rur-root[data-font="georgia"] .rur-text { font-family: Georgia, "Iowan Old Style", serif; }
+.rur-root[data-font="sans"] .rur-text { font-family: var(--font-ui, system-ui, sans-serif); }
+.rur-root[data-font="grotesk"] .rur-text { font-family: "Arial Narrow", "Helvetica Neue", sans-serif; letter-spacing: .005em; }
+.rur-root[data-font="mono"] .rur-text { font-family: var(--font-mono, ui-monospace, "SF Mono", monospace); }
+
+.rur-hit { background: color-mix(in srgb, var(--accent) 34%, transparent); color: inherit; border-radius: 3px; }
+.rur-para.is-hit { padding-left: 8px; border-left: 2px solid var(--accent); }
+.rur-muted { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+.rur-listen { display: grid; gap: 10px; }
+.rur-player {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card, 14px);
+  background: var(--surface);
+}
+.rur-player-kicker { margin: 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.rur-player-chapter { margin: 0; font-size: 18px; font-weight: 650; color: inherit; }
+.rur-player-author { margin: 0; font-size: 12.5px; color: var(--muted); }
+.rur-player-controls { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.rur-play {
+  width: 64px;
+  height: 64px;
+  min-width: 64px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-fill, var(--accent));
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rur-rate { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rur-rate-label { font-size: 12px; color: var(--muted); min-width: 74px; }
+.rur-chip {
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rur-chip.is-active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.rur-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.rur-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: 86vh;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card, 16px);
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+}
+.rur-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.rur-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.rur-dialog-head h2 { margin: 0; font-size: 16px; }
+.rur-dialog-head button {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rur-shelf-btn {
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent-fill, var(--accent));
+  border-radius: 12px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font: 600 14px/1.2 var(--font-ui, system-ui, sans-serif);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rur-toc-list, .rur-shelf-list { display: grid; gap: 6px; }
+.rur-toc-item, .rur-shelf-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rur-toc-item.is-active, .rur-shelf-item.is-active { border-color: var(--accent); }
+.rur-toc-num { flex: 0 0 22px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+.rur-toc-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.rur-shelf-item { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "title count" "author count"; gap: 2px 8px; }
+.rur-shelf-title { grid-area: title; font-size: 14px; }
+.rur-shelf-author { grid-area: author; font-size: 12px; color: var(--muted); }
+.rur-shelf-count { grid-area: count; align-self: center; font-size: 11px; color: var(--muted); }
+.rur-shelf-actions { margin-top: 10px; }
+
+.rur-settings { display: grid; gap: 12px; }
+.rur-settings-row { display: grid; gap: 6px; }
+.rur-settings-label { font-size: 12.5px; color: var(--muted); }
+.rur-check { display: flex; align-items: center; gap: 8px; }
+.rur-settings input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+.rur-facts { display: grid; gap: 8px; }
+.rur-facts-genre { margin: 0; font-size: 12px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.rur-facts-text { margin: 0; font-size: 14px; line-height: 1.6; color: inherit; white-space: pre-wrap; }
+
+@media (min-width: 760px) {
+  .rur-root { max-width: 820px; margin: 0 auto; padding-inline: 20px; }
+  .rur-text { padding: 22px 26px; }
+}

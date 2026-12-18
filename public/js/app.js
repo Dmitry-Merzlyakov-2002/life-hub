@@ -5,7 +5,7 @@ import {
 } from "./storage.js";
 import { AudioEngine } from "./audio.js";
 import { Library } from "./library.js";
-import { Reader } from "./reader.js";
+import { Reader, formatChapterLabel } from "./reader.js";
 import { installHub } from "./hub.js";
 import {
   THEMES, FONT_STYLES, FONT_FAMILIES, APP_ICONS, fontPicker, icon, setIcon, mountStaticIcons, mountDecor, installEmojiIcons,
@@ -409,7 +409,7 @@ async function start() {
   function updateShelfButton() {
     const button = $("library-open"); if (!button) return;
     const onShelf = view === "library";
-    const label = onShelf ? "← Назад к книге" : "Полка";
+    const label = onShelf ? "Назад к книге" : "Полка";
     button.querySelector(".tb-shelf-label").textContent = label;
     button.setAttribute("aria-label", onShelf ? "Назад к книге" : "Полка");
     button.dataset.mode = onShelf ? "back" : "shelf";
@@ -529,7 +529,7 @@ async function start() {
     onWordTap: payload => (wordHandler || defaultWordPreview)(payload),
     onChapterChange: chapter => {
       audio.setChapter(currentMeta.chapters[chapter.chapter_index]);
-      $("chapter-title").textContent = chapter.m4b_title;
+      $("chapter-title").textContent = formatChapterLabel(chapter.m4b_title) || chapter.m4b_title;
       $("night-chapter").textContent = chapter.m4b_title;
       updateTOCSelection(chapter.chapter_index);
       if (!opening) saveProgress();
@@ -769,7 +769,7 @@ async function start() {
     }
     const loaded = reader.chapter;
     if (loaded?.chapter_index === index) {
-      $("chapter-title").textContent = loaded.m4b_title;
+      $("chapter-title").textContent = formatChapterLabel(loaded.m4b_title) || loaded.m4b_title;
       $("night-chapter").textContent = loaded.m4b_title;
       updateTOCSelection(index);
       if (!fired) {
@@ -1600,7 +1600,7 @@ async function start() {
   /* v4.0: кнопка Хаба доступна на всех экранах, поэтому у неё своя роль hub. */
   const TB_ALLOWED = {
     library: ["hub", "shelf", "add", "settings"],
-    reader: ["hub", "shelf", "title", "mode", "search", "ai", "settings"],
+    reader: ["hub", "title", "mode", "search", "ai", "settings"],
     srs: ["hub", "shelf", "settings"],
     profile: ["hub", "shelf", "sound", "settings"]
   };
@@ -1668,6 +1668,33 @@ async function start() {
     );
     syncQuickToggles();
   }
+  /* v4.2: переключатель языка книг в настройках: «RU» открывает русский ридер Хаба. */
+  function initReaderLanguageSwitch() {
+    const ru = $("reader-lang-ru"), en = $("reader-lang-en");
+    if (!ru || !en) return;
+    const paint = active => {
+      en.classList.toggle("is-active", active === "en");
+      en.setAttribute("aria-pressed", active === "en" ? "true" : "false");
+      ru.classList.toggle("is-active", active === "ru");
+      ru.setAttribute("aria-pressed", active === "ru" ? "true" : "false");
+    };
+    en.addEventListener("click", () => paint("en"));
+    ru.addEventListener("click", () => {
+      paint("ru");
+      document.dispatchEvent(new CustomEvent("ear:openmodule", { detail: { moduleId: "reader_ru" } }));
+    });
+  }
+
+  /* v4.2: «Полка книг» переехала из шапки ридера в верх оглавления — доступ к смене книги в один тап. */
+  function initTocShelfButton() {
+    const button = $("toc-shelf-btn"); if (!button) return;
+    button.addEventListener("click", () => {
+      const sheet = $("bottom-sheet-toc");
+      if (sheet?.open) sheet.close();
+      $("library-open")?.click();
+    });
+  }
+
   function initHeaderDeclutter() {
     $("chapter-title")?.addEventListener("click", () => $("toc-open")?.click());
     hideHeaderQuick(); mountQuickToggles(); renderMood();
@@ -1762,6 +1789,8 @@ async function start() {
   try { installHub(api); } catch (error) { notify("Хаб не запустился: " + error.message); }
   mountFontPreview(); mountScenarioRows();
   initHeaderDeclutter();
+  initTocShelfButton();
+  initReaderLanguageSwitch();
   updateShelfButton();
   if (api.offline) bindOfflineIndicator(api.offline);
   emit("ear:ready", api);

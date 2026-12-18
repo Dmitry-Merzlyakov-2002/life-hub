@@ -27,6 +27,9 @@
   <link rel="stylesheet" href="./css/modules/roadmap.css">
   <link rel="stylesheet" href="./css/modules/expenses.css">
   <link rel="stylesheet" href="./css/modules/habits.css">
+  <link rel="stylesheet" href="./css/modules/ru_reader.css">
+  <link rel="stylesheet" href="./css/modules/translator.css">
+  <link rel="stylesheet" href="./css/modules/pronunciation.css">
   <script type="module" src="./js/icons.js"></script>
   <script type="module" src="./js/app.js"></script>
   <script type="module" src="./js/dictionary.js"></script>
@@ -137,6 +140,7 @@
   </div>
 
   <dialog id="bottom-sheet-toc" class="bottom-sheet">
+    <button id="toc-shelf-btn" type="button" class="toc-shelf-btn">📚 Полка книг (сменить книгу)</button>
     <div class="sheet-heading">
       <h2>Главы · Закладки · Поиск</h2>
       <button type="button" data-close-sheet aria-label="Закрыть">Закрыть</button>
@@ -172,6 +176,13 @@
           <div class="setting-block" id="settings-mood">
             <span class="setting-block-title">Настроение</span>
             <div id="settings-mood-strip" class="mood-strip"></div>
+          </div>
+          <div class="setting-block" id="setting-reader-language">
+            <span class="setting-block-title">Язык книг</span>
+            <div class="reader-lang-switch" role="group" aria-label="Язык чтения">
+              <button id="reader-lang-en" type="button" class="reader-lang-btn is-active" aria-pressed="true">EN · Английский</button>
+              <button id="reader-lang-ru" type="button" class="reader-lang-btn" aria-pressed="false">RU · Русский</button>
+            </div>
           </div>
           <label class="setting-legacy" hidden aria-hidden="true">Тема
             <select id="setting-theme" tabindex="-1">

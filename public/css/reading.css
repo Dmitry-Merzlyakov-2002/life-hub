@@ -253,3 +253,45 @@
 .mode-menu-item.is-active { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .mode-menu-item.is-active .mode-menu-check { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .mode-menu, .mode-pill { transition: none; } }
+
+/* v4.2: «Полка книг» в верхней части оглавления + переключатель языка книг в настройках. */
+.toc-shelf-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent-fill, var(--accent));
+  border-radius: 12px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font: 600 14px/1.2 var(--font-ui, system-ui, sans-serif);
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.toc-shelf-btn:active { opacity: .92; }
+
+.reader-lang-switch { display: flex; flex-wrap: wrap; gap: 8px; }
+.reader-lang-btn {
+  flex: 1 1 140px;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.reader-lang-btn.is-active {
+  border-color: var(--accent-fill, var(--accent));
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font-weight: 600;
+}

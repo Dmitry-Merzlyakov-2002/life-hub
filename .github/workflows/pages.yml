@@ -163,8 +163,8 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 77:
-              errors.append(f"v4.1: SHELL_PATHS должен содержать 77 путей, найдено {len(sw_paths)}")
+          if len(sw_paths) != 83:
+              errors.append(f"v4.2: SHELL_PATHS должен содержать 83 пути, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -319,6 +319,64 @@ jobs:
                              (exp_css, "modules/expenses.css"), (hab_css, "modules/habits.css")):
               if "kitty" in text.lower():
                   errors.append(f"v4.1: {name} содержит запрещённый Hello Kitty")
+
+
+          # 9c) v4.2 Stage 3: русский ридер, переводчик, произношение
+          rur_js = (pub / "js/modules/ru_reader.js").read_text(encoding="utf-8")
+          rur_css = (pub / "css/modules/ru_reader.css").read_text(encoding="utf-8")
+          tr_js = (pub / "js/modules/translator.js").read_text(encoding="utf-8")
+          tr_css = (pub / "css/modules/translator.css").read_text(encoding="utf-8")
+          pron_js = (pub / "js/modules/pronunciation.js").read_text(encoding="utf-8")
+          pron_css = (pub / "css/modules/pronunciation.css").read_text(encoding="utf-8")
+          rm_js = (pub / "js/modules/roadmap.js").read_text(encoding="utf-8")
+          for new_path in ("./css/modules/ru_reader.css", "./css/modules/translator.css",
+                           "./css/modules/pronunciation.css", "./js/modules/ru_reader.js",
+                           "./js/modules/translator.js", "./js/modules/pronunciation.js"):
+              if sw_paths.count(new_path) != 1:
+                  errors.append(f"v4.2: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
+          for needle in ('import("./modules/ru_reader.js")', 'import("./modules/translator.js")',
+                         'import("./modules/pronunciation.js")'):
+              if needle not in hub_js:
+                  errors.append(f"v4.2: hub.js не содержит загрузчик {needle}")
+          for needle in ('"./css/modules/ru_reader.css"', '"./css/modules/translator.css"',
+                         '"./css/modules/pronunciation.css"'):
+              if needle not in index_html:
+                  errors.append(f"v4.2: index.html не содержит {needle}")
+          if len(re.findall(r'author:\s*"[^"]*",\s*source:\s*""', hub_js)):
+              errors.append("v4.2: найдены цитаты с пустым source — нужен конкретный источник")
+          for needle in ('hub_daily_quote_pref', "При каждом открытии", "hub-theme-dot", "buildQuoteEmblem",
+                         "HUB_THEME_LABELS"):
+              if needle not in hub_js:
+                  errors.append(f"v4.2: hub.js не содержит маркер {needle}")
+          if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
+              errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
+          if "ear-shell-v42-1" not in sw_js or "ear-shell-v42-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v4.2: SHELL_CACHE=ear-shell-v42-1 должен быть синхронным в sw.js и offline.js")
+          for name, text, markers in (
+              ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
+                                                 "buildRuFunFactsPrompt", "registerBackupProvider")),
+              ("modules/translator.js", tr_js, ("detectTextLanguage", "COLOR_SWATCHES",
+                                                 "Перевести фразу", "registerBackupProvider")),
+              ("modules/pronunciation.js", pron_js, ("PHONEME_GUIDES", "extractPitchContour",
+                                                      "buildPronunciationPrompt", "parsePronunciationFeedback",
+                                                      "registerBackupProvider")),
+              ("modules/roadmap.js", rm_js, ("startDate", "getOverdueRoadmapTasks", "buildMonthGrid",
+                                              "buildPlan90Roadmap", "dateForDayIndex")),
+          ):
+              for needle in markers:
+                  if needle not in text:
+                      errors.append(f"v4.2: {name} не содержит маркер {needle}")
+          for css_text, name in ((rur_css, "modules/ru_reader.css"), (tr_css, "modules/translator.css"),
+                                 (pron_css, "modules/pronunciation.css")):
+              for needle in ("var(--accent-fill, var(--accent))", "var(--on-accent, #111)"):
+                  if needle not in css_text:
+                      errors.append(f"v4.2: нет обязательного акцентного правила {needle} в {name}")
+              if "kitty" in css_text.lower():
+                  errors.append(f"v4.2: {name} содержит запрещённый Hello Kitty")
+          for text, name in ((rur_js, "modules/ru_reader.js"), (tr_js, "modules/translator.js"),
+                             (pron_js, "modules/pronunciation.js"), (rm_js, "modules/roadmap.js")):
+              if "kitty" in text.lower():
+                  errors.append(f"v4.2: {name} содержит запрещённый Hello Kitty")
 
           if errors:
               print("Sanity Check FAILED:")

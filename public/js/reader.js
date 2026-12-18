@@ -126,6 +126,22 @@ export function smartResumePoint(chapter, currentTimeMs, depth = "scene") {
   return { timeMs: Math.max(start, Math.min(timeMs, currentTimeMs)), label, sentences: boundaries.length };
 }
 
+/* v4.2: компактная подпись главы для шапки ридера: «Гл. 2 ▾», «Пролог ▾».
+   Полное название остаётся в оглавлении и в aria-label. */
+export function formatChapterLabel(title) {
+  const raw = String(title ?? "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+  const isEn = /^[\x00-\x7F]*$/.test(raw);
+  if (/пролог/i.test(raw)) return "Пролог ▾";
+  if (/эпилог/i.test(raw)) return "Эпилог ▾";
+  if (/^prologue\b/i.test(raw)) return "Prologue ▾";
+  if (/^epilogue\b/i.test(raw)) return "Epilogue ▾";
+  const match = raw.match(/\d+/);
+  if (match) return (isEn ? "Ch. " : "Гл. ") + Number(match[0]) + " ▾";
+  const short = raw.split(" ").slice(0, 2).join(" ");
+  return (short.length > 8 ? short.slice(0, 8).trim() : short) + " ▾";
+}
+
 export class Reader {
   constructor({
     container,

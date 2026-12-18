@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.1");
+  assert.equal(release, version); assert.equal(release, "4.2");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.1"); assert.equal(profile30.PROFILE_META.version, "4.1");
+  assert.equal(profile30.APP_VERSION, "4.2"); assert.equal(profile30.PROFILE_META.version, "4.2");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,25 +675,25 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v41-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v41-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.1"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.1"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v42-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v42-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.2"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.2"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
-test("v4.1: 77 путей, guide.js и library.json последним", () => {
+test("v4.2: 83 пути, guide.js и library.json последним", () => {
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 77);
+  assert.equal(paths.length, 83);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "Наука", "Сценарии", "Шпаргалка", "Хаб"]);
-  assert.equal(guide.GUIDE_SECTIONS.length, 7);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб"]);
+  assert.equal(guide.GUIDE_SECTIONS.length, 8);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
   assert.match(source, /export function openGuide/);
@@ -1007,7 +1007,8 @@ test("v4.0: HUB_MODULES — 12 плиток, уникальные id, 5 акти
   assert.equal(new Set(ids).size, 12);
   assert.deepEqual(hub40.HUB_MODULES_BY_ID.reader_en.id, "reader_en");
   const active = hub40.HUB_MODULES.filter(item => item.state === "active").map(item => item.id);
-  assert.deepEqual(active.sort(), ["expenses", "habits", "math", "reader_en", "roadmap"]);
+  assert.deepEqual(active.sort(), ["expenses", "habits", "math", "pronunciation", "reader_en", "reader_ru",
+    "roadmap", "translator"]);
   for (const item of hub40.HUB_MODULES) {
     assert.equal(typeof item.icon, "string");
     assert.equal(item.icon.length > 0, true);
@@ -1349,4 +1350,270 @@ test("v4.1: привычки — 28 иконок, 10 цветов и читае�
   assert.equal(hab41.habitGoal({ goal: 99 }), 20);
   assert.equal(hab41.habitGoal({ goal: 0 }), 1);
   assert.equal(hab41.relativeLuminance("#000000"), 0);
+});
+
+/* ================= v4.2: Этап 3 — Блок 0, Книги RU, Переводчик, Произношение ================= */
+const reader42 = await import("../public/js/reader.js");
+const rur42 = await import("../public/js/modules/ru_reader.js");
+const tr42 = await import("../public/js/modules/translator.js");
+const pron42 = await import("../public/js/modules/pronunciation.js");
+
+test("v4.2: компактная подпись главы для русской нумерации", () => {
+  assert.equal(reader42.formatChapterLabel("Глава 2. Начало пути"), "Гл. 2 ▾");
+  assert.equal(reader42.formatChapterLabel("Часть 12 — финал"), "Гл. 12 ▾");
+});
+
+test("v4.2: компактная подпись главы для английской нумерации", () => {
+  assert.equal(reader42.formatChapterLabel("Chapter 7: The Storm"), "Ch. 7 ▾");
+});
+
+test("v4.2: пролог и эпилог подписываются словом", () => {
+  assert.equal(reader42.formatChapterLabel("Пролог"), "Пролог ▾");
+  assert.equal(reader42.formatChapterLabel("Эпилог. Письма"), "Эпилог ▾");
+  assert.equal(reader42.formatChapterLabel("Prologue"), "Prologue ▾");
+  assert.equal(reader42.formatChapterLabel("Epilogue"), "Epilogue ▾");
+});
+
+test("v4.2: подпись главы без номера не длиннее 8 символов + маркер", () => {
+  const label = reader42.formatChapterLabel("Предисловие к изданию");
+  assert.ok(label.endsWith(" ▾"));
+  assert.ok(label.replace(" ▾", "").length <= 8, label);
+  assert.equal(reader42.formatChapterLabel(""), "");
+});
+
+test("v4.2: все цитаты дня имеют конкретный источник", () => {
+  assert.ok(Array.isArray(hub40.DAILY_QUOTES) && hub40.DAILY_QUOTES.length >= 60);
+  for (const quote of hub40.DAILY_QUOTES) {
+    assert.equal(typeof quote.source, "string", quote.text);
+    assert.ok(quote.source.trim().length >= 3, quote.text);
+    assert.ok(quote.text.trim().length > 0);
+    assert.ok(quote.author.trim().length > 0);
+  }
+});
+
+test("v4.2: цитата дня стабильна в пределах календарного дня", () => {
+  const first = hub40.getDailyQuoteForDate("2026-12-18");
+  const second = hub40.getDailyQuoteForDate("2026-12-18");
+  assert.equal(first.index, second.index);
+  assert.equal(first.quote.text, second.quote.text);
+  assert.ok(hub40.dailyQuoteIndex() >= 0);
+});
+
+test("v4.2: 90-дневный план Roadmap B2 → C1", () => {
+  const plan = roadmap40.buildPlan90Roadmap();
+  assert.equal(plan.days.length, 90);
+  assert.equal(plan.startDate, "2026-01-05");
+  const tasks = plan.days.flatMap(day => day.tasks);
+  assert.ok(tasks.length >= 90, String(tasks.length));
+  for (const task of tasks) {
+    assert.ok(task.title.length > 4);
+    assert.ok(/^https:\/\//.test(task.url), task.url);
+  }
+});
+
+test("v4.2: календарная дата дня считается от startDate", () => {
+  assert.equal(roadmap40.dateForDayIndex("2026-01-05", 0), "2026-01-05");
+  assert.equal(roadmap40.dateForDayIndex("2026-01-05", 1), "2026-01-05");
+  assert.equal(roadmap40.dateForDayIndex("2026-01-05", 90), "2026-04-04");
+});
+
+test("v4.2: buildMonthGrid даёт сетку Пн–Вс с реальными датами", () => {
+  const weeks = roadmap40.buildMonthGrid(2026, 1);
+  assert.ok(weeks.length >= 5);
+  for (const week of weeks) assert.equal(week.length, 7);
+  const dates = weeks.flat().filter(Boolean);
+  assert.equal(dates.length, 31);
+  assert.equal(dates[0], "2026-01-01");
+  assert.equal(dates[30], "2026-01-31");
+  assert.equal(weeks[0][3], "2026-01-01");
+});
+
+test("v4.2: getOverdueRoadmapTasks собирает незакрытые прошлые дни", () => {
+  const plan = roadmap40.buildPlan90Roadmap();
+  const overdue = roadmap40.getOverdueRoadmapTasks(plan, "2026-01-07");
+  assert.ok(overdue.count > 0);
+  assert.equal(overdue.days.length, 2);
+  assert.equal(overdue.days[0].iso, "2026-01-05");
+  assert.ok(overdue.days.every(entry => entry.tasks.every(task => !task.done)));
+});
+
+test("v4.2: на старте плана просроченных задач нет", () => {
+  const plan = roadmap40.buildPlan90Roadmap();
+  const none = roadmap40.getOverdueRoadmapTasks(plan, "2026-01-05");
+  assert.equal(none.count, 0);
+  assert.deepEqual(none.days, []);
+});
+
+test("v4.2: нормализация и сдвиг даты Roadmap", () => {
+  assert.equal(roadmap40.normalizeIsoDate("2026-02-30", ""), "");
+  assert.equal(roadmap40.normalizeIsoDate("2026-02-28"), "2026-02-28");
+  assert.equal(roadmap40.shiftIsoDate("2026-12-31", 1), "2027-01-01");
+  assert.equal(roadmap40.shiftIsoDate("2026-03-01", -1), "2026-02-28");
+});
+
+test("v4.2: parseFb2Chapters разбирает главы и текст", () => {
+  const xml = `<?xml version="1.0"?><FictionBook><body>
+    <section><title><p>Глава 1</p></title><p>Первый абзац.</p><p>Второй.</p></section>
+    <section><title><p>Глава 2</p></title><p>Третий.</p></section></body></FictionBook>`;
+  const chapters = rur42.parseFb2Chapters(xml);
+  assert.equal(chapters.length, 2);
+  assert.equal(chapters[0].title, "Глава 1");
+  assert.ok(chapters[0].text.includes("Первый абзац."));
+  assert.ok(chapters[1].text.includes("Третий."));
+  assert.deepEqual(rur42.parseFb2Chapters(""), []);
+});
+
+test("v4.2: buildRuFunFactsPrompt для научпопа проверяет факты", () => {
+  const prompt = rur42.buildRuFunFactsPrompt("nonfiction", "Книга", "Глава 1", "Фрагмент текста");
+  assert.equal(prompt.genre, "nonfiction");
+  assert.ok(/научпоп/i.test(prompt.system));
+  assert.ok(prompt.user.includes("Фрагмент текста"));
+  assert.ok(prompt.user.includes("Книга"));
+});
+
+test("v4.2: buildRuFunFactsPrompt для истории требует источники", () => {
+  const prompt = rur42.buildRuFunFactsPrompt("history", "Книга", "Глава 2", "Текст");
+  assert.equal(prompt.genre, "history");
+  assert.ok(/история и биография/i.test(prompt.system));
+  assert.ok(/источник/i.test(prompt.system));
+});
+
+test("v4.2: художественный жанр запрещает спойлеры в карте персонажей", () => {
+  const prompt = rur42.buildRuFunFactsPrompt("fiction", "Роман", "Глава 3", "Фрагмент до позиции читателя");
+  assert.equal(prompt.genre, "fiction");
+  assert.ok(prompt.system.includes("Бесспойлерная карта персонажей"));
+  assert.ok(/запрещены спойлеры/i.test(prompt.system));
+  assert.ok(prompt.system.includes("Дальше без спойлеров не рассказать"));
+});
+
+test("v4.2: длинный фрагмент для Fun Facts обрезается", () => {
+  const prompt = rur42.buildRuFunFactsPrompt("fiction", "Роман", "Глава", "я".repeat(9000));
+  assert.ok(prompt.user.length < 4000, String(prompt.user.length));
+});
+
+test("v4.2: русский ридер изолирует данные в OPFS ru_books и своей БД", () => {
+  assert.equal(rur42.RU_OPFS_DIR, "ru_books");
+  assert.equal(rur42.RU_DB_NAME, "hub_ru_reader_db");
+  assert.equal(rur42.RU_FONTS.length, 6);
+  assert.deepEqual([...rur42.RU_SURFACES], ["theme", "paper", "night"]);
+  assert.equal(rur42.RU_GENRES.length, 3);
+  assert.ok(rur42.RU_DEMO_BOOK.chapters.length > 0);
+});
+
+test("v4.2: detectTextLanguage различает ru, en и mixed", () => {
+  assert.equal(tr42.detectTextLanguage("привет как дела"), "ru");
+  assert.equal(tr42.detectTextLanguage("hello beautiful world"), "en");
+  assert.equal(tr42.detectTextLanguage("hello мир"), "mixed");
+  assert.equal(tr42.detectTextLanguage(""), "en");
+});
+
+test("v4.2: офлайн-ядро переводчика содержит обязательные слова", () => {
+  const approve = tr42.coreEntry("approve");
+  assert.ok(approve, "approve должен быть в BILINGUAL_CORE");
+  assert.equal(approve.ipa, "/əˈpruːv/");
+  assert.ok(approve.senses.length >= 1);
+  assert.equal(tr42.colorSwatchFor("mauve"), "#e0b0ff");
+  assert.equal(tr42.directionForLanguage("ru"), "ru-en");
+});
+
+test("v4.2: каталог PHONEME_GUIDES покрывает 14 ключевых звуков", () => {
+  assert.ok(Array.isArray(pron42.PHONEME_GUIDES));
+  assert.ok(pron42.PHONEME_GUIDES.length >= 14, String(pron42.PHONEME_GUIDES.length));
+  for (const guide of pron42.PHONEME_GUIDES) {
+    assert.ok(guide.id && guide.ipa && guide.title);
+    assert.ok(guide.tip.length > 10);
+    assert.ok(Array.isArray(guide.pairs) && guide.pairs.length >= 1);
+    assert.ok(guide.twister.length > 5);
+  }
+  const ipas = pron42.PHONEME_GUIDES.map(guide => guide.ipa).join(" ");
+  for (const ipa of ["/θ/", "/ð/", "/ŋ/", "/r/"]) assert.ok(ipas.includes(ipa), ipa);
+});
+
+test("v4.2: extractPitchContour на синусе даёт высоту без NaN", () => {
+  const rate = 48000;
+  const samples = Float32Array.from({ length: rate }, (_, i) => Math.sin(2 * Math.PI * 220 * i / rate));
+  const contour = pron42.extractPitchContour(samples, rate, 20);
+  assert.equal(contour.length, 20);
+  for (const point of contour) {
+    assert.ok(Number.isFinite(point.volume) && !Number.isNaN(point.volume));
+    assert.ok(Number.isFinite(point.pitch) && !Number.isNaN(point.pitch));
+    assert.ok(point.volume > 0);
+  }
+  const voiced = contour.filter(point => point.voiced);
+  assert.ok(voiced.length >= 10);
+  const pitch = voiced[0].pitch;
+  assert.ok(pitch > 180 && pitch < 260, String(pitch));
+});
+
+test("v4.2: extractPitchContour на тишине даёт нули без NaN", () => {
+  const contour = pron42.extractPitchContour(new Float32Array(4800), 48000, 10);
+  assert.equal(contour.length, 10);
+  for (const point of contour) {
+    assert.equal(point.volume, 0);
+    assert.equal(point.pitch, 0);
+    assert.equal(point.voiced, false);
+    assert.ok(!Number.isNaN(point.volume) && !Number.isNaN(point.pitch));
+  }
+  const empty = pron42.extractPitchContour([], 48000, 6);
+  assert.equal(empty.length, 6);
+  assert.ok(empty.every(point => point.pitch === 0));
+});
+
+test("v4.2: buildPronunciationPrompt задаёт акцент, JSON и русские подсказки", () => {
+  const prompt = pron42.buildPronunciationPrompt("Could you pass the water?", "rp");
+  assert.ok(prompt.system.includes("British RP"));
+  assert.ok(/JSON/.test(prompt.system));
+  assert.ok(prompt.user.includes("Could you pass the water?"));
+  assert.ok(Array.isArray(pron42.PRON_ACCENTS) || typeof pron42.PRON_ACCENTS === "object");
+  const ga = pron42.buildPronunciationPrompt("Hello", "ga");
+  assert.ok(ga.system.includes("General American"));
+});
+
+test("v4.2: parsePronunciationFeedback разбирает строгий JSON в слова", () => {
+  const raw = "Разбор: ```json {\"overall_clarity\":72,\"word_scores\":[{\"word\":\"hello\",\"status\":\"good\",\"heard_as\":\"helo\",\"phoneme_ipa\":\"/h/\",\"tip_ru\":\"выдох\"},{\"word\":\"x\",\"status\":\"weird\"}],\"rhythm_intonation_ru\":\"ровно\",\"drill_words\":[\"hello\"]} ```";
+  const feedback = pron42.parsePronunciationFeedback(raw);
+  assert.ok(feedback);
+  assert.equal(feedback.clarity, 72);
+  assert.equal(feedback.words.length, 2);
+  assert.equal(feedback.words[0].status, "good");
+  assert.equal(feedback.words[0].heard_as, "helo");
+  assert.equal(feedback.words[1].status, "attention");
+  assert.equal(feedback.rhythm, "ровно");
+  assert.deepEqual(feedback.drills, ["hello"]);
+  assert.equal(pron42.parsePronunciationFeedback("нет json"), null);
+});
+
+test("v4.2: демо-разбор произношения строится без сети", () => {
+  const demo = pron42.buildDemoFeedback("Please call the station");
+  assert.ok(demo);
+  assert.ok(Array.isArray(demo.words) && demo.words.length >= 2);
+  assert.ok(demo.clarity >= 1 && demo.clarity <= 100);
+});
+
+test("v4.2: в шапке ридера нет «Полки», она переехала в оглавление", async () => {
+  const { readFileSync } = await import("node:fs");
+  const app = readFileSync(new URL("../public/js/app.js", import.meta.url), "utf8");
+  assert.match(app, /reader:\s*\[\s*"hub",\s*"title",\s*"mode",\s*"search",\s*"ai",\s*"settings"\s*\]/);
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(html, /id="toc-shelf-btn"/);
+  assert.match(html, /📚 Полка книг \(сменить книгу\)/);
+});
+
+test("v4.2: у «Назад к книге» одна стрелка и inline-flex по центру", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const shelf = html.match(/<button id="library-open"[\s\S]*?<\/button>/)?.[0] || "";
+  assert.ok(shelf.length > 0);
+  assert.ok(!shelf.includes("←"), "текстовая стрелка не должна дублировать иконку");
+  const css = readFileSync(new URL("../public/css/layout.css", import.meta.url), "utf8");
+  assert.match(css, /\.tb-shelf\s*\{[^}]*display:\s*inline-flex[^}]*align-items:\s*center[^}]*justify-content:\s*center[^}]*gap:\s*6px[^}]*line-height:\s*1/s);
+});
+
+test("v4.2: в подвале Хаба шесть кнопок-точек темы и новый копирайт", async () => {
+  const { readFileSync } = await import("node:fs");
+  const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
+  assert.match(hub, /Life Hub v4\.2 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
+  assert.match(hub, /setTheme\("hub", theme\)/);
 });

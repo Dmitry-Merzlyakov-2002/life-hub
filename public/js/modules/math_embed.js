@@ -22,6 +22,23 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/* v4.2: миниатюрная геометрическая эмблема рядом с названием — в стиле активной темы. */
+function buildMathEmblem() {
+  const NS = "http://www.w3.org/2000/svg";
+  const make = (name, attrs = {}) => {
+    const node = document.createElementNS(NS, name);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    return node;
+  };
+  const root = make("svg", { viewBox: "0 0 24 24", class: "math-emblem", role: "presentation", "aria-hidden": "true", focusable: "false" });
+  root.append(
+    make("circle", { cx: 12, cy: 12, r: 10.5, class: "math-emblem-ring" }),
+    make("path", { d: "M7 8.5 L12 17 L17 8.5", class: "math-emblem-glyph" }),
+    make("line", { x1: 8.5, y1: 5.5, x2: 15.5, y2: 5.5, class: "math-emblem-glyph" })
+  );
+  return root;
+}
+
 let mounted = null;
 
 async function appAvailable(path) {
@@ -50,7 +67,8 @@ export async function mount(container, ctx = {}) {
   back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
   const title = el("strong", { class: "math-title", text: "Живая математика" });
   const reload = el("button", { type: "button", class: "math-btn", text: "↻", "aria-label": "Перезагрузить приложение" });
-  bar.append(back, title, reload);
+  const titleWrap = el("div", { class: "math-title-wrap" }, buildMathEmblem(), title);
+  bar.append(back, titleWrap, reload);
 
   const stage = el("div", { class: "math-stage" });
   root.append(bar, stage);

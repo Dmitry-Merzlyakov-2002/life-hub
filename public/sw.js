@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v41-1";
+const SHELL_CACHE = "ear-shell-v42-1";
 const DATA_CACHE = "ear-data-v7b-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
 const SHELL_PATHS = [
@@ -71,6 +71,9 @@ const SHELL_PATHS = [
   "./js/guide.js",
   "./css/hub.css",
   "./css/modules/roadmap.css",
+  "./css/modules/ru_reader.css",
+  "./css/modules/translator.css",
+  "./css/modules/pronunciation.css",
   "./css/modules/expenses.css",
   "./css/modules/habits.css",
   "./js/hub.js",
@@ -80,6 +83,9 @@ const SHELL_PATHS = [
   "./js/modules/math_embed.js",
   "./js/modules/expenses.js",
   "./js/modules/habits.js",
+  "./js/modules/ru_reader.js",
+  "./js/modules/translator.js",
+  "./js/modules/pronunciation.js",
   "./data/library.json"
 ];
 const scope = new URL(self.registration.scope);
@@ -162,6 +168,7 @@ async function staleWhileRevalidate(request, name) {
   const cache = await caches.open(name);
   const hit = await cache.match(request);
   const network = fetch(request).then(response => {
+    /* v4.2: в кэш попадают только успешные ответы — 404 и прочие !ok не кэшируются никогда. */
     if (response.ok && response.type !== "opaque" && response.status !== 206) {
       cache.put(request, response.clone()).catch(() => { /* квота не должна ломать отдачу */ });
     }
@@ -172,6 +179,33 @@ async function staleWhileRevalidate(request, name) {
   return fetched || new Response("Офлайн: приложение математики ещё не загружено.", {
     status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
   });
+}
+
+/* v4.2: точка входа ./apps/math/index.html всегда перепроверяется свежим запросом (cache: "reload"),
+   чтобы после обновления приложения не залипала старая версия; ответы !ok в кэш не пишутся. */
+async function mathEntry(request, name) {
+  const cache = await caches.open(name);
+  const hit = await cache.match(request);
+  let fetched = null;
+  try {
+    const response = await fetch(new Request(request, { cache: "reload" }));
+    if (response.ok && response.type !== "opaque" && response.status !== 206) {
+      fetched = response;
+      cache.put(request, response.clone()).catch(() => { /* квота не должна ломать отдачу */ });
+    }
+  } catch { fetched = null; }
+  if (fetched) return fetched;
+  if (hit) return hit;
+  return new Response("Офлайн: приложение математики ещё не загружено.", {
+    status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
+  });
+}
+
+/* v4.2: маршрутизация ./apps/math/*: вход — свежий, остальные файлы — stale-while-revalidate. */
+function mathApp(request, name) {
+  const url = new URL(request.url);
+  const isEntry = url.pathname.endsWith("/apps/math/") || url.pathname.endsWith("/apps/math/index.html");
+  return isEntry ? mathEntry(request, name) : staleWhileRevalidate(request, name);
 }
 
 self.addEventListener("fetch", event => {
@@ -187,7 +221,7 @@ self.addEventListener("fetch", event => {
     return;
   }
   if (url.pathname.startsWith(new URL("./apps/math/", scope).pathname)) {
-    event.respondWith(staleWhileRevalidate(request, DATA_CACHE).catch(() => Response.error()));
+    event.respondWith(mathApp(request, DATA_CACHE).catch(() => Response.error()));
     return;
   }
   if (url.pathname.startsWith(dataPrefix)) {
