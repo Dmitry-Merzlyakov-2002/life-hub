@@ -244,6 +244,7 @@ function el(tag, props = {}, ...children) {
 let mounted = null;
 
 export async function mount(container, ctx = {}) {
+  void warmDictionary();
   unmount();
   const notify = typeof ctx.notify === "function" ? ctx.notify : () => {};
   const root = el("div", { class: "translator-root" });
@@ -388,12 +389,36 @@ export async function mount(container, ctx = {}) {
     const card = el("div", { class: "tr-miss", "data-testid": "tr-miss" });
     card.append(
       el("p", { class: "tr-miss-title", text: "В офлайн-ядре нет «" + query + "»" }),
-      el("p", { class: "tr-miss-hint", text: "Можно перевести фразу через ИИ, если есть сеть и ключ. Полный офлайн-словарь подгружается на Полке книг." })
+      el("p", { class: "tr-miss-hint", text: "Можно перевести фразу через ИИ, если есть сеть и ключ. Полный офлайн-словарь подгружается автоматически при открытии Переводчика." })
     );
     return card;
   }
 
-  function runSearch(immediate) {
+  /* v4.3: полный офлайн-словарь (data/dict) подгружается при открытии модуля,
+     поэтому hello / approve / mauve находятся сразу — без захода на Полку книг. */
+  let warmStarted = false;
+  let warmPromise = null;
+  function dictionaryApi() {
+    const api = ctx.app?.dictionary;
+    return api && typeof api.lookupWord === "function" ? api : null;
+  }
+  function warmDictionary() {
+    if (warmStarted) return warmPromise;
+    warmStarted = true;
+    const api = dictionaryApi();
+    warmPromise = api ? Promise.resolve(api.lookupWord("hello", { includeRu: true, includeExt: false })).catch(() => null) : Promise.resolve(null);
+    return warmPromise;
+  }
+  function entryFromLookup(result, sourceWord) {
+    if (!result || typeof result !== "object") return null;
+    const senses = [];
+    if (result.bestTranslation) senses.push(String(result.bestTranslation));
+    if (result.enDef && !senses.includes(result.enDef)) senses.push(String(result.enDef));
+    if (!senses.length) return null;
+    return { lemma: result.lemma || sourceWord, ipa: result.ipa || "", senses };
+  }
+
+  async function runSearch(immediate) {
     const query = normalizeQuery(input.value);
     if (!query) {
       results.replaceChildren();
@@ -418,8 +443,29 @@ export async function mount(container, ctx = {}) {
         results.replaceChildren(renderMiss(query));
         status.textContent = "Фраза целиком переводится онлайн-слоем.";
       } else {
-        results.replaceChildren(renderMiss(query));
-        status.textContent = "Слово не найдено в офлайн-ядре.";
+        const api = dictionaryApi();
+        if (api) {
+          status.textContent = "Загружаю словарь…";
+          results.replaceChildren();
+          try {
+            const found = entryFromLookup(await api.lookupWord(query, { includeRu: true, includeExt: true }), word);
+            if (found && lastQuery === query) {
+              results.replaceChildren(renderEntry(found, found.lemma));
+              status.textContent = "Найдено в полном офлайн-словаре · без сети";
+            } else if (lastQuery === query) {
+              results.replaceChildren(renderMiss(query));
+              status.textContent = "Слово не найдено в офлайн-ядре.";
+            }
+          } catch {
+            if (lastQuery === query) {
+              results.replaceChildren(renderMiss(query));
+              status.textContent = "Слово не найдено в офлайн-ядре.";
+            }
+          }
+        } else {
+          results.replaceChildren(renderMiss(query));
+          status.textContent = "Слово не найдено в офлайн-ядре.";
+        }
       }
     } else {
       const words = reverseLookupCore(word);

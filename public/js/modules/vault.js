@@ -249,7 +249,7 @@ let mounted = null;
 export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
-  const state = { tab: "docs", docsUnlocked: false, docsPassword: "", docs: [], cards: [] };
+  const state = { tab: "cards", docsUnlocked: false, docsPassword: "", docs: [], cards: [] };
   state.cards = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
 
   const root = el("div", { class: "vault-root", "data-testid": "vault-root" });
@@ -277,7 +277,7 @@ export async function mount(container, ctx = {}) {
 
   function paint() {
     const tabs = el("div", { class: "vault-tabs", role: "tablist", "aria-label": "Разделы сейфа" });
-    for (const [id, label] of [["docs", "🔒 Документы"], ["cards", "💳 Скидочные карты"]]) {
+    for (const [id, label] of [["cards", "💳 Скидочные карты"], ["docs", "🔐 Документы"]]) {
       const tab = el("button", { type: "button", class: "vault-tab", role: "tab", text: label, "aria-selected": String(state.tab === id), "data-testid": `vault-tab-${id}` });
       tab.addEventListener("click", () => { state.tab = id; paint(); });
       tabs.append(tab);

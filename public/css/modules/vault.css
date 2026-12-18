@@ -145,3 +145,10 @@
 @media (prefers-reduced-motion: reduce) {
   .vault-root * { transition: none !important; animation: none !important; }
 }
+
+/* v4.3: режим кассы — белая высококонтрастная подложка даже в ночной теме. */
+.vault-barcode-cashier,
+.vault-cashier .vault-barcode { background: #ffffff; border-radius: 10px; }
+.vault-barcode-cashier .vault-barcode { padding: 12px; height: 96px; }
+.vault-barcode-cashier .vault-barcode-bar { fill: #000000; }
+.vault-barcode-cashier .vault-barcode-label { fill: #222222; }

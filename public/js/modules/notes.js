@@ -176,6 +176,33 @@ export async function mount(container, ctx = {}) {
     secretPassword: "",
     secretNotes: []
   };
+  /* v4.3: секретная папка сама закрывается при уходе из модуля/свёртывании >2 мин. */
+  const SECRET_AUTOLOCK_MS = 2 * 60 * 1000;
+  let autolockTimer = null;
+  let hiddenAt = 0;
+  const lockSecret = () => {
+    if (!state.secretUnlocked) return;
+    state.secretUnlocked = false;
+    state.secretPassword = "";
+    state.secretNotes = [];
+    if (root.isConnected) paint();
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      clearTimeout(autolockTimer);
+      autolockTimer = setTimeout(lockSecret, SECRET_AUTOLOCK_MS);
+      return;
+    }
+    clearTimeout(autolockTimer);
+    if (hiddenAt && Date.now() - hiddenAt >= SECRET_AUTOLOCK_MS) lockSecret();
+    hiddenAt = 0;
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  const teardown = () => {
+    clearTimeout(autolockTimer);
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
   const root = el("div", { class: "notes-root", "data-testid": "notes-root" });
   const head = el("header", { class: "notes-top" });
   const back = el("button", { type: "button", class: "notes-btn notes-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
@@ -184,7 +211,7 @@ export async function mount(container, ctx = {}) {
   const body = el("div", { class: "notes-body" });
   root.append(head, body);
   container.replaceChildren(root);
-  mounted = { root };
+  mounted = { root, teardown };
 
   const saveAll = notes => {
     const ok = writeNotes(notes);
@@ -438,6 +465,7 @@ export async function mount(container, ctx = {}) {
 
 export function unmount() {
   if (!mounted) return;
+  try { mounted.teardown?.(); } catch { /* очистка не критична */ }
   mounted.root.remove();
   mounted = null;
 }

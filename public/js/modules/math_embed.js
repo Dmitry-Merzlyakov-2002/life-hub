@@ -11,7 +11,8 @@ export const MATH_SYNC_DOC = uid => `users/${String(uid || "").trim()}/hub_sync/
 
 const MATH_THEME_VARS = Object.freeze([
   "--bg", "--surface", "--surface-raised", "--text", "--muted",
-  "--accent", "--accent-fill", "--on-accent", "--border", "--ai-ok"
+  "--accent", "--accent-fill", "--on-accent", "--border", "--ai-ok",
+  "--btn-glow", "--tab-glow", "--glow", "--glow-intensity"
 ]);
 
 /* Собираем реальные значения CSS-переменных активной темы Хаба. */

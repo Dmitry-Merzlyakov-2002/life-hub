@@ -308,3 +308,18 @@
   .pron-root { max-width: 980px; margin: 0 auto; padding-inline: 20px; }
   .pron-catalog { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+
+/* v4.3: симметричная центрированная композиция под текстовым полем. */
+.pron-record-row { justify-content: center; }
+.pron-record-row .pron-vu { order: 3; flex: 1 1 100%; max-width: 420px; margin-inline: auto; }
+.pron-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+.pron-actions .pron-primary,
+.pron-actions .pron-btn { width: 100%; justify-content: center; text-align: center; display: inline-flex; align-items: center; }
+@media (max-width: 380px) {
+  .pron-actions { grid-template-columns: minmax(0, 1fr); }
+}

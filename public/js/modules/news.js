@@ -14,15 +14,15 @@ export const NEWS_ITEMS_PER_SPHERE = 6;
 
 export const DEFAULT_NEWS_SPHERES = Object.freeze([
   { id: "world", title: "Мир", hint: "Главное из Европы и мира" },
+  { id: "ai", title: "ИИ", hint: "Модели, агенты, исследования" },
+  { id: "tech", title: "Технологии", hint: "Устройства, софт, разработка" },
+  { id: "science", title: "Наука", hint: "Физика, космос, открытия" },
+  { id: "economy", title: "Экономика", hint: "Курсы, банки, рынки" },
   { id: "serbia", title: "Сербия", hint: "Белград, законы, быт" },
-  { id: "tech", title: "Технологии", hint: "ИИ, устройства, разработка" },
-  { id: "science", title: "Наука", hint: "Исследования и открытия" },
-  { id: "money", title: "Деньги", hint: "Курсы, банки, экономика" },
-  { id: "health", title: "Здоровье", hint: "Медицина и привычки" },
-  { id: "culture", title: "Культура", hint: "Кино, музыка, книги" },
-  { id: "work", title: "Работа", hint: "Рынок труда и учёба" },
-  { id: "sport", title: "Спорт", hint: "Матчи и результаты" },
-  { id: "climate", title: "Климат", hint: "Погода, экология, энергия" }
+  { id: "russia", title: "Россия", hint: "Политика, общество, экономика" },
+  { id: "health", title: "Медицина / Биотех", hint: "Здоровье, лекарства, биоtech" },
+  { id: "culture", title: "Культура / Кино / Игры", hint: "Премьеры, релизы, выставки" },
+  { id: "unexpected", title: "Неожиданное", hint: "Странное и удивительное" }
 ]);
 
 export const NEWS_SPHERE_IDS = Object.freeze(DEFAULT_NEWS_SPHERES.map(sphere => sphere.id));
@@ -59,7 +59,7 @@ function stripCodeFence(text) {
 
 /* Разбор ответа ИИ: принимает JSON (строкой, в ```-блоке или объектом) и приводит
    его к строгому виду. Неизвестные сферы отбрасываются, лишнее обрезается. */
-export function parseNewsDigestResponse(raw) {
+export function parseNewsDigestResponse(raw, groundingChunks = []) {
   let data = raw;
   if (typeof raw === "string") {
     try { data = JSON.parse(stripCodeFence(raw)); } catch { return []; }
@@ -94,6 +94,21 @@ export function parseNewsDigestResponse(raw) {
     }
   }
   for (const item of flat) pushItem(item);
+  /* v4.3: реальные ссылки из groundingMetadata.groundingChunks — только http/https.
+     Они подставляются в материалы без собственного URL, по порядку. */
+  const links = [];
+  for (const chunk of Array.isArray(groundingChunks) ? groundingChunks : []) {
+    const uri = String(chunk?.web?.uri || chunk?.uri || chunk?.url || "").trim();
+    if (/^https?:\/\//i.test(uri) && !links.includes(uri)) links.push(uri.slice(0, 500));
+  }
+  if (links.length) {
+    let cursor = 0;
+    for (const group of out) {
+      for (const item of group.items) {
+        if (!item.url && cursor < links.length) item.url = links[cursor++];
+      }
+    }
+  }
   return out;
 }
 

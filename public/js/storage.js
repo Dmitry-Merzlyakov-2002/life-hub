@@ -2,6 +2,25 @@ import { ZipArchive, safeZipPath } from "./zip.js";
 
 const STORES = ["settings", "progress", "bookmarks", "srs_cards"];
 export const THEME_IDS = Object.freeze(["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
+/* v4.3: красивые русские названия тем для всего UI (внутренние id не меняются). */
+export const THEME_LABELS = Object.freeze({
+  "rammstein": "Пепел и сталь",
+  "rusty-parchment": "Архивный пергамент",
+  "rusty-lake": "Изумрудный омут",
+  "midnight-glow": "Северное сияние",
+  "editorial-light": "Журнальный лист",
+  "stalker-pda": "КПК Зоны"
+});
+/* v4.3: у каждой эстетики есть дневная и ночная версия; это естественный дефолт. */
+export const THEME_DEFAULT_MODE = Object.freeze({
+  "rammstein": "dark",
+  "rusty-parchment": "light",
+  "rusty-lake": "dark",
+  "midnight-glow": "dark",
+  "editorial-light": "light",
+  "stalker-pda": "dark"
+});
+export const MODE_IDS = Object.freeze(["light", "dark"]);
 export const FONT_STYLE_IDS = Object.freeze(["serif", "sans"]);
 export const FONT_FAMILY_IDS = Object.freeze(["literata", "lora", "merriweather", "inter", "jetbrains", "eb-garamond", "pt-serif", "source-serif", "fira-code"]);
 export const TEXT_ALIGN_IDS = Object.freeze(["justify", "left", "center", "right"]);
@@ -32,6 +51,10 @@ export const DEFAULT_MODULE_THEMES = Object.freeze({
   math: "rusty-parchment"
 });
 export const MODULE_THEMES_LS = "hub_module_themes_v1";
+export const MODULE_MODES_LS = "hub_module_modes_v1";
+export const DEFAULT_MODULE_MODES = Object.freeze(Object.fromEntries(
+  MODULE_IDS.map(id => [id, THEME_DEFAULT_MODE[DEFAULT_MODULE_THEMES[id]] || "dark"])
+));
 
 export function normalizeModuleThemes(value = {}) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -56,6 +79,32 @@ export function setModuleTheme(map, moduleId, themeId) {
   if (THEME_IDS.includes(themeId)) next[moduleId] = themeId;
   return next;
 }
+/* v4.3: режим День/Ночь на каждый модуль, независимо от эстетики. */
+export function normalizeModuleModes(value = {}) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const out = {};
+  for (const id of MODULE_IDS) out[id] = MODE_IDS.includes(source[id]) ? source[id] : DEFAULT_MODULE_MODES[id];
+  return out;
+}
+
+export function getModuleMode(map, moduleId) {
+  if (!MODULE_IDS.includes(moduleId)) return DEFAULT_MODULE_MODES.hub;
+  const source = map && typeof map === "object" ? map : {};
+  return MODE_IDS.includes(source[moduleId]) ? source[moduleId] : DEFAULT_MODULE_MODES[moduleId];
+}
+
+export function setModuleMode(map, moduleId, mode) {
+  const next = normalizeModuleModes(map);
+  if (!MODULE_IDS.includes(moduleId)) return next;
+  if (MODE_IDS.includes(mode)) next[moduleId] = mode;
+  return next;
+}
+
+export function toggleModuleMode(map, moduleId) {
+  const current = getModuleMode(map, moduleId);
+  return setModuleMode(map, moduleId, current === "dark" ? "light" : "dark");
+}
+
 const SANS_FAMILIES = Object.freeze(["inter", "jetbrains"]);
 const LEGACY_THEMES = Object.freeze({ oled: "rammstein", sepia: "rusty-parchment", light: "editorial-light" });
 const DEFAULTS = Object.freeze({
@@ -144,7 +193,8 @@ export function normalizeSettings(value = {}) {
     ambientGlowIntensity: Math.round(number(value.ambientGlowIntensity, 85, 0, 100) / 5) * 5,
     ambientGlowSize: Math.round(number(value.ambientGlowSize, 115, 50, 150) / 5) * 5,
     rareZipfThreshold: [0, 2.5, 2.8, 3].includes(Number(value.rareZipfThreshold)) && value.rareZipfThreshold !== null && value.rareZipfThreshold !== "" ? Number(value.rareZipfThreshold) : 2.5,
-    moduleThemes: normalizeModuleThemes(value.moduleThemes)
+    moduleThemes: normalizeModuleThemes(value.moduleThemes),
+    moduleModes: normalizeModuleModes(value.moduleModes)
   };
 }
 

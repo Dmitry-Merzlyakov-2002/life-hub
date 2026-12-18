@@ -432,6 +432,51 @@ jobs:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
           if 'APP_VERSION = "4.3"' not in prof or 'APP_RELEASE = "4.3"' not in offline_js:
               errors.append("v4.3: APP_VERSION и APP_RELEASE должны быть 4.3")
+          # 9e) v4.3 финальная полировка: темы День/Ночь, центровка, переводчик, сейф
+          storage_js = (pub / "js/storage.js").read_text(encoding="utf-8")
+          themes_css = (pub / "css/themes.css").read_text(encoding="utf-8")
+          layout_css = (pub / "css/layout.css").read_text(encoding="utf-8")
+          tr_js = (pub / "js/modules/translator.js").read_text(encoding="utf-8")
+          rur_js2 = (pub / "js/modules/ru_reader.js").read_text(encoding="utf-8")
+          exp_js = (pub / "js/modules/expenses.js").read_text(encoding="utf-8")
+          guide_js = (pub / "js/guide.js").read_text(encoding="utf-8")
+          for label in ("Пепел и сталь", "Архивный пергамент", "Изумрудный омут", "Северное сияние",
+                        "Журнальный лист", "КПК Зоны"):
+              if label not in storage_js:
+                  errors.append(f"v4.3: storage.js не содержит русское название темы «{label}»")
+          for needle in ("THEME_DEFAULT_MODE", "DEFAULT_MODULE_MODES", "toggleModuleMode", "moduleModes"):
+              if needle not in storage_js:
+                  errors.append(f"v4.3: storage.js не содержит маркер режима {needle}")
+          for needle in ("toggleMode", "Переключить день/ночь", "hub-mode-toggle", "dataset.mode"):
+              if needle not in hub_js:
+                  errors.append(f"v4.3: hub.js не содержит маркер День/Ночь {needle}")
+          for needle in ("--btn-glow", "--tab-glow", '[data-mode="light"]', '[data-mode="dark"]'):
+              if needle not in themes_css:
+                  errors.append(f"v4.3: themes.css не содержит {needle}")
+          for needle in ("--glow-intensity", "prefers-reduced-motion", "justify-content: center"):
+              if needle not in layout_css:
+                  errors.append(f"v4.3: layout.css не содержит {needle}")
+          for needle in ("Загружаю словарь…", "lookupWord", "полном офлайн-словаре"):
+              if needle not in tr_js:
+                  errors.append(f"v4.3: translator.js не содержит автозагрузку словаря {needle}")
+          for needle in ("rur-play-glyph", "createElementNS"):
+              if needle not in rur_js2:
+                  errors.append(f"v4.3: ru_reader.js не содержит SVG-иконку Play {needle}")
+          if "padding-inline: 16px" not in (pub / "css/modules/ru_reader.css").read_text(encoding="utf-8"):
+              errors.append("v4.3: ru_reader.css должен давать поля 16px")
+          for needle in ("clearWorkspaceCache", "FieldValue.arrayUnion", 'collection("users").doc(uid).set'):
+              if needle not in exp_js:
+                  errors.append(f"v4.3: expenses.js не содержит корректное присоединение к пространству {needle}")
+          if "SECRET_AUTOLOCK_MS" not in notes_js or "visibilitychange" not in notes_js:
+              errors.append("v4.3: notes.js не содержит автозакрытие секретной папки")
+          if 'tab: "cards"' not in vault_js or "🔐 Документы" not in vault_js:
+              errors.append("v4.3: vault.js должен открывать карты без пароля, документы — под Паролем №2")
+          if "groundingChunks" not in news_js:
+              errors.append("v4.3: news.js должен подставлять ссылки из groundingChunks")
+          if "★ Мои" not in insp_js:
+              errors.append("v4.3: inspiration.js должен содержать фильтр «★ Мои»")
+          if "Справка и форматы" not in guide_js or "keys.txt" not in guide_js:
+              errors.append("v4.3: guide.js должен содержать «Справка и форматы» и описание keys.txt")
           for css_text, name in ((notes_css, "modules/notes.css"), (vault_css, "modules/vault.css"),
                                  (news_css, "modules/news.css"), (insp_css, "modules/inspiration.css")):
               for needle in ("var(--accent-fill, var(--accent))", "var(--on-accent, #111)"):
@@ -461,7 +506,7 @@ jobs:
           node --check public/sw.js
           echo "JS syntax OK"
 
-      - name: WCAG Contrast Check (6 themes)
+      - name: WCAG Contrast Check (6 themes x Day/Night)
         shell: bash
         run: |
           set -euo pipefail
@@ -469,15 +514,31 @@ jobs:
           import re, sys, pathlib
           css = re.sub(r"/\*.*?\*/", "", pathlib.Path("public/css/themes.css").read_text(encoding="utf-8"), flags=re.S)
           THEMES = ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]
-          tokens = {t: {} for t in THEMES}
+          MODES = ["light", "dark"]
+          DEFAULT_MODE = {"rammstein": "dark", "rusty-parchment": "light", "rusty-lake": "dark",
+                          "midnight-glow": "dark", "editorial-light": "light", "stalker-pda": "dark"}
+          tokens = {f"{t}:{m}": {} for t in THEMES for m in MODES}
+          base = {}
           for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
-              m = re.fullmatch(r'\s*:root\[data-theme="([^"]+)"\]\s*', sel)
-              if m and m.group(1) in tokens:
+              mb = re.fullmatch(r'\s*:root\[data-theme="([^"]+)"\]\s*', sel)
+              if mb and mb.group(1) in THEMES:
+                  bucket = base.setdefault(mb.group(1), {})
                   for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body):
-                      tokens[m.group(1)][k] = v.strip()
+                      bucket[k] = v.strip()
+                  cs0 = re.search(r"color-scheme\s*:\s*(dark|light)", body)
+                  if cs0:
+                      bucket["color-scheme"] = cs0.group(1)
+          for t in THEMES:
+              tokens[f"{t}:{DEFAULT_MODE[t]}"] = dict(base.get(t, {}))
+          for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+              m = re.fullmatch(r'\s*:root\[data-theme="([^"]+)"\]\[data-mode="([^"]+)"\]\s*', sel)
+              if m and f"{m.group(1)}:{m.group(2)}" in tokens:
+                  key = f"{m.group(1)}:{m.group(2)}"
+                  for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", body):
+                      tokens[key][k] = v.strip()
                   cs = re.search(r"color-scheme\s*:\s*(dark|light)", body)
                   if cs:
-                      tokens[m.group(1)]["color-scheme"] = cs.group(1)
+                      tokens[key]["color-scheme"] = cs.group(1)
           def lum(h):
               h = h.lstrip("#")
               if len(h) == 3:
@@ -491,16 +552,26 @@ jobs:
           PAIRS = [("--text", "--bg", 7.0), ("--text", "--surface-raised", 7.0), ("--muted", "--surface-raised", 4.5), ("--accent", "--surface-raised", 4.5), ("--on-accent", "--accent-fill", 4.5)]
           errors = []
           for theme in THEMES:
-              t = tokens[theme]
-              if "color-scheme" not in t:
-                  errors.append(f"{theme}: нет color-scheme")
-              for fg, bg, need in PAIRS:
-                  if not (re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get(fg, "")) and re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get(bg, ""))):
-                      errors.append(f"{theme}: нет hex-значения {fg} или {bg}")
-                      continue
-                  r = ratio(t[fg], t[bg])
-                  if r < need:
-                      errors.append(f"{theme}: {fg} на {bg} = {r:.2f} (< {need})")
+              for mode in MODES:
+                  key = f"{theme}:{mode}"
+                  t = tokens[key]
+                  expected = "light" if mode == "light" else "dark"
+                  if "color-scheme" not in t:
+                      errors.append(f"{key}: нет color-scheme")
+                  elif t["color-scheme"] != expected:
+                      errors.append(f"{key}: color-scheme должен быть {expected}")
+                  for fg, bg, need in PAIRS:
+                      if not (re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get(fg, "")) and re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get(bg, ""))):
+                          errors.append(f"{key}: нет hex-значения {fg} или {bg}")
+                          continue
+                      r = ratio(t[fg], t[bg])
+                      if r < need:
+                          errors.append(f"{key}: {fg} на {bg} = {r:.2f} (< {need})")
+                  for glow in ("--btn-glow", "--tab-glow"):
+                      if not t.get(glow):
+                          errors.append(f"{key}: нет токена {glow}")
+          if sum(1 for key in tokens if tokens[key]) != 12:
+              errors.append("должны быть заданы все 12 вариантов: 6 тем x День/Ночь")
           reader_css = re.sub(r"/\*.*?\*/", "", pathlib.Path("public/css/reader.css").read_text(encoding="utf-8"), flags=re.S)
           for surface, bg, fg, secondary in (("paper", "#f7f3ea", "#1a1917", "#4d4a45"), ("night", "#0b0c0e", "#dde2e6", "#aab4bc")):
               if not re.search(rf'data-reading-surface="{surface}"[^{{}}]*\{{[^{{}}]*background:\s*{bg}', reader_css):
@@ -516,7 +587,7 @@ jobs:
               for e in errors:
                   print(" -", e)
               sys.exit(1)
-          print("Contrast OK:", ", ".join(THEMES))
+          print("Contrast OK:", ", ".join(f"{t}:{m}" for t in THEMES for m in MODES))
           PY
 
       - name: Unit Tests

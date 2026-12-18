@@ -7,8 +7,9 @@
    - «Цитата дня» показывается ровно один раз за календарные сутки. */
 
 import {
-  THEME_IDS, MODULE_IDS, DEFAULT_MODULE_THEMES, MODULE_THEMES_LS,
-  getModuleTheme, setModuleTheme, normalizeModuleThemes
+  THEME_IDS, THEME_LABELS, MODULE_IDS, DEFAULT_MODULE_THEMES, MODULE_THEMES_LS,
+  MODULE_MODES_LS, getModuleTheme, setModuleTheme, normalizeModuleThemes,
+  getModuleMode, setModuleMode, toggleModuleMode, normalizeModuleModes, THEME_DEFAULT_MODE
 } from "./storage.js";
 import { createCloudSync } from "./cloud_sync.js";
 import {
@@ -321,6 +322,7 @@ export function buildQuoteEmblem(seed, motif = "engraving") {
 export function installHub(app, options = {}) {
   const state = {
     themes: normalizeModuleThemes(options.themes || readJsonLS(MODULE_THEMES_LS, {})),
+    modes: normalizeModuleModes(options.modes || readJsonLS(MODULE_MODES_LS, {})),
     readerTheme: document.documentElement.dataset.theme || "rammstein",
     open: false,
     moduleId: "",
@@ -345,19 +347,24 @@ export function installHub(app, options = {}) {
 
   function applyTheme(moduleId) {
     const theme = getModuleTheme(state.themes, moduleId);
+    const mode = getModuleMode(state.modes, moduleId);
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.mode = mode;
     document.documentElement.dataset.module = moduleId;
+    document.documentElement.style.colorScheme = mode;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      const dark = !["rusty-parchment", "editorial-light"].includes(theme);
-      meta.setAttribute("content", dark ? "#000000" : "#f3ead8");
-    }
+    if (meta) meta.setAttribute("content", mode === "dark" ? "#000000" : "#f3ead8");
     return theme;
   }
 
   function persistThemes() {
     writeJsonLS(MODULE_THEMES_LS, state.themes);
     try { app?.updateSettings?.({ moduleThemes: state.themes }); } catch { /* настройки сохранятся при следующем изменении */ }
+  }
+
+  function persistModes() {
+    writeJsonLS(MODULE_MODES_LS, state.modes);
+    try { app?.updateSettings?.({ moduleModes: state.modes }); } catch { /* настройки сохранятся при следующем изменении */ }
   }
 
   function setTheme(moduleId, themeId) {
@@ -367,10 +374,24 @@ export function installHub(app, options = {}) {
     return state.themes;
   }
 
+  /* v4.3: ◐ больше не крутит эстетики — он переключает День/Ночь текущей темы. */
+  function setMode(moduleId, mode) {
+    state.modes = setModuleMode(state.modes, moduleId, mode);
+    persistModes();
+    if (moduleId === (state.moduleId || "hub")) applyTheme(moduleId);
+    return state.modes;
+  }
+
+  function toggleMode(moduleId) {
+    state.modes = toggleModuleMode(state.modes, moduleId);
+    persistModes();
+    if (moduleId === (state.moduleId || "hub")) applyTheme(moduleId);
+    return getModuleMode(state.modes, moduleId);
+  }
+
+  /* Оставлено для совместимости со старыми кнопками модулей: теперь это День/Ночь. */
   function cycleTheme(moduleId) {
-    const current = getModuleTheme(state.themes, moduleId);
-    const next = THEME_IDS[(THEME_IDS.indexOf(current) + 1) % THEME_IDS.length];
-    return setTheme(moduleId, next);
+    return toggleMode(moduleId);
   }
 
   /* ---------- Цитата дня ---------- */
@@ -509,16 +530,23 @@ export function installHub(app, options = {}) {
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
     const titleBlock = el("div", { class: "hub-title-block" });
-    const themeBtn = el("button", { type: "button", class: "hub-icon-btn", "aria-label": "Сменить тему Хаба", title: "Тема Хаба", text: "◐" });
-    themeBtn.addEventListener("click", () => { cycleTheme("hub"); refreshThemeDots(); });
+    const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь", text: "◐" });
+    const paintMode = () => {
+      const mode = getModuleMode(state.modes, "hub");
+      modeBtn.textContent = mode === "dark" ? "☀️" : "🌙";
+      modeBtn.setAttribute("aria-pressed", String(mode === "light"));
+      modeBtn.title = mode === "dark" ? "Сейчас ночь — включить день" : "Сейчас день — включить ночь";
+    };
+    paintMode();
+    modeBtn.addEventListener("click", () => { toggleMode("hub"); paintMode(); });
     titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.2" }),
+      el("p", { class: "hub-kicker", text: "Life Hub · v4.3" }),
       el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
     );
     const headActions = el("div", { class: "hub-head-actions" });
     const close = el("button", { type: "button", class: "hub-icon-btn", "aria-label": "Закрыть Хаб", text: "✕" });
     close.addEventListener("click", closeHub);
-    headActions.append(themeBtn, close);
+    headActions.append(modeBtn, close);
     header.append(titleBlock, headActions);
 
     const statusRow = el("div", { class: "hub-status-row" });
@@ -553,7 +581,7 @@ export function installHub(app, options = {}) {
     const dots = el("div", { class: "hub-theme-dots", id: "hub-theme-dots", role: "group", "aria-label": "Тема Хаба" });
     dots.dataset.current = getModuleTheme(state.themes, "hub");
     for (const theme of THEME_IDS) {
-      const label = HUB_THEME_LABELS[theme] || theme;
+      const label = THEME_LABELS[theme] || HUB_THEME_LABELS[theme] || theme;
       const dot = el("button", { type: "button", class: "hub-theme-dot", "aria-label": "Тема: " + label, title: "Тема: " + label });
       dot.dataset.themeId = theme;
       dot.addEventListener("click", () => { setTheme("hub", theme); refreshThemeDots(); });
@@ -640,12 +668,16 @@ export function installHub(app, options = {}) {
       const row = el("label", { class: "hub-theme-row" });
       const select = el("select", { "aria-label": "Тема модуля " + module.title });
       for (const theme of THEME_IDS) {
-        const option = el("option", { value: theme, text: theme });
+        const option = el("option", { value: theme, text: THEME_LABELS[theme] || theme });
         select.append(option);
       }
       select.value = getModuleTheme(state.themes, module.id);
       select.addEventListener("change", () => { setTheme(module.id, select.value); refreshThemeDots(); });
-      row.append(el("span", { class: "hub-theme-row-name", text: `${module.icon} ${module.title}` }), select);
+      const modeSelect = el("select", { "aria-label": "День или ночь для " + module.title, class: "hub-mode-select" });
+      modeSelect.append(el("option", { value: "light", text: "☀️ День" }), el("option", { value: "dark", text: "🌙 Ночь" }));
+      modeSelect.value = getModuleMode(state.modes, module.id);
+      modeSelect.addEventListener("change", () => setMode(module.id, modeSelect.value));
+      row.append(el("span", { class: "hub-theme-row-name", text: `${module.icon} ${module.title}` }), select, modeSelect);
       themeList.append(row);
     }
     body.append(themeList);
@@ -690,6 +722,18 @@ export function installHub(app, options = {}) {
     importRow.append(el("span", { text: "Восстановление данных из архива" }), importBtn, fileInput);
     body.append(importRow);
 
+    const helpRow = el("div", { class: "hub-setting-line" });
+    const helpBtn = el("button", { type: "button", class: "hub-banner-ghost", text: "Справка и форматы", "data-testid": "hub-help" });
+    helpBtn.addEventListener("click", () => {
+      helpBtn.disabled = true;
+      import("./guide.js")
+        .then(guide => guide.openGuide({ trigger: helpBtn }))
+        .catch(() => {})
+        .finally(() => { helpBtn.disabled = false; });
+    });
+    helpRow.append(el("span", { text: "12 модулей, форматы книг, keys.txt и правила бэкапа" }), helpBtn);
+    body.append(helpRow);
+
     settingsDialog.append(head, body);
     document.body.append(settingsDialog);
     settingsDialog.addEventListener("close", () => { settingsDialog?.remove(); settingsDialog = null; });
@@ -724,6 +768,7 @@ export function installHub(app, options = {}) {
       if (names.includes("hub_prefs.json")) {
         void archive.json("hub_prefs.json").then(data => {
           if (data?.moduleThemes) { state.themes = normalizeModuleThemes(data.moduleThemes); persistThemes(); applyTheme(state.moduleId || "hub"); }
+          if (data?.moduleModes) { state.modes = normalizeModuleModes(data.moduleModes); persistModes(); applyTheme(state.moduleId || "hub"); }
         }).catch(() => {});
       }
       if (names.includes("ear_app_data.json")) notify("Данные ридера восстанавливаются через Настройки → Импорт в самом ридере.");
@@ -760,6 +805,7 @@ export function installHub(app, options = {}) {
     document.body.classList.remove("hub-open");
     document.documentElement.dataset.module = "reader_en";
     document.documentElement.dataset.theme = state.readerTheme;
+    document.documentElement.dataset.mode = THEME_DEFAULT_MODE[state.readerTheme] || "dark";
   }
 
   async function openModule(moduleId) {
@@ -780,6 +826,9 @@ export function installHub(app, options = {}) {
       hub: api,
       theme: () => getModuleTheme(state.themes, moduleId),
       setTheme: themeId => setTheme(moduleId, themeId),
+      mode: () => getModuleMode(state.modes, moduleId),
+      setMode: mode => setMode(moduleId, mode),
+      toggleMode: () => toggleMode(moduleId),
       cycleTheme: () => cycleTheme(moduleId),
       close: () => closeModule(),
       backToHub: () => closeModule(),
@@ -826,7 +875,11 @@ export function installHub(app, options = {}) {
     groups: HUB_GROUPS,
     getModuleTheme: id => getModuleTheme(state.themes, id),
     setModuleTheme: (id, themeId) => setTheme(id, themeId),
+    getModuleMode: id => getModuleMode(state.modes, id),
+    setModuleMode: (id, mode) => setMode(id, mode),
+    toggleModuleMode: id => toggleMode(id),
     get themes() { return { ...state.themes }; },
+    get modes() { return { ...state.modes }; },
     showDailyQuote,
     closeDailyQuote: () => closeQuote(true),
     openModule,

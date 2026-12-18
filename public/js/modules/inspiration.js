@@ -143,6 +143,10 @@ export async function mount(container, ctx = {}) {
       tagsRow.append(chip);
     }
 
+    const mineChip = el("button", { type: "button", class: "insp-chip", text: "★ Мои", "aria-pressed": String(state.favoriteOnly), "data-testid": "insp-mine" });
+    mineChip.addEventListener("click", () => { state.favoriteOnly = !state.favoriteOnly; paint(); });
+    tagsRow.append(mineChip);
+
     const toolbar = el("div", { class: "insp-toolbar" });
     const search = el("input", { type: "search", class: "insp-search", placeholder: "Поиск по карточкам", "aria-label": "Поиск по карточкам", "data-testid": "insp-search", value: state.query });
     search.addEventListener("input", () => { state.query = search.value; paint(); setTimeout(() => search.focus({ preventScroll: true }), 0); });

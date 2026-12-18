@@ -535,7 +535,38 @@ export async function mount(container, ctx = {}) {
     const progress = el("p", { class: "rur-muted", text: hasAudio ? "Загрузка аудио…" : "Текстовая озвучка через речь устройства." });
     const controls = el("div", { class: "rur-player-controls" });
     const rewind = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-rewind", text: "−15 с", "aria-label": "Назад 15 секунд" });
-    const play = el("button", { type: "button", class: "rur-play", "data-testid": "rur-play", text: playing ? "❚❚" : "▶", "aria-label": playing ? "Пауза" : "Слушать" });
+    /* v4.3: иконка Play — настоящий SVG с оптическим сдвигом +2px, а не текстовый глиф. */
+    const playGlyph = isPlaying => {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      node.setAttribute("viewBox", "0 0 24 24");
+      node.setAttribute("width", "22");
+      node.setAttribute("height", "22");
+      node.setAttribute("aria-hidden", "true");
+      node.setAttribute("focusable", "false");
+      node.setAttribute("class", "rur-play-glyph");
+      if (isPlaying) {
+        for (const x of [7.5, 13.5]) {
+          const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+          bar.setAttribute("x", String(x)); bar.setAttribute("y", "5");
+          bar.setAttribute("width", "3"); bar.setAttribute("height", "14");
+          bar.setAttribute("rx", "1"); bar.setAttribute("fill", "currentColor");
+          node.append(bar);
+        }
+      } else {
+        const tri = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        tri.setAttribute("d", "M8 5.2v13.6c0 .9 1 1.4 1.7.9l10-6.8a1 1 0 0 0 0-1.7l-10-6.8c-.7-.5-1.7 0-1.7.8Z");
+        tri.setAttribute("fill", "currentColor");
+        node.append(tri);
+      }
+      return node;
+    };
+    const paintPlay = () => {
+      play.replaceChildren(playGlyph(playing));
+      play.setAttribute("aria-label", playing ? "Пауза" : "Слушать");
+      play.dataset.playing = String(playing);
+    };
+    const play = el("button", { type: "button", class: "rur-play", "data-testid": "rur-play", "aria-label": playing ? "Пауза" : "Слушать" });
+    paintPlay();
     const forward = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-forward", text: "+15 с", "aria-label": "Вперёд 15 секунд" });
 
     const formatTime = seconds => {
@@ -558,8 +589,7 @@ export async function mount(container, ctx = {}) {
 
     play.addEventListener("click", () => {
       playing = !playing;
-      play.textContent = playing ? "❚❚" : "▶";
-      play.setAttribute("aria-label", playing ? "Пауза" : "Слушать");
+      paintPlay();
       if (audio) {
         if (playing) void audio.play().catch(() => notify("Аудио не воспроизвелось."));
         else audio.pause();

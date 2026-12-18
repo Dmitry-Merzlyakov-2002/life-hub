@@ -867,6 +867,29 @@ export async function mount(container, ctx = {}) {
     if (Object.keys(patch).length) await persistPrefs(patch);
   }
 
+  /* v4.3: при переходе в чужое пространство старый локальный кеш полностью
+     сбрасывается, иначе расходы прежнего ws_... «прилипали» к новому коду. */
+  async function clearWorkspaceCache() {
+    state.expenses = [];
+    state.fx = [];
+    state.queue = [];
+    try {
+      const db = await openDb();
+      await new Promise(resolve => {
+        let tx;
+        try { tx = db.transaction(["expenses", "fx", "queue"], "readwrite"); }
+        catch { resolve(); return; }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+        for (const name of ["expenses", "fx", "queue"]) {
+          try { tx.objectStore(name).clear(); } catch { /* store may be absent */ }
+        }
+      });
+      db.close();
+    } catch { /* IndexedDB недоступен — остаёмся на памяти */ }
+  }
+
   async function ensureWorkspace(handle) {
     const { db, uid } = handle;
     let userData = {};
@@ -911,12 +934,17 @@ export async function mount(container, ctx = {}) {
     if (!code) return "";
     const snap = await db.collection("workspaces").doc(code).get();
     if (!snap?.exists) throw new Error("Пространство с таким кодом не найдено.");
+    await clearWorkspaceCache();
     await db.collection("workspaces").doc(code).set({
       members: firebase.firestore.FieldValue.arrayUnion(uid)
     }, { merge: true });
     await db.collection("users").doc(uid).set({ workspaceId: code, email: cloudStatus().email || "" }, { merge: true });
     await persistPrefs({ workspaceId: code });
-    await adoptWorkspaceDoc(await db.collection("workspaces").doc(code).get());
+    const joinedSnap = await db.collection("workspaces").doc(code).get();
+    await adoptWorkspaceDoc(joinedSnap);
+    const data = joinedSnap && joinedSnap.exists ? (joinedSnap.data() || {}) : {};
+    if (CURRENCIES.includes(data.baseCurrency)) await persistPrefs({ baseCurrency: data.baseCurrency });
+    await loadAll();
     return code;
   }
 

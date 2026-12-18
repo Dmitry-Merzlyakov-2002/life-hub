@@ -920,3 +920,36 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
 :root[data-theme="rusty-parchment"] .profile-fold, :root[data-theme="rusty-lake"] .profile-fold { box-shadow: none; }
 :root[data-theme="stalker-pda"] .profile-fold .cabinet-card::before { display: none; }
 @media (prefers-reduced-motion: reduce) { .bottom-nav button, .profile-tab, .profile-fold { transition: none; } .bottom-nav button:active { transform: none; } }
+
+/* ===== v4.3: премиальная полировка — центровка, сияние, аккуратные края ===== */
+:root { --glow-intensity: 1; }
+*, *::before, *::after { box-sizing: border-box; }
+
+/* Сегментные переключатели и вкладки во всех модулях — строго по центру. */
+:is([role="tab"], button[class*="-tab"], .hub-theme-dot, .vault-tab, .rur-mode, .pron-seg-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+:is([class*="-tabs"], [class*="-seg"], [class*="-modes"]) { align-items: center; justify-content: center; }
+:is(button, .hub-tile, .notes-card, .vault-card, .news-card, .insp-card) { min-width: 0; }
+:is(button, .hub-tile) { overflow-wrap: anywhere; }
+
+/* Дорогое сияние из-под акцентных кнопок, активных вкладок и карточек. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button[class*="-primary"], button[class*="-record"], button[class*="-save"], .hub-tile, [role="tab"][aria-selected="true"], .vault-tab[aria-selected="true"], .rur-mode.is-active) {
+    box-shadow: 0 calc(4px * var(--glow-intensity, 1)) calc(18px * var(--glow-intensity, 1)) -2px var(--btn-glow, var(--glow));
+    transition: box-shadow .18s ease, border-color .18s ease, transform .18s ease;
+  }
+  :is(button[class*="-primary"], button[class*="-record"], .hub-tile):hover {
+    box-shadow: 0 calc(6px * var(--glow-intensity, 1)) calc(24px * var(--glow-intensity, 1)) -2px var(--tab-glow, var(--btn-glow, var(--glow)));
+  }
+  :root[data-mode="light"] :is(button[class*="-primary"], button[class*="-record"], .hub-tile, [role="tab"][aria-selected="true"]) {
+    box-shadow: 0 calc(3px * var(--glow-intensity, 1)) calc(12px * var(--glow-intensity, 1)) -4px var(--tab-glow, var(--btn-glow, var(--glow)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(button, .hub-tile) { transition: none !important; box-shadow: none !important; }
+}

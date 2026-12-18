@@ -1750,8 +1750,12 @@ test("v4.3: сейф — нормализация карты выбирает ф
 
 test("v4.3: новости — 10 сфер и заголовки", () => {
   assert.equal(news43.DEFAULT_NEWS_SPHERES.length, 10);
-  assert.deepEqual([...news43.NEWS_SPHERE_IDS], ["world", "serbia", "tech", "science", "money", "health", "culture", "work", "sport", "climate"]);
+  assert.deepEqual([...news43.NEWS_SPHERE_IDS], ["world", "ai", "tech", "science", "economy", "serbia", "russia", "health", "culture", "unexpected"]);
   assert.equal(news43.sphereTitle("serbia"), "Сербия");
+  assert.equal(news43.sphereTitle("ai"), "ИИ");
+  assert.equal(news43.sphereTitle("health"), "Медицина / Биотех");
+  assert.equal(news43.sphereTitle("culture"), "Культура / Кино / Игры");
+  assert.equal(news43.sphereTitle("unexpected"), "Неожиданное");
   assert.equal(news43.sphereTitle("unknown"), "Прочее");
 });
 
@@ -1762,16 +1766,16 @@ test("v4.3: новости — разбор ответа ИИ в строгие 
   assert.equal(groups[0].id, "tech");
   assert.equal(groups[0].items[0].title, "Чип");
   assert.equal(news43.parseNewsDigestResponse("не json").length, 0);
-  const flat = news43.parseNewsDigestResponse({ items: [{ title: "Дождь", sphere: "climate" }] });
+  const flat = news43.parseNewsDigestResponse({ items: [{ title: "Дождь", sphere: "unexpected" }] });
   assert.equal(flat.length, 1);
-  assert.equal(flat[0].id, "climate");
+  assert.equal(flat[0].id, "unexpected");
   assert.equal(news43.normalizeNewsItem({ title: "X", url: "javascript:alert(1)" }).url, "");
 });
 
 test("v4.3: новости — фильтр по сферам и поиск по тексту", () => {
   const items = [
     { sphereId: "tech", title: "Чип", summary: "", source: "Habr" },
-    { sphereId: "money", title: "Курс", summary: "динар", source: "" },
+    { sphereId: "economy", title: "Курс", summary: "динар", source: "" },
     { sphereId: "tech", title: "Курс валют", summary: "", source: "" }
   ];
   assert.deepEqual(news43.filterNews(items, { sphereIds: ["tech"] }).map(item => item.title), ["Чип", "Курс валют"]);
@@ -1838,8 +1842,13 @@ test("v4.3: ИИ — ключи из txt и выбор модели по ско�
   const keys = ai43.parseApiKeysText("GEMINI: AIza123456789012345678901234567890123\ngroq = gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ");
   assert.equal(keys.geminiKey, "AIza123456789012345678901234567890123");
   assert.equal(keys.groqKey, "gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ");
-  assert.equal(ai43.selectAiModel("text", "fast", keys), "gemini-3.5-flash-lite");
-  assert.equal(ai43.selectAiModel("text", "deep", { groqKey: "gsk_x" }), "openai/gpt-oss-120b");
+  assert.equal(ai43.selectAiModel("text", "fast", keys), "llama-3.3-70b-versatile");
+  assert.equal(ai43.selectAiModel("text", "fast", { geminiKey: "k" }), "gemini-2.5-flash-lite");
+  assert.equal(ai43.selectAiModel("text", "quality", { geminiKey: "k" }), "gemini-2.5-pro");
+  assert.equal(ai43.selectAiModel("vision", "fast", { geminiKey: "k" }), "gemini-2.5-flash");
+  assert.equal(ai43.selectAiModel("audio", "tts", { geminiKey: "k" }), "gemini-2.5-flash-preview-tts");
+  assert.equal(ai43.selectAiModel("search", "quality", { geminiKey: "k" }), "gemini-2.5-pro");
+  assert.equal(ai43.selectAiModel("text", "deep", { groqKey: "gsk_x" }), "llama-3.3-70b-versatile");
   assert.equal(ai43.selectAiModel("text", "fast", {}), null);
   assert.equal(ai43.selectAiModel("image", "fast", keys), null);
 });
@@ -1856,11 +1865,11 @@ test("v4.3: crypto_local — encryptJson/decryptJson круговой обход
 
 test("v4.3: новости — группировка идёт в порядке сфер и отбрасывает мусор", () => {
   const groups = news43.groupDigestBySphere([
-    { sphereId: "money", title: "A" },
+    { sphereId: "economy", title: "A" },
     { sphereId: "world", title: "B" },
     { sphereId: "bogus", title: "C" }
   ]);
-  assert.deepEqual(groups.map(group => group.id), ["world", "money"]);
+  assert.deepEqual(groups.map(group => group.id), ["world", "economy"]);
   assert.equal(groups[0].items[0].title, "B");
   assert.deepEqual(news43.groupDigestBySphere([]), []);
 });
@@ -1886,4 +1895,67 @@ test("v4.3: сейф — нормализация документа сохра�
   assert.equal(doc.expires, "2030-05-01");
   assert.equal(doc.createdAt, 5);
   assert.equal(vault43.normalizeDoc({ title: "X", expires: "01.02.2030" }).expires, "");
+});
+
+test("v4.3: темы — русские названия и естественный режим каждой эстетики", () => {
+  assert.deepEqual(Object.keys(storage40.THEME_LABELS).sort(), [...storage40.THEME_IDS].sort());
+  assert.equal(storage40.THEME_LABELS.rammstein, "Пепел и сталь");
+  assert.equal(storage40.THEME_LABELS["rusty-parchment"], "Архивный пергамент");
+  assert.equal(storage40.THEME_LABELS["rusty-lake"], "Изумрудный омут");
+  assert.equal(storage40.THEME_LABELS["midnight-glow"], "Северное сияние");
+  assert.equal(storage40.THEME_LABELS["editorial-light"], "Журнальный лист");
+  assert.equal(storage40.THEME_LABELS["stalker-pda"], "КПК Зоны");
+  assert.equal(storage40.THEME_DEFAULT_MODE["rusty-parchment"], "light");
+  assert.equal(storage40.THEME_DEFAULT_MODE["editorial-light"], "light");
+  for (const id of ["rammstein", "rusty-lake", "midnight-glow", "stalker-pda"]) {
+    assert.equal(storage40.THEME_DEFAULT_MODE[id], "dark");
+  }
+  assert.deepEqual([...storage40.MODE_IDS], ["light", "dark"]);
+});
+
+test("v4.3: режим модуля переключается День ↔ Ночь и не крутит темы", () => {
+  let map = storage40.normalizeModuleModes(null);
+  for (const moduleId of ["hub", "notes", "vault", "news", "inspiration", "expenses", "habits", "translator"]) {
+    const before = storage40.getModuleMode(map, moduleId);
+    map = storage40.toggleModuleMode(map, moduleId);
+    const after = storage40.getModuleMode(map, moduleId);
+    assert.notEqual(after, before);
+    assert.ok(["light", "dark"].includes(after));
+    map = storage40.toggleModuleMode(map, moduleId);
+    assert.equal(storage40.getModuleMode(map, moduleId), before);
+  }
+  const pinned = storage40.setModuleMode(map, "notes", "light");
+  assert.equal(storage40.getModuleMode(pinned, "notes"), "light");
+  assert.equal(storage40.getModuleMode(storage40.setModuleMode(pinned, "notes", "bogus"), "notes"), "light");
+});
+
+test("v4.3: новости — ссылки берутся из groundingChunks и только http/https", () => {
+  const groups = news43.parseNewsDigestResponse({
+    spheres: [{ sphereId: "world", items: [{ title: "Событие" }, { title: "Второе", url: "https://example.org/a" }] }]
+  }, [
+    { web: { uri: "javascript:alert(1)" } },
+    { web: { uri: "https://news.example.com/one" } },
+    { uri: "https://news.example.com/two" }
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].items[0].url, "https://news.example.com/one");
+  assert.equal(groups[0].items[1].url, "https://example.org/a");
+  assert.equal(news43.parseNewsDigestResponse({ items: [{ title: "Без ссылок" }] }).length, 1);
+});
+
+test("v4.3: привычки — цвет учитывает и тему, и режим дня/ночи", () => {
+  assert.equal(hab41.resolveHabitColor("clay", "editorial-light", "dark"), "#e08a72");
+  assert.equal(hab41.resolveHabitColor("clay", "rammstein", "light"), "#c9634b");
+  assert.equal(hab41.resolveHabitColor("clay"), "#e08a72");
+  const unique = new Set(hab41.HABIT_COLORS.map(color => color.light));
+  assert.equal(unique.size, hab41.HABIT_COLORS.length);
+});
+
+test("v4.3: математика — переменные сияния попадают в iframe темы", async () => {
+  const math43 = await import("../public/js/modules/math_embed.js");
+  const vars = { "--bg": "#101010", "--text": "#fafafa", "--btn-glow": "rgba(255,255,255,.2)", "--tab-glow": "rgba(0,0,0,.3)" };
+  const css = math43.buildMathThemeCss(vars);
+  assert.match(css, /--btn-glow:\s*rgba\(255,255,255,\.2\)/);
+  assert.match(css, /--tab-glow:\s*rgba\(0,0,0,\.3\)/);
+  assert.equal(math43.collectThemeVars(null)["--btn-glow"], undefined);
 });

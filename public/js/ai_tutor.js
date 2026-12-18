@@ -315,21 +315,58 @@ export function apiKeysTemplate() {
 /* Роутер: какую модель взять под задачу, если известны доступные ключи. */
 const SPEED_SLOT = Object.freeze({ fast: "geminiLite", balanced: "geminiMain", deep: "geminiDeep" });
 
+/* v4.3: единый роутер моделей по модальности и режиму скорости.
+   text+fast → Groq llama-3.3-70b-versatile или gemini-2.5-flash-lite;
+   quality/background → gemini-2.5-pro; vision → gemini-2.5-flash / pro;
+   audio → gemini-2.5-flash или gemini-2.5-flash-preview-tts;
+   search → gemini-2.5-flash / pro (с google_search на стороне вызывающего). */
+export const AI_MODEL_ROUTES = Object.freeze({
+  groqFast: "llama-3.3-70b-versatile",
+  geminiLite: "gemini-2.5-flash-lite",
+  geminiFlash: "gemini-2.5-flash",
+  geminiPro: "gemini-2.5-pro",
+  geminiTts: "gemini-2.5-flash-preview-tts"
+});
+const QUALITY_SPEEDS = new Set(["quality", "deep", "background", "slow"]);
+const FAST_SPEEDS = new Set(["fast", "quick", "lite"]);
+
 export function selectAiModel(modality = "text", speedMode = "balanced", availableKeys = {}) {
   const keys = availableKeys && typeof availableKeys === "object" ? availableKeys : {};
   const has = provider => parseKeyList(keys[provider]).length > 0;
-  const speed = SPEED_SLOT[speedMode] ? speedMode : "balanced";
-  if (modality === "image") return null;
-  if (has("geminiKey")) {
-    const model = DEFAULT_MODELS[SPEED_SLOT[speed]];
-    if (isTextModelId(model)) return model;
+  const kind = String(modality || "text").toLowerCase();
+  const speed = String(speedMode || "balanced").toLowerCase();
+  if (kind === "image" || kind === "video") return null;
+  const quality = QUALITY_SPEEDS.has(speed);
+  const fast = FAST_SPEEDS.has(speed);
+  const gemini = has("geminiKey");
+  const groq = has("groqKey");
+  const R = AI_MODEL_ROUTES;
+  if (kind === "vision") {
+    if (!gemini) return null;
+    return quality ? R.geminiPro : R.geminiFlash;
   }
-  if (has("groqKey") && isTextModelId(DEFAULT_MODELS.groqMain)) return DEFAULT_MODELS.groqMain;
-  if (has("openrouterKey") && isTextModelId(DEFAULT_MODELS.openrouterMain)) return DEFAULT_MODELS.openrouterMain;
-  if (has("geminiKey")) {
-    const fallback = DEFAULT_MODELS.geminiMain;
-    if (isTextModelId(fallback)) return fallback;
+  if (kind === "audio") {
+    if (!gemini) return null;
+    return speed === "tts" || speed === "speech" ? R.geminiTts : R.geminiFlash;
   }
+  if (kind === "search") {
+    if (!gemini) return null;
+    return quality ? R.geminiPro : R.geminiFlash;
+  }
+  /* text (и всё остальное считаем текстом) */
+  if (fast) {
+    if (groq) return R.groqFast;
+    if (gemini) return R.geminiLite;
+    return null;
+  }
+  if (quality) {
+    if (gemini) return R.geminiPro;
+    if (groq) return R.groqFast;
+    return null;
+  }
+  if (gemini) return R.geminiFlash;
+  if (groq) return R.groqFast;
+  if (has("openrouterKey")) return DEFAULT_MODELS.openrouterMain;
   return null;
 }
 

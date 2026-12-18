@@ -49,8 +49,11 @@ export const HABIT_LIGHT_THEMES = Object.freeze(["editorial-light", "rusty-parch
 
 /* Палитра адаптивная: на светлых темах берём насыщенный пастельный тон,
    на тёмных — его же, но осветлённый, чтобы остаться читаемым. */
-export function resolveHabitColor(colorId, themeId = "rammstein") {
+export function resolveHabitColor(colorId, themeId = "rammstein", mode = "") {
   const entry = HABIT_COLORS.find(item => item.id === colorId) || HABIT_COLORS[0];
+  const wanted = String(mode || "").toLowerCase();
+  if (wanted === "light") return entry.light;
+  if (wanted === "dark") return entry.dark;
   return HABIT_LIGHT_THEMES.includes(String(themeId)) ? entry.light : entry.dark;
 }
 
@@ -493,7 +496,7 @@ function normalizeHabit(raw) {
 let activeThemeId = "rammstein";
 
 function colorHex(colorId) {
-  return resolveHabitColor(colorId, activeThemeId);
+  return resolveHabitColor(colorId, activeThemeId, document.documentElement.dataset.mode || "");
 }
 
 function svgIcon(name, { size = 20, className = "" } = {}) {

@@ -1,7 +1,8 @@
 import {
   storage,
   normalizeSettings,
-  resolvePath
+  resolvePath,
+  THEME_DEFAULT_MODE
 } from "./storage.js";
 import { AudioEngine } from "./audio.js";
 import { Library } from "./library.js";
@@ -626,6 +627,7 @@ async function start() {
     if (legacyFont) { writeExtFont(); if (settings.fontFamily === legacyFont) Promise.resolve().then(() => persistSettings()); }
     const root = document.documentElement;
     root.dataset.theme = settings.theme;
+    root.dataset.mode = THEME_DEFAULT_MODE[settings.theme] || "dark";
     root.dataset.font = settings.fontFamily;
     root.dataset.textAlign = settings.textAlign;
     root.dataset.margins = settings.textMargins;
