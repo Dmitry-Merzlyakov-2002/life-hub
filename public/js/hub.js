@@ -28,17 +28,17 @@ export { getModuleTheme, setModuleTheme, normalizeModuleThemes, shouldRemindUsbB
    мобильного браузера больше не прыгает между чёрным и бежевым при смене темы. */
 export const THEME_META_COLORS = Object.freeze({
   "rammstein:dark": "#000000",
-  "rammstein:light": "#f4f2ef",
-  "rusty-parchment:light": "#f3ead8",
+  "rammstein:light": "#ece7e1",
+  "rusty-parchment:light": "#f2e8d5",
   "rusty-parchment:dark": "#1a1510",
   "rusty-lake:dark": "#0f1715",
-  "rusty-lake:light": "#eef2ec",
+  "rusty-lake:light": "#e6efe9",
   "midnight-glow:dark": "#0b0c10",
-  "midnight-glow:light": "#eef3fa",
-  "editorial-light:light": "#ffffff",
+  "midnight-glow:light": "#e8f1f6",
+  "editorial-light:light": "#f6f2ea",
   "editorial-light:dark": "#14130f",
   "stalker-pda:dark": "#0b0f0c",
-  "stalker-pda:light": "#eef1e8"
+  "stalker-pda:light": "#e7eadc"
 });
 
 export function themeMetaColor(theme, mode) {
@@ -585,13 +585,14 @@ export function installHub(app, options = {}) {
     paintMode();
     modeBtn.addEventListener("click", () => { toggleMode("hub"); paintMode(); });
     titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.4" }),
+      el("p", { class: "hub-kicker", text: "Life Hub · v4.5" }),
       el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
     );
     const headActions = el("div", { class: "hub-head-actions" });
     const close = el("button", { type: "button", class: "hub-icon-btn", "aria-label": "Закрыть Хаб", text: "✕" });
     close.addEventListener("click", closeHub);
-    headActions.append(modeBtn, close);
+    const ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы", text: "🌿" });
+    headActions.append(ambienceBtn, modeBtn, close);
     header.append(titleBlock, headActions);
 
     const statusRow = el("div", { class: "hub-status-row" });
@@ -633,7 +634,7 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "Life Hub v4.4 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "Life Hub v4.5 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
@@ -1037,4 +1038,5 @@ export function installHub(app, options = {}) {
 
   return api;
 }
+
 

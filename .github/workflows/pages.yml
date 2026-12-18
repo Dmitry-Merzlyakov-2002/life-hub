@@ -168,8 +168,8 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 92:
-              errors.append(f"v4.3: SHELL_PATHS должен содержать 92 пути, найдено {len(sw_paths)}")
+          if len(sw_paths) != 96:
+              errors.append(f"v4.5: SHELL_PATHS должен содержать 96 путей, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -195,8 +195,36 @@ jobs:
               if not data.get("theme_color") or not data.get("background_color"):
                   errors.append(f"{mf.name}: нет theme_color/background_color")
               icons = data.get("icons") if isinstance(data.get("icons"), list) else []
-              if len(icons) != 2 or {x.get("purpose") for x in icons} != {"any", "maskable"} or any(x.get("src") != want for x in icons):
-                  errors.append(f"{mf.name}: нужны ровно any+maskable для {want}")
+              purposes = {(x.get("purpose") or "any") for x in icons if x.get("src") == want}
+              if purposes != {"any", "maskable"}:
+                  errors.append(f"{mf.name}: нет any+maskable для {want}")
+              png_icons = [x for x in icons if str(x.get("src", "")).endswith(".png")]
+              if not png_icons:
+                  errors.append(f"{mf.name}: нет PNG-иконок")
+              import struct
+              for item in icons:
+                  src = str(item.get("src", ""))
+                  if not src.startswith("./icons/"):
+                      errors.append(f"{mf.name}: иконка вне ./icons/ — {src}")
+                      continue
+                  icon_path = pub / src[2:]
+                  if not icon_path.is_file():
+                      errors.append(f"{mf.name}: файла {src} нет")
+                      continue
+                  if src.endswith(".png"):
+                      blob = icon_path.read_bytes()
+                      if blob[:8] != b"\x89PNG\r\n\x1a\n":
+                          errors.append(f"{src}: нет сигнатуры PNG")
+                          continue
+                      width, height = struct.unpack(">II", blob[16:24])
+                      if width != int(item.get("sizes", "0x0").split("x")[0] or 0) or height != int(item.get("sizes", "0x0").split("x")[1] or 0):
+                          errors.append(f"{src}: sizes не совпадают с PNG ({width}x{height})")
+              if data.get("short_name") != "Life Hub":
+                  errors.append(f"{mf.name}: short_name должен быть «Life Hub»")
+              if data.get("description") != "Личный офлайн-комплекс: книги EN/RU, расходы, привычки, заметки, сейф и инструменты":
+                  errors.append(f"{mf.name}: неверное description")
+              if not str(data.get("name", "")).startswith("Life Hub"):
+                  errors.append(f"{mf.name}: name должен начинаться с «Life Hub»")
               shortcuts = data.get("shortcuts") if isinstance(data.get("shortcuts"), list) else []
               if not any(x.get("url") == "./?expedition=1" and "Вылазка" in str(x.get("name", "")) for x in shortcuts):
                   errors.append(f"{mf.name}: нет shortcut «Вылазка · 60 сек»")
@@ -355,8 +383,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v44-1" not in sw_js or "ear-shell-v44-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v4.4: SHELL_CACHE=ear-shell-v44-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v45-1" not in sw_js or "ear-shell-v45-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v4.5: SHELL_CACHE=ear-shell-v45-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -435,8 +463,58 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "4.4"' not in prof or 'APP_RELEASE = "4.4"' not in offline_js:
-              errors.append("v4.4: APP_VERSION и APP_RELEASE должны быть 4.4")
+          if 'APP_VERSION = "4.5"' not in prof or 'APP_RELEASE = "4.5"' not in offline_js:
+              errors.append("v4.5: APP_VERSION и APP_RELEASE должны быть 4.5")
+          # 9e-2) v4.5: Atmosphere, живой туман, 72 иконки привычек, PWA-иконки
+          themes_css = (pub / "css/themes.css").read_text(encoding="utf-8")
+          habit_icons_js = (pub / "js/habit_icons.js").read_text(encoding="utf-8")
+          amb_cat_js = (pub / "js/ambience_catalog.js").read_text(encoding="utf-8")
+          amb_fx_js = (pub / "js/ambient_fx.js").read_text(encoding="utf-8")
+          amb_css = (pub / "css/ambient_fx.css").read_text(encoding="utf-8")
+          habits_js = (pub / "js/modules/habits.js").read_text(encoding="utf-8")
+          for new_path in ("./js/habit_icons.js", "./js/ambience_catalog.js", "./js/ambient_fx.js",
+                           "./css/ambient_fx.css"):
+              if sw_paths.count(new_path) != 1:
+                  errors.append(f"v4.5: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
+          if '"./css/ambient_fx.css"' not in index_html:
+              errors.append("v4.5: index.html не подключает css/ambient_fx.css")
+          if 'id="ambient-fog"' not in index_html or 'data-ambience-open' not in index_html:
+              errors.append("v4.5: index.html не содержит слой тумана или кнопку Atmosphere")
+          if "ear-ambience-v1" not in sw_js or "./audio/ambience/" not in sw_js:
+              errors.append("v4.5: sw.js должен лениво кешировать ./audio/ambience/* в ear-ambience-v1")
+          if "hub-fog-drift-a" not in themes_css or "hub-fog-drift-b" not in themes_css \
+                  or "28s" not in themes_css or "38s" not in themes_css:
+              errors.append("v4.5: themes.css не содержит живой туман 28 c / 38 c")
+          for needle in ("will-change: transform", "pointer-events: none", "prefers-reduced-motion",
+                         '[data-glow="off"] #ambient-fog'):
+              if needle not in themes_css:
+                  errors.append(f"v4.5: themes.css не содержит {needle}")
+          for needle in ('"#ece7e1"', '"#f2e8d5"', '"#e6efe9"', '"#e8f1f6"', '"#f6f2ea"', '"#e7eadc"'):
+              if needle not in (pub / "js/hub.js").read_text(encoding="utf-8"):
+                  errors.append(f"v4.5: THEME_META_COLORS не содержит дневной --bg {needle}")
+          if "HABIT_ICON_CATEGORIES" not in habit_icons_js or "HABIT_ICON_LEGACY_IDS" not in habit_icons_js:
+              errors.append("v4.5: habit_icons.js без категорий или legacy-совместимости")
+          for needle in ("AMBIENCE_CATEGORIES", "AMBIENCE_PRESETS", "hub_ambience_presets_v1",
+                         "AMBIENCE_MAX_LAYERS", "sleepTimerSeconds"):
+              if needle not in amb_cat_js:
+                  errors.append(f"v4.5: ambience_catalog.js не содержит {needle}")
+          for needle in ("data-ambience-open", "ambient-fx-canvas", "ambience-sleep",
+                         "document.hidden", "prefers-reduced-motion"):
+              if needle not in amb_fx_js:
+                  errors.append(f"v4.5: ambient_fx.js не содержит {needle}")
+          for needle in (".ambience-grid", "min-height: 88px", "grid-template-columns: repeat(3",
+                         ".ambient-fx-canvas", "pointer-events: none"):
+              if needle not in amb_css:
+                  errors.append(f"v4.5: ambient_fx.css не содержит {needle}")
+          for needle in ("resolveHabitColor", "HABIT_THEME_BG", "habits-icon-search",
+                         "habit-icon-cat-", "searchHabitIcons"):
+              if needle not in habits_js:
+                  errors.append(f"v4.5: modules/habits.js не содержит {needle}")
+          if habits_js.count("id: \"") < 0:
+              errors.append("v4.5: habits.js повреждён")
+          for bedroom in (pub / "audio" / "ambience",):
+              if not bedroom.is_dir():
+                  errors.append("v4.5: нет папки public/audio/ambience")
           # 9e) v4.3 финальная полировка: темы День/Ночь, центровка, переводчик, сейф
           storage_js = (pub / "js/storage.js").read_text(encoding="utf-8")
           themes_css = (pub / "css/themes.css").read_text(encoding="utf-8")
@@ -606,6 +684,7 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
+
 
 
 

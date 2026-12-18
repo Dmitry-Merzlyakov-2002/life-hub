@@ -437,5 +437,204 @@ export class SoundEngine {
     this.retireTimers.clear(); this.retireJobs.clear();
     try { this.ctx?.close?.()?.catch?.(() => {}); } catch { /* ok */ }
   }
+  /* ----- v4.5: природа (Atmosphere) ----- */
+  ensureNature() {
+    if (this.natureBus || !this.ctx) return;
+    const c = this.ctx;
+    this.natureBus = c.createGain(); this.natureBus.gain.value = 0;
+    this.natureDuck = c.createGain(); this.natureDuck.gain.value = 1;
+    this.natureAnalyser = c.createAnalyser(); this.natureAnalyser.fftSize = 256;
+    this.natureBus.connect(this.natureDuck);
+    this.natureDuck.connect(this.master);
+    this.natureDuck.connect(this.natureAnalyser);
+    this.natureNodes = new Map();
+    this.natureBuffers = new Map();
+    this.natureLoads = new Set();
+    this.natureLru = [];
+    this.natureMix = [];
+    this.natureTimer = null;
+  }
+  natureTarget() {
+    const enabled = Boolean(this.natureMix && this.natureMix.length);
+    return duckTarget({ enabled, hidden: this.hidden, bookActive: this.blocked(), duck: this.options.duckDuringBook, volume: this.options.ambientVolume });
+  }
+  /* ids: до пяти слоёв; запускает/гасит плавно, ничего не бросает наружу. */
+  setNature(ids = []) {
+    const list = [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter(id => NATURE_SPECS[id]).slice(0, 5);
+    this.natureMix = list;
+    this.syncNature();
+    return list;
+  }
+  setNatureVolume(value) {
+    this.natureVolume = clamp(Number(value) || 0, 0, 1);
+    this.syncNature();
+    return this.natureVolume;
+  }
+  setNatureLayerGain(id, value) {
+    const entry = this.natureNodes?.get?.(String(id));
+    const spec = NATURE_SPECS[id];
+    if (!entry || !spec || !this.ctx) return false;
+    try { this.ramp(entry.group.gain, (spec.gain ?? 0.4) * clamp(Number(value) || 0, 0, 1), 0.25); } catch { return false; }
+    return true;
+  }
+  syncNature() {
+    if (this.disposed || !this.ctx) return false;
+    this.ensureNature();
+    if (!this.natureBus) return false;
+    const target = this.natureTarget() * (this.natureVolume ?? 1);
+    this.ramp(this.natureBus.gain, target, this.ctx.currentTime && target > 0 ? 1.4 : 0.9);
+    const current = new Set(this.natureNodes.keys());
+    for (const id of this.natureMix) if (!current.has(id)) this.startNatureLayer(id);
+    for (const id of current) if (!this.natureMix.includes(id)) this.stopNatureLayer(id);
+    if (!this.natureMix.length && this.natureTimer) { this.timers.clearTimeout(this.natureTimer); this.natureTimer = null; }
+    return true;
+  }
+  startNatureLayer(id) {
+    const spec = NATURE_SPECS[id];
+    if (!spec || !this.ctx || this.natureNodes.has(id)) return false;
+    const c = this.ctx, group = c.createGain();
+    group.gain.setValueAtTime(0, c.currentTime);
+    group.gain.linearRampToValueAtTime(spec.gain ?? 0.4, c.currentTime + 1.6);
+    group.connect(this.natureBus);
+    const nodes = [group];
+    if (spec.drone) {
+      const f = c.createBiquadFilter(); f.type = spec.drone.filter.type; f.frequency.value = spec.drone.filter.freq; f.Q.value = spec.drone.filter.q;
+      f.connect(group); nodes.push(f);
+      const o = c.createOscillator(); o.type = spec.drone.wave; o.frequency.value = hz(spec.drone.midi); o.connect(f); o.start(); nodes.push(o);
+      const lfo = c.createOscillator(); lfo.frequency.value = spec.lfo?.rate || 0.05; const lg = c.createGain();
+      lg.gain.value = spec.drone.filter.freq * (spec.lfo?.depth || 0.2); lfo.connect(lg); lg.connect(f.frequency); lfo.start(); nodes.push(lfo, lg);
+    } else if (spec.noise) {
+      const src = c.createBufferSource(); src.buffer = this.noiseBuffer("pink"); src.loop = true;
+      const f = c.createBiquadFilter(); f.type = spec.noise.type; f.frequency.value = spec.noise.freq; f.Q.value = spec.noise.q;
+      src.connect(f); f.connect(group); src.start(); nodes.push(src, f);
+      if (spec.lfo) {
+        const lfo = c.createOscillator(); lfo.type = "sine"; lfo.frequency.value = spec.lfo.rate;
+        const lg = c.createGain(); lg.gain.value = spec.noise.freq * spec.lfo.depth * 0.35;
+        lfo.connect(lg); lg.connect(f.frequency); lfo.start(); nodes.push(lfo, lg);
+      }
+    }
+    this.natureNodes.set(id, { nodes, group });
+    this.maybeNatureFile(id);
+    this.scheduleNatureEvents();
+    return true;
+  }
+  stopNatureLayer(id) {
+    const entry = this.natureNodes.get(id);
+    if (!entry) return false;
+    this.natureNodes.delete(id);
+    delete entry.group.dataset;
+    try {
+      const now = this.ctx.currentTime;
+      entry.group.gain.cancelScheduledValues?.(now);
+      entry.group.gain.setValueAtTime(Math.max(EPS, entry.group.gain.value), now);
+      entry.group.gain.linearRampToValueAtTime(0, now + 0.9);
+    } catch { /* огибающая best-effort */ }
+    this.timers.setTimeout(() => { for (const node of entry.nodes) { try { node.stop?.(); } catch { /* уже остановлен */ } try { node.disconnect(); } catch { /* уже отключён */ } } }, 1000);
+    return true;
+  }
+  /* Пробуем подложить настоящую запись; нет файла — остаётся процедурный слой. */
+  maybeNatureFile(id) {
+    if (this.disposed || !this.ctx || this.natureBuffers.has(id) || this.natureLoads.has(id)) return;
+    const layer = this.natureFileTable?.[id];
+    if (!layer?.file || typeof this.win.fetch !== "function") return;
+    this.natureLoads.add(id);
+    const tryUrl = async url => {
+      const response = await this.win.fetch(url, { cache: "force-cache" });
+      if (!response.ok) return null;
+      const bytes = await response.arrayBuffer();
+      return await this.ctx.decodeAudioData(bytes);
+    };
+    (async () => {
+      let buffer = null;
+      for (const url of [layer.file, layer.fallback].filter(Boolean)) {
+        try { buffer = await tryUrl(url); } catch { buffer = null; }
+        if (buffer) break;
+      }
+      if (!buffer || this.disposed) return;
+      this.natureBuffers.set(id, buffer);
+      this.natureLru = [id, ...this.natureLru.filter(item => item !== id)].slice(0, 6);
+      for (const stale of [...this.natureBuffers.keys()]) if (!this.natureLru.includes(stale)) this.natureBuffers.delete(stale);
+      const entry = this.natureNodes.get(id);
+      if (!entry || !this.ctx) return;
+      try {
+        const c = this.ctx, src = c.createBufferSource(); src.buffer = buffer; src.loop = true;
+        const fade = c.createGain(); fade.gain.setValueAtTime(0, c.currentTime); fade.gain.linearRampToValueAtTime(1, c.currentTime + 1.2);
+        src.connect(fade); fade.connect(entry.group); src.start(); entry.nodes.push(src, fade);
+        entry.group.gain.cancelScheduledValues?.(c.currentTime);
+        entry.group.gain.setValueAtTime(entry.group.gain.value, c.currentTime);
+        entry.group.gain.linearRampToValueAtTime((NATURE_SPECS[id]?.gain ?? 0.4) * 0.9, c.currentTime + 1.2);
+      } catch { /* запись не подошла — процедурный слой продолжает играть */ }
+    })().catch(() => {});
+  }
+  scheduleNatureEvents() {
+    if (this.natureTimer || !this.ctx) return;
+    const tick = () => {
+      this.natureTimer = null;
+      if (this.disposed || !this.ctx || !this.natureMix.length) return;
+      const id = this.natureMix[Math.floor(this.random() * this.natureMix.length)];
+      const spec = NATURE_SPECS[id];
+      if (spec?.event) {
+        try {
+          this.voice({ kind: "noise", dur: 0.18 + this.random() * 0.5, gain: spec.event.gain * (0.5 + this.random()), filter: { type: "bandpass", freq: 900 + this.random() * 3200, q: 1.4 }, attack: 0.01, reverb: 0.25 }, this.ctx.currentTime + 0.02, this.natureBus, this.ambientSend);
+        } catch { /* событие не критично */ }
+      }
+      const [min, max] = spec?.event?.every || [1.5, 3.5];
+      this.natureTimer = this.timers.setTimeout(tick, (min + this.random() * (max - min)) * 1000);
+    };
+    this.natureTimer = this.timers.setTimeout(tick, 800);
+  }
+  /* Уровень сигнала для реактивного полотна (0..1). */
+  natureLevel() {
+    if (!this.natureAnalyser) return 0;
+    try {
+      const data = new Uint8Array(this.natureAnalyser.fftSize);
+      this.natureAnalyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (const value of data) sum += Math.abs(value - 128);
+      return Math.min(1, sum / data.length / 42);
+    } catch { return 0; }
+  }
 }
+/* ===== v4.5 Atmosphere: слои природы =====
+   Гибридный источник: родная запись `./audio/ambience/<id>.ogg` (+ mp3),
+   а если файла нет — бесшовный процедурный синтез. Ошибки сети глушим:
+   в консоли не должно быть ни одной строки. */
+export const NATURE_SPECS = Object.freeze({
+  rain: { noise: { type: "bandpass", freq: 2400, q: 0.55 }, gain: 0.42, lfo: { rate: 0.09, depth: 0.22 }, event: { kind: "drip", every: [1.1, 2.8], gain: 0.05 } },
+  heavy_rain: { noise: { type: "lowpass", freq: 1400, q: 0.7 }, gain: 0.55, lfo: { rate: 0.06, depth: 0.18 }, event: { kind: "drip", every: [0.4, 1.2], gain: 0.06 } },
+  thunder: { noise: { type: "lowpass", freq: 260, q: 0.9 }, gain: 0.36, lfo: { rate: 0.04, depth: 0.3 }, event: { kind: "thunder", every: [9, 22], gain: 0.22 } },
+  tent_rain: { noise: { type: "bandpass", freq: 900, q: 1.1 }, gain: 0.4, lfo: { rate: 0.12, depth: 0.16 }, event: { kind: "drip", every: [0.8, 2.1], gain: 0.04 } },
+  waves: { noise: { type: "lowpass", freq: 700, q: 0.6 }, gain: 0.46, lfo: { rate: 0.07, depth: 0.45 } },
+  seagulls: { noise: { type: "bandpass", freq: 1800, q: 2.4 }, gain: 0.12, lfo: { rate: 0.05, depth: 0.2 }, event: { kind: "gull", every: [6, 14], gain: 0.08 } },
+  stream: { noise: { type: "bandpass", freq: 3200, q: 0.8 }, gain: 0.4, lfo: { rate: 0.16, depth: 0.2 }, event: { kind: "drip", every: [0.6, 1.8], gain: 0.03 } },
+  waterfall: { noise: { type: "lowpass", freq: 2600, q: 0.5 }, gain: 0.5, lfo: { rate: 0.05, depth: 0.12 } },
+  forest_wind: { noise: { type: "bandpass", freq: 620, q: 0.7 }, gain: 0.38, lfo: { rate: 0.05, depth: 0.4 } },
+  birds: { noise: { type: "highpass", freq: 2600, q: 0.6 }, gain: 0.1, lfo: { rate: 0.09, depth: 0.2 }, event: { kind: "gull", every: [2.4, 6.5], gain: 0.07 } },
+  crickets: { noise: { type: "bandpass", freq: 4200, q: 4.5 }, gain: 0.16, lfo: { rate: 0.7, depth: 0.5 }, event: { kind: "cricket", every: [0.3, 0.9], gain: 0.05 } },
+  leaves: { noise: { type: "highpass", freq: 3800, q: 0.5 }, gain: 0.24, lfo: { rate: 0.11, depth: 0.35 } },
+  campfire: { noise: { type: "bandpass", freq: 1100, q: 0.9 }, gain: 0.32, lfo: { rate: 0.08, depth: 0.25 }, event: { kind: "crackle", every: [0.25, 1.1], gain: 0.09 } },
+  fireplace: { noise: { type: "lowpass", freq: 850, q: 0.7 }, gain: 0.34, lfo: { rate: 0.07, depth: 0.22 }, event: { kind: "crackle", every: [0.5, 1.8], gain: 0.08 } },
+  coffee_shop: { noise: { type: "bandpass", freq: 700, q: 0.5 }, gain: 0.22, lfo: { rate: 0.05, depth: 0.3 }, event: { kind: "murmur", every: [3, 8], gain: 0.05 } },
+  vinyl: { noise: { type: "highpass", freq: 5200, q: 0.6 }, gain: 0.14, lfo: { rate: 0.03, depth: 0.1 }, event: { kind: "crackle", every: [0.15, 0.5], gain: 0.035 } },
+  train: { noise: { type: "lowpass", freq: 420, q: 0.8 }, gain: 0.42, lfo: { rate: 0.045, depth: 0.35 }, event: { kind: "rail", every: [1.6, 2.4], gain: 0.05 } },
+  zone_drone: { drone: { midi: 38, wave: "sine", filter: { type: "lowpass", freq: 320, q: 1.2 } }, gain: 0.34, lfo: { rate: 0.05, depth: 0.3 }, event: { kind: "dosimeter", every: [2.5, 7], gain: 0.04 } }
+});
+
+export const NATURE_IDS = Object.freeze(Object.keys(NATURE_SPECS));
+export function natureSpec(id) { return NATURE_SPECS[String(id)] || null; }
+
+/* Параметры «реактивного» полотна: что рисовать для текущего микса. */
+export function natureVisualMood(ids = [], bookActive = false) {
+  const list = Array.isArray(ids) ? ids.map(String) : [];
+  const has = (...names) => names.some(name => list.includes(name));
+  if (has("thunder")) return "storm";
+  if (has("heavy_rain", "rain", "tent_rain")) return "rain";
+  if (has("campfire", "fireplace")) return "fire";
+  if (has("forest_wind", "wind", "leaves", "birds", "crickets")) return "forest";
+  if (has("waves", "seagulls", "stream", "waterfall")) return "water";
+  if (has("train", "zone_drone")) return "road";
+  return bookActive || list.length ? "aura" : "aura";
+}
+
 export function createSound(options) { return new SoundEngine(options); }
+

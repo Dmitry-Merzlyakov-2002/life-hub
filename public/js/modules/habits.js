@@ -9,6 +9,10 @@
    - чистые функции расписания, серий, процентов и теплокарты тестируются в Node. */
 
 import { registerBackupProvider } from "../backup_usb.js";
+import {
+  HABIT_ICON_CATEGORIES, HABIT_ICONS_DATA, HABIT_ICON_IDS, HABIT_ICON_PATHS,
+  HABIT_ICON_LABELS, habitIconsByCategory, searchHabitIcons
+} from "../habit_icons.js";
 
 export const HABITS_DB_NAME = "hub_habits_db";
 export const HABITS_DB_VERSION = 1;
@@ -29,8 +33,10 @@ export const HABIT_WEEKDAYS = Object.freeze([
 export const HABIT_COLORS = Object.freeze([
   { id: "clay", light: "#c9634b", dark: "#e08a72", hex: "#e08a72" },
   { id: "coral", light: "#c96a3a", dark: "#f0a878", hex: "#f0a878" },
+  { id: "apricot", light: "#a96524", dark: "#f0b884", hex: "#f0b884" },
   { id: "ocean", light: "#3f7b8c", dark: "#7fb9c9", hex: "#7fb9c9" },
   { id: "sky", light: "#3d7fae", dark: "#8fc4e8", hex: "#8fc4e8" },
+  { id: "teal", light: "#2f7f7a", dark: "#7fd8d0", hex: "#7fd8d0" },
   { id: "amber", light: "#a8802a", dark: "#d9b25c", hex: "#d9b25c" },
   { id: "sand", light: "#a08a55", dark: "#ddc99a", hex: "#ddc99a" },
   { id: "moss", light: "#4f8a4a", dark: "#8fc47f", hex: "#8fc47f" },
@@ -42,57 +48,67 @@ export const HABIT_COLORS = Object.freeze([
   { id: "rose", light: "#b5527a", dark: "#efa1bd", hex: "#efa1bd" },
   { id: "pine", light: "#3f7b6b", dark: "#7cc0ae", hex: "#7cc0ae" },
   { id: "cocoa", light: "#8a6d3b", dark: "#c9a978", hex: "#c9a978" },
-  { id: "slate", light: "#5d6b7a", dark: "#9fb0c0", hex: "#9fb0c0" }
+  { id: "slate", light: "#5d6b7a", dark: "#9fb0c0", hex: "#9fb0c0" },
+  { id: "stone", light: "#6f6659", dark: "#cfc6b6", hex: "#cfc6b6" },
+  { id: "graphite", light: "#4a4d55", dark: "#b4bac4", hex: "#b4bac4" }
 ]);
+
+/* v4.5: реальные --bg всех 12 вариантов (6 тем x День/Ночь) — нужны, чтобы
+   подбирать контрастную пару «иконка/текст на карточке» без чтения CSS из JS. */
+export const HABIT_THEME_BG = Object.freeze({
+  "rammstein:dark": "#000000", "rammstein:light": "#ece7e1",
+  "rusty-parchment:light": "#f2e8d5", "rusty-parchment:dark": "#1a1510",
+  "rusty-lake:dark": "#0f1715", "rusty-lake:light": "#e6efe9",
+  "midnight-glow:dark": "#0b0c10", "midnight-glow:light": "#e8f1f6",
+  "editorial-light:light": "#f6f2ea", "editorial-light:dark": "#14130f",
+  "stalker-pda:dark": "#0b0f0c", "stalker-pda:light": "#e7eadc"
+});
+
+const HEX_RE = /^#?([0-9a-f]{6})$/i;
+function parseHex(hex) {
+  const match = HEX_RE.exec(String(hex || "").trim());
+  return match ? [parseInt(match[1].slice(0, 2), 16), parseInt(match[1].slice(2, 4), 16), parseInt(match[1].slice(4, 6), 16)] : null;
+}
+function toHex(rgb) {
+  return "#" + rgb.map(value => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0")).join("");
+}
+export function contrastRatio(a, b) {
+  const la = relativeLuminance(a), lb = relativeLuminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+/* Подтягиваем оттенок к чёрному или белому, пока текст не станет читаемым (WCAG 4.5:1). */
+export function ensureContrast(hex, bgHex, min = 4.5) {
+  const base = parseHex(hex), bg = parseHex(bgHex);
+  if (!base || !bg) return hex;
+  const target = relativeLuminance(toHex(bg)) > 0.4 ? [0, 0, 0] : [255, 255, 255];
+  let current = base.slice();
+  for (let step = 0; step < 24 && contrastRatio(toHex(current), toHex(bg)) < min; step++) {
+    current = current.map((value, index) => value + (target[index] - value) * 0.12);
+  }
+  return toHex(current);
+}
+
+export function resolveHabitColor(colorId, themeId = "rammstein", mode = "", bgHex = "") {
+  const entry = HABIT_COLORS.find(item => item.id === colorId) || HABIT_COLORS[0];
+  const wanted = String(mode || "").toLowerCase();
+  const light = wanted === "light" || (!wanted && HABIT_LIGHT_THEMES.includes(String(themeId)));
+  const swatch = light ? entry.light : entry.dark;
+  const key = `${themeId}:${wanted || (light ? "light" : "dark")}`;
+  const bg = String(bgHex || HABIT_THEME_BG[key] || "#000000");
+  return ensureContrast(swatch, bg, 4.5);
+}
 
 export const HABIT_LIGHT_THEMES = Object.freeze(["editorial-light", "rusty-parchment"]);
 
 /* Палитра адаптивная: на светлых темах берём насыщенный пастельный тон,
    на тёмных — его же, но осветлённый, чтобы остаться читаемым. */
-export function resolveHabitColor(colorId, themeId = "rammstein", mode = "") {
-  const entry = HABIT_COLORS.find(item => item.id === colorId) || HABIT_COLORS[0];
-  const wanted = String(mode || "").toLowerCase();
-  if (wanted === "light") return entry.light;
-  if (wanted === "dark") return entry.dark;
-  return HABIT_LIGHT_THEMES.includes(String(themeId)) ? entry.light : entry.dark;
-}
 
-export const HABIT_ICONS = Object.freeze([
-  "book", "water", "sport", "pill", "broom", "sleep", "coffee", "razor",
-  "news", "meditation", "walk", "language", "money", "vitamins", "sun", "music",
-  "code", "shower", "teeth", "plant", "bike", "stretch", "journal", "focus",
-  "bed", "heart", "flame", "target"
-]);
 
-const ICON_PATHS = Object.freeze({
-  book: ["M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z", "M8 3v18"],
-  water: ["M12 3s6 6.5 6 10.5a6 6 0 0 1-12 0C6 9.5 12 3 12 3z"],
-  sport: ["M4 9v6", "M20 9v6", "M7 7v10", "M17 7v10", "M7 12h10"],
-  pill: ["M14.5 3.5l6 6-11 11-6-6z", "M9.5 8.5l6 6"],
-  broom: ["M14 4l6 6", "M17 7l-9 9", "M8 16l-3 3 1 1 3-3", "M6 18l-1 3 3-1"],
-  sleep: ["M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"],
-  coffee: ["M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z", "M16 9h2a2 2 0 0 1 0 4h-2", "M4 21h14"],
-  razor: ["M4 20l6-6", "M14 4l6 6-8 8-6-6z"],
-  news: ["M4 5h13v14H4z", "M17 9h3v8a2 2 0 0 1-2 2", "M7 9h6", "M7 13h6", "M7 17h4"],
-  meditation: ["M12 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M4 20c2-4 5-6 8-6s6 2 8 6", "M8 12l4-3 4 3"],
-  walk: ["M13 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M11 8l-2 6 3 3 1 5", "M11 8l4 2 2 4"],
-  language: ["M4 6h9", "M8 4v2c0 4-2 7-4 8", "M6 12c1 2 3 4 5 5", "M13 20l4-10 4 10", "M14.5 17h5"],
-  money: ["M3 7h18v10H3z", "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
-  vitamins: ["M12 3l7 4v10l-7 4-7-4V7z", "M12 8v8", "M8 12h8"],
-  sun: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 2v2", "M12 20v2", "M4 12H2", "M22 12h-2", "M5 5l1.5 1.5", "M17.5 17.5L19 19", "M19 5l-1.5 1.5", "M6.5 17.5L5 19"],
-  music: ["M9 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M12 15V4l8-2v11", "M20 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
-  code: ["M9 8l-4 4 4 4", "M15 8l4 4-4 4"],
-  shower: ["M4 20V8a3 3 0 0 1 3-3h3", "M10 5h10", "M7 12h.01", "M11 12h.01", "M15 12h.01", "M9 16h.01", "M13 16h.01", "M17 16h.01"],
-  teeth: ["M6 4h12v6a6 6 0 0 1-12 0z", "M9 16v4", "M15 16v4"],
-  plant: ["M12 21V9", "M12 9c0-4 3-6 6-6 0 4-2 6-6 6z", "M12 13c0-3-2-5-5-5 0 3 2 5 5 5z"],
-  bike: ["M6 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M18 18a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M6 15l4-6h5l3 6", "M9 9h6"],
-  stretch: ["M12 5v7", "M8 8l4-2 4 2", "M9 20l3-8 3 8"],
-  journal: ["M6 3h12v18H6z", "M9 8h6", "M9 12h6", "M9 16h4"],
-  focus: ["M7 3h10v18H7z", "M11 18h2"],
-  bed: ["M3 18v-6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6", "M3 18h18", "M7 9V6h10v3"],
-  heart: ["M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21.2l7.8-7.8 1-1a5.5 5.5 0 0 0 0-7.8z"],
-  flame: ["M12 3s5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 1-6 1-8z"],
-  target: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M12 13h.01"],
+/* v4.5: 74 иконки из каталога habit_icons.js + служебные иконки интерфейса. */
+export const HABIT_ICONS = Object.freeze([...HABIT_ICON_IDS]);
+export { HABIT_ICON_CATEGORIES, HABIT_ICON_LABELS, HABIT_ICON_PATHS, habitIconsByCategory, searchHabitIcons };
+
+const UI_ICON_PATHS = Object.freeze({
   plus: ["M12 5v14", "M5 12h14"],
   check: ["M4 12l5 5L20 6"],
   close: ["M6 6l12 12", "M18 6L6 18"],
@@ -101,9 +117,12 @@ const ICON_PATHS = Object.freeze({
   pencil: ["M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"],
   arrowUp: ["M12 19V5", "M6 11l6-6 6 6"],
   arrowDown: ["M12 5v14", "M6 13l6 6 6-6"],
-  archive: ["M3 5h18v4H3z", "M5 9h14v10H5z", "M10 13h4"]
+  archive: ["M3 5h18v4H3z", "M5 9h14v10H5z", "M10 13h4"],
+  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "M16.2 16.2L21 21"],
+  target: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M12 12h.01"]
 });
 
+const ICON_PATHS = Object.freeze({ ...HABIT_ICON_PATHS, ...UI_ICON_PATHS });
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /* ---------- Чистое ядро ---------- */
@@ -794,17 +813,66 @@ export async function mount(container, ctx = {}) {
     const nameInput = el("input", { type: "text", placeholder: "Например: вода 8 стаканов", "aria-label": "Название привычки", "data-testid": "habit-name", value: draft.name });
     const noteInput = el("input", { type: "text", placeholder: "Заметка (необязательно)", "aria-label": "Заметка", value: draft.note });
 
+    /* v4.5: 74 иконки в 7 категориях + поиск по русскому названию. */
+    const iconTools = el("div", { class: "habits-icon-tools" });
+    const iconSearch = el("input", {
+      type: "search", class: "habits-icon-search", placeholder: "Поиск иконки: пол, кофе, бритва, вода…",
+      "aria-label": "Поиск иконки", "data-testid": "habit-icon-search", autocomplete: "off"
+    });
+    const iconChips = el("div", { class: "habits-icon-chips", role: "tablist", "aria-label": "Категории иконок" });
     const iconGrid = el("div", { class: "habits-icon-grid", role: "radiogroup", "aria-label": "Иконка" });
-    for (const name of HABIT_ICONS) {
-      const btn = el("button", { type: "button", class: "habits-icon-btn", role: "radio", "aria-checked": String(name === icon), "aria-label": name, "data-testid": "habit-icon-" + name });
-      btn.append(svgIcon(name, { size: 30 }));
-      btn.addEventListener("click", () => {
-        icon = name;
-        for (const other of iconGrid.children) other.setAttribute("aria-checked", "false");
-        btn.setAttribute("aria-checked", "true");
+    let activeCat = "all";
+    let query = "";
+
+    const catChips = [{ id: "all", name: "Все" }, ...HABIT_ICON_CATEGORIES];
+    for (const category of catChips) {
+      const chip = el("button", {
+        type: "button", class: "habits-icon-chip", role: "tab",
+        "aria-selected": String(category.id === "all"),
+        "data-cat": category.id,
+        "data-testid": "habit-icon-cat-" + category.id
+      }, category.name);
+      chip.addEventListener("click", () => {
+        activeCat = category.id;
+        for (const other of iconChips.children) other.setAttribute("aria-selected", String(other === chip));
+        renderIcons();
       });
-      iconGrid.append(btn);
+      iconChips.append(chip);
     }
+
+    function pickIcon(name, button) {
+      icon = name;
+      for (const other of iconGrid.children) other.setAttribute("aria-checked", "false");
+      button.setAttribute("aria-checked", "true");
+    }
+
+    function renderIcons() {
+      iconGrid.replaceChildren();
+      const list = query
+        ? searchHabitIcons(query)
+        : (activeCat === "all" ? HABIT_ICONS : habitIconsByCategory(activeCat).map(item => item.id));
+      for (const name of list) {
+        const label = HABIT_ICON_LABELS[name] || name;
+        const btn = el("button", {
+          type: "button", class: "habits-icon-btn", role: "radio", title: label,
+          "aria-checked": String(name === icon), "aria-label": label,
+          "data-testid": "habit-icon-" + name
+        });
+        btn.append(svgIcon(name, { size: 28 }));
+        btn.addEventListener("click", () => pickIcon(name, btn));
+        iconGrid.append(btn);
+      }
+      if (!iconGrid.children.length) {
+        iconGrid.append(el("p", { class: "habits-icon-empty" }, "Ничего не найдено — попробуйте другое слово."));
+      }
+    }
+
+    iconSearch.addEventListener("input", () => {
+      query = iconSearch.value.trim();
+      renderIcons();
+    });
+    iconTools.append(iconSearch, iconChips);
+    renderIcons();
 
     const colorGrid = el("div", { class: "habits-color-grid", role: "radiogroup", "aria-label": "Цвет" });
     for (const entry of HABIT_COLORS) {
@@ -903,7 +971,7 @@ export async function mount(container, ctx = {}) {
       head,
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Название" }), nameInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Заметка" }), noteInput),
-      el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Иконка" }), iconGrid),
+      el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Иконка" }), iconTools, iconGrid),
       el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цвет" }), colorGrid),
       el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Расписание" }), scheduleRow, params),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цель на день" }), goalInput),
@@ -1299,4 +1367,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

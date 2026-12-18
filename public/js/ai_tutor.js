@@ -923,7 +923,9 @@ export function computeBufferStatus({ total = 0, cached = [], n = 0, ahead = DEF
   let allAheadReady = total > 0; for (let i = n; i < total; i++) if (!have.has(i)) { allAheadReady = false; break; }
   return { total, doneInChapter, windowDone, windowTotal: windowIdx.length, readyAhead, allAheadReady };
 }
-export function buildStatusButtonView({ liveCode = "off", buffer, busy = false } = {}) {
+export function buildStatusButtonView({ liveCode = "off", buffer, busy = false, hasError = false } = {}) {
+  /* v4.5: в шапке живёт только предупреждение; обычный статус — в ⚙️ и фразовой панели. */
+  if (hasError) return { state: "warn", count: "!", text: "✦ !" };
   if (liveCode !== "active") return { state: "off", count: "", text: "✦" };
   if (busy) { const c = buffer ? `${buffer.windowDone}/${buffer.windowTotal}` : ""; return { state: "busy", count: c, text: c ? `✦ ${c}` : "✦" }; }
   if (buffer?.allAheadReady) return { state: "ready", count: "✓", text: "✦ ✓" };
@@ -2237,7 +2239,8 @@ export function installAiTutor(app) {
   function paintStatus() {
     const btn = ui.btn; if (!btn) return;
     const live = liveNow(), buffer = bufferNow(), busy = Boolean(queue.current) || (queue.running && queue.jobs.length > 0);
-    const v = buildStatusButtonView({ liveCode: live.code, buffer, busy });
+    const hasError = Boolean(chain.lastError && (!chain.lastOk || chain.lastError.at > chain.lastOk.at));
+    const v = buildStatusButtonView({ liveCode: live.code, buffer, busy, hasError });
     btn.dataset.aiState = v.state;
     const count = btn.querySelector(".ai-st-count"); if (count && count.textContent !== v.count) count.textContent = v.count;
     const label = `ИИ-репетитор: ${live.label}` + (v.count ? ` (${v.count})` : "");
@@ -3285,4 +3288,5 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 

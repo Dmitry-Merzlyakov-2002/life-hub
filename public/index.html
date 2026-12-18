@@ -7,8 +7,10 @@
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark light">
   <meta name="description"
-        content="Аудиоридер для изучения английского">
-  <title>Аудиоридер</title>
+        content="Личный офлайн-комплекс: книги EN/RU, расходы, привычки, заметки, сейф и инструменты">
+  <meta name="apple-mobile-web-app-title" content="Life Hub">
+  <meta name="application-name" content="Life Hub">
+  <title>Life Hub</title>
   <link rel="icon" id="app-icon-link" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="manifest" id="app-manifest-link" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./css/fonts.css">
@@ -24,6 +26,7 @@
   <link rel="stylesheet" href="./css/reading.css">
   <link rel="stylesheet" href="./css/zone.css">
   <link rel="stylesheet" href="./css/hub.css">
+  <link rel="stylesheet" href="./css/ambient_fx.css">
   <link rel="stylesheet" href="./css/modules/roadmap.css">
   <link rel="stylesheet" href="./css/modules/expenses.css">
   <link rel="stylesheet" href="./css/modules/habits.css">
@@ -36,6 +39,7 @@
   <link rel="stylesheet" href="./css/modules/inspiration.css">
   <script type="module" src="./js/icons.js"></script>
   <script type="module" src="./js/app.js"></script>
+  <script type="module" src="./js/ambient_fx.js"></script>
   <script type="module" src="./js/dictionary.js"></script>
   <script type="module" src="./js/srs.js"></script>
   <script type="module" src="./js/offline.js"></script>
@@ -48,6 +52,7 @@
 </head>
 <body>
   <div id="app" data-screen="library">
+    <div id="ambient-fog" aria-hidden="true"><span class="ambient-fog-layer ambient-fog-a"></span><span class="ambient-fog-layer ambient-fog-b"></span></div>
     <header class="topbar" id="topbar">
       <button id="btn-open-hub" class="tb-button tb-hub" type="button" aria-label="Открыть Хаб" title="Life Hub">⊞</button>
       <button id="library-open" data-tb-role="shelf" class="tb-button tb-shelf" type="button" aria-label="Полка">
@@ -62,6 +67,8 @@
         <button id="ai-status-open" data-tb-role="ai" class="tb-button tb-reader tb-ai" type="button" data-ai-state="off" aria-label="ИИ-репетитор: статус" aria-haspopup="dialog" aria-expanded="false"><span class="ai-st-glyph" aria-hidden="true">✦</span><span class="ai-st-count"></span></button>
         <button id="library-add" data-tb-role="add" class="tb-button tb-add tb-library" type="button"
                 data-icon="plus" aria-label="Добавить книгу (.zip)"></button>
+        <button id="ambience-open" data-tb-role="ambience" data-ambience-open class="tb-button tb-ambience" type="button"
+                aria-label="Звуки природы Atmosphere" title="Atmosphere — звуки природы">🌿</button>
         <button id="settings-open" data-tb-role="settings" class="tb-button" type="button"
                 data-icon="settings" aria-label="Настройки"></button>
       </div>
@@ -374,3 +381,4 @@
   <noscript>Для работы аудиоридера включите JavaScript.</noscript>
 </body>
 </html>
+

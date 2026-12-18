@@ -280,7 +280,7 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
   const entries = [];
   const manifest = {
     app: "life-hub",
-    version: "4.4",
+    version: "4.5",
     created_at: new Date(now).toISOString(),
     files: [],
     providers: [],
@@ -321,4 +321,5 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
   entries.unshift({ name: "manifest.json", data: JSON.stringify(manifest, null, 2) });
   return { entries, manifest };
 }
+
 

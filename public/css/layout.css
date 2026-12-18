@@ -298,10 +298,12 @@ button[data-view="srs"][data-srs-count]::after { top: 4px; left: calc(50% + 8px)
 #app[data-screen="reader"] .topbar-screen { display: none; }
 #app[data-screen="reader"] .tb-shelf { padding-inline: 8px; flex: 0 0 auto; white-space: nowrap; }
 #app[data-screen="reader"] .topbar-actions { flex: 0 0 auto; margin-left: 0; }
-.tb-ai { width: auto; min-width: 44px; padding: 0 8px; gap: 3px; font: 600 12px var(--font-ui); white-space: nowrap; color: var(--accent); }
+/* v4.5: дубль «Оглавление» убран — оглавление открывает название главы. */
+#toc-open { display: none !important; }
+.tb-ai { display: none; width: auto; min-width: 44px; padding: 0 8px; gap: 3px; font: 600 12px var(--font-ui); white-space: nowrap; color: var(--accent); }
 .tb-ai .ai-st-glyph { font-size: 17px; line-height: 1; }
 .tb-ai .ai-st-count { font-variant-numeric: tabular-nums; }
-.tb-ai[data-ai-state="off"] { color: var(--muted); opacity: .6; }
+.tb-ai[data-ai-state="warn"] { display: inline-flex; color: var(--danger, #a51c1c); border-color: var(--danger, #a51c1c); }
 .tb-ai[data-ai-state="idle"] { color: var(--text); }
 .tb-ai[data-ai-state="busy"] { color: var(--accent); border-color: var(--accent); }
 .tb-ai[data-ai-state="busy"] .ai-st-glyph { animation: ai-star-pulse 1.3s ease-in-out infinite; }
@@ -953,3 +955,4 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
 @media (prefers-reduced-motion: reduce) {
   :is(button, .hub-tile) { transition: none !important; box-shadow: none !important; }
 }
+

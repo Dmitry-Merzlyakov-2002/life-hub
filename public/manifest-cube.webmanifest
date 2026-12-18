@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Ночной аудиоридер",
-  "short_name": "Аудиоридер",
-  "description": "Ночной аудиоридер v3.1: книги, слух, SRS и Зона · иконка «Чёрный куб»",
+  "name": "Life Hub — Северное сияние",
+  "short_name": "Life Hub",
+  "description": "Личный офлайн-комплекс: книги EN/RU, расходы, привычки, заметки, сейф и инструменты",
   "lang": "ru",
   "start_url": "./",
   "scope": "./",
@@ -20,6 +20,30 @@
       "src": "./icons/icon-cube.svg",
       "sizes": "any",
       "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon-cube-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-cube-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./icons/icon-cube-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-cube-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "maskable"
     }
   ],

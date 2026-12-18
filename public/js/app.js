@@ -1602,12 +1602,12 @@ async function start() {
   const SCREEN_TITLES = { library: "Полка", srs: "Слова", profile: "Профиль" };
   /* v4.0: кнопка Хаба доступна на всех экранах, поэтому у неё своя роль hub. */
   const TB_ALLOWED = {
-    library: ["hub", "shelf", "add", "settings"],
-    reader: ["hub", "title", "mode", "search", "ai", "settings"],
-    srs: ["hub", "shelf", "settings"],
-    profile: ["hub", "shelf", "sound", "settings"]
+    library: ["hub", "shelf", "add", "ambience", "settings"],
+    reader: ["hub", "title", "mode", "search", "ai", "ambience", "settings"],
+    srs: ["hub", "shelf", "ambience", "settings"],
+    profile: ["hub", "shelf", "sound", "ambience", "settings"]
   };
-  const TB_ID_ROLES = { "btn-open-hub": "hub", "library-open": "shelf", "chapter-title": "title", "toc-open": "toc", "library-add": "add", "settings-open": "settings", "ai-status-open": "ai", "profile-sound-button": "sound" };
+  const TB_ID_ROLES = { "btn-open-hub": "hub", "library-open": "shelf", "chapter-title": "title", "toc-open": "toc", "library-add": "add", "settings-open": "settings", "ai-status-open": "ai", "profile-sound-button": "sound", "ambience-open": "ambience" };
   function topbarRole(b) {
     /* v2.7: явный data-tb-role из HTML главнее эвристик; авто-роль помечается tbRoleAuto и может пересчитываться. */
     if (b.dataset.tbRole && !b.dataset.tbRoleAuto) return b.dataset.tbRole;
@@ -1710,7 +1710,7 @@ async function start() {
   }
 
   const api = {
-    version: "4.4", appVersion: "4.4",
+    version: "4.5", appVersion: "4.5",
     storage,
     audio,
     reader,
@@ -1828,4 +1828,5 @@ start().catch(error => {
   console.error(error);
   notify("Ошибка запуска: " + error.message);
 });
+
 

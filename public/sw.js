@@ -1,6 +1,8 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v44-1";
+const SHELL_CACHE = "ear-shell-v45-1";
+/* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
+const AMBIENCE_CACHE = "ear-ambience-v1";
 const DATA_CACHE = "ear-data-v7b-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
 const SHELL_PATHS = [
@@ -95,6 +97,10 @@ const SHELL_PATHS = [
   "./css/modules/vault.css",
   "./css/modules/news.css",
   "./css/modules/inspiration.css",
+  "./css/ambient_fx.css",
+  "./js/habit_icons.js",
+  "./js/ambience_catalog.js",
+  "./js/ambient_fx.js",
   "./data/library.json"
 ];
 const scope = new URL(self.registration.scope);
@@ -122,7 +128,8 @@ self.addEventListener("activate", event => {
     const names = await caches.keys();
     await Promise.all(names
       .filter(name => (name.startsWith("ear-shell-") && name !== SHELL_CACHE)
-        || (name.startsWith("ear-data-") && name !== DATA_CACHE))
+        || (name.startsWith("ear-data-") && name !== DATA_CACHE)
+        || (name.startsWith("ear-ambience-") && name !== AMBIENCE_CACHE))
       .map(name => caches.delete(name)));
     await self.clients.claim();
   })());
@@ -230,6 +237,11 @@ self.addEventListener("fetch", event => {
     event.respondWith(cacheFirst(request, EXT_CACHE).catch(() => Response.error()));
     return;
   }
+  if (url.pathname.startsWith(new URL("./audio/ambience/", scope).pathname) &&
+      /\.(?:ogg|mp3)$/i.test(url.pathname)) {
+    event.respondWith(cacheFirst(request, AMBIENCE_CACHE).catch(() => Response.error()));
+    return;
+  }
   if (url.pathname.startsWith(new URL("./apps/math/", scope).pathname)) {
     event.respondWith(mathApp(request, DATA_CACHE).catch(() => Response.error()));
     return;
@@ -240,5 +252,6 @@ self.addEventListener("fetch", event => {
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE));
 });
+
 
 

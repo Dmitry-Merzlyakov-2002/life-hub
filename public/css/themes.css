@@ -54,7 +54,7 @@
 
 :root[data-theme="rusty-parchment"] {
   color-scheme: light; --ai-ok: #166534;
-  --bg: #f3ead8;
+  --bg: #f2e8d5;
   --surface: #e8dcc4;
   --surface-raised: #f8f1e2;
   --text: #1f1c18;
@@ -153,29 +153,29 @@
 
 :root[data-theme="editorial-light"] {
   color-scheme: light; --ai-ok: #166534;
-  --bg: #ffffff;
-  --surface: #f5f5f7;
-  --surface-raised: #ffffff;
-  --text: #111111;
-  --muted: #5d6168;
-  --accent: #111111;
-  --accent-2: #4a5a00;
-  --accent-fill: #d4ff00;
-  --on-accent: #111111;
-  --cta-bg: #111111;
+  --bg: #f6f2ea;
+  --surface: #efe9df;
+  --surface-raised: #fffdf8;
+  --text: #14161a;
+  --muted: #5a5e66;
+  --accent: #1b4a8f;
+  --accent-2: #3a3f45;
+  --accent-fill: #1b4a8f;
+  --on-accent: #ffffff;
+  --cta-bg: #22262b;
   --cta-text: #ffffff;
-  --border: #dcdce0;
-  --active: #ecf5b8;
-  --word-active: #d4ff00;
-  --translation: #2c2f33;
+  --border: #ddd6c8;
+  --active: #e7e2d6;
+  --word-active: #d8cfae;
+  --translation: #2b2f34;
   --danger: #b3261e;
-  --glow: rgb(212 255 0 / 55%);
+  --glow: rgb(27 74 143 / 22%);
   --radius-control: 999px;
   --radius-card: 20px;
   --radius-pill: 999px;
   --card-shadow: none;
-  --ambient-1: #d4ff00;
-  --ambient-2: #e8e8ee;
+  --ambient-1: #d9b27a;
+  --ambient-2: #4a6b9a;
   --scrim: rgb(17 17 17 / 45%);
   --speaker-narrator: #655f55; --speaker-joyce: #825c3d; --speaker-elizabeth: #566a42; --speaker-ron: #8b5347;
   --speaker-ibrahim: #456b80; --speaker-donna: #79577b; --speaker-chris: #3f7167; --speaker-ian: #625e85;
@@ -403,11 +403,11 @@
   :is(.zone-panel, .zone-artifact, .zone-growth-card, .cabinet-card, .srs-list-card, .srs-panel, .ielts-tile) { transition: none; }
 }
 
-/* v4.3: премиальное сияние из-под акцентных кнопок и активных вкладок (6 тем × День/Ночь). */:root[data-theme="rammstein"] { --btn-glow: rgb(255 90 31 / 42%); --tab-glow: rgb(255 90 31 / 26%); }:root[data-theme="rusty-parchment"] { --btn-glow: rgb(124 45 45 / 24%); --tab-glow: rgb(124 45 45 / 16%); }:root[data-theme="rusty-lake"] { --btn-glow: rgb(200 157 84 / 32%); --tab-glow: rgb(200 157 84 / 20%); }:root[data-theme="midnight-glow"] { --btn-glow: rgb(110 231 216 / 34%); --tab-glow: rgb(110 231 216 / 22%); }:root[data-theme="editorial-light"] { --btn-glow: rgb(17 17 17 / 14%); --tab-glow: rgb(17 17 17 / 10%); }:root[data-theme="stalker-pda"] { --btn-glow: rgb(201 167 95 / 30%); --tab-glow: rgb(201 167 95 / 18%); }
+/* v4.3: премиальное сияние из-под акцентных кнопок и активных вкладок (6 тем × День/Ночь). */:root[data-theme="rammstein"] { --btn-glow: rgb(255 90 31 / 42%); --tab-glow: rgb(255 90 31 / 26%); }:root[data-theme="rusty-parchment"] { --btn-glow: rgb(124 45 45 / 24%); --tab-glow: rgb(124 45 45 / 16%); }:root[data-theme="rusty-lake"] { --btn-glow: rgb(200 157 84 / 32%); --tab-glow: rgb(200 157 84 / 20%); }:root[data-theme="midnight-glow"] { --btn-glow: rgb(110 231 216 / 34%); --tab-glow: rgb(110 231 216 / 22%); }:root[data-theme="editorial-light"] { --btn-glow: rgb(27 74 143 / 20%); --tab-glow: rgb(27 74 143 / 12%); }:root[data-theme="stalker-pda"] { --btn-glow: rgb(201 167 95 / 30%); --tab-glow: rgb(201 167 95 / 18%); }
 :root[data-theme="rammstein"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
-  --bg: #f4f2ef;
-  --surface: #eae5de;
+  --bg: #ece7e1;
+  --surface: #f4f0eb;
   --surface-raised: #ffffff;
   --text: #17181b;
   --muted: #5c5f66;
@@ -456,8 +456,8 @@
 }
 :root[data-theme="rusty-lake"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
-  --bg: #eef2ec;
-  --surface: #e2e9e1;
+  --bg: #e6efe9;
+  --surface: #dde8e0;
   --surface-raised: #f8faf6;
   --text: #12201b;
   --muted: #4c5c53;
@@ -481,8 +481,8 @@
 }
 :root[data-theme="midnight-glow"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
-  --bg: #eef3fa;
-  --surface: #e2eaf6;
+  --bg: #e8f1f6;
+  --surface: #dde9f2;
   --surface-raised: #ffffff;
   --text: #101a2a;
   --muted: #4a5a72;
@@ -531,8 +531,8 @@
 }
 :root[data-theme="stalker-pda"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
-  --bg: #eef1e8;
-  --surface: #e2e7d9;
+  --bg: #e7eadc;
+  --surface: #dde2cf;
   --surface-raised: #f7f9f2;
   --text: #152018;
   --muted: #4b5a4d;
@@ -553,4 +553,129 @@
   --scrim: rgb(20 27 21 / 45%);
   --btn-glow: rgb(47 107 58 / 26%);
   --tab-glow: rgb(47 107 58 / 18%);
+}
+
+/* ===== v4.5 «Живой туман»: два полупрозрачных слоя с GPU-дрейфом =====
+   Слои живут в #ambient-fog (см. index.html): только transform, will-change,
+   pointer-events: none и z-index: 0 — ни одной краски в основном потоке.
+   Полностью выключаются на «Бумаге», при --glow-intensity: 0 и reduced-motion. */
+@keyframes hub-fog-drift-a {
+  0% { transform: translate3d(-2%, -1%, 0) scale(1.04); }
+  50% { transform: translate3d(3%, 2%, 0) scale(1.1); }
+  100% { transform: translate3d(-2%, -1%, 0) scale(1.04); }
+}
+@keyframes hub-fog-drift-b {
+  0% { transform: translate3d(2%, 1%, 0) scale(1.08); }
+  50% { transform: translate3d(-3%, -2%, 0) scale(1.02); }
+  100% { transform: translate3d(2%, 1%, 0) scale(1.08); }
+}
+#ambient-fog {
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: calc(var(--glow-intensity) / 100 * 0.9);
+  transition: opacity 500ms ease;
+}
+#ambient-fog .ambient-fog-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+  will-change: transform;
+  border-radius: 50%;
+}
+#ambient-fog .ambient-fog-a {
+  background:
+    radial-gradient(calc(56% * var(--glow-size) / 100) calc(44% * var(--glow-size) / 100) at 24% 22%, color-mix(in srgb, var(--ambient-1) 26%, transparent), transparent 72%),
+    radial-gradient(calc(40% * var(--glow-size) / 100) calc(34% * var(--glow-size) / 100) at 72% 12%, color-mix(in srgb, var(--ambient-2) 20%, transparent), transparent 76%);
+  animation: hub-fog-drift-a 28s ease-in-out infinite;
+}
+#ambient-fog .ambient-fog-b {
+  background:
+    radial-gradient(calc(48% * var(--glow-size) / 100) calc(40% * var(--glow-size) / 100) at 76% 76%, color-mix(in srgb, var(--ambient-2) 22%, transparent), transparent 74%),
+    radial-gradient(calc(36% * var(--glow-size) / 100) calc(30% * var(--glow-size) / 100) at 30% 84%, color-mix(in srgb, var(--ambient-1) 18%, transparent), transparent 78%);
+  animation: hub-fog-drift-b 38s ease-in-out infinite;
+}
+:root[data-reading-surface="paper"] #ambient-fog,
+:root[data-glow="off"] #ambient-fog,
+:root[data-fx="off"] #ambient-fog { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  #ambient-fog .ambient-fog-layer { animation: none; }
+  #ambient-fog { transition: none; }
+}
+
+/* ===== v4.5: дневные подписи тем ===== */
+/* Пепел и сталь · День: медно-янтарный дым по углам, стальные тонкие рамки, диагональная штриховка */
+:root[data-theme="rammstein"][data-mode="light"] body {
+  background-image:
+    radial-gradient(60% 42% at 100% 0%, rgb(194 65 12 / 12%), transparent 70%),
+    radial-gradient(46% 36% at 0% 100%, rgb(120 96 74 / 10%), transparent 74%);
+}
+:root[data-theme="rammstein"][data-mode="light"] :is(.card, .library-card, .hub-tile) {
+  border-color: #cdc4b8;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 55%);
+}
+:root[data-theme="rammstein"][data-mode="light"] #app::before {
+  background-image:
+    radial-gradient(calc(70% * var(--glow-size) / 100) calc(38% * var(--glow-size) / 100) at 18% 0%, color-mix(in srgb, var(--ambient-1) calc(var(--glow-a1) * var(--glow-intensity) / 100 * 1%), transparent), transparent 70%),
+    repeating-linear-gradient(135deg, rgb(23 24 27 / 4%) 0 1px, transparent 1px 9px);
+}
+
+/* Архивный пергамент · День: сепия-виньетка и бордовый воск */
+:root[data-theme="rusty-parchment"] body {
+  background-image:
+    radial-gradient(120% 90% at 50% 50%, transparent 52%, rgb(96 68 40 / 16%) 100%),
+    radial-gradient(46% 32% at 12% 4%, rgb(255 252 240 / 60%), transparent 72%);
+}
+:root[data-theme="rusty-parchment"] :is(.card, .library-card) { border-color: #c9b592; }
+:root[data-theme="rusty-parchment"] .tb-button[aria-pressed="true"],
+:root[data-theme="rusty-parchment"] .mode-pill { box-shadow: 0 0 0 1px rgb(124 45 45 / 18%); }
+
+/* Изумрудный омут · День: изумрудно-латунная дымка и глубина воды на карточках */
+:root[data-theme="rusty-lake"][data-mode="light"] body {
+  background-image:
+    radial-gradient(52% 38% at 84% 6%, rgb(111 154 122 / 16%), transparent 72%),
+    radial-gradient(44% 34% at 6% 92%, rgb(181 115 79 / 12%), transparent 74%);
+}
+:root[data-theme="rusty-lake"][data-mode="light"] :is(.card, .library-card) {
+  box-shadow: 0 10px 22px rgb(28 64 48 / 10%), inset 0 1px 0 rgb(255 255 255 / 55%);
+}
+
+/* Северное сияние · День: бирюзово-индиговая дымка и стеклянный блик */
+:root[data-theme="midnight-glow"][data-mode="light"] body {
+  background-image:
+    radial-gradient(56% 40% at 88% 0%, rgb(95 143 208 / 18%), transparent 70%),
+    radial-gradient(48% 36% at 4% 96%, rgb(122 79 176 / 14%), transparent 74%);
+}
+:root[data-theme="midnight-glow"][data-mode="light"] :is(.card, .library-card) {
+  box-shadow: 0 8px 24px rgb(43 95 168 / 10%), inset 0 1px 0 rgb(255 255 255 / 70%);
+}
+
+/* Журнальный лист · День: графит-кобальт, типографическая рамка и тёплый солнечный блик */
+:root[data-theme="editorial-light"] body {
+  background-image:
+    radial-gradient(48% 34% at 92% 4%, rgb(217 178 122 / 22%), transparent 70%),
+    linear-gradient(180deg, rgb(255 253 248 / 40%), transparent 40%);
+}
+:root[data-theme="editorial-light"] #app::before {
+  background-image:
+    radial-gradient(70% 38% at 18% 0%, color-mix(in srgb, var(--ambient-1) 14%, transparent), transparent 70%),
+    repeating-linear-gradient(90deg, rgb(27 74 143 / 5%) 0 1px, transparent 1px 42px);
+}
+:root[data-theme="editorial-light"] :is(h1, h2) { border-color: rgb(27 74 143 / 18%); }
+
+/* КПК Зоны · День: оливковая координатная сетка 0.06, янтарная дымка радара, уголки */
+:root[data-theme="stalker-pda"][data-mode="light"] body {
+  background-image:
+    radial-gradient(54% 38% at 80% 4%, rgb(176 138 58 / 16%), transparent 72%),
+    linear-gradient(90deg, rgb(47 107 58 / 6%) 1px, transparent 1px),
+    linear-gradient(0deg, rgb(47 107 58 / 6%) 1px, transparent 1px);
+  background-size: auto, 28px 28px, 28px 28px;
+  background-repeat: no-repeat, repeat, repeat;
+}
+:root[data-theme="stalker-pda"][data-mode="light"] :is(.card, .library-card) {
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px rgb(47 107 58 / 12%);
 }

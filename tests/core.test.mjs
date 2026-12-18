@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.4");
+  assert.equal(release, version); assert.equal(release, "4.5");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.4"); assert.equal(profile30.PROFILE_META.version, "4.4");
+  assert.equal(profile30.APP_VERSION, "4.5"); assert.equal(profile30.PROFILE_META.version, "4.5");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,18 +675,18 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v44-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v44-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.4"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.4"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v45-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v45-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.5"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.5"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
-test("v4.3: 92 пути, guide.js и library.json последним", () => {
+test("v4.5: 96 путей, guide.js и library.json последним", () => {
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 92);
+  assert.equal(paths.length, 96);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
@@ -1342,10 +1342,10 @@ test("v4.1: buildHabitHeatmapMatrix — матрица недель по 7 дн�
   assert.equal(hab41.buildHabitHeatmapMatrix(habitDaily, logs, 2, TODAY41).length, 4);
 });
 
-test("v4.3: привычки — 28 иконок, 16 адаптивных цветов и читаемая галочка", () => {
-  assert.equal(hab41.HABIT_ICONS.length, 28);
-  assert.equal(hab41.HABIT_COLORS.length, 16);
-  assert.equal(hab41.resolveHabitColor("clay", "editorial-light"), "#c9634b");
+test("v4.5: привычки — 74 иконки, 20 адаптивных цветов и читаемая галочка", () => {
+  assert.equal(hab41.HABIT_ICONS.length, 74);
+  assert.equal(hab41.HABIT_COLORS.length, 20);
+  assert.equal(hab41.resolveHabitColor("clay", "editorial-light"), "#9c4d3a");
   assert.equal(hab41.resolveHabitColor("clay", "rammstein"), "#e08a72");
   assert.equal(hab41.resolveHabitColor("unknown", "rusty-lake"), "#e08a72");
   assert.equal(hab41.HABIT_SCHEDULE_TYPES.length, 4);
@@ -1597,7 +1597,7 @@ test("v4.2: демо-разбор произношения строится бе
 test("v4.2: в шапке ридера нет «Полки», она переехала в оглавление", async () => {
   const { readFileSync } = await import("node:fs");
   const app = readFileSync(new URL("../public/js/app.js", import.meta.url), "utf8");
-  assert.match(app, /reader:\s*\[\s*"hub",\s*"title",\s*"mode",\s*"search",\s*"ai",\s*"settings"\s*\]/);
+  assert.match(app, /reader:\s*\[\s*"hub",\s*"title",\s*"mode",\s*"search",\s*"ai",\s*"ambience",\s*"settings"\s*\]/);
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.match(html, /id="toc-shelf-btn"/);
   assert.match(html, /📚 Полка книг \(сменить книгу\)/);
@@ -1617,7 +1617,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /Life Hub v4\.4 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /Life Hub v4\.5 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -1945,7 +1945,7 @@ test("v4.3: новости — ссылки берутся из groundingChunks 
 
 test("v4.3: привычки — цвет учитывает и тему, и режим дня/ночи", () => {
   assert.equal(hab41.resolveHabitColor("clay", "editorial-light", "dark"), "#e08a72");
-  assert.equal(hab41.resolveHabitColor("clay", "rammstein", "light"), "#c9634b");
+  assert.equal(hab41.resolveHabitColor("clay", "rammstein", "light"), "#9c4d3a");
   assert.equal(hab41.resolveHabitColor("clay"), "#e08a72");
   const unique = new Set(hab41.HABIT_COLORS.map(color => color.light));
   assert.equal(unique.size, hab41.HABIT_COLORS.length);
@@ -2202,4 +2202,237 @@ test("v4.4: слияние прогресса математики не отка
   assert.equal(shared[key].streak, 5);
   const remote = mathMod.mergeMathProgress({ [key]: { xp: 40 } }, { [key]: { xp: 90 } });
   assert.equal(remote[key].xp, 90);
+});
+
+
+/* ================= v4.5: Atmosphere, живой туман, 72 иконки, PWA ================= */
+const habitIcons45 = await import("../public/js/habit_icons.js");
+const ambCat45 = await import("../public/js/ambience_catalog.js");
+const ambFx45 = await import("../public/js/ambient_fx.js");
+const sound45 = await import("../public/js/sound.js");
+const fs45 = await import("node:fs");
+const path45 = await import("node:path");
+
+test("v4.5: каталог привычек — 72+ уникальных иконок", () => {
+  assert.ok(habitIcons45.HABIT_ICON_IDS.length >= 72);
+  assert.equal(new Set(habitIcons45.HABIT_ICON_IDS).size, habitIcons45.HABIT_ICON_IDS.length);
+  assert.equal(habitIcons45.HABIT_ICON_COUNT, habitIcons45.HABIT_ICON_IDS.length);
+});
+
+test("v4.5: семь категорий иконок с русскими названиями и точным распределением", () => {
+  assert.equal(habitIcons45.HABIT_ICON_CATEGORIES.length, 7);
+  const labels = habitIcons45.HABIT_ICON_CATEGORIES.map(category => category.title);
+  for (const name of ["Здоровье", "Спорт и движение", "Ум и учёба", "Дом и быт", "Уход за собой", "Ритм и фокус", "Финансы/люди/хобби"]) {
+    assert.ok(labels.includes(name), name);
+  }
+  const counts = habitIcons45.HABIT_ICON_CATEGORIES.map(category => habitIcons45.habitIconsByCategory(category.id).length);
+  assert.deepEqual(counts, [12, 10, 12, 10, 8, 10, 12]);
+  assert.equal(counts.reduce((sum, value) => sum + value, 0), habitIcons45.HABIT_ICON_IDS.length);
+});
+
+test("v4.5: каждая иконка — 2–5 валидных SVG-примитивов в viewBox 24", () => {
+  for (const icon of habitIcons45.HABIT_ICONS_DATA) {
+    assert.ok(icon.paths.length >= 2 && icon.paths.length <= 5, icon.id);
+    for (const d of icon.paths) {
+      assert.match(d, /^[MmLlHhVvCcSsQqTtAaZz0-9\-.,\s]+$/, icon.id);
+      assert.ok(d.length > 3, icon.id);
+    }
+    assert.ok(habitIcons45.HABIT_ICON_PATHS[icon.id].length >= 2);
+  }
+});
+
+test("v4.5: все 28 старых ID иконок сохранены для обратной совместимости", () => {
+  assert.equal(habitIcons45.HABIT_ICON_LEGACY_IDS.length, 28);
+  for (const id of habitIcons45.HABIT_ICON_LEGACY_IDS) {
+    assert.ok(habitIcons45.HABIT_ICON_IDS.includes(id), id);
+    assert.ok(habitIcons45.isValidHabitIcon(id), id);
+  }
+  assert.equal(habitIcons45.isValidHabitIcon("no_such_icon"), false);
+});
+
+test("v4.5: поиск иконок по русским словам пол, кофе, бритва, вода", () => {
+  const expectations = { "пол": /пол|уборк|пылесос/i, "кофе": /кофе/i, "бритва": /брит|бритв/i, "вода": /вод/i };
+  for (const [query, pattern] of Object.entries(expectations)) {
+    const found = habitIcons45.searchHabitIcons(query);
+    assert.ok(found.length >= 1, query);
+    assert.ok(found.some(id => pattern.test(habitIcons45.HABIT_ICON_LABELS[id])), query);
+  }
+  assert.equal(habitIcons45.searchHabitIcons("").length, habitIcons45.HABIT_ICON_IDS.length);
+});
+
+test("v4.5: палитра привычек — 20 цветов, включая тёплый камень и графит", () => {
+  assert.equal(hab41.HABIT_COLORS.length, 20);
+  assert.ok(hab41.HABIT_COLORS.some(color => color.id === "stone"));
+  assert.ok(hab41.HABIT_COLORS.some(color => color.id === "graphite"));
+  assert.equal(new Set(hab41.HABIT_COLORS.map(color => color.light)).size, 20);
+  assert.equal(new Set(hab41.HABIT_COLORS.map(color => color.dark)).size, 20);
+});
+
+test("v4.5: resolveHabitColor даёт контраст ≥4.5:1 во всех 12 вариантах тем", () => {
+  const themes = [["rammstein", "dark"], ["rammstein", "light"], ["rusty-parchment", "light"], ["rusty-parchment", "dark"],
+    ["rusty-lake", "dark"], ["rusty-lake", "light"], ["midnight-glow", "dark"], ["midnight-glow", "light"],
+    ["editorial-light", "light"], ["editorial-light", "dark"], ["stalker-pda", "dark"], ["stalker-pda", "light"]];
+  for (const [theme, mode] of themes) {
+    const bg = hab41.HABIT_THEME_BG[`${theme}:${mode}`];
+    assert.match(bg, /^#[0-9a-f]{6}$/i, `${theme}:${mode}`);
+    for (const color of hab41.HABIT_COLORS) {
+      const resolved = hab41.resolveHabitColor(color.id, theme, mode);
+      assert.ok(hab41.contrastRatio(resolved, bg) >= 4.5, `${theme}:${mode}/${color.id}`);
+    }
+  }
+});
+
+test("v4.5: 18 слоёв природы в 5 категориях", () => {
+  assert.equal(ambCat45.AMBIENCE_LAYERS.length, 18);
+  assert.equal(ambCat45.AMBIENCE_CATEGORIES.length, 5);
+  assert.equal(new Set(ambCat45.AMBIENCE_LAYER_IDS).size, 18);
+  const counts = ambCat45.AMBIENCE_CATEGORIES.map(category => ambCat45.ambienceByCategory(category.id).length);
+  assert.deepEqual(counts, [4, 4, 4, 4, 2]);
+  for (const layer of ambCat45.AMBIENCE_LAYERS) {
+    assert.equal(layer.file, `./audio/ambience/${layer.id}.ogg`);
+    assert.equal(layer.fallback, `./audio/ambience/${layer.id}.mp3`);
+    assert.ok(layer.name.length > 2);
+  }
+});
+
+test("v4.5: пять готовых пресетов и валидные слои в каждом", () => {
+  assert.equal(ambCat45.AMBIENCE_PRESETS.length, 5);
+  const names = ambCat45.AMBIENCE_PRESETS.map(preset => preset.name);
+  for (const name of ["Гроза за окном", "Ночной костёр у реки", "Пляж на закате", "Ночной поезд", "Привал у Кордона"]) {
+    assert.ok(names.includes(name), name);
+  }
+  for (const preset of ambCat45.AMBIENCE_PRESETS) {
+    assert.ok(preset.layers.length >= 2 && preset.layers.length <= ambCat45.AMBIENCE_MAX_LAYERS);
+    assert.deepEqual(ambCat45.sanitizeMix(preset.layers), preset.layers);
+  }
+});
+
+test("v4.5: микс ограничен пятью слоями и переключается без дублей", () => {
+  const six = ["rain", "heavy_rain", "thunder", "tent_rain", "waves", "seagulls"];
+  assert.deepEqual(ambCat45.sanitizeMix(six), six.slice(0, 5));
+  assert.equal(ambCat45.sanitizeMix(["rain", "rain", "nope"]).length, 1);
+  assert.equal(ambCat45.isMixFull(six), true);
+  assert.deepEqual(ambCat45.toggleMix(["rain"], "waves"), ["rain", "waves"]);
+  assert.deepEqual(ambCat45.toggleMix(["rain", "waves"], "rain"), ["waves"]);
+  assert.deepEqual(ambCat45.toggleMix(six.slice(0, 5), "vinyl"), six.slice(0, 5));
+});
+
+test("v4.5: пользовательские миксы сохраняются, читаются и ограничены шестью", () => {
+  const memory = new Map();
+  const storage = { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) };
+  for (let index = 1; index <= 7; index++) {
+    const result = ambCat45.saveUserPreset(storage, `Микс ${index}`, ["rain", "campfire"]);
+    assert.equal(result.ok, true);
+  }
+  const stored = ambCat45.readUserPresets(storage);
+  assert.equal(stored.length, 6);
+  assert.equal(stored[0].name, "Микс 7");
+  assert.deepEqual(stored[0].layers, ["rain", "campfire"]);
+  const removed = ambCat45.deleteUserPreset(storage, stored[0].id).presets;
+  assert.equal(removed.length, 5);
+  assert.equal(ambCat45.saveUserPreset(storage, "Пусто", []).ok, false);
+  assert.deepEqual(ambCat45.readUserPresets({ getItem: () => "не json" }), []);
+});
+
+test("v4.5: таймер сна считает секунды и подписи", () => {
+  assert.equal(ambCat45.sleepTimerSeconds(0), 0);
+  assert.equal(ambCat45.sleepTimerSeconds(15), 900);
+  assert.equal(ambCat45.sleepTimerSeconds(60), 3600);
+  assert.equal(ambCat45.sleepTimerLabel(0), "Выкл");
+  assert.equal(ambCat45.sleepTimerLabel(30), "30 мин");
+  assert.deepEqual([...ambCat45.SLEEP_TIMER_MINUTES], [0, 15, 30, 45, 60]);
+});
+
+test("v4.5: ambient_fx — задержка таймера, остаток и границы громкости", () => {
+  assert.equal(ambFx45.mixerSleepDelay(0), 0);
+  assert.equal(ambFx45.mixerSleepDelay(15), 900000);
+  assert.equal(ambFx45.sleepTimerRemaining(1000, 15, 1000 + 900000 + 50), 0);
+  assert.equal(ambFx45.sleepTimerRemaining(0, 15, 90000), 810000);
+  assert.equal(ambFx45.clampLayerGain(2), 1);
+  assert.equal(ambFx45.clampLayerGain(-1), 0);
+  assert.equal(ambFx45.clampLayerGain(0.456), 0.46);
+});
+
+test("v4.5: реактивные эффекты выключаются на «Бумаге», hidden и reduced-motion", () => {
+  assert.equal(ambFx45.ambientFxAllowed({}), true);
+  assert.equal(ambFx45.ambientFxAllowed({ paperMode: true }), false);
+  assert.equal(ambFx45.ambientFxAllowed({ hidden: true }), false);
+  assert.equal(ambFx45.ambientFxAllowed({ reducedMotion: true }), false);
+  assert.equal(ambFx45.ambientFxAllowed({ effectsEnabled: false }), false);
+});
+
+test("v4.5: сохранённый микс читается безопасно и обрезается до пяти", () => {
+  const memory = new Map([["hub_ambience_mix_v1", JSON.stringify(["rain", "rain", "campfire", "waves", "birds", "vinyl", "train"])]]);
+  const storage = { getItem: key => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) };
+  assert.deepEqual(ambFx45.readStoredMix(storage), ["rain", "campfire", "waves", "birds", "vinyl"]);
+  assert.deepEqual(ambFx45.writeStoredMix(storage, ["train", "train", "nope"]), ["train"]);
+  assert.deepEqual(ambFx45.readStoredMix({ getItem: () => "{oops" }), []);
+});
+
+test("v4.5: sound.js синтезирует все 18 слоёв природы и умеет микшировать", () => {
+  assert.equal(sound45.NATURE_IDS.length, 18);
+  for (const id of ambCat45.AMBIENCE_LAYER_IDS) assert.ok(sound45.natureSpec(id), id);
+  assert.equal(sound45.natureSpec("nope"), null);
+  assert.equal(typeof sound45.SoundEngine.prototype.setNature, "function");
+  assert.equal(typeof sound45.SoundEngine.prototype.setNatureLayerGain, "function");
+  assert.equal(typeof sound45.SoundEngine.prototype.natureLevel, "function");
+  assert.equal(sound45.natureVisualMood(["thunder"]), "storm");
+  assert.equal(sound45.natureVisualMood(["campfire"]), "fire");
+  assert.equal(sound45.natureVisualMood([], true), "aura");
+});
+
+test("v4.5: все 7 манифестов — валидный JSON с Life Hub", () => {
+  const dir = new URL("../public/", import.meta.url);
+  const files = fs45.readdirSync(dir).filter(name => name.endsWith(".webmanifest")).sort();
+  assert.equal(files.length, 7);
+  for (const file of files) {
+    const data = JSON.parse(fs45.readFileSync(new URL(file, dir), "utf8"));
+    assert.equal(data.short_name, "Life Hub", file);
+    assert.ok(data.name.startsWith("Life Hub"), file);
+    assert.equal(data.description, "Личный офлайн-комплекс: книги EN/RU, расходы, привычки, заметки, сейф и инструменты", file);
+    assert.ok(Array.isArray(data.icons) && data.icons.length >= 4, file);
+  }
+});
+
+test("v4.5: PNG-иконки существуют, с сигнатурой и заявленными размерами", () => {
+  const dir = new URL("../public/icons/", import.meta.url);
+  const names = fs45.readdirSync(dir).filter(name => name.endsWith(".png"));
+  assert.ok(names.length >= 30, String(names.length));
+  for (const name of names) {
+    const blob = fs45.readFileSync(new URL(name, dir));
+    assert.deepEqual([...blob.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], name);
+    const width = blob.readUInt32BE(16), height = blob.readUInt32BE(20);
+    assert.ok(width > 0 && height > 0, name);
+    const expected = Number(name.match(/(\d+)\.png$/)?.[1] || (name === "apple-touch-icon.png" ? 180 : 0));
+    if (expected) assert.equal(width, expected, name), assert.equal(height, expected, name);
+  }
+  const base = fs45.readFileSync(new URL("icon-192.png", dir));
+  assert.equal(base.readUInt32BE(16), 192);
+  assert.equal(base.readUInt32BE(20), 192);
+  assert.ok(fs45.statSync(new URL("apple-touch-icon.png", dir)).size > 1000);
+});
+
+test("v4.5: живой туман — два слоя, 28 и 38 секунд, только transform", () => {
+  const css = fs45.readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
+  assert.match(css, /@keyframes hub-fog-drift-a/);
+  assert.match(css, /@keyframes hub-fog-drift-b/);
+  assert.match(css, /hub-fog-drift-a 28s/);
+  assert.match(css, /hub-fog-drift-b 38s/);
+  const blockA = css.match(/@keyframes hub-fog-drift-a \{([\s\S]*?)\n\}/)?.[1] || "";
+  assert.match(blockA, /transform:\s*translate3d\(/);
+  assert.doesNotMatch(blockA, /(?:^|[;{\s])(?:left|top|width|height):/);
+  assert.match(css, /#ambient-fog[\s\S]*?will-change:\s*transform/);
+  assert.match(css, /\[data-glow="off"\] #ambient-fog/);
+  assert.match(css, /prefers-reduced-motion: reduce[\s\S]*?#ambient-fog \.ambient-fog-layer \{ animation: none/);
+});
+
+test("v4.5: дневные палитры тем синхронны с THEME_META_COLORS", () => {
+  const css = fs45.readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
+  const hub = fs45.readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  for (const hex of ["#ece7e1", "#f2e8d5", "#e6efe9", "#e8f1f6", "#f6f2ea", "#e7eadc"]) {
+    assert.ok(css.includes(hex), hex);
+    assert.ok(hub.includes(`"${hex}"`), hex);
+  }
+  assert.equal(hub.includes('"editorial-light:light": "#ffffff"'), false);
+  assert.match(css, /#f6f2ea/);
 });
