@@ -107,6 +107,31 @@ export function chapterEyebrow(chapter, total) {
 }
 const SVG_NS = "http://www.w3.org/2000/svg";
 function svgEl(doc, name, attrs = {}) { const e = doc.createElementNS(SVG_NS, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; }
+/* v4.7: тихая оценка доли новых слов в главе. zipfLookup(word) → число | null (синхронный, необязательный).
+   Слово считается новым, если его нет среди известных и оно редкое: zipf < 4.5, а без частотной оценки — длиной от 6 букв. */
+export function estimateChapterDifficulty(tokens, knownSet, zipfLookup) {
+  const known = knownSet instanceof Set ? knownSet : new Set(Array.isArray(knownSet) ? knownSet : []);
+  let total = 0, fresh = 0;
+  for (const raw of Array.isArray(tokens) ? tokens : []) {
+    const word = String(raw ?? "").toLocaleLowerCase().replace(/[^\p{L}'’-]/gu, "").replace(/^['’-]+|['’-]+$/g, "");
+    if (word.length < 2) continue;
+    total += 1;
+    if (known.has(word)) continue;
+    let zipf = null;
+    if (typeof zipfLookup === "function") { try { const z = Number(zipfLookup(word)); zipf = Number.isFinite(z) && z > 0 ? z : null; } catch { zipf = null; } }
+    if (zipf !== null ? zipf < 4.5 : word.length >= 6) fresh += 1;
+  }
+  const pct = total ? Math.min(100, Math.round(fresh / total * 100)) : 0;
+  return { total, fresh, pct, label: total ? `Новых ~${pct}%` : "" };
+}
+export function chapterTokens(chapter) {
+  const out = [];
+  for (const chunk of chapter?.chunks || []) {
+    if (chunk?.type === "chapter_header") continue;
+    for (const tuple of chunk?.words || []) out.push(Array.isArray(tuple) ? tuple[0] : tuple?.text ?? tuple);
+  }
+  return out;
+}
 /* Три статических штриха; CSS показывает нужный по теме. */
 export function buildChapterDivider(doc) {
   const wrap = doc.createElement("span"); wrap.className = "chapter-divider"; wrap.setAttribute("aria-hidden", "true");
@@ -689,6 +714,25 @@ export class ReadingController {
   decorateTitle(chapter = this.app.reader?.chapter) {
     try { enrichChapterTitle(this.doc, this.$("reader-content"), chapter, { total: this.app.meta?.chapters?.length || 0, rate: this.settings.rate }); }
     catch (error) { this.app.notify?.("Заставка главы: " + error.message); }
+    this.paintDifficulty(chapter);
+  }
+  paintDifficulty(chapter) {
+    try {
+      const meta = this.$("reader-content")?.querySelector?.(".chapter-meta"); if (!meta || !chapter) return;
+      const apply = known => {
+        const est = estimateChapterDifficulty(chapterTokens(chapter), known, null);
+        for (const old of meta.querySelectorAll(".chapter-newpct")) old.remove();
+        if (!est.label) return;
+        const badge = this.doc.createElement("span"); badge.className = "chapter-newpct"; badge.textContent = est.label;
+        badge.title = "Оценка доли незнакомых слов в этой главе"; meta.prepend(badge);
+      };
+      if (this.knownSet) { apply(this.knownSet); return; }
+      Promise.resolve(this.app.storage?.all?.("srs_cards")).then(cards => {
+        const set = new Set();
+        for (const card of Array.isArray(cards) ? cards : []) for (const key of [card?.lemma, card?.surface]) if (typeof key === "string" && key) set.add(key.toLocaleLowerCase());
+        this.knownSet = set; apply(set);
+      }).catch(() => apply(new Set()));
+    } catch { /* бейдж необязателен */ }
   }
   /* Повторный тап по «Книга»: по кругу подсвечиваем Слушать · Вместе · Читать. */
   pulseModes() {

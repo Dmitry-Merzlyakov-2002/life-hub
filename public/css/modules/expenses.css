@@ -602,3 +602,15 @@
 @media (prefers-reduced-motion: reduce) {
   .expenses-root * { animation: none !important; transition: none !important; }
 }
+
+/* v4.7: Авто-подписки и карточка «Наступило N регулярных платежей». */
+.expenses-due { display: grid; gap: 10px; border-color: var(--accent); }
+.expenses-due-title { margin: 0; font-weight: 600; }
+.expenses-due-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.expenses-due-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 6px 0; border-top: 1px solid var(--border); }
+.expenses-due-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.expenses-due-actions .expenses-primary { width: auto; flex: 1 1 160px; }
+.expenses-due-actions .expenses-secondary, .expenses-due-row .expenses-secondary { min-height: 44px; }
+.expenses-subs { display: grid; gap: 8px; }
+.expenses-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.expenses-check input { width: 22px; height: 22px; }

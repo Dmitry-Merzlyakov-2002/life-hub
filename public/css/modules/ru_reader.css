@@ -261,3 +261,6 @@
 }
 .rur-play-glyph { display: block; overflow: visible; transform: translateX(2px); }
 .rur-play[data-playing="true"] .rur-play-glyph { transform: none; }
+
+/* v4.7: «Во Вдохновение» в панели чтения. */
+.rur-inspire { min-height: 44px; }

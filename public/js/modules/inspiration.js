@@ -104,6 +104,27 @@ export function mergeInspirationStorage(board, quotes) {
   return cards.slice(0, INSPIRATION_MAX);
 }
 
+/* v4.7: связка «Книга → Вдохновение». Цитата попадает в «★ Мои» (favorite) с источником «Название — автор · глава». */
+export function buildBookInspirationCard({ text = "", bookTitle = "", author = "", chapter = "" } = {}) {
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
+  if (!clean) return null;
+  const title = String(bookTitle || "").replace(/\s+/g, " ").trim();
+  const by = String(author || "").replace(/\s+/g, " ").trim();
+  const part = String(chapter || "").replace(/\s+/g, " ").trim();
+  const source = [[title && `«${title}»`, by].filter(Boolean).join(" — "), part].filter(Boolean).join(" · ").slice(0, 120) || "Книга";
+  let hash = 2166136261;
+  for (const ch of `${title}|${clean}`) { hash ^= ch.codePointAt(0); hash = Math.imul(hash, 16777619) >>> 0; }
+  return normalizeInspirationCard({ id: `book:${hash.toString(36)}`, tag: "rusty-lake", text: clean, source, favorite: true });
+}
+
+export function addInspirationFromBook(payload) {
+  const card = buildBookInspirationCard(payload);
+  if (!card) return null;
+  const cards = readCards();
+  if (cards.some(item => item.id === card.id)) return { ...card, duplicate: true };
+  return writeCards([card, ...cards]) ? card : null;
+}
+
 export function seedInspirationCards() {
   return INSPIRATION_SEEDS.map(card => normalizeInspirationCard(card)).filter(Boolean);
 }

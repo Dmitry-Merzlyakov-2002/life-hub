@@ -13,7 +13,8 @@ import {
   syncBus, ensurePersistentStorage, isIosLike, isStandaloneDisplay, shouldShowHomeScreenBanner,
   readStorageStatus, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT
 } from "./storage.js";
-import { createCloudSync } from "./cloud_sync.js";
+import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
+import { playback } from "./playback_controller.js";
 import {
   buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue,
   shouldRemindUsbBackup, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
@@ -346,6 +347,108 @@ export function buildQuoteEmblem(seed, motif = "engraving") {
 }
 
 /* ---------- Установка Хаба ---------- */
+/* ---------- v4.7: «Пульс недели» (чистая сводка без баллов, рейтингов и укоров) ---------- */
+export const PULSE_HIDDEN_LS = "hub_pulse_hidden_v1";
+export const PULSE_OPEN_LS = "hub_pulse_open_v1";
+export const PULSE_MONEY_LS = "hub_pulse_money_v1";
+export const PULSE_MATH_LS = "hub_pulse_math_v1";
+export const PULSE_MONEY_MASK = "••••";
+const PULSE_CURRENCY_SYMBOLS = Object.freeze({ RUB: "₽", RSD: "дин", GEL: "₾", USD: "$", EUR: "€" });
+
+function pulseShiftDay(dayKey, delta) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dayKey || ""));
+  if (!match) return "";
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + delta));
+  return date.toISOString().slice(0, 10);
+}
+function pulseCount(value) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+function pulseDayOfMs(ms) {
+  const value = Number(ms);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  return localDayKeyFor(new Date(value));
+}
+export function pulseFormatMoney(cents, currency) {
+  const whole = Math.round(Number(cents));
+  const safe = Number.isFinite(whole) ? whole : 0;
+  const code = String(currency || "").toUpperCase();
+  const symbol = PULSE_CURRENCY_SYMBOLS[code] || code;
+  const amount = (safe / 100).toLocaleString("ru-RU", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return symbol ? `${amount} ${symbol}` : amount;
+}
+
+/* Окно — 7 календарных дней, включая сегодня. Недостающий источник даёт спокойный ноль, никогда NaN. */
+export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor()) {
+  const src = sources && typeof sources === "object" ? sources : {};
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(String(todayISO)) ? String(todayISO) : localDayKeyFor();
+  const from = pulseShiftDay(to, -6);
+  const inWindow = day => typeof day === "string" && day >= from && day <= to;
+
+  const words = (Array.isArray(src.srsCards) ? src.srsCards : []).filter(card => card && inWindow(pulseDayOfMs(card.last_review_at))).length;
+  const readingMinutes = pulseCount(src.readingMinutes);
+  const marks = (Array.isArray(src.habitLogs) ? src.habitLogs : []).reduce((sum, log) => (
+    log && !log.deleted && inWindow(String(log.date || "")) ? sum + pulseCount(log.count) : sum
+  ), 0);
+  const tasks = (Array.isArray(src.roadmapTasks) ? src.roadmapTasks : []).filter(task => task && task.done !== false && inWindow(pulseDayOfMs(task.completedAt))).length;
+  const math = pulseCount(src.mathSolved);
+
+  const byCurrency = new Map();
+  for (const item of Array.isArray(src.expenses) ? src.expenses : []) {
+    if (!item || item.deleted || !inWindow(String(item.date || "").slice(0, 10))) continue;
+    const cents = Math.round(Number(item.amountCents));
+    if (!Number.isFinite(cents) || cents <= 0) continue;
+    const code = String(item.currency || "").toUpperCase() || "—";
+    byCurrency.set(code, (byCurrency.get(code) || 0) + cents);
+  }
+  const totals = [...byCurrency.entries()].sort((a, b) => b[1] - a[1]).map(([currency, cents]) => ({ currency, cents, text: pulseFormatMoney(cents, currency) }));
+
+  const rows = [
+    { id: "books", icon: "📖", label: "Книги EN", text: `${words} слов повторено${readingMinutes ? ` · ${readingMinutes} мин чтения` : ""}`, value: words },
+    { id: "habits", icon: "✅", label: "Привычки", text: `${marks} отметок за 7 дней`, value: marks },
+    { id: "roadmap", icon: "🗺️", label: "Roadmap", text: `${tasks} дел закрыто`, value: tasks },
+    { id: "math", icon: "∑", label: "Математика", text: `${math} задач решено`, value: math }
+  ];
+  const moneyText = totals.length ? totals.map(item => item.text).join(" · ") : "0";
+  const quiet = rows.every(row => row.value === 0);
+  return { from, to, rows, expenses: { totals, text: moneyText, empty: !totals.length }, quiet };
+}
+
+/* Дельта решённых задач считается от снимков суммарного прогресса perelman.*. */
+export function pulseMathDelta(snapshots, score, todayISO) {
+  const list = (Array.isArray(snapshots) ? snapshots : [])
+    .filter(item => item && typeof item.d === "string" && Number.isFinite(Number(item.s)))
+    .sort((a, b) => a.d.localeCompare(b.d));
+  const current = Number.isFinite(Number(score)) ? Number(score) : 0;
+  if (!list.length) return 0;
+  const from = pulseShiftDay(todayISO, -6);
+  const before = list.filter(item => item.d < from);
+  const base = before.length ? before[before.length - 1] : list[0];
+  return Math.max(0, Math.round(current - Number(base.s)));
+}
+
+/* Безопасное чтение IndexedDB без создания пустой базы (upgrade отменяется). */
+function pulseReadStore(dbName, storeName) {
+  return new Promise(resolve => {
+    if (typeof indexedDB === "undefined") { resolve([]); return; }
+    let request;
+    try { request = indexedDB.open(dbName); } catch { resolve([]); return; }
+    request.onupgradeneeded = () => { try { request.transaction.abort(); } catch { /* базы нет */ } };
+    request.onerror = () => resolve([]);
+    request.onblocked = () => resolve([]);
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        if (!db.objectStoreNames.contains(storeName)) { db.close(); resolve([]); return; }
+        const get = db.transaction(storeName, "readonly").objectStore(storeName).getAll();
+        get.onsuccess = () => { db.close(); resolve(Array.isArray(get.result) ? get.result : []); };
+        get.onerror = () => { db.close(); resolve([]); };
+      } catch { try { db.close(); } catch { /* уже закрыта */ } resolve([]); }
+    };
+  });
+}
+
 export function installHub(app, options = {}) {
   const state = {
     themes: normalizeModuleThemes(options.themes || readJsonLS(MODULE_THEMES_LS, {})),
@@ -542,6 +645,137 @@ export function installHub(app, options = {}) {
     return true;
   }
 
+  /* ---------- v4.7: пилюля «Сейчас играет» (PlaybackController) ---------- */
+  let nowPill = null;
+  function paintNowPill() {
+    if (!nowPill || !nowPill.isConnected) return;
+    const info = playback.getNowPlaying();
+    nowPill.hidden = !info;
+    if (!info) return;
+    const icon = info.kind === "ambience" ? "🌿" : info.kind === "voice" ? "🎙️" : "📖";
+    nowPill.replaceChildren(
+      el("span", { class: "hub-now-icon", "aria-hidden": "true", text: icon }),
+      el("span", { class: "hub-now-title", text: info.title || (info.kind === "ambience" ? "Атмосфера" : "Звучит") }),
+      el("span", { class: "hub-now-pause", "aria-hidden": "true", text: "⏸" })
+    );
+    nowPill.setAttribute("aria-label", `Сейчас играет: ${info.title || "аудио"}. Поставить на паузу`);
+  }
+  function buildNowPill() {
+    nowPill = el("button", { type: "button", class: "hub-now-pill", "data-testid": "hub-now-pill", hidden: true });
+    nowPill.addEventListener("click", () => { playback.pauseAll(); paintNowPill(); });
+    paintNowPill();
+    return nowPill;
+  }
+  const unsubNow = playback.subscribe(() => paintNowPill());
+  const nowTimer = setInterval(paintNowPill, 2500);
+
+  /* ---------- v4.7: единый статус синхронизации ---------- */
+  let syncChip = null;
+  async function refreshSyncChip() {
+    if (!syncChip || !syncChip.isConnected) return;
+    let expensesPending = 0;
+    try { expensesPending = (await pulseReadStore("hub_expenses_db", "queue")).length; } catch { expensesPending = 0; }
+    let cloudPending = 0;
+    try { cloudPending = cloud.pendingCount(); } catch { cloudPending = 0; }
+    const info = unifiedSyncStatus({ signed: Boolean(cloud.uid), cloudPending, expensesPending });
+    if (!syncChip.isConnected) return;
+    syncChip.textContent = info.text;
+    syncChip.dataset.state = info.state;
+    syncChip.setAttribute("aria-label", "Статус синхронизации: " + info.text.replace(/^[●○]\s*/, ""));
+  }
+  function buildSyncChip() {
+    syncChip = el("button", { type: "button", class: "hub-cloud-chip hub-sync-chip", "data-testid": "hub-sync-status", text: "○ Локально" });
+    syncChip.addEventListener("click", async () => {
+      if (syncChip.dataset.state === "waiting" && cloud.uid) {
+        try { await cloud.flush(); } catch { /* повторится при появлении сети */ }
+        void refreshSyncChip();
+      } else openHubSettings();
+    });
+    void refreshSyncChip();
+    return syncChip;
+  }
+  const onNetChange = () => { void refreshSyncChip(); };
+  window.addEventListener("online", onNetChange);
+  window.addEventListener("offline", onNetChange);
+  const syncTimer = setInterval(() => { if (state.open) void refreshSyncChip(); }, 6000);
+
+  /* ---------- v4.7: «Пульс недели» ---------- */
+  const pulseHidden = () => { try { return localStorage.getItem(PULSE_HIDDEN_LS) === "1"; } catch { return false; } };
+  async function collectPulseSources() {
+    const today = localDayKeyFor();
+    const out = { srsCards: [], habitLogs: [], roadmapTasks: [], expenses: [], mathSolved: 0, readingMinutes: 0 };
+    try { out.srsCards = await app?.storage?.all?.("srs_cards") || []; } catch { out.srsCards = []; }
+    out.habitLogs = await pulseReadStore("hub_habits_db", "logs");
+    out.expenses = await pulseReadStore("hub_expenses_db", "expenses");
+    try {
+      const road = JSON.parse(localStorage.getItem("hub_roadmap_v1") || "null");
+      for (const day of Array.isArray(road?.days) ? road.days : []) for (const task of Array.isArray(day?.tasks) ? day.tasks : []) {
+        if (task?.done && task.completedAt) out.roadmapTasks.push({ done: true, completedAt: task.completedAt });
+      }
+    } catch { out.roadmapTasks = []; }
+    try {
+      const mod = await import("./modules/math_embed.js");
+      const score = mod.mathProgressScore();
+      let snaps = [];
+      try { snaps = JSON.parse(localStorage.getItem(PULSE_MATH_LS) || "[]"); } catch { snaps = []; }
+      if (!Array.isArray(snaps)) snaps = [];
+      if (!snaps.some(item => item?.d === today)) {
+        snaps.push({ d: today, s: score });
+        snaps = snaps.filter(item => item && typeof item.d === "string").sort((a, b) => a.d.localeCompare(b.d)).slice(-21);
+        try { localStorage.setItem(PULSE_MATH_LS, JSON.stringify(snaps)); } catch { /* квота */ }
+      }
+      out.mathSolved = pulseMathDelta(snaps, score, today);
+    } catch { out.mathSolved = 0; }
+    return out;
+  }
+  function buildPulseCard() {
+    if (pulseHidden()) return null;
+    const card = el("details", { class: "hub-pulse", "data-testid": "hub-pulse" });
+    try { card.open = localStorage.getItem(PULSE_OPEN_LS) !== "0"; } catch { card.open = true; }
+    card.addEventListener("toggle", () => { try { localStorage.setItem(PULSE_OPEN_LS, card.open ? "1" : "0"); } catch { /* не критично */ } });
+    const summary = el("summary", { class: "hub-pulse-summary" }, el("span", { text: "Пульс недели" }), el("small", { class: "hub-pulse-range", text: "7 дней" }));
+    const body = el("div", { class: "hub-pulse-body" }, el("p", { class: "hub-muted", text: "Собираю сводку…" }));
+    card.append(summary, body);
+    collectPulseSources().then(sources => {
+      const pulse = buildWeeklyPulse(sources, localDayKeyFor());
+      const list = el("ul", { class: "hub-pulse-list" });
+      for (const row of pulse.rows) list.append(el("li", { class: "hub-pulse-row", "data-pulse": row.id }, el("span", { class: "hub-pulse-icon", "aria-hidden": "true", text: row.icon }), el("span", { class: "hub-pulse-label", text: row.label }), el("span", { class: "hub-pulse-text", text: row.text })));
+      let shown = false;
+      try { shown = localStorage.getItem(PULSE_MONEY_LS) === "1"; } catch { shown = false; }
+      const money = el("span", { class: "hub-pulse-text", "data-testid": "hub-pulse-money" });
+      const eye = el("button", { type: "button", class: "hub-pulse-eye", "data-testid": "hub-pulse-eye" });
+      const paintMoney = () => {
+        money.textContent = shown ? pulse.expenses.text : PULSE_MONEY_MASK;
+        eye.textContent = shown ? "🙈" : "👁";
+        eye.setAttribute("aria-pressed", String(shown));
+        eye.setAttribute("aria-label", shown ? "Скрыть суммы расходов" : "Показать суммы расходов");
+      };
+      eye.addEventListener("click", () => { shown = !shown; try { localStorage.setItem(PULSE_MONEY_LS, shown ? "1" : "0"); } catch { /* не критично */ } paintMoney(); });
+      paintMoney();
+      list.append(el("li", { class: "hub-pulse-row", "data-pulse": "expenses" }, el("span", { class: "hub-pulse-icon", "aria-hidden": "true", text: "💳" }), el("span", { class: "hub-pulse-label", text: "Расходы" }), money, eye));
+      body.replaceChildren(list, el("p", { class: "hub-pulse-note", text: pulse.quiet ? "Спокойная неделя — это тоже нормально." : "Просто картина недели, без оценок." }));
+    }).catch(() => { body.replaceChildren(el("p", { class: "hub-muted", text: "Сводка пока недоступна." })); });
+    return card;
+  }
+
+  /* ---------- v4.7: шина связок hub:link и авто-отметки hub:activity ---------- */
+  const onHubLink = event => {
+    const detail = event?.detail;
+    if (!detail || typeof detail !== "object") return;
+    if (detail.type === "inspiration") {
+      detail.promise = import("./modules/inspiration.js").then(mod => mod.addInspirationFromBook(detail.payload));
+    } else if (detail.type === "note") {
+      detail.promise = import("./modules/notes.js").then(mod => mod.addNoteFromLink(detail.payload, { cloud }));
+    }
+  };
+  window.addEventListener("hub:link", onHubLink);
+  const onHubActivity = event => {
+    const type = String(event?.detail?.type || event?.detail?.module || event?.detail?.source || "");
+    if (!type || state.moduleId === "habits") return; /* открытые «Привычки» отмечают сами */
+    import("./modules/habits.js").then(mod => mod.applyHabitActivity(type)).catch(() => {});
+  };
+  window.addEventListener("hub:activity", onHubActivity);
+
   /* ---------- Лаунчер ---------- */
   function refreshCloudChip() {
     const info = cloud.status();
@@ -587,14 +821,14 @@ export function installHub(app, options = {}) {
     paintMode();
     modeBtn.addEventListener("click", () => { toggleMode("hub"); paintMode(); });
     titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.6" }),
+      el("p", { class: "hub-kicker", text: "Life Hub · v4.7" }),
       el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
     );
     const headActions = el("div", { class: "hub-head-actions" });
     const close = el("button", { type: "button", class: "hub-icon-btn", "aria-label": "Закрыть Хаб", text: "✕" });
     close.addEventListener("click", closeHub);
     const ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы", text: "🌿" });
-    headActions.append(ambienceBtn, modeBtn, close);
+    headActions.append(buildNowPill(), ambienceBtn, modeBtn, close);
     header.append(titleBlock, headActions);
 
     const statusRow = el("div", { class: "hub-status-row" });
@@ -612,7 +846,7 @@ export function installHub(app, options = {}) {
        Ручной экспорт живёт в Настройках Хаба, а баннер появляется только когда бэкап просрочен. */
     const settingsBtn = el("button", { type: "button", class: "hub-cloud-chip", text: "⚙️ Настройки Хаба" });
     settingsBtn.addEventListener("click", openHubSettings);
-    statusRow.append(cloudChip, settingsBtn);
+    statusRow.append(buildSyncChip(), cloudChip, settingsBtn);
     refreshCloudChip();
 
     const groups = el("div", { class: "hub-groups" });
@@ -636,13 +870,15 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "Life Hub v4.6 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "Life Hub v4.7 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
 
     const root = el("div", { class: "hub-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Life Hub" });
-    root.append(header, statusRow, bannerHost, groups, footer);
+    const pulseCard = buildPulseCard();
+    if (pulseCard) root.append(header, statusRow, bannerHost, pulseCard, groups, footer);
+    else root.append(header, statusRow, bannerHost, groups, footer);
     backdrop.replaceChildren(root);
     refreshThemeDots();
     return root;
@@ -732,6 +968,15 @@ export function installHub(app, options = {}) {
 
     const body = el("div", { class: "hub-settings-body" });
     body.append(el("p", { class: "hub-muted", text: "Тема выбирается отдельно для каждого модуля. Настройка сохраняется в бэкап." }));
+    const pulseLine = el("label", { class: "hub-setting-line" });
+    const pulseToggle = el("input", { type: "checkbox", "data-testid": "hub-pulse-toggle" });
+    pulseToggle.checked = !pulseHidden();
+    pulseToggle.addEventListener("change", () => {
+      try { localStorage.setItem(PULSE_HIDDEN_LS, pulseToggle.checked ? "0" : "1"); } catch { /* не критично */ }
+      if (state.open) buildLauncher();
+    });
+    pulseLine.append(pulseToggle, el("span", { text: "Показывать «Пульс недели» в Хабе" }));
+    body.append(pulseLine);
     const themeList = el("div", { class: "hub-theme-rows" });
     for (const module of [{ id: "hub", title: "Хаб", icon: "⊞" }, ...HUB_MODULES]) {
       const row = el("label", { class: "hub-theme-row" });
@@ -977,6 +1222,7 @@ export function installHub(app, options = {}) {
       cycleTheme: () => cycleTheme(moduleId),
       close: () => closeModule(),
       backToHub: () => closeModule(),
+      openModule: async nextId => { await closeModule(); await openModule(nextId); },
       notify
     };
     try {
@@ -1037,10 +1283,15 @@ export function installHub(app, options = {}) {
       quoteLayer.remove();
       moduleHost.remove();
       settingsDialog?.remove();
+      try { unsubNow(); clearInterval(nowTimer); clearInterval(syncTimer); } catch { /* уже снято */ }
+      window.removeEventListener("hub:link", onHubLink);
+      window.removeEventListener("hub:activity", onHubActivity);
+      window.removeEventListener("online", onNetChange);
+      window.removeEventListener("offline", onNetChange);
     }
   };
 
-  cloud.subscribe(() => { if (cloudChip.isConnected) refreshCloudChip(); });
+  cloud.subscribe(() => { if (cloudChip.isConnected) refreshCloudChip(); void refreshSyncChip(); });
   void cloud.completeRedirect().catch(() => {});
 
   const trigger = document.getElementById("btn-open-hub");

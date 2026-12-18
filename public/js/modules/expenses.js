@@ -11,9 +11,14 @@
    Чистое ядро (курсы, конвертация, статистика, id) не трогает DOM и тестируется в Node. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { monthKey, parseDayKey } from "../time.js";
 
 export const EXPENSES_DB_NAME = "hub_expenses_db";
-export const EXPENSES_DB_VERSION = 2;
+export const EXPENSES_DB_VERSION = 3;
+/* v4.7: шаблоны авто-подписок — ЛИЧНЫЕ (IndexedDB + users/{uid}/hub_sync/expenses_subs), не в workspaces/{wsId}. */
+export const SUBSCRIPTIONS_STORE = "subscriptions";
+export const SUBSCRIPTIONS_SYNC_SECTION = "expenses_subs";
+export const SUBSCRIPTIONS_MAX = 60;
 export const EXPENSES_META_STORE = "meta";
 export const EXPENSES_SYNCED_META_ID = "synced_ids";
 export const EXPENSES_PREFS_LS = "hub_expenses_prefs_v1";
@@ -235,6 +240,66 @@ export function makeClientTxId(kind = "exp", seed = "") {
     hash = Math.imul(hash, 16777619) >>> 0;
   }
   return `${prefix}_${hash.toString(36)}`;
+}
+
+/* ---------- v4.7: авто-подписки (чистое ядро) ---------- */
+export function daysInMonthOf(year, month) {
+  return new Date(Number(year), Number(month), 0).getDate();
+}
+
+export function normalizeSubscription(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const title = String(raw.title ?? "").trim().slice(0, 80);
+  const amountCents = Number.isFinite(Number(raw.amountCents)) ? Math.round(Number(raw.amountCents)) : toCents(raw.amount);
+  if (!title || !(amountCents > 0)) return null;
+  const day = Math.round(Number(raw.dayOfMonth));
+  const last = String(raw.lastAppliedMonth ?? "");
+  return {
+    id: String(raw.id || makeClientTxId("sub", `${title}:${amountCents}:${Date.now()}:${Math.random()}`)),
+    title,
+    amountCents,
+    currency: CURRENCIES.includes(up(raw.currency)) ? up(raw.currency) : "EUR",
+    catId: typeof raw.catId === "string" && raw.catId ? raw.catId : "other",
+    method: PAYMENT_METHODS.includes(raw.method) ? raw.method : "card",
+    dayOfMonth: Number.isFinite(day) ? Math.min(31, Math.max(1, day)) : 1,
+    enabled: raw.enabled !== false,
+    lastAppliedMonth: /^\d{4}-\d{2}$/.test(last) ? last : ""
+  };
+}
+
+/* Подписки, наступившие в месяце todayISO и ещё не применённые. 31-е число в коротком месяце → последний день месяца. */
+export function findDueSubscriptions(subscriptions, todayISO) {
+  const today = parseDayKey(todayISO);
+  if (!today) return [];
+  const month = monthKey(todayISO);
+  const year = today.getFullYear();
+  const mon = today.getMonth() + 1;
+  const dayNow = today.getDate();
+  const last = daysInMonthOf(year, mon);
+  const out = [];
+  for (const raw of Array.isArray(subscriptions) ? subscriptions : []) {
+    const sub = normalizeSubscription(raw);
+    if (!sub || !sub.enabled || sub.lastAppliedMonth === month) continue;
+    const dueDay = Math.min(sub.dayOfMonth, last);
+    if (dayNow < dueDay) continue;
+    out.push({ ...sub, month, dueDate: `${String(year).padStart(4, "0")}-${String(mon).padStart(2, "0")}-${String(dueDay).padStart(2, "0")}` });
+  }
+  return out;
+}
+
+/* Обычная трата строго в схеме расходов; детерминированный id исключает дубль подписки за месяц. */
+export function subscriptionToExpenseDraft(due) {
+  return {
+    id: makeClientTxId("exp", `sub:${due.id}:${due.month}`),
+    amountCents: due.amountCents,
+    currency: due.currency,
+    catId: due.catId,
+    type: "recurring",
+    method: due.method,
+    date: due.dueDate,
+    comment: String(due.title || "").slice(0, 280),
+    createdAtLocal: 0
+  };
 }
 
 /* v4.4 (P0-9): сравнение по updatedAt убрано. Старое приложение couple-expenses.html
@@ -569,7 +634,7 @@ function openDb() {
     catch (error) { reject(error); return; }
     request.onupgradeneeded = () => {
       const db = request.result;
-      for (const store of ["expenses", "fx", "queue", EXPENSES_META_STORE]) {
+      for (const store of ["expenses", "fx", "queue", EXPENSES_META_STORE, SUBSCRIPTIONS_STORE]) {
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: "id" });
       }
     };
@@ -604,7 +669,7 @@ function idbDelete(db, store, key) {
 
 function createStore() {
   let db = null;
-  const memory = { expenses: new Map(), fx: new Map(), queue: new Map(), [EXPENSES_META_STORE]: new Map() };
+  const memory = { expenses: new Map(), fx: new Map(), queue: new Map(), [EXPENSES_META_STORE]: new Map(), [SUBSCRIPTIONS_STORE]: new Map() };
   let fallback = false;
   const mirror = (store, list) => {
     try { localStorage.setItem(`hub_expenses_cache_${store}`, JSON.stringify(list)); } catch { /* приватный режим */ }
@@ -767,11 +832,13 @@ export async function exportExpensesBackup() {
     workspace_id: prefs.workspaceId,
     categories: prefs.categories.map(cat => ({ ...cat })),
     expenses: [],
-    fxTrades: []
+    fxTrades: [],
+    subscriptions: []
   };
   try {
     const db = await openDb();
-    const [expenses, fx] = await Promise.all([idbAll(db, "expenses"), idbAll(db, "fx")]);
+    const [expenses, fx, subs] = await Promise.all([idbAll(db, "expenses"), idbAll(db, "fx"), idbAll(db, SUBSCRIPTIONS_STORE)]);
+    payload.subscriptions = subs.map(normalizeSubscription).filter(Boolean);
     payload.expenses = dedupeByClientTxId(expenses.map(normalizeExpense).filter(Boolean));
     payload.fxTrades = dedupeByClientTxId(fx.map(normalizeFx).filter(Boolean));
   } catch { /* без IndexedDB отдаём хотя бы настройки — бэкап не должен падать */ }
@@ -788,6 +855,7 @@ export async function importExpensesBackup(payload) {
     const db = await openDb();
     for (const item of expenses) { await idbPut(db, "expenses", item); written += 1; }
     for (const item of fxTrades) { await idbPut(db, "fx", item); written += 1; }
+    for (const item of (Array.isArray(data.subscriptions) ? data.subscriptions : []).map(normalizeSubscription).filter(Boolean)) { await idbPut(db, SUBSCRIPTIONS_STORE, item); written += 1; }
   } catch { return { expenses: 0, fxTrades: 0, skipped: true }; }
   if (CURRENCIES.includes(up(data.base_currency)) || typeof data.workspace_id === "string") {
     const prefs = readPrefs();
@@ -797,7 +865,7 @@ export async function importExpensesBackup(payload) {
       workspaceId: typeof data.workspace_id === "string" && data.workspace_id ? data.workspace_id : prefs.workspaceId
     });
   }
-  return { expenses: expenses.length, fxTrades: fxTrades.length, written };
+  return { expenses: expenses.length, fxTrades: fxTrades.length, subscriptions: Array.isArray(data.subscriptions) ? data.subscriptions.length : 0, written };
 }
 
 try { registerBackupProvider(EXPENSES_BACKUP_ID, exportExpensesBackup, importExpensesBackup); }
@@ -822,6 +890,8 @@ export async function mount(container, ctx = {}) {
     fx: [],
     prefs: readPrefs(),
     queue: [],
+    subs: [],
+    dueDismissed: false,
     syncing: false,
     lastSync: 0,
     pendingDelete: null
@@ -893,7 +963,63 @@ export async function mount(container, ctx = {}) {
     state.expenses = sortExpenses(expenses.map(normalizeExpense).filter(Boolean));
     state.fx = fx.map(normalizeFx).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     state.queue = queue.filter(item => item && item.id);
+    state.subs = (await store.all(SUBSCRIPTIONS_STORE)).map(normalizeSubscription).filter(Boolean);
     await loadSyncedIds();
+  }
+
+  /* ---------- v4.7: авто-подписки (личные шаблоны, не в workspaces/{wsId}) ---------- */
+  async function persistSubs(next, { push = true } = {}) {
+    const previous = state.subs;
+    state.subs = next.slice(0, SUBSCRIPTIONS_MAX);
+    for (const old of previous) if (!state.subs.some(item => item.id === old.id)) await store.remove(SUBSCRIPTIONS_STORE, old.id);
+    for (const item of state.subs) await store.put(SUBSCRIPTIONS_STORE, item);
+    await store.put(EXPENSES_META_STORE, { id: "subs_updated_at", at: Date.now() });
+    if (push) pushSubsToCloud();
+  }
+
+  function pushSubsToCloud() {
+    const cloud = ctx.hub?.cloud;
+    if (!cloud || typeof cloud.enqueue !== "function") return false;
+    try {
+      cloud.enqueue(SUBSCRIPTIONS_SYNC_SECTION, { subscriptions: state.subs.map(sub => ({ ...sub })), updatedAt: Date.now() });
+      return true;
+    } catch { return false; }
+  }
+
+  async function pullSubsFromCloud() {
+    const cloud = ctx.hub?.cloud;
+    if (!cloud || typeof cloud.pull !== "function" || cloudStatus().status !== "signed") return;
+    try {
+      const remote = await cloud.pull(SUBSCRIPTIONS_SYNC_SECTION);
+      if (!remote || !Array.isArray(remote.subscriptions)) return;
+      const meta = (await store.all(EXPENSES_META_STORE)).find(item => item?.id === "subs_updated_at");
+      if (Number(remote.updatedAt || 0) <= Number(meta?.at || 0)) return;
+      const merged = remote.subscriptions.map(normalizeSubscription).filter(Boolean).map(sub => {
+        const mine = state.subs.find(item => item.id === sub.id);
+        return mine && mine.lastAppliedMonth > sub.lastAppliedMonth ? { ...sub, lastAppliedMonth: mine.lastAppliedMonth } : sub;
+      });
+      await persistSubs(merged, { push: false });
+      await store.put(EXPENSES_META_STORE, { id: "subs_updated_at", at: Number(remote.updatedAt) });
+      rerender();
+    } catch { /* без сети шаблоны остаются локальными */ }
+  }
+
+  const dueSubs = () => findDueSubscriptions(state.subs, localDateISO(nowDate()));
+
+  async function applyDueSubscriptions(list) {
+    let done = 0;
+    const applied = new Set();
+    for (const due of list) {
+      const item = await saveExpense(subscriptionToExpenseDraft(due));
+      if (item) { applied.add(due.id); done += 1; }
+    }
+    if (applied.size) await persistSubs(state.subs.map(sub => applied.has(sub.id) ? { ...sub, lastAppliedMonth: list.find(d => d.id === sub.id).month } : sub));
+    return done;
+  }
+
+  async function skipSubscriptionThisMonth(due) {
+    await persistSubs(state.subs.map(sub => sub.id === due.id ? { ...sub, lastAppliedMonth: due.month } : sub));
+    paint();
   }
 
   async function persistPrefs(patch = {}) {
@@ -1416,6 +1542,27 @@ export async function mount(container, ctx = {}) {
         error, submit
       );
       if (del) dialog.append(del);
+      if (existing) {
+        /* v4.7: связка «Расход → Заметка»: обычная заметка во «Входящих» с тегом #расход (чеки, гарантии, договоры). */
+        const toNote = el("button", { type: "button", class: "expenses-secondary", text: "📝 В Заметку", "data-testid": "exp-to-note" });
+        toNote.addEventListener("click", () => {
+          const cat = catById(existing.catId);
+          const body = [
+            `Сумма: ${formatMoney(existing.amountCents, existing.currency)} (${existing.currency})`,
+            `Категория: ${cat.name}`,
+            `Дата: ${existing.date}`,
+            existing.comment ? `Комментарий: ${existing.comment}` : ""
+          ].filter(Boolean).join("\n");
+          const draft = { title: `Расход: ${cat.name} · ${formatMoney(existing.amountCents, existing.currency)}`, body, tags: ["расход"], folder: "main" };
+          const detail = { type: "note", payload: draft, promise: null };
+          try { window.dispatchEvent(new CustomEvent("hub:link", { detail })); } catch { /* шина недоступна */ }
+          const task = detail.promise || import("./notes.js").then(mod => mod.addNoteFromLink(draft, { cloud: ctx.hub?.cloud || null }));
+          Promise.resolve(task)
+            .then(note => notify(note ? "Заметка создана во «Входящих»." : "Не удалось создать заметку."))
+            .catch(() => notify("Не удалось создать заметку."));
+        });
+        dialog.append(toNote);
+      }
       setTimeout(() => amountInput.focus({ preventScroll: true }), 40);
     });
   }
@@ -2018,8 +2165,109 @@ export async function mount(container, ctx = {}) {
     return body;
   }
 
+  /* ---------- v4.7: карточка «Наступило N регулярных платежей» и секция «Авто-подписки» ---------- */
+  function dueCard() {
+    const due = state.dueDismissed ? [] : dueSubs();
+    if (!due.length) return null;
+    const card = el("section", { class: "expenses-card expenses-due", role: "status", "data-testid": "exp-due-card" });
+    card.append(el("p", { class: "expenses-due-title", text: `Наступило ${due.length} ${due.length === 1 ? "регулярный платёж" : due.length < 5 ? "регулярных платежа" : "регулярных платежей"}` }));
+    const list = el("ul", { class: "expenses-due-list" });
+    for (const item of due) {
+      const row = el("li", { class: "expenses-due-row" });
+      row.append(el("span", { text: `${item.title} · ${formatMoney(item.amountCents, item.currency)}` }));
+      const skip = el("button", { type: "button", class: "expenses-secondary", text: "Пропустить в этом месяце", "data-testid": "exp-due-skip" });
+      skip.addEventListener("click", () => { void skipSubscriptionThisMonth(item); });
+      row.append(skip);
+      list.append(row);
+    }
+    const actions = el("div", { class: "expenses-due-actions" });
+    const apply = el("button", { type: "button", class: "expenses-primary", text: `Записать (${due.length})`, "data-testid": "exp-due-apply" });
+    apply.addEventListener("click", () => {
+      apply.disabled = true;
+      void applyDueSubscriptions(due).then(count => { notify(`Записано регулярных платежей: ${count}.`); paint(); });
+    });
+    const later = el("button", { type: "button", class: "expenses-secondary", text: "Позже", "data-testid": "exp-due-later" });
+    later.addEventListener("click", () => { state.dueDismissed = true; paint(); });
+    actions.append(apply, later);
+    card.append(list, actions);
+    return card;
+  }
+
+  function subscriptionsSection() {
+    const card = el("section", { class: "expenses-card expenses-subs", "data-testid": "exp-subs" });
+    const head = el("div", { class: "expenses-card-head" });
+    head.append(el("h2", { class: "expenses-h2", text: "Авто-подписки" }));
+    const add = el("button", { type: "button", class: "expenses-secondary", text: "＋ Подписка", "data-testid": "exp-sub-add" });
+    add.addEventListener("click", () => openSubEditor(null));
+    head.append(add);
+    card.append(head, el("p", { class: "expenses-muted", text: "Аренда, интернет, спортзал, сервисы: в нужный день предложим записать платёж обычной регулярной тратой. Шаблоны личные и не попадают в общее пространство." }));
+    if (!state.subs.length) card.append(el("p", { class: "expenses-muted", text: "Подписок пока нет." }));
+    for (const sub of state.subs) {
+      const row = el("div", { class: "expenses-regular-row", "data-testid": "exp-sub-row" });
+      row.append(
+        el("span", { class: "expenses-regular-amount", text: formatMoney(sub.amountCents, sub.currency) }),
+        el("span", { class: "expenses-regular-meta", text: `${sub.title} · ${sub.dayOfMonth}-го числа${sub.enabled ? "" : " · выключена"}` })
+      );
+      const edit = el("button", { type: "button", class: "expenses-secondary", text: "Изменить" });
+      edit.addEventListener("click", () => openSubEditor(sub));
+      row.append(edit);
+      card.append(row);
+    }
+    return card;
+  }
+
+  function openSubEditor(existing) {
+    const draft = existing ? { ...existing } : { id: "", title: "", amountCents: 0, currency: state.prefs.lastCurrency || state.prefs.baseCurrency, catId: state.prefs.lastCatId, method: "card", dayOfMonth: 1, enabled: true, lastAppliedMonth: "" };
+    let currency = draft.currency, catId = draft.catId, method = draft.method;
+    openDialog(dialog => {
+      const head = el("div", { class: "sheet-heading" });
+      const closeBtn = el("button", { type: "button", text: "Закрыть" });
+      closeBtn.addEventListener("click", () => dialog.close());
+      head.append(el("h2", { text: existing ? "Изменить подписку" : "Новая подписка" }), closeBtn);
+      const titleInput = el("input", { type: "text", placeholder: "Название (аренда, интернет…)", "aria-label": "Название подписки", "data-testid": "exp-sub-title", value: draft.title });
+      const amountInput = el("input", { class: "expenses-amount-input", type: "text", inputmode: "decimal", placeholder: "0,00", "aria-label": "Сумма", "data-testid": "exp-sub-amount", value: draft.amountCents ? fromCents(draft.amountCents).toFixed(2).replace(".", ",") : "" });
+      const dayInput = el("input", { type: "number", min: "1", max: "31", inputmode: "numeric", "aria-label": "День месяца", "data-testid": "exp-sub-day", value: String(draft.dayOfMonth) });
+      const enabledBox = el("input", { type: "checkbox", "aria-label": "Подписка включена", "data-testid": "exp-sub-enabled" });
+      enabledBox.checked = draft.enabled !== false;
+      const methodRow = el("div", { class: "expenses-seg", role: "radiogroup", "aria-label": "Оплата" });
+      for (const [value, label] of [["card", "Карта"], ["cash", "Наличные"]]) {
+        const btn = el("button", { type: "button", role: "radio", "aria-checked": String(value === method), text: label });
+        btn.addEventListener("click", () => { method = value; for (const other of methodRow.children) other.setAttribute("aria-checked", "false"); btn.setAttribute("aria-checked", "true"); });
+        methodRow.append(btn);
+      }
+      const error = el("p", { class: "expenses-error", hidden: true });
+      const submit = el("button", { type: "button", class: "expenses-primary", text: existing ? "Сохранить" : "Добавить подписку", "data-testid": "exp-sub-save" });
+      submit.addEventListener("click", () => {
+        const raw = String(amountInput.value || "").replace(/\s/g, "").replace(",", ".");
+        const value = Number(raw);
+        const next = normalizeSubscription({ ...draft, title: titleInput.value, amountCents: Number.isFinite(value) && value > 0 ? toCents(value) : 0, currency, catId, method, dayOfMonth: dayInput.value, enabled: enabledBox.checked });
+        if (!next) { error.textContent = "Нужны название и сумма больше нуля."; error.hidden = false; return; }
+        const list = existing ? state.subs.map(sub => sub.id === existing.id ? next : sub) : [...state.subs, next];
+        void persistSubs(list).then(() => { dialog.close(); paint(); notify(existing ? "Подписка обновлена." : "Подписка добавлена."); });
+      });
+      dialog.append(
+        head,
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Название" }), titleInput),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Сумма" }), amountInput),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Валюта" }), currencyPicker(currency, code => { currency = code; })),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Категория" }), categoryGrid(catId, id => { catId = id; })),
+        el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Оплата" }), methodRow),
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "День месяца (1–31; в коротком месяце — последний день)" }), dayInput),
+        el("label", { class: "expenses-field expenses-check" }, enabledBox, el("span", { text: "Включена" })),
+        error, submit
+      );
+      if (existing) {
+        const del = el("button", { type: "button", class: "expenses-danger", text: "Удалить подписку", "data-testid": "exp-sub-delete" });
+        del.addEventListener("click", () => { void persistSubs(state.subs.filter(sub => sub.id !== existing.id)).then(() => { dialog.close(); paint(); notify("Подписка удалена. Записанные траты остались."); }); });
+        dialog.append(del);
+      }
+      setTimeout(() => titleInput.focus({ preventScroll: true }), 40);
+    });
+  }
+
   function regularView() {
     const body = el("div", { class: "expenses-regular" });
+    body.append(subscriptionsSection());
     const recurring = state.expenses.filter(item => item.type === "recurring");
     if (!recurring.length) {
       body.append(el("p", { class: "expenses-muted", text: "Регулярных платежей пока нет. Отметьте трату как «Регулярный» — и она появится здесь." }));
@@ -2074,6 +2322,8 @@ export async function mount(container, ctx = {}) {
     else if (state.tab === "regular") content = regularView();
     else content = listView();
     const scroll = el("div", { class: "expenses-body" });
+    const due = state.tab === "stats" ? null : dueCard();
+    if (due) scroll.append(due);
     if (state.tab === "list") scroll.append(filterBar());
     scroll.append(content);
     shell.append(headerBar(), statusLine(), tabBar(), scroll);
@@ -2109,6 +2359,7 @@ export async function mount(container, ctx = {}) {
   await loadAll();
   paint();
   /* v4.4 (P0-9): живые подписки на expenses/fxTrades/workspace — как в couple-expenses.html. */
+  void pullSubsFromCloud();
   if (cloudStatus().status === "signed") void startLiveSync();
   if (cloudStatus().status === "signed" && online()) void syncNow(null);
   return () => unmount();

@@ -6,6 +6,7 @@
    parsePronunciationFeedback) не трогает DOM. Разметка — только createElement/createElementNS. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { playback } from "../playback_controller.js";
 
 export const PRON_PREFS_LS = "hub_pronunciation_prefs_v1";
 export const PRON_PROGRESS_LS = "hub_pronunciation_progress_v1";
@@ -391,6 +392,17 @@ export async function mount(container, ctx = {}) {
   let analyser = null;
   let rafHandle = 0;
   let recording = false;
+  let playbackAudio = null;
+
+  /* v4.7: эталон и прослушивание записи — один основной источник; не накладывается на книги. */
+  const unregisterPlayback = playback.registerSource("pronunciation", {
+    pause: () => {
+      try { if (playbackAudio) playbackAudio.pause(); } catch { /* уже остановлен */ }
+      try { window.speechSynthesis?.cancel?.(); } catch { /* синтез недоступен */ }
+    },
+    getTitle: () => "Произношение",
+    getKind: () => "voice"
+  });
   let lastRecording = null;
 
   const header = () => {
@@ -530,6 +542,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function speak(text) {
+    playback.claimFocus("pronunciation");
     const api = ctx.app?.dictionary;
     if (api && typeof api.speak === "function") { try { void api.speak(String(text || "").slice(0, 300), { rate: 0.86 }); return; } catch { /* нет синтеза */ } }
     notify("Озвучка недоступна в этом браузере.");
@@ -550,12 +563,14 @@ export async function mount(container, ctx = {}) {
       });
       mediaRecorder.start();
       recording = true;
+      playback.claimRecording(true);
       button.textContent = "■ Стоп";
       startVu(vuFill);
       void referenceText;
     } catch (error) {
       notify("Микрофон недоступен: " + (error?.message || "нет разрешения"));
       recording = false;
+      playback.claimRecording(false);
     }
   }
 
@@ -594,6 +609,7 @@ export async function mount(container, ctx = {}) {
   function stopRecording() {
     try { if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop(); } catch { /* уже остановлен */ }
     recording = false;
+    playback.claimRecording(false);
     if (rafHandle) { cancelAnimationFrame(rafHandle); rafHandle = 0; }
     if (analyser) analyser = null;
     if (audioCtx) { try { audioCtx.close(); } catch { /* контекст уже закрыт */ } audioCtx = null; }
@@ -603,7 +619,9 @@ export async function mount(container, ctx = {}) {
   function playRecording() {
     if (!lastRecording) { notify("Сначала запишите фразу."); return; }
     const url = URL.createObjectURL(lastRecording);
+    playback.claimFocus("pronunciation");
     const audio = new Audio(url);
+    playbackAudio = audio;
     audio.addEventListener("ended", () => URL.revokeObjectURL(url), { once: true });
     void audio.play().catch(() => notify("Не удалось воспроизвести запись."));
   }
@@ -836,12 +854,14 @@ export async function mount(container, ctx = {}) {
 
   paint();
   container.replaceChildren(root);
-  mounted = { root };
-  return () => { stopRecording(); unmount(); };
+  const cleanup = () => { stopRecording(); try { playbackAudio?.pause(); } catch { /* ok */ } unregisterPlayback(); };
+  mounted = { root, cleanup };
+  return () => unmount();
 }
 
 export function unmount() {
   if (!mounted) return;
+  try { mounted.cleanup?.(); } catch { /* уже остановлено */ }
   mounted.root.remove();
   mounted = null;
 }

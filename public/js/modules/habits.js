@@ -19,6 +19,11 @@ export const HABITS_DB_VERSION = 1;
 export const HABITS_CLOUD_SECTION = "habits";
 export const HABITS_SYNC_DOC = uid => `users/${String(uid || "").trim()}/hub_sync/${HABITS_CLOUD_SECTION}`;
 
+/* v4.7: источники авто-отметки; «math» — Живая математика, «roadmap» — дело дня маршрута. */
+export const HABIT_AUTO_EVENTS = Object.freeze(["reader", "roadmap", "news", "math"]);
+export const HABIT_AUTO_LABELS = Object.freeze({ reader: "После чтения книги", roadmap: "После дела Roadmap", news: "После новостей", math: "∑ Живая математика" });
+export const HABIT_AUTO_BADGES = Object.freeze({ roadmap: "🗺️", math: "∑" });
+
 export const HABIT_SCHEDULE_TYPES = Object.freeze(["daily", "weekdays", "times_per_week", "every_n_days"]);
 export const HABIT_WEEKDAYS = Object.freeze([
   { iso: 1, short: "Пн", label: "Понедельник" },
@@ -455,6 +460,44 @@ export async function importHabitsBackup(payload) {
   return { habits: habits.length, logs: logs.length, written };
 }
 
+/* v4.7: чистая сводка привязанных привычек для Roadmap «Сегодня» (без UI и без IndexedDB). */
+export function linkedHabitsStatus(habits, logsMap, source, dateISO) {
+  const out = [];
+  for (const habit of Array.isArray(habits) ? habits : []) {
+    if (!habit || habit.archived || habit.deleted || habit.autoEvent !== source) continue;
+    if (!isHabitScheduledForDate(habit, dateISO)) continue;
+    out.push({ id: habit.id, name: habit.name, done: isHabitDone(habit, logsMap || {}, dateISO), count: habitLogCount(logsMap || {}, habit.id, dateISO), goal: habitGoal(habit) });
+  }
+  return out;
+}
+
+export async function readLinkedHabits(source = "roadmap", dateISO = habitDateISO()) {
+  try {
+    const db = await openDb();
+    const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    return linkedHabitsStatus(habits.map(normalizeHabit).filter(Boolean), buildHabitLogsMap(activeHabitLogs(logs)), source, dateISO);
+  } catch { return []; }
+}
+
+/* Безголовая авто-отметка: Хаб вызывает её, когда модуль «Привычки» не открыт. */
+export async function applyHabitActivity(source, dateISO = habitDateISO()) {
+  if (!HABIT_AUTO_EVENTS.includes(source)) return 0;
+  let applied = 0;
+  try {
+    const db = await openDb();
+    const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    const map = buildHabitLogsMap(activeHabitLogs(logs));
+    for (const habit of habits.map(normalizeHabit).filter(Boolean)) {
+      if (habit.archived || habit.deleted || habit.autoEvent !== source) continue;
+      if (!isHabitScheduledForDate(habit, dateISO) || isHabitDone(habit, map, dateISO)) continue;
+      const count = Math.min(20, habitLogCount(map, habit.id, dateISO) + 1);
+      await idbPut(db, "logs", { id: `${habit.id}_${dateISO}`, habitId: habit.id, date: dateISO, count, updatedAt: Date.now(), deleted: false });
+      applied += 1;
+    }
+  } catch { /* привычки продолжают работать вручную */ }
+  return applied;
+}
+
 try { registerBackupProvider(HABITS_BACKUP_ID, exportHabitsBackup, importHabitsBackup); }
 catch { /* реестр бэкапа недоступен — привычки продолжают работать локально */ }
 
@@ -572,7 +615,7 @@ function normalizeHabit(raw) {
     createdAt: Number(raw.createdAt || 0) || Date.now(),
     order: Number(raw.order || 0) || 0,
     archived: Boolean(raw.archived),
-    autoEvent: ["reader", "roadmap", "news"].includes(raw.autoEvent) ? raw.autoEvent : "",
+    autoEvent: HABIT_AUTO_EVENTS.includes(raw.autoEvent) ? raw.autoEvent : "",
     /* v4.6: заморозка серии — ручные дни паузы и число автозаморозок в месяц (0–3, по умолчанию 2). */
     frozenDates: normalizeFrozenDates(raw.frozenDates),
     freezePerMonth: raw.freezePerMonth === undefined || raw.freezePerMonth === null
@@ -1002,7 +1045,7 @@ export async function mount(container, ctx = {}) {
     goalInput.addEventListener("input", () => { goal = Math.min(20, Math.max(1, Number(goalInput.value) || 1)); });
 
     const autoSel = el("select", { "aria-label": "Авто-отметка по событию Хаба" });
-    for (const [value, label] of [["", "Выключено"], ["reader", "После чтения книги"], ["roadmap", "После дела Roadmap"], ["news", "После новостей"]]) {
+    for (const [value, label] of [["", "Выключено"], ["reader", HABIT_AUTO_LABELS.reader], ["roadmap", "🗺️ Привязать к Roadmap (дело дня)"], ["news", HABIT_AUTO_LABELS.news], ["math", HABIT_AUTO_LABELS.math]]) {
       autoSel.append(el("option", { value, text: label }));
     }
     autoSel.value = autoEvent;
@@ -1139,6 +1182,8 @@ export async function mount(container, ctx = {}) {
     const strip = el("button", { type: "button", class: "habits-strip", "aria-label": "Открыть привычку " + habit.name });
     const stripTitle = el("span", { class: "habits-strip-title", text: habit.name });
     strip.append(stripTitle);
+    const autoBadge = HABIT_AUTO_BADGES[habit.autoEvent];
+    if (autoBadge) strip.append(el("span", { class: "habits-auto-badge", "data-testid": "habit-auto-badge", title: HABIT_AUTO_LABELS[habit.autoEvent] || "", "aria-label": HABIT_AUTO_LABELS[habit.autoEvent] || "Авто-отметка", text: autoBadge }));
     const streakInfo = habitStreakLabel(habit, state.logs, todayISO());
     if (streakInfo.kind === "active") strip.append(el("span", { class: "habits-streak", text: streakInfo.text }));
     else if (streakInfo.kind === "fresh") strip.append(el("span", { class: "habits-streak habits-streak-calm", text: streakInfo.text }));
@@ -1426,7 +1471,7 @@ export async function mount(container, ctx = {}) {
   container.replaceChildren(root);
 
   const onActivity = event => {
-    const source = String(event?.detail?.module || event?.detail?.source || "");
+    const source = String(event?.detail?.type || event?.detail?.module || event?.detail?.source || "");
     if (!source) return;
     const today = todayISO();
     let changed = false;

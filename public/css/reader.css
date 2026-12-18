@@ -233,3 +233,4 @@
 :root[data-reading-surface="paper"] #reader-content .inline-translation,
 :root[data-reading-surface="night"] #reader-content .inline-translation { background: color-mix(in srgb, currentColor 8%, transparent); }
 @media (max-width: 480px) { #reader-content { max-width: none; width: 100%; } }
+.chapter-newpct { margin-right: 8px; font-size: .85em; opacity: .85; white-space: nowrap; }

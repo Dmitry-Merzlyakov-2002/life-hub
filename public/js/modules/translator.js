@@ -200,6 +200,19 @@ export function pushHistory(list, item, max = TRANSLATOR_MAX_HISTORY) {
   return next.slice(0, max);
 }
 
+/* v4.7: связка «Переводчик → Заметка». Всегда обычная заметка (тег #перевод), никогда не Секретная папка. */
+export function buildTranslationNote(source, translation, direction = "en-ru") {
+  const src = String(source ?? "").trim().slice(0, 1500);
+  const dst = String(translation ?? "").trim().slice(0, 1500);
+  if (!src || !dst) return null;
+  return {
+    title: `Перевод: ${src.slice(0, 60)}`,
+    body: `${directionLabel(direction)}\n\n${src}\n\n→ ${dst}`,
+    tags: ["перевод"],
+    folder: "main"
+  };
+}
+
 function readJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key);
@@ -328,6 +341,15 @@ export async function mount(container, ctx = {}) {
     notify("Словарь SRS открывается из Ридера: слово «" + word + "» можно добавить там.");
   }
 
+  function saveToNote(source, translation) {
+    const draft = buildTranslationNote(source, translation, direction);
+    if (!draft) { notify("Нет перевода для заметки."); return; }
+    const detail = { type: "note", payload: draft, promise: null };
+    try { window.dispatchEvent(new CustomEvent("hub:link", { detail })); } catch { /* шина недоступна */ }
+    const task = detail.promise || import("./notes.js").then(mod => mod.addNoteFromLink(draft, { cloud: ctx.hub?.cloud || null }));
+    Promise.resolve(task).then(note => notify(note ? "Заметка создана во «Входящих»." : "Не удалось создать заметку.")).catch(() => notify("Не удалось создать заметку."));
+  }
+
   function renderSenses(entry) {
     const senses = Array.isArray(entry.senses) ? entry.senses : [];
     const visible = expanded.has(entry.lemma) ? senses : senses.slice(0, 3);
@@ -366,7 +388,9 @@ export async function mount(container, ctx = {}) {
     const srsBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-srs", text: "★ В словарь (SRS)" });
     const firstSense = Array.isArray(entry.senses) && entry.senses.length ? entry.senses[0] : "";
     srsBtn.addEventListener("click", () => addToSrs(sourceWord, firstSense));
-    actions.append(say, srsBtn);
+    const noteBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-note", text: "📝 В Заметку" });
+    noteBtn.addEventListener("click", () => saveToNote(sourceWord, (Array.isArray(entry.senses) ? entry.senses : []).slice(0, 3).join("; ")));
+    actions.append(say, srsBtn, noteBtn);
     const senses = Array.isArray(entry.senses) ? entry.senses : [];
     if (senses.length > 3 && !expanded.has(entry.lemma)) {
       const more = el("button", { type: "button", class: "tr-action", "data-testid": "tr-more", text: "Показать ещё (" + (senses.length - 3) + ")" });
@@ -571,6 +595,9 @@ export async function mount(container, ctx = {}) {
     );
     if (parsed.alternative) card.append(el("p", { class: "tr-online-alt", text: "Вариант: " + parsed.alternative }));
     if (parsed.nuance) card.append(el("p", { class: "tr-online-nuance", text: parsed.nuance }));
+    const noteBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-note-online", text: "📝 В Заметку" });
+    noteBtn.addEventListener("click", () => saveToNote(query, parsed.translation));
+    card.append(el("div", { class: "tr-actions" }, noteBtn));
     results.replaceChildren(card);
     status.textContent = "Переведено онлайн · «" + query.slice(0, 40) + "»";
   }

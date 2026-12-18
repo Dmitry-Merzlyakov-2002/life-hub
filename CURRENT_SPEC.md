@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v4.6
+# CURRENT_SPEC — earApp v4.7
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v46-1` (99 путей, `library.json` последним), `APP_RELEASE=4.6`, `APP_VERSION=4.6`, `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v47-1` (100 путей, `library.json` последним), `APP_RELEASE=4.7`, `APP_VERSION=4.7`, `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -265,3 +265,13 @@
 - `cloud_sync.js`: очередь в `localStorage` `hub_cloud_queue_v1`, `flush()` на `visibilitychange→hidden`, `pagehide`, `online`.
 - Touch: `.hub-theme-dot` 44×44 (визуально 28×28), `.ambience-tab` и кнопки микшера ≥ 44 px. `guide.js` берёт счётчики из `HUB_MODULES`, `HABIT_ICON_IDS`, `BACKUP_SECTIONS`.
 - `math_embed`: iframe `sandbox="allow-scripts allow-same-origin"` + `referrerpolicy="no-referrer"`; MutationObserver'ы `app.js` отключаются.
+
+## v4.7 — Единая экосистема
+- Версии: `SHELL_CACHE=ear-shell-v47-1` (`sw.js`, `offline.js`; +`./js/playback_controller.js`, 100 путей, `./data/library.json` последним), `APP_VERSION=4.7`, `APP_RELEASE=4.7`; `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`, `AMBIENCE_CACHE=ear-ambience-v1` без изменений.
+- `PlaybackController` (`js/playback_controller.js`): `registerSource` (`en_book`, `ru_book`, `pronunciation`), `claimFocus`, даккинг Атмосферы, `claimRecording`, единый таймер сна (`setSleepTimer`, `computeSleepRemaining`, фейд 3 с). Пилюля «Сейчас играет» в шапке Хаба.
+- Шина `window` `hub:link` (`inspiration`, `note`) и `hub:activity` (`math`, `roadmap`). Привычки: источники авто-отметки `reader`, `roadmap`, `news`, `math`; безголовая отметка `applyHabitActivity`, когда модуль не открыт.
+- Расходы: «Авто-подписки» (`hub_expenses_db` v3, store `subscriptions`; облако `users/{uid}/hub_sync/expenses_subs`); схема `workspaces/{wsId}/expenses` не менялась. `findDueSubscriptions` (31-е → последний день месяца, дубли закрыты `lastAppliedMonth`).
+- Хаб: «Пульс недели» (`buildWeeklyPulse`, без баллов; суммы за 7 дней скрыты `••••` по умолчанию) и единый статус `unifiedSyncStatus` (`● Сохранено` / `● N ждут сети` / `○ Локально`).
+- SRS: `desiredRetention` 85% / 90% / 92% (используется в `scheduleCard`); `estimateChapterDifficulty` — бейдж «Новых ~N%». IELTS Lab: Speaking Part 2 (cue cards, 60 с подготовки, 2:00, разбор по 4 критериям, без Band score).
+- Заметки: `hub_notes_db` (IndexedDB) с одноразовой миграцией из `hub_notes_v1`, без обрезки, мягкая подсказка при >500; Секретная папка остаётся отдельным зашифрованным контейнером в `hub_notes_secret_v1`.
+- Токены `:root` (`themes.css`): `--border-strong`, `--focus`, `--font-mono`, `--surface-strong`.

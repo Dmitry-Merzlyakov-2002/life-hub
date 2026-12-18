@@ -4,6 +4,7 @@
    не трогает DOM. Разметка — только createElement/textContent. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { playback } from "../playback_controller.js";
 
 export const RU_DB_NAME = "hub_ru_reader_db";
 export const RU_DB_VERSION = 1;
@@ -602,6 +603,25 @@ export async function mount(container, ctx = {}) {
   let mediaStamp = 0;
   let playerTick = null;
 
+  /* v4.7: RU-книга — источник основного аудио; claimFocus гасит EN-книгу и Произношение. */
+  const unregisterPlayback = playback.registerSource("ru_book", {
+    pause: () => { if (playing) setPlaying(false); },
+    getTitle: () => String(book?.title || "Книга RU"),
+    getKind: () => "book",
+    setVolume: value => { if (playerAudio) playerAudio.volume = Math.max(0, Math.min(1, Number(value) || 0)); },
+    getChapterRemainingMs: () => {
+      const d = playerAudio && Number(playerAudio.duration);
+      return d && Number.isFinite(d) ? Math.max(0, (d - playerAudio.currentTime) * 1000 / (playerAudio.playbackRate || 1)) : 0;
+    }
+  });
+  const unsubscribeSleepEnd = playback.onSleepEnd(({ target }) => {
+    if (target !== "ru_book") return;
+    playing = false;
+    sleepUntil = 0;
+    paint();
+    notify("Таймер сна выключил воспроизведение.");
+  });
+
   const chapterKey = () => `${book?.id || ""}:${chapter()?.id || chapterIndex}`;
 
   function releasePlayer() {
@@ -638,28 +658,17 @@ export async function mount(container, ctx = {}) {
     } catch { /* старые браузеры без setPositionState */ }
   }
 
+  /* v4.7: таймер сна живёт в едином PlaybackController (реальные часы + timeupdate + 3 с фейд). */
   function clearSleep() {
-    if (sleepTimer) clearInterval(sleepTimer);
-    sleepTimer = 0;
+    playback.clearSleepTimer();
     sleepUntil = 0;
     if (playerAudio) playerAudio.volume = 1;
   }
 
-  /* Тик работает и по интервалу, и по timeupdate: в фоновой вкладке интервал браузер
-     может «засыпать», а timeupdate продолжает приходить, пока играет звук. */
   function checkSleep() {
     if (!sleepUntil) return;
-    const remain = sleepUntil - Date.now();
-    if (remain <= 0) {
-      if (playerAudio) { try { playerAudio.pause(); } catch { /* уже на паузе */ } }
-      else { try { window.speechSynthesis?.cancel?.(); } catch { /* синтез недоступен */ } }
-      playing = false;
-      clearSleep();
-      paint();
-      notify("Таймер сна выключил воспроизведение.");
-      return;
-    }
-    if (playerAudio) playerAudio.volume = sleepFadeVolume(remain);
+    playback.checkSleep();
+    if (sleepUntil && !playback.getSleepState().active) sleepUntil = 0;
   }
 
   function startSleep(minutes) {
@@ -669,11 +678,9 @@ export async function mount(container, ctx = {}) {
     if (value === -1) {
       const duration = playerAudio && Number.isFinite(playerAudio.duration) ? playerAudio.duration : 0;
       if (!duration) { notify("«До конца главы» работает для аудиокниг с известной длительностью."); return; }
-      sleepUntil = Date.now() + Math.max(1000, (duration - playerAudio.currentTime) * 1000);
-    } else {
-      sleepUntil = Date.now() + value * 60000;
     }
-    sleepTimer = setInterval(checkSleep, 1000);
+    const state = playback.setSleepTimer(value === -1 ? "chapter" : value, "ru_book");
+    sleepUntil = state.deadline || 0;
   }
 
   function seekTo(seconds) {
@@ -686,6 +693,7 @@ export async function mount(container, ctx = {}) {
 
   function setPlaying(next) {
     playing = Boolean(next);
+    if (playing) playback.claimFocus("ru_book");
     if (playerAudio) {
       if (playing) void playerAudio.play().catch(() => { playing = false; paint(); notify("Аудио не воспроизвелось."); });
       else { playerAudio.pause(); savePosition(true); }
@@ -705,6 +713,7 @@ export async function mount(container, ctx = {}) {
     if ("mediaSession" in navigator) {
       try { navigator.mediaSession.playbackState = playing ? "playing" : "paused"; } catch { /* не критично */ }
     }
+    playback.notifyPlaying("ru_book", playing);
     paint();
     if (playing && Number(prefs.sleepMinutes)) startSleep(prefs.sleepMinutes);
   }
@@ -742,8 +751,8 @@ export async function mount(container, ctx = {}) {
       playerTick?.();
       updatePositionState();
     });
-    audio.addEventListener("play", () => { playing = true; if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "playing"; } catch { /* не критично */ } } playerTick?.(); });
-    audio.addEventListener("pause", () => { playing = false; savePosition(true); if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "paused"; } catch { /* не критично */ } } playerTick?.(); });
+    audio.addEventListener("play", () => { playing = true; playback.claimFocus("ru_book"); playback.notifyPlaying("ru_book", true); if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "playing"; } catch { /* не критично */ } } playerTick?.(); });
+    audio.addEventListener("pause", () => { playing = false; playback.notifyPlaying("ru_book", false); savePosition(true); if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "paused"; } catch { /* не критично */ } } playerTick?.(); });
     audio.addEventListener("ended", () => { savePosition(true); if (book?.chapters?.[chapterIndex + 1]) stepChapter(1); });
     audio.addEventListener("error", () => { notify("Аудио этой главы недоступно офлайн."); });
     playerAudio = audio;
@@ -841,7 +850,19 @@ export async function mount(container, ctx = {}) {
       writeJson(RU_BOOKMARKS_LS, marks);
       notify("Закладка сохранена.");
     });
-    tools.append(search, mark);
+    /* v4.7: «Книга → Вдохновение» — выделенный абзац или первые строки текущей главы. */
+    const inspire = el("button", { type: "button", class: "rur-btn rur-inspire", "data-testid": "rur-inspire", text: "✨ Во Вдохновение" });
+    inspire.addEventListener("click", () => {
+      let text = "";
+      try { text = String(window.getSelection?.()?.toString() || "").trim(); } catch { text = ""; }
+      if (!text) text = String(chapter()?.text || "").split(/\n\s*\n/).map(part => part.trim()).find(Boolean) || "";
+      text = text.slice(0, 600);
+      if (!text) { notify("Выделите фразу или откройте главу с текстом."); return; }
+      const detail = { type: "inspiration", payload: { text, bookTitle: book.title || "", author: book.author || "", chapter: chapter()?.title || "" }, promise: null };
+      try { window.dispatchEvent(new CustomEvent("hub:link", { detail })); } catch { /* шина недоступна */ }
+      Promise.resolve(detail.promise).then(card => notify(card ? "Сохранено во Вдохновение (★ Мои)." : "Вдохновение недоступно.")).catch(() => notify("Вдохновение недоступно."));
+    });
+    tools.append(search, mark, inspire);
     wrap.append(tools);
 
     const body = el("article", { class: "rur-text", "data-testid": "rur-text", lang: "ru" });
@@ -1403,6 +1424,9 @@ export async function mount(container, ctx = {}) {
     cleanup: () => {
       savePosition(true);
       clearSleep();
+      playback.notifyPlaying("ru_book", false);
+      unsubscribeSleepEnd();
+      unregisterPlayback();
       releasePlayer();
       playerTick = null;
       try { window.speechSynthesis?.cancel?.(); } catch { /* синтез недоступен */ }

@@ -1,3 +1,4 @@
+import { playback } from "./playback_controller.js";
 // Block 9B: procedural sound engine (Web Audio API, zero audio files).
 // Only sine/triangle/sawtooth voices are used; every note has an exponential envelope,
 // passes a compressor and (optionally) a synthesized stereo convolution reverb.
@@ -150,6 +151,7 @@ export class SoundEngine {
     this.isSpeaking = isSpeaking || (() => Boolean(win.speechSynthesis?.speaking));
     this.timers = timers || { setTimeout: (...a) => { const id = setTimeout(...a); id?.unref?.(); return id; }, clearTimeout: id => clearTimeout(id) };
     this.options = { ...DEFAULT_SOUND };
+    this.unsubPlayback = playback.subscribe(() => this.resyncPlayback());
     this.ctx = null; this.retireTimers = new Set(); this.retireJobs = new Map(); this.hidden = false; this.scene = null; this.disposed = false; this.gestureDone = false; this.teardownTimer = null; this.unlockHandler = null;
   }
   get available() { return Boolean(this.win.AudioContext || this.win.webkitAudioContext); }
@@ -192,7 +194,9 @@ export class SoundEngine {
     this.applyUiVolume();
   }
   applyUiVolume() { if (this.uiBus) this.uiBus.gain.value = clamp(this.options.uiVolume, 0, 1) * 0.9; }
-  blocked() { return Boolean(this.isBookActive() || this.isSpeaking()); }
+  blocked() { return Boolean(this.isBookActive() || this.isSpeaking() || playback.isBookPlaying()); }
+  /* v4.7: PlaybackController сообщает о книге/записи — пересчитываем уровни фона и природы. */
+  resyncPlayback() { if (this.disposed || !this.ctx) return; this.syncAmbient(); this.syncNature(); }
   /* Plays a UI sound plan; returns false when silenced (disabled, book/TTS active, no AudioContext). */
   playUi(type) {
     if (this.disposed || !UI_TYPES.includes(type)) return false;
@@ -243,6 +247,7 @@ export class SoundEngine {
   }
   /* ----- ambient ----- */
   ambientTarget() {
+    if (playback.isRecording()) return 0;
     return duckTarget({ enabled: this.options.ambientEnabled, hidden: this.hidden, bookActive: this.blocked(), duck: this.options.duckDuringBook, volume: this.options.ambientVolume });
   }
   startAmbient() { this.options.ambientEnabled = true; return this.syncAmbient(); }
@@ -430,7 +435,7 @@ export class SoundEngine {
     return this;
   }
   dispose() {
-    this.disposed = true; if (this.teardownTimer) this.timers.clearTimeout(this.teardownTimer);
+    this.disposed = true; try { this.unsubPlayback?.(); } catch { /* ok */ } if (this.teardownTimer) this.timers.clearTimeout(this.teardownTimer);
     if (this.scene) this.retire(this.scene, 0.1); this.scene = null;
     for (const id of [...this.retireTimers]) this.timers.clearTimeout(id);
     for (const job of this.retireJobs.values()) { try { job(); } catch { /* ok */ } }
@@ -456,6 +461,7 @@ export class SoundEngine {
   }
   natureTarget() {
     const enabled = Boolean(this.natureMix && this.natureMix.length);
+    if (playback.isRecording()) return 0;
     return duckTarget({ enabled, hidden: this.hidden, bookActive: this.blocked(), duck: this.options.duckDuringBook, volume: this.options.ambientVolume });
   }
   /* ids: до пяти слоёв; запускает/гасит плавно, ничего не бросает наружу. */

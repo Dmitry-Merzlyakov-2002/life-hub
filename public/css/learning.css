@@ -124,3 +124,6 @@
 }
 .learning-ritual .learning-act-primary { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); border-color: transparent; font-weight: 600; }
 .learning-ritual .learning-mini-grades button { min-height: 46px; border-radius: 12px; }
+
+/* v4.7: «Во Вдохновение» в закладках EN. */
+.learning-inspire { min-height: 44px; }

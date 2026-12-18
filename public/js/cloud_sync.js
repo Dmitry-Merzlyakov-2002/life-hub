@@ -19,7 +19,7 @@ export const FIREBASE_CONFIG = Object.freeze({
 /* v4.3: к чтению, SRS и роадмапу добавились математика, заметки и произношение —
    всё несекретное. Секретная папка, Сейф документов, скидочные карты и API-ключи
    сюда не входят никогда (см. FORBIDDEN_KEYS). */
-export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation"]);
+export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs"]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -74,14 +74,16 @@ function scrub(value, depth = 0) {
 /* Белый список полей на секцию: всё остальное отбрасывается до отправки.
    v4.4 (P0-6): перечислены ВСЕ 7 секций SYNC_SECTIONS — раньше math/notes/pronunciation
    отсутствовали, и sanitizeSyncPayload() падал с TypeError на `for (const field of undefined)`. */
-const SECTION_FIELDS = Object.freeze({
+export const SECTION_FIELDS = Object.freeze({
   reading_state: ["bookId", "bookTitle", "chapterIndex", "positionMs", "bookmarks", "updatedAt", "deviceId"],
   srs_summary: ["cards", "stats", "phrases", "profile", "updatedAt", "deviceId"],
   roadmap: ["version", "title", "days", "updatedAt", "deviceId"],
   hub_prefs: ["moduleThemes", "dailyQuote", "theme", "updatedAt", "deviceId"],
   math: ["entries", "history", "vars", "updatedAt", "deviceId"],
   notes: ["notes", "folders", "updatedAt", "deviceId"],
-  pronunciation: ["progress", "sessions", "accent", "updatedAt", "deviceId"]
+  pronunciation: ["progress", "sessions", "accent", "updatedAt", "deviceId"],
+  /* v4.7: шаблоны авто-подписок расходов — только личные, НЕ в workspaces/{wsId}. */
+  expenses_subs: ["subscriptions", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
@@ -139,6 +141,15 @@ export function savePersistedQueue(queue, storage = defaultStorage()) {
     else storage.setItem(CLOUD_QUEUE_LS, serializeCloudQueue(queue.entries()));
     return true;
   } catch { return false; }
+}
+
+/* v4.7: единый тихий статус синхронизации для шапки Хаба.
+   Объединяет облачную очередь (hub_cloud_queue_v1) и офлайн-очередь Расходов. Чистая функция. */
+export function unifiedSyncStatus({ signed = false, cloudPending = 0, expensesPending = 0 } = {}) {
+  const count = Math.max(0, Number(cloudPending) || 0) + Math.max(0, Number(expensesPending) || 0);
+  if (count > 0) return { state: "waiting", count, text: `● ${count} ждут сети` };
+  if (signed) return { state: "saved", count: 0, text: "● Сохранено" };
+  return { state: "local", count: 0, text: "○ Локально" };
 }
 
 /* last-write-wins по updatedAt; при равенстве побеждает локальная запись. */

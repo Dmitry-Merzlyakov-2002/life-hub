@@ -60,6 +60,34 @@ export function collectMathProgress(storage) {
   return out;
 }
 
+/* v4.7: оценка прогресса «Живой математики» — число решённых/пройденных элементов в perelman.*. */
+function mathLeafScore(value, depth = 0) {
+  if (depth > 6 || value == null) return 0;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : 0;
+  if (value === true) return 1;
+  if (Array.isArray(value)) return value.reduce((sum, item) => sum + mathLeafScore(item, depth + 1), 0);
+  if (typeof value === "object") return Object.values(value).reduce((sum, item) => sum + mathLeafScore(item, depth + 1), 0);
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return 0;
+    try { return mathLeafScore(JSON.parse(trimmed), depth + 1); } catch { return 0; }
+  }
+  return 0;
+}
+
+export function mathProgressScore(storage) {
+  const progress = collectMathProgress(storage);
+  let score = 0;
+  for (const value of Object.values(progress)) score += mathLeafScore(value);
+  return score;
+}
+
+export function emitMathActivity(target = typeof window === "undefined" ? null : window) {
+  if (!target || typeof target.dispatchEvent !== "function" || typeof CustomEvent === "undefined") return false;
+  target.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "math" } }));
+  return true;
+}
+
 /* v4.4: слияние по максимуму/объединению, а не «локальное всегда главнее».
    Раньше локальный устаревший ноль затирал реальный прогресс с другого устройства.
    Для числовых значений берём максимум, для объектов — рекурсивное объединение,
@@ -193,6 +221,20 @@ export async function mount(container, ctx = {}) {
   container.replaceChildren(root);
   mounted = { root, stage };
 
+  /* v4.7: рост perelman.* → hub:activity {type:"math"} (авто-отметка привычки). */
+  let mathScore = 0;
+  try { mathScore = mathProgressScore(); } catch { mathScore = 0; }
+  const onMathStorage = event => {
+    if (event && event.key && !String(event.key).startsWith(MATH_LS_PREFIX)) return;
+    let next = mathScore;
+    try { next = mathProgressScore(); } catch { return; }
+    if (next > mathScore) emitMathActivity();
+    mathScore = next;
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", onMathStorage);
+  const mathPoll = typeof setInterval === "function" ? setInterval(onMathStorage, 15000) : 0;
+  mounted.stopActivity = () => { if (typeof window !== "undefined") window.removeEventListener("storage", onMathStorage); if (mathPoll) clearInterval(mathPoll); };
+
   const showHint = () => {
     stage.replaceChildren(el("div", { class: "math-hint" },
       el("p", { class: "math-hint-title", text: "Приложение математики ещё не собрано" }),
@@ -312,6 +354,7 @@ export function unmount() {
   const frame = mounted.stage.querySelector("iframe");
   if (frame) frame.setAttribute("src", "about:blank");
   try { mounted.observer?.disconnect?.(); } catch { /* наблюдателя нет */ }
+  try { mounted.stopActivity?.(); } catch { /* слушатель уже снят */ }
   mounted.root.remove();
   mounted = null;
 }

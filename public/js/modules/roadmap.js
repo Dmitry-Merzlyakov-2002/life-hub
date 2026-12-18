@@ -582,6 +582,11 @@ export async function mount(container, ctx = {}) {
       task.done = !task.done;
       task.completedAt = task.done ? Date.now() : 0;
       save();
+      /* v4.7: закрытое дело → авто-отметка привязанной привычки (hub:activity {type:"roadmap"}). */
+      if (task.done && typeof window !== "undefined" && typeof CustomEvent !== "undefined") {
+        try { window.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "roadmap" } })); } catch { /* шина недоступна */ }
+        habitPulse = Date.now();
+      }
       rerender();
     });
     const body = el("div", { class: "roadmap-task-body" });
@@ -679,10 +684,37 @@ export async function mount(container, ctx = {}) {
     return details;
   }
 
+  /* v4.7: тихий статус привязанной привычки на «Сегодня» (переход в 1 тап). */
+  let habitPulse = 0;
+  let linkedHabits = [];
+  let linkedLoadedAt = -1;
+  function linkedHabitChip() {
+    if (linkedLoadedAt !== habitPulse) {
+      linkedLoadedAt = habitPulse;
+      const mark = habitPulse;
+      import("./habits.js").then(async mod => {
+        if (mark === habitPulse) await new Promise(resolve => setTimeout(resolve, 250));
+        const list = await mod.readLinkedHabits("roadmap");
+        const changed = JSON.stringify(list) !== JSON.stringify(linkedHabits);
+        linkedHabits = list;
+        if (changed && mounted && view === "today") rerender();
+      }).catch(() => {});
+    }
+    if (!linkedHabits.length) return null;
+    const done = linkedHabits.filter(item => item.done).length;
+    const chip = el("button", { type: "button", class: "roadmap-habit-chip", "data-testid": "roadmap-habit-chip" });
+    chip.append(el("span", { text: "🗺️ Привычка" }), el("strong", { text: linkedHabits.length === 1 ? linkedHabits[0].name : `${linkedHabits.length} привычки` }), el("span", { class: "roadmap-habit-state", text: done === linkedHabits.length ? "✓ отмечена" : `${done}/${linkedHabits.length}` }));
+    chip.setAttribute("aria-label", "Привязанная привычка: открыть Привычки");
+    chip.addEventListener("click", () => { if (typeof ctx.openModule === "function") ctx.openModule("habits"); });
+    return chip;
+  }
+
   function todayView() {
     const today = localDayKey();
     const card = el("section", { class: "roadmap-focus", "aria-label": "Задачи на сегодня" });
     card.append(el("p", { class: "roadmap-kicker", text: `Сегодня · ${formatRuDate(today)}` }));
+    const habitChip = linkedHabitChip();
+    if (habitChip) card.append(habitChip);
     const day = dayByIso(today);
     if (!day) {
       const upcoming = roadmap.days.find(item => isoForDay(item) >= today && item.tasks.some(task => !task.done));

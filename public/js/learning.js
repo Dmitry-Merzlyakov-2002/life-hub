@@ -499,11 +499,22 @@ export async function installLearning(app){
         const row=el("div",undefined,"walk-actions"),menu=el("div",undefined,"walk-more"),saved=el("span","✓ Сохранено","walk-saved");menu.hidden=true;saved.hidden=true;
         const more=button("Разобрать ▾",()=>{menu.hidden=!menu.hidden;more.textContent=menu.hidden?"Разобрать ▾":"Разобрать ▴";more.setAttribute("aria-expanded",String(!menu.hidden));},"walk-act walk-act-more");more.setAttribute("aria-expanded","false");
         const addBtn=button("+ В словарь",async()=>{walkSaveTarget=saved;await walkAdd(item);},"walk-act");
-        menu.append(button("✦ С ИИ",()=>walkAI(item),"walk-act"),addBtn,button("↗ В книгу",()=>jumpToLearningMoment(app,{bookId:item.book_id,timeMs:item.current_time_ms,chapterIndex:item.chapter_index||0}),"walk-act"));
+        menu.append(button("✦ С ИИ",()=>walkAI(item),"walk-act"),addBtn,button("✨ Во Вдохновение",()=>{
+          const ch=app.reader.meta?.chapters?.[item.chapter_index||0],bk=app.reader.book||{};
+          const detail={type:"inspiration",payload:{text:item.text_snippet,bookTitle:bk.title||"",author:bk.author||"",chapter:ch?.title||`Глава ${(item.chapter_index||0)+1}`},promise:null};
+          try{window.dispatchEvent(new CustomEvent("hub:link",{detail}));}catch{}
+          Promise.resolve(detail.promise).then(r=>{saved.textContent=r?"✓ Во Вдохновении":"Вдохновение недоступно";saved.hidden=false;}).catch(()=>{});
+        },"walk-act"),button("↗ В книгу",()=>jumpToLearningMoment(app,{bookId:item.book_id,timeMs:item.current_time_ms,chapterIndex:item.chapter_index||0}),"walk-act"));
         row.append(button("🎧 Послушать",()=>walkListen(item),"walk-act"),button("✓ Готово",async()=>{await api.markWalkDone(item.key);await renderBookmarks();},"walk-act walk-act-done"),more);
         card.append(quote,meta,translation,row,menu,saved);
       }else{
         card.append(el("p",item.text_snippet||"Момент без текста"),meta);
+        if(item.text_snippet)card.append(button("✨ Во Вдохновение",()=>{
+          const ch=app.reader.meta?.chapters?.[item.chapter_index||0],bk=app.reader.book||{};
+          const detail={type:"inspiration",payload:{text:item.text_snippet,bookTitle:bk.title||"",author:bk.author||"",chapter:ch?.title||`Глава ${(item.chapter_index||0)+1}`},promise:null};
+          try{window.dispatchEvent(new CustomEvent("hub:link",{detail}));}catch{}
+          Promise.resolve(detail.promise).then(r=>app.notify(r?"Сохранено во Вдохновение (★ Мои)":"Вдохновение недоступно")).catch(()=>app.notify("Вдохновение недоступно"));
+        },"learning-inspire"));
         card.append(button("Перейти и послушать",()=>jumpToLearningMoment(app,{bookId:item.book_id,timeMs:item.current_time_ms,chapterIndex:item.chapter_index})),
           button("Показать перевод",()=>{translation.hidden=!translation.hidden;}),button("Удалить",async()=>{if(window.confirm("Удалить закладку?")){await api.removeBookmark(item.key);await renderBookmarks();}}),translation);
       }

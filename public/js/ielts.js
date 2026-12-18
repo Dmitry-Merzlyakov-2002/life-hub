@@ -591,6 +591,54 @@ export function parseRegisterCheck(data, userText, lemma) {
   return { verdict_ru: clean(d.verdict_ru), target_used: used && d.target_used === true, register_ok: d.register_ok === true, hedging_ok: d.hedging_ok === true, good_ru: clean(d.good_ru), quote_fix: verifyQuoteFix(d.quote_fix, userText) };
 }
 
+/* ---- v4.7: Speaking Part 2 (2 минуты) — встроенные cue cards и разбор по 4 критериям, без Band score ---- */
+export const PART2_SECONDS = 120, PART2_PREP_SECONDS = 60;
+export const PART2_CRITERIA = Object.freeze([
+  Object.freeze({ id: "fluency", name: "Fluency & Coherence" }),
+  Object.freeze({ id: "lexical", name: "Lexical Resource" }),
+  Object.freeze({ id: "grammar", name: "Grammatical Range & Accuracy" }),
+  Object.freeze({ id: "task", name: "Task Coverage" })
+]);
+export const PART2_CUE_CARDS = Object.freeze([
+  Object.freeze({ id: "p2-person", topic: "Describe a person who has influenced you.", points: Object.freeze(["who this person is", "how you know them", "what they did or said", "and explain why they influenced you"]) }),
+  Object.freeze({ id: "p2-place", topic: "Describe a place you visited that you would like to go back to.", points: Object.freeze(["where it is", "when you went there", "what you did there", "and explain why you want to return"]) }),
+  Object.freeze({ id: "p2-skill", topic: "Describe a skill you learned that was difficult at first.", points: Object.freeze(["what the skill is", "how you learned it", "what was difficult about it", "and explain how you feel about it now"]) }),
+  Object.freeze({ id: "p2-book", topic: "Describe a book you read that you found useful.", points: Object.freeze(["what the book is", "when you read it", "what it is about", "and explain why it was useful to you"]) }),
+  Object.freeze({ id: "p2-event", topic: "Describe an important event in your life.", points: Object.freeze(["what the event was", "when and where it happened", "who was there", "and explain why it was important"]) }),
+  Object.freeze({ id: "p2-gift", topic: "Describe a gift you gave to someone.", points: Object.freeze(["what the gift was", "who you gave it to", "why you chose it", "and explain how the person reacted"]) }),
+  Object.freeze({ id: "p2-tech", topic: "Describe a piece of technology you use every day.", points: Object.freeze(["what it is", "how often you use it", "what you use it for", "and explain how your life would change without it"]) }),
+  Object.freeze({ id: "p2-weather", topic: "Describe a time when you had to wait for something.", points: Object.freeze(["what you were waiting for", "where you were", "how long you waited", "and explain how you felt while waiting"]) })
+]);
+export function pickPart2Card(rng = Math.random, excludeId = "") {
+  const list = PART2_CUE_CARDS.filter(card => card.id !== excludeId);
+  const pool = list.length ? list : PART2_CUE_CARDS;
+  return pool[Math.min(pool.length - 1, Math.floor((Number(rng()) || 0) * pool.length))];
+}
+export function buildPart2CheckPrompt({ card, text }) {
+  const system = [
+    "You are an IELTS Speaking Part 2 coach reviewing a learner's long turn (automatic transcript or typed text, about 2 minutes).",
+    "Do NOT give an IELTS Band, a numeric score, or any grade. Do NOT judge pronunciation of sounds.",
+    "Review exactly four criteria: Fluency & Coherence, Lexical Resource, Grammatical Range & Accuracy, Task Coverage (did the answer cover all four cue-card points).",
+    "Return ONLY JSON: {\"summary_ru\": string, \"criteria\": [{\"id\": \"fluency\"|\"lexical\"|\"grammar\"|\"task\", \"comment_ru\": string}], \"improvements\": [{\"bad_quote\": string, \"better\": string, \"why_ru\": string}]}.",
+    "Give 2 or 3 improvements. bad_quote MUST be copied verbatim from the learner's text. Write comments in Russian."
+  ].join("\n");
+  return { system, user: JSON.stringify({ cue_card: { topic: card?.topic || "", points: card?.points || [] }, learner_text: String(text || "").slice(0, 3000) }) };
+}
+export function parsePart2Check(data, userText = "") {
+  if (!isObj(data)) throw new Error("Невалидный ответ модели: ожидался объект");
+  const byId = new Map((Array.isArray(data.criteria) ? data.criteria : []).filter(isObj).map(c => [String(c.id || "").toLowerCase(), c]));
+  const criteria = PART2_CRITERIA.map(c => ({ id: c.id, name: c.name, comment_ru: clean(byId.get(c.id)?.comment_ru) }));
+  if (!criteria.some(c => c.comment_ru)) throw new Error("Невалидный ответ модели: нет разбора по критериям");
+  const improvements = [];
+  for (const raw of Array.isArray(data.improvements) ? data.improvements : []) {
+    if (!isObj(raw)) continue;
+    const fix = verifyQuoteFix(raw, userText);
+    if (fix) improvements.push(fix);
+    if (improvements.length >= 3) break;
+  }
+  return { summary_ru: clean(data.summary_ru), criteria, improvements };
+}
+
 /* ---- черновики на отложенную проверку (localStorage, ≤30) ---- */
 export function readDrafts(storage) {
   try {
@@ -673,6 +721,10 @@ export function installIelts(app) {
       t.append(h("strong", "", title), h("span", "ielts-sub", sub), h("span", "ielts-count", type === "speaking_prompt" ? `Готово: ${snapshot[type]} · офлайн-вопросов: ${OFFLINE_QUESTIONS.length}` : `Готово офлайн: ${snapshot[type]}`));
       tiles.append(t);
     }
+    const part2 = btn("", "ielts-tile", () => startPart2());
+    part2.dataset.testid = "ielts-part2-tile"; part2.setAttribute("data-testid", "ielts-part2-tile");
+    part2.append(h("strong", "", "Speaking Part 2 (2 мин)"), h("span", "ielts-sub", "Cue card · 60 с подготовки · разбор по 4 критериям"), h("span", "ielts-count", `Карточек: ${PART2_CUE_CARDS.length} · без Band score`));
+    tiles.append(part2);
     body.append(tiles);
     const prep = h("section", "ielts-prep");
     prep.append(h("h3", "", "Офлайн-запас"));
@@ -767,6 +819,71 @@ export function installIelts(app) {
     }
     if (!items.length) { app.notify("Нужно минимум 2 слова в колоде IELTS/книг для Speaking."); return; }
     out = { kind: "speaking", items, index: 0, used: new Set(), keys: new Map() }; render();
+  }
+  function startPart2() {
+    out = { kind: "part2", items: [pickPart2Card()], index: 0, used: new Set(), keys: new Map() }; render();
+  }
+  function renderPart2() {
+    const card = out.items[out.index], body = h("div", "ielts-body");
+    body.append(h("span", "ielts-badge", "Speaking Part 2"), h("p", "ielts-stem", card.topic));
+    body.append(h("p", "ielts-muted", "You should say:"));
+    const ul = h("ul", "ielts-why"); for (const point of card.points) ul.append(h("li", "", point)); body.append(ul);
+    const clock = h("span", "ielts-clock", fmt(PART2_PREP_SECONDS)), phase = h("p", "ielts-status", "Подготовка: 60 секунд на заметки. Можно начать сразу."); phase.setAttribute("aria-live", "polite");
+    const trow = h("div", "ielts-row ielts-timer");
+    const ta = h("textarea", "ielts-input ielts-textarea"); ta.rows = 7; ta.maxLength = 3000; ta.placeholder = "Говорите или печатайте ответ (EN)"; ta.setAttribute("autocapitalize", "none"); ta.spellcheck = false; ta.hidden = true;
+    const { mic, supported } = micFor(ta, true); mic.hidden = true;
+    const note = h("p", "ielts-status", ""); note.setAttribute("aria-live", "polite");
+    const result = h("div", "ielts-feedback"); result.hidden = true;
+    const actions = h("div", "ielts-row");
+    let stage = "prep";
+    const startSpeech = () => {
+      stage = "speak"; countdown?.destroy();
+      ta.hidden = false; mic.hidden = false; skipB.hidden = true;
+      phase.textContent = "Говорите 2 минуты: таймер идёт, текст сохраняется.";
+      clock.textContent = fmt(PART2_SECONDS);
+      countdown = new Countdown({ seconds: PART2_SECONDS, onTick: c => { clock.textContent = fmt(c.remainingSec); toggleB.textContent = c.state === "running" ? "Пауза" : c.state === "paused" ? "Дальше" : "Старт"; },
+        onDone: () => { try { dict?.stop?.(); } catch { /* ok */ } phase.textContent = "Время вышло — текст сохранён, можно дописать или проверить."; } });
+      toggleB.textContent = "Пауза"; countdown.start();
+      if (!supported) note.textContent = "Голосовой ввод недоступен — используйте клавиатуру или диктовку Android.";
+    };
+    const skipB = btn("Начать сразу", "ielts-secondary", () => startSpeech());
+    const toggleB = btn("Старт", "ielts-primary", () => {
+      if (countdown?.state === "running") countdown.pause(); else countdown?.start();
+    });
+    countdown = new Countdown({ seconds: PART2_PREP_SECONDS, onTick: c => { clock.textContent = fmt(c.remainingSec); toggleB.textContent = c.state === "running" ? "Пауза" : c.state === "paused" ? "Дальше" : "Старт подготовки"; },
+      onDone: () => { if (stage === "prep") startSpeech(); } });
+    toggleB.textContent = "Старт подготовки";
+    trow.append(clock, toggleB, skipB);
+    const needText = () => { if (ta.value.trim().length < 20) { note.textContent = "Сначала скажите или напишите ответ."; return false; } return true; };
+    if (canAi()) {
+      const check = btn("✦ Разобрать ответ", "ielts-primary", async () => {
+        if (!needText()) return; try { dict?.stop?.(); } catch { /* ok */ } countdown?.pause(); check.disabled = true; note.textContent = "Разбираю…";
+        const submitted = ta.value.trim(), { seq, signal } = beginCheck();
+        try {
+          const p = buildPart2CheckPrompt({ card, text: submitted });
+          const r = await app.aiTutor.callJson({ system: p.system, user: p.user, signal, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_GEN_TIMEOUT_MS, maxTokens: OUTPUT_GEN_MAX_TOKENS });
+          if (!alive(seq)) return;
+          const c = parsePart2Check(r.data, submitted), nodes = [];
+          if (c.summary_ru) nodes.push(h("p", "ielts-verdict", c.summary_ru));
+          for (const crit of c.criteria) { const row = h("p", "ielts-anchor"); row.append(h("strong", "", crit.name + ": "), document.createTextNode(crit.comment_ru || "без замечаний")); nodes.push(row); }
+          if (c.improvements.length) {
+            nodes.push(h("p", "ielts-muted", "Что улучшить:"));
+            const list = h("ul", "ielts-why");
+            for (const fix of c.improvements) { const li = h("li"); li.append(document.createTextNode("«" + fix.bad_quote + "» → "), h("strong", "", "«" + fix.better + "»"), document.createTextNode(fix.why_ru ? " — " + fix.why_ru : "")); list.append(li); }
+            nodes.push(list);
+          }
+          nodes.push(h("p", "ielts-muted", "Общий балл не выставляется: разбор идёт по четырём критериям."));
+          note.textContent = ""; result.hidden = false; result.replaceChildren(...nodes); check.disabled = false;
+        } catch (e) { if (e?.name === "AbortError" || !alive(seq)) return; check.disabled = false; note.textContent = "Не удалось разобрать: " + (e?.message || e); }
+      });
+      actions.append(mic, check);
+    } else {
+      note.textContent = online() ? "Нет API-ключа ИИ — можно потренироваться с таймером без разбора." : "Офлайн: разбор ИИ появится, когда будет сеть и ключ.";
+      actions.append(mic);
+    }
+    actions.append(btn("Другая карточка", "ielts-secondary", () => { out.items = [pickPart2Card(Math.random, card.id)]; out.index = 0; render(); }), btn("Закрыть", "ielts-secondary", close));
+    body.append(phase, trow, ta, actions, note, result);
+    return body;
   }
   async function startRegister() {
     let list = []; try { list = pickSessionDrills(await cache().listDrills(), "register_upgrade", 5); } catch { /* кэш недоступен */ }
@@ -1036,7 +1153,7 @@ export function installIelts(app) {
     disposeOutput();
     if (out) {
       if (out.index >= out.items.length) { void finishOutput(); return; }
-      dlg.replaceChildren(header(`${out.index + 1} / ${out.items.length}`), out.kind === "speaking" ? renderSpeaking() : renderRegister()); return;
+      dlg.replaceChildren(header(`${out.index + 1} / ${out.items.length}`), out.kind === "speaking" ? renderSpeaking() : out.kind === "part2" ? renderPart2() : renderRegister()); return;
     }
     if (!session) return hub();
     if (session.finished) { void finish(); return; }

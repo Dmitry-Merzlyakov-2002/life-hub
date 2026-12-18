@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.6");
+  assert.equal(release, version); assert.equal(release, "4.7");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.6"); assert.equal(profile30.PROFILE_META.version, "4.6");
+  assert.equal(profile30.APP_VERSION, "4.7"); assert.equal(profile30.PROFILE_META.version, "4.7");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v46-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v46-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.6"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.6"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v47-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v47-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.7"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.7"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -686,15 +686,16 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 99);
+  assert.equal(paths.length, 100);
+  assert.equal(paths.filter(item => item === "./js/playback_controller.js").length, 1);
   for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб", "v4.6"]);
-  assert.equal(guide.GUIDE_SECTIONS.length, 10);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб", "v4.6", "v4.7"]);
+  assert.equal(guide.GUIDE_SECTIONS.length, 11);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
   assert.match(source, /export function openGuide/);
@@ -1139,7 +1140,7 @@ test("v4.0: cloud_sync — конфиг Firebase, путь пользовате�
   assert.equal(cloud40.FIREBASE_CONFIG.appId, "1:877432029282:web:9d9758ba756f72c884113b");
   assert.equal(cloud40.syncDocPath("uid1", "roadmap"), "users/uid1/hub_sync/roadmap");
   assert.equal(cloud40.workspacePath("ws1", "hub", "doc1"), "workspaces/ws1/hub/doc1");
-  assert.deepEqual([...cloud40.SYNC_SECTIONS], ["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation"]);
+  assert.deepEqual([...cloud40.SYNC_SECTIONS], ["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs"]);
   const payload = cloud40.sanitizeSyncPayload("roadmap", { days: [], title: "Маршрут", vault: "secret", apiKey: "sk-x", updatedAt: 5 });
   assert.equal(payload.title, "Маршрут");
   assert.equal("vault" in payload, false);
@@ -1618,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /Life Hub v4\.6 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /Life Hub v4\.7 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -2597,7 +2598,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "4.6");
+  assert.equal(usb.APP_VERSION, "4.7");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2628,4 +2629,243 @@ test("v4.6: math_embed iframe и zip.js — sandbox, referrerpolicy, понят�
   assert.match(math, /no-referrer/);
   const zip = readFileSync(new URL("../public/js/zip.js", import.meta.url), "utf8");
   assert.match(zip, /Обновите браузер/);
+});
+
+/* ================= v4.7: Единая экосистема ================= */
+const pb47 = await import("../public/js/playback_controller.js");
+const hub47 = await import("../public/js/hub.js");
+const exp47 = await import("../public/js/modules/expenses.js");
+const hab47 = await import("../public/js/modules/habits.js");
+const notes47 = await import("../public/js/modules/notes.js");
+const cloud47 = await import("../public/js/cloud_sync.js");
+const math47 = await import("../public/js/modules/math_embed.js");
+const insp47 = await import("../public/js/modules/inspiration.js");
+const tr47 = await import("../public/js/modules/translator.js");
+const read47 = await import("../public/js/reading.js");
+const src47 = rel => readFileSync(new URL("../public/js/" + rel, import.meta.url), "utf8");
+
+function fakeSource() {
+  const log = { paused: 0, volume: [] };
+  return { log, spec: { pause: () => { log.paused += 1; }, getTitle: () => "Книга", getKind: () => "book", setVolume: v => log.volume.push(v) } };
+}
+
+test("v4.7: playback — claimFocus мягко паузит остальные источники", () => {
+  const pc = pb47.createPlaybackController({ setIntervalFn: () => 1, clearIntervalFn: () => {} });
+  const en = fakeSource(), ru = fakeSource(), pr = fakeSource();
+  pc.registerSource("en_book", en.spec); pc.registerSource("ru_book", ru.spec); pc.registerSource("pronunciation", pr.spec);
+  pc.notifyPlaying("en_book", true);
+  pc.claimFocus("ru_book");
+  assert.equal(en.log.paused, 1);
+  assert.ok(pr.log.paused >= 1);
+  const ruBefore = ru.log.paused;
+  pc.claimFocus("ru_book");
+  assert.equal(ru.log.paused, ruBefore);
+  assert.equal(pc.isPlaying("en_book"), false);
+});
+
+test("v4.7: playback — Атмосфера приглушается книгой и глушится на время записи, затем возвращается", () => {
+  const pc = pb47.createPlaybackController({ setIntervalFn: () => 1, clearIntervalFn: () => {} });
+  const amb = { book: [], suppressed: [] };
+  pc.registerAmbience({ setBookActive: v => amb.book.push(v), setSuppressed: v => amb.suppressed.push(v), isActive: () => true, pause: () => {}, getTitle: () => "Дождь" });
+  const en = fakeSource(); pc.registerSource("en_book", en.spec);
+  pc.notifyPlaying("en_book", true);
+  assert.equal(amb.book.at(-1), true);
+  pc.claimRecording(true);
+  assert.equal(pc.isRecording(), true);
+  assert.equal(amb.suppressed.at(-1), true);
+  assert.equal(en.log.paused >= 1, true);
+  pc.claimRecording(false);
+  assert.equal(amb.suppressed.at(-1), false);
+  assert.equal(pc.isRecording(), false);
+});
+
+test("v4.7: playback — computeSleepRemaining по Date.now() и 3-секундный фейд", () => {
+  assert.equal(pb47.SLEEP_FADE_MS, 3000);
+  assert.equal(pb47.computeSleepRemaining(null, 1000).active, false);
+  const far = pb47.computeSleepRemaining(100000, 1000);
+  assert.equal(far.remainingMs, 99000); assert.equal(far.done, false); assert.equal(far.fading, false); assert.equal(far.fadeFactor, 1);
+  const fade = pb47.computeSleepRemaining(10000, 8500);
+  assert.equal(fade.fading, true); assert.ok(fade.fadeFactor > 0 && fade.fadeFactor < 1);
+  const done = pb47.computeSleepRemaining(10000, 10000);
+  assert.equal(done.done, true); assert.equal(done.fadeFactor, 0);
+});
+
+test("v4.7: playback — таймер сна ставит книгу на паузу при Date.now() >= deadline", () => {
+  let now = 1000;
+  const pc = pb47.createPlaybackController({ now: () => now, setIntervalFn: () => 7, clearIntervalFn: () => {} });
+  const ru = fakeSource(); pc.registerSource("ru_book", ru.spec);
+  pc.notifyPlaying("ru_book", true);
+  let ended = 0; pc.onSleepEnd(() => { ended += 1; });
+  pc.setSleepTimer(1, "ru_book");
+  now += 59000; assert.equal(pc.checkSleep(now), false);
+  now += 1000; assert.equal(pc.checkSleep(now), true);
+  assert.equal(ru.log.paused, 1); assert.equal(ended, 1);
+  assert.equal(pc.getSleepState().active, false);
+});
+
+test("v4.7: findDueSubscriptions — обычный день, 31-е в феврале, дубли и disabled", () => {
+  const base = { id: "s1", title: "Музыка", amountCents: 999, currency: "EUR", catId: "other", method: "card", dayOfMonth: 5, enabled: true, lastAppliedMonth: "" };
+  assert.equal(exp47.findDueSubscriptions([base], "2026-12-04").length, 0);
+  const due = exp47.findDueSubscriptions([base], "2026-12-18");
+  assert.equal(due.length, 1); assert.equal(due[0].dueDate, "2026-12-05"); assert.equal(due[0].month, "2026-12");
+  const feb = exp47.findDueSubscriptions([{ ...base, id: "s2", dayOfMonth: 31 }], "2026-02-28");
+  assert.equal(feb.length, 1); assert.equal(feb[0].dueDate, "2026-02-28");
+  assert.equal(exp47.findDueSubscriptions([{ ...base, id: "s2", dayOfMonth: 31 }], "2026-02-27").length, 0);
+  assert.equal(exp47.findDueSubscriptions([{ ...base, lastAppliedMonth: "2026-12" }], "2026-12-18").length, 0);
+  assert.equal(exp47.findDueSubscriptions([{ ...base, enabled: false }], "2026-12-18").length, 0);
+});
+
+test("v4.7: подписка записывается как обычная трата в прежней схеме расходов", () => {
+  const [due] = exp47.findDueSubscriptions([{ id: "s3", title: "Облако", amountCents: 250, currency: "USD", catId: "other", method: "cash", dayOfMonth: 1, enabled: true }], "2026-12-18");
+  const draft = exp47.subscriptionToExpenseDraft(due);
+  assert.equal(draft.type, "recurring"); assert.equal(draft.amountCents, 250); assert.equal(draft.currency, "USD");
+  assert.equal(draft.method, "cash"); assert.equal(draft.date, "2026-12-01"); assert.equal(draft.comment, "Облако");
+  assert.equal(draft.id, exp47.subscriptionToExpenseDraft(due).id);
+  assert.equal("updatedAt" in draft, false);
+  const source = src47("modules/expenses.js");
+  assert.doesNotMatch(source, /where\(\s*["']updatedAt["']/);
+  assert.match(source, /hub_sync\/|SUBSCRIPTIONS_SYNC_SECTION/);
+});
+
+test("v4.7: cloud_sync — expenses_subs в секциях и unifiedSyncStatus", () => {
+  assert.ok(cloud47.SYNC_SECTIONS.includes("expenses_subs"));
+  assert.ok(cloud47.SECTION_FIELDS.expenses_subs.includes("subscriptions"));
+  assert.equal(cloud47.unifiedSyncStatus({ signed: true, cloudPending: 0, expensesPending: 0 }).text, "● Сохранено");
+  const waiting = cloud47.unifiedSyncStatus({ signed: true, cloudPending: 1, expensesPending: 2 });
+  assert.equal(waiting.state, "waiting"); assert.equal(waiting.text, "● 3 ждут сети");
+  assert.equal(cloud47.unifiedSyncStatus({ signed: false, cloudPending: 0, expensesPending: 0 }).text, "○ Локально");
+});
+
+test("v4.7: scheduleCard — целевая запоминаемость 0.85 даёт больший интервал, чем 0.92", () => {
+  const card = { key: "w", lemma: "word", fsrs_state: "review", status: "active", stability: 10, difficulty: 5, repetitions: 3, last_review_at: Date.now() - 10 * DAY, due_at: Date.now() - DAY };
+  const now = Date.now();
+  const calm = srs.scheduleCard(card, "good", { desiredRetention: 0.85 }, now);
+  const ielts92 = srs.scheduleCard(card, "good", { desiredRetention: 0.92 }, now);
+  assert.ok(calm.due_at - now > ielts92.due_at - now);
+  assert.deepEqual(srs.SRS_RETENTION_PRESETS.map(item => item.value), [0.85, 0.9, 0.92]);
+});
+
+test("v4.7: IELTS Part 2 — cue cards (тема + 4 пункта) и проверка без Band score", () => {
+  assert.ok(ielts.PART2_CUE_CARDS.length >= 6);
+  for (const card of ielts.PART2_CUE_CARDS) { assert.equal(card.points.length, 4); assert.ok(card.topic.length > 10); assert.equal(ielts.hasBandScore(card.topic + card.points.join(" ")), false); }
+  assert.equal(ielts.PART2_SECONDS, 120); assert.equal(ielts.PART2_PREP_SECONDS, 60);
+  assert.deepEqual(ielts.PART2_CRITERIA.map(item => item.name), ["Fluency & Coherence", "Lexical Resource", "Grammatical Range & Accuracy", "Task Coverage"]);
+  const prompt = ielts.buildPart2CheckPrompt({ card: ielts.PART2_CUE_CARDS[0], text: "I admire my teacher." });
+  assert.match(prompt.system, /Do NOT give an IELTS Band/);
+  const parsed = ielts.parsePart2Check({ summary_ru: "Ответ связный. Band 7", criteria: ielts.PART2_CRITERIA.map(c => ({ id: c.id, comment_ru: c.id === ielts.PART2_CRITERIA[0].id ? "Хорошо, band 6.5 за беглость" : "Лексика уместна" })), improvements: [{ bad_quote: "I admire", better: "I really admire", why_ru: "Сильнее" }, { bad_quote: "not in text", better: "x", why_ru: "y" }] }, "I admire my teacher.");
+  assert.equal(parsed.criteria.length, 4);
+  assert.equal(ielts.hasBandScore(JSON.stringify(parsed)), false);
+  assert.equal(parsed.improvements.length, 1);
+  assert.match(src47("ielts.js"), /Speaking Part 2 \(2 мин\)/);
+});
+
+test("v4.7: buildWeeklyPulse — без NaN, баллов и штрафов, окно 7 дней", () => {
+  const today = "2026-12-18";
+  const ms = iso => new Date(iso + "T12:00:00").getTime();
+  const pulse = hub47.buildWeeklyPulse({
+    srsCards: [{ last_review_at: ms("2026-12-17") }, { last_review_at: ms("2026-12-01") }],
+    habitLogs: [{ date: "2026-12-18", count: 2 }, { date: "2026-12-10", count: 5 }, { date: "2026-12-16", count: 1, deleted: true }],
+    roadmapTasks: [{ done: true, completedAt: ms("2026-12-15") }],
+    mathSolved: 4,
+    expenses: [{ date: "2026-12-17", amountCents: 1250, currency: "EUR" }, { date: "2026-12-17", amountCents: 250, currency: "EUR" }, { date: "2026-11-01", amountCents: 9999, currency: "EUR" }]
+  }, today);
+  const byId = Object.fromEntries(pulse.rows.map(row => [row.id, row.value]));
+  assert.deepEqual(byId, { books: 1, habits: 2, roadmap: 1, math: 4 });
+  assert.equal(pulse.expenses.totals[0].cents, 1500);
+  const text = JSON.stringify(pulse);
+  assert.doesNotMatch(text, /NaN|undefined|null/);
+  assert.doesNotMatch(text, /очк|балл|штраф|уровень|отстаёшь|отстаешь/i);
+  const empty = hub47.buildWeeklyPulse({}, today);
+  assert.equal(empty.quiet, true); assert.doesNotMatch(JSON.stringify(empty), /NaN|undefined/);
+  assert.equal(hub47.PULSE_MONEY_MASK, "••••");
+});
+
+test("v4.7: pulseMathDelta считает рост от снимков и не уходит в минус", () => {
+  assert.equal(hub47.pulseMathDelta([], 10, "2026-12-18"), 0);
+  assert.equal(hub47.pulseMathDelta([{ d: "2026-12-10", s: 4 }, { d: "2026-12-17", s: 6 }], 10, "2026-12-18"), 6);
+  assert.equal(hub47.pulseMathDelta([{ d: "2026-12-10", s: 40 }], 10, "2026-12-18"), 0);
+});
+
+test("v4.7: habits — источник авто-отметки math и привязка к roadmap", () => {
+  assert.ok(hab47.HABIT_AUTO_EVENTS.includes("math"));
+  assert.ok(hab47.HABIT_AUTO_EVENTS.includes("roadmap"));
+  assert.match(hab47.HABIT_AUTO_LABELS.math, /Живая математика/);
+  assert.equal(hab47.HABIT_AUTO_BADGES.roadmap, "🗺️");
+  const habits = [{ id: "h1", name: "Маршрут", autoEvent: "roadmap", schedule: { type: "daily" }, goal: 1, startDate: "2026-01-01" }, { id: "h2", name: "Другое", autoEvent: "", schedule: { type: "daily" }, goal: 1, startDate: "2026-01-01" }];
+  const status = hab47.linkedHabitsStatus(habits, { h1: { "2026-12-18": 1 } }, "roadmap", "2026-12-18");
+  assert.equal(status.length, 1); assert.equal(status[0].done, true);
+  assert.match(src47("modules/roadmap.js"), /hub:activity[\s\S]{0,80}roadmap|type: "roadmap"/);
+});
+
+test("v4.7: math_embed — рост perelman.* даёт hub:activity {type:\"math\"}", () => {
+  const store = new Map([["perelman.progress", JSON.stringify({ solved: [1, 2] })], ["other", "9"]]);
+  const storage = { get length() { return store.size; }, key: i => [...store.keys()][i], getItem: k => store.get(k) ?? null };
+  const before = math47.mathProgressScore(storage);
+  store.set("perelman.progress", JSON.stringify({ solved: [1, 2, 3] }));
+  assert.ok(math47.mathProgressScore(storage) > before);
+  const events = [];
+  const prevCE = globalThis.CustomEvent;
+  globalThis.CustomEvent = class { constructor(type, init) { this.type = type; this.detail = init?.detail; } };
+  try { assert.equal(math47.emitMathActivity({ dispatchEvent: e => events.push(e) }), true); } finally { globalThis.CustomEvent = prevCE; }
+  assert.equal(events[0].type, "hub:activity"); assert.deepEqual(events[0].detail, { type: "math" });
+});
+
+test("v4.7: связки — Вдохновение сохраняет цитату в ★ Мои с источником", () => {
+  const card = insp47.buildBookInspirationCard({ text: "Тихая фраза.", bookTitle: "Книга", author: "Автор", chapter: "Глава 2" });
+  assert.equal(card.favorite, true);
+  assert.match(card.source, /Книга/); assert.match(card.source, /Автор/); assert.match(card.source, /Глава 2/);
+  assert.equal(insp47.buildBookInspirationCard({ text: "  " }), null);
+  const ru = src47("modules/ru_reader.js"), learning = src47("learning.js"), hub = src47("hub.js");
+  assert.match(ru, /✨ Во Вдохновение/); assert.match(learning, /✨ Во Вдохновение/);
+  assert.match(hub, /hub:link/);
+});
+
+test("v4.7: связки — «В Заметку» из Переводчика и Расходов идёт в Входящие, не в Секретную", () => {
+  const note = tr47.buildTranslationNote("apple", "яблоко", "en-ru");
+  assert.deepEqual(note.tags, ["перевод"]); assert.equal(note.folder, "main");
+  const built = notes47.buildLinkNote({ ...note, folder: "secret" });
+  assert.notEqual(built.folder, "secret"); assert.match(built.body, /#перевод/);
+  assert.equal(tr47.buildTranslationNote("", "x"), null);
+  assert.match(src47("modules/expenses.js"), /tags: \["расход"\]/);
+  assert.match(src47("modules/translator.js"), /📝 В Заметку/);
+  const links = ["modules/translator.js", "modules/expenses.js", "learning.js", "modules/ru_reader.js"].map(src47).join("\n");
+  assert.doesNotMatch(links, /hub_notes_secret|vault|folder: "secret"/);
+});
+
+test("v4.7: notes — IndexedDB hub_notes_db, без молчаливой обрезки и мягкая подсказка >500", () => {
+  assert.equal(notes47.NOTES_DB_NAME, "hub_notes_db");
+  const many = Array.from({ length: 650 }, (_, i) => ({ id: "n" + i, title: "T" + i, body: "b", folder: "main", updatedAt: i + 1, createdAt: i + 1 }));
+  assert.equal(notes47.prepareNotesForStorage(many).length, 650);
+  assert.equal(notes47.notesArchiveHint(500), ""); assert.match(notes47.notesArchiveHint(501), /501/);
+  assert.doesNotMatch(src47("modules/notes.js").split("\n").filter(l => !l.trim().startsWith("/*") && !l.includes("раньше")).join("\n"), /notes\.slice\(0,\s*NOTES_MAX\)/);
+  const withSecret = notes47.prepareNotesForStorage([{ id: "s", title: "x", body: "y", folder: "secret" }, ...many.slice(0, 2)]);
+  assert.equal(withSecret.length, 2);
+});
+
+test("v4.7: notes — безопасная миграция из localStorage не затирает IDB и diff без потерь", () => {
+  const plan = notes47.planNotesMigration([{ id: "a", title: "A", body: "", folder: "main" }, { id: "b", title: "B", body: "", folder: "main" }], [{ id: "a" }]);
+  assert.deepEqual(plan.toWrite.map(n => n.id), ["b"]); assert.equal(plan.skipped, 1);
+  const prev = new Map([["a", JSON.stringify({ id: "a", v: 1 })], ["gone", "{}"]]);
+  const diff = notes47.diffNotes(prev, [{ id: "a", v: 2 }, { id: "c", v: 1 }]);
+  assert.deepEqual(diff.puts.map(n => n.id), ["a", "c"]); assert.deepEqual(diff.removes, ["gone"]);
+});
+
+test("v4.7: estimateChapterDifficulty — доля новых слов без NaN", () => {
+  const est = read47.estimateChapterDifficulty(["The", "extraordinary", "cat", "sat", "mysteriously"], new Set(["cat"]), null);
+  assert.equal(est.total, 5); assert.equal(est.fresh, 2); assert.match(est.label, /^Новых ~\d+%$/);
+  const zipf = read47.estimateChapterDifficulty(["house", "ubiquitous"], new Set(), w => (w === "house" ? 5.5 : 2.5));
+  assert.equal(zipf.fresh, 1); assert.equal(read47.estimateChapterDifficulty([], new Set(), null).label, "");
+});
+
+test("v4.7: версии и кэши синхронны, playback_controller в оболочке, Zero-XSS и токены темы", () => {
+  const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+  const off = src47("offline.js");
+  for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v47-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
+  const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
+  for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
+  for (const file of ["playback_controller.js", "hub.js", "modules/notes.js", "modules/expenses.js", "modules/translator.js", "modules/habits.js", "modules/roadmap.js", "ielts.js", "reading.js", "modules/inspiration.js", "modules/ru_reader.js", "learning.js"]) {
+    assert.doesNotMatch(src47(file), /\.innerHTML|\.outerHTML|insertAdjacentHTML|\beval\(|new Function/, file);
+  }
 });

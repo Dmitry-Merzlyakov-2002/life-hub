@@ -1,3 +1,5 @@
+import { playback } from "./playback_controller.js";
+
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 export class AudioEngine extends EventTarget {
@@ -109,6 +111,17 @@ export class AudioEngine extends EventTarget {
     this.syncReserveTimer();
 
     this.installMediaSession();
+
+    /* v4.7: единый PlaybackController — одно активное основное аудио, даккинг Атмосферы, общий вход таймера сна. */
+    playback.registerSource("en_book", {
+      pause: () => this.pause(),
+      getTitle: () => this.book?.title || "Книга EN",
+      getKind: () => "book",
+      setVolume: v => { try { this.el.volume = clamp(Number(v), 0, 1); } catch { /* громкость недоступна */ } },
+      setSleep: mode => this.setSleep(mode)
+    });
+    this.el.addEventListener("play", () => playback.notifyPlaying("en_book", true));
+    for (const name of ["pause", "ended"]) this.el.addEventListener(name, () => playback.notifyPlaying("en_book", false));
   }
 
   syncReserveTimer() {
@@ -231,6 +244,7 @@ export class AudioEngine extends EventTarget {
     this.checkSleep();
     if (sleepModeBeforePlay !== "off" && this.sleep.mode === "off") return false;
     this.restoreVolume();
+    playback.claimFocus("en_book");
     await this.el.play();
     return true;
   }

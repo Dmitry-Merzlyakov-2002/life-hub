@@ -11,6 +11,11 @@
   --player-h: 164px;
   --oled-dim-opacity: 0;
   --oled-brightness: 1;
+  /* v4.7: токены с фолбэками, чтобы новые компоненты не зависели от темы. */
+  --border-strong: var(--border, #6b7280);
+  --focus: var(--accent, #6aa9ff);
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --surface-strong: var(--surface-raised, var(--surface, #15181e));
 }
 :root[data-font="literata"] { --font-book: "Literata", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }
 :root[data-font="lora"] { --font-book: "Lora", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }

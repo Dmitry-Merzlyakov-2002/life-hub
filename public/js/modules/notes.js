@@ -13,6 +13,13 @@ export const NOTES_LS = "hub_notes_v1";
 export const NOTES_SECRET_LS = "hub_notes_secret_v1";
 export const NOTES_BACKUP_ID = "notes";
 export const NOTES_MAX = 500;
+/* v4.7: обычные заметки переехали из localStorage в IndexedDB hub_notes_db.
+   NOTES_MAX — только порог мягкой подсказки об архивации, а не лимит хранения. */
+export const NOTES_DB_NAME = "hub_notes_db";
+export const NOTES_DB_VERSION = 1;
+export const NOTES_STORE = "notes";
+export const NOTES_META_STORE = "meta";
+export const NOTES_MIGRATION_ID = "ls_migration_v1";
 export const SECRET_HEADER_INPUT = "Пароль №1";
 
 /* v4.4 (P0-2.1): пять постоянных папок Заметок + две системные.
@@ -168,16 +175,18 @@ export function notesBackupPayload(notes, secretContainer = null) {
 /* v4.4 (P0-2): провайдер бэкапа доступен без открытия модуля — экспорт из Хаба видит все 12 сфер. */
 export const NOTES_BACKUP_TYPE = "hub_notes_backup";
 
-export function exportNotesBackup() {
-  return notesBackupPayload(readNotes(), readSecretContainer());
+export async function exportNotesBackup() {
+  await defaultStore.migrate();
+  return notesBackupPayload(await defaultStore.load(), readSecretContainer());
 }
 
 export async function importNotesBackup(payload) {
   const list = Array.isArray(payload?.notes) ? payload.notes.map(normalizeNote).filter(Boolean) : [];
   if (!list.length) return { imported: 0 };
-  const local = readNotes();
+  await defaultStore.migrate();
+  const local = await defaultStore.load();
   const merged = [...list, ...local.filter(note => !list.some(item => item.id === note.id))];
-  writeNotes(merged);
+  await defaultStore.save(merged);
   /* Зашифрованный контейнер секретной папки восстанавливаем, только если своего ещё нет. */
   if (payload?.secret && typeof payload.secret === "object" && !readSecretContainer()) writeSecretContainer(payload.secret);
   return { imported: list.length };
@@ -206,17 +215,185 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function readNotes() {
-  try {
-    const raw = localStorage.getItem(NOTES_LS);
-    const parsed = JSON.parse(raw || "[]");
-    return Array.isArray(parsed) ? parsed.map(normalizeNote).filter(Boolean) : [];
-  } catch { return []; }
+/* ---------- v4.7: хранилище обычных заметок (IndexedDB + мягкий откат в localStorage) ---------- */
+
+/* Чистая функция: ничего не обрезает (раньше notes.slice(0, NOTES_MAX) молча терял хвост). */
+export function prepareNotesForStorage(notes) {
+  return (Array.isArray(notes) ? notes : []).map(normalizeNote).filter(Boolean).filter(note => note.folder !== "secret");
 }
 
-function writeNotes(notes) {
-  try { localStorage.setItem(NOTES_LS, JSON.stringify(notes.slice(0, NOTES_MAX))); return true; }
-  catch { return false; }
+/* Мягкая подсказка об архивации — только текст, без блокировок и удаления. */
+export function notesArchiveHint(count, limit = NOTES_MAX) {
+  const n = Number(count) || 0;
+  return n > limit ? `Заметок: ${n}. Всё сохранено; для быстрого поиска можно выгрузить старые в бэкап на флешку.` : "";
+}
+
+/* План миграции: что из localStorage надо дописать в IndexedDB. Уже существующие в IDB заметки не затираются. */
+export function planNotesMigration(lsNotes, idbNotes) {
+  const have = new Set((Array.isArray(idbNotes) ? idbNotes : []).map(note => String(note?.id || "")));
+  const source = prepareNotesForStorage(lsNotes);
+  const toWrite = source.filter(note => !have.has(note.id));
+  return { toWrite, total: source.length, skipped: source.length - toWrite.length };
+}
+
+/* Разница между прежним состоянием (Map id → JSON) и новым списком. */
+export function diffNotes(prev, next) {
+  const before = prev instanceof Map ? prev : new Map();
+  const ids = new Set();
+  const puts = [];
+  for (const note of next) {
+    ids.add(note.id);
+    if (before.get(note.id) !== JSON.stringify(note)) puts.push(note);
+  }
+  const removes = [...before.keys()].filter(id => !ids.has(id));
+  return { puts, removes };
+}
+
+function idbRequest(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("IndexedDB"));
+  });
+}
+
+function idbTxDone(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => reject(tx.error || new Error("IndexedDB"));
+    tx.onabort = () => reject(tx.error || new Error("IndexedDB"));
+  });
+}
+
+/* env — globalThis или тестовый стенд { indexedDB, localStorage }. */
+export function createNotesStore(env = globalThis) {
+  let dbPromise = null;
+  let snapshot = new Map();
+  const ls = () => { try { return env.localStorage || null; } catch { return null; } };
+  const openDb = () => {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise(resolve => {
+      const idb = env.indexedDB;
+      if (!idb) { resolve(null); return; }
+      let request;
+      try { request = idb.open(NOTES_DB_NAME, NOTES_DB_VERSION); } catch { resolve(null); return; }
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(NOTES_STORE)) db.createObjectStore(NOTES_STORE, { keyPath: "id" });
+        if (!db.objectStoreNames.contains(NOTES_META_STORE)) db.createObjectStore(NOTES_META_STORE, { keyPath: "id" });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    });
+    return dbPromise;
+  };
+  const readLs = () => {
+    try {
+      const parsed = JSON.parse(ls()?.getItem(NOTES_LS) || "[]");
+      return Array.isArray(parsed) ? prepareNotesForStorage(parsed) : [];
+    } catch { return []; }
+  };
+  const remember = notes => { snapshot = new Map(notes.map(note => [note.id, JSON.stringify(note)])); };
+
+  return {
+    async usesIndexedDb() { return Boolean(await openDb()); },
+    /* Одноразовая безопасная миграция: сначала запись и проверка чтением, только потом очистка localStorage. */
+    async migrate() {
+      const db = await openDb();
+      const raw = (() => { try { return ls()?.getItem(NOTES_LS); } catch { return null; } })();
+      if (!db || raw == null) return { migrated: 0, skipped: true };
+      let lsNotes;
+      try { lsNotes = JSON.parse(raw); } catch { return { migrated: 0, skipped: true, reason: "corrupt" }; }
+      if (!Array.isArray(lsNotes)) return { migrated: 0, skipped: true, reason: "shape" };
+      try {
+        const existing = (await idbRequest(db.transaction(NOTES_STORE, "readonly").objectStore(NOTES_STORE).getAll())) || [];
+        const plan = planNotesMigration(lsNotes, existing);
+        if (plan.toWrite.length) {
+          const tx = db.transaction(NOTES_STORE, "readwrite");
+          for (const note of plan.toWrite) tx.objectStore(NOTES_STORE).put(note);
+          await idbTxDone(tx);
+        }
+        const after = (await idbRequest(db.transaction(NOTES_STORE, "readonly").objectStore(NOTES_STORE).getAll())) || [];
+        const ids = new Set(after.map(note => note.id));
+        const verified = prepareNotesForStorage(lsNotes).every(note => ids.has(note.id));
+        if (!verified) return { migrated: 0, skipped: true, reason: "verify" };
+        const metaTx = db.transaction(NOTES_META_STORE, "readwrite");
+        metaTx.objectStore(NOTES_META_STORE).put({ id: NOTES_MIGRATION_ID, count: plan.total, at: Date.now() });
+        await idbTxDone(metaTx);
+        try { ls()?.removeItem(NOTES_LS); } catch { /* localStorage недоступен */ }
+        return { migrated: plan.toWrite.length, total: plan.total, skipped: false };
+      } catch { return { migrated: 0, skipped: true, reason: "error" }; }
+    },
+    async load() {
+      const db = await openDb();
+      let list;
+      if (db) {
+        try { list = prepareNotesForStorage((await idbRequest(db.transaction(NOTES_STORE, "readonly").objectStore(NOTES_STORE).getAll())) || []); }
+        catch { list = readLs(); }
+      } else list = readLs();
+      remember(list);
+      return list;
+    },
+    /* Сохраняет полный список без обрезки; пишет только изменённое. */
+    async save(notes) {
+      const next = prepareNotesForStorage(notes);
+      const { puts, removes } = diffNotes(snapshot, next);
+      const db = await openDb();
+      if (db) {
+        try {
+          const tx = db.transaction(NOTES_STORE, "readwrite");
+          const store = tx.objectStore(NOTES_STORE);
+          for (const note of puts) store.put(note);
+          for (const id of removes) store.delete(id);
+          await idbTxDone(tx);
+          remember(next);
+          return true;
+        } catch { /* пробуем localStorage */ }
+      }
+      try { ls()?.setItem(NOTES_LS, JSON.stringify(next)); remember(next); return Boolean(ls()); }
+      catch { return false; }
+    }
+  };
+}
+
+const defaultStore = createNotesStore();
+
+export async function loadNotes() {
+  await defaultStore.migrate();
+  return defaultStore.load();
+}
+
+/* ---------- v4.7: кросс-связки → обычная заметка (никогда не в Секретную папку) ---------- */
+export function buildLinkNote({ title = "", body = "", tags = [], folder = "main" } = {}) {
+  const tagLine = (Array.isArray(tags) ? tags : []).map(tag => String(tag).replace(/^#/, "").trim().toLowerCase()).filter(Boolean).map(tag => `#${tag}`).join(" ");
+  const text = String(body || "").trim();
+  const target = normalizeFolderId(folder);
+  return normalizeNote({
+    title: String(title || "").slice(0, 120),
+    body: tagLine && !text.includes(tagLine) ? `${text}\n\n${tagLine}` : text,
+    folder: target === "secret" ? "main" : target,
+    tags: undefined
+  });
+}
+
+export async function addNoteFromLink(draft, { store = defaultStore, cloud = null } = {}) {
+  const note = buildLinkNote(draft);
+  if (!note) return null;
+  if (store === defaultStore) await defaultStore.migrate();
+  const list = await store.load();
+  const ok = await store.save([note, ...list.filter(item => item.id !== note.id)]);
+  if (!ok) return null;
+  pushNotesToCloudFor(cloud, [note, ...list]);
+  return note;
+}
+
+function pushNotesToCloudFor(cloud, notes) {
+  if (!cloud || typeof cloud.enqueue !== "function") return false;
+  try {
+    cloud.enqueue("notes", { notes: stripSecretForCloud(notes), folders: [...NOTE_FOLDER_IDS], updatedAt: Date.now() });
+    if (typeof cloud.flush === "function") void Promise.resolve(cloud.flush()).catch(() => {});
+    return true;
+  } catch { return false; }
 }
 
 function readSecretContainer() {
@@ -242,7 +419,8 @@ export async function mount(container, ctx = {}) {
     folder: "all",
     secretUnlocked: false,
     secretPassword: "",
-    secretNotes: []
+    secretNotes: [],
+    notes: []
   };
   /* v4.3: секретная папка сама закрывается при уходе из модуля/свёртывании >2 мин. */
   const SECRET_AUTOLOCK_MS = 2 * 60 * 1000;
@@ -282,25 +460,15 @@ export async function mount(container, ctx = {}) {
   container.replaceChildren(root);
   mounted = { root, teardown };
 
-  /* v4.4 (P0-2.1): настоящая облачная синхронизация Заметок — без секретной папки. */
-  function pushNotesToCloud(notes) {
-    const cloud = ctx.hub?.cloud;
-    if (!cloud || typeof cloud.enqueue !== "function") return false;
-    try {
-      cloud.enqueue("notes", {
-        notes: stripSecretForCloud(notes),
-        folders: [...NOTE_FOLDER_IDS],
-        updatedAt: Date.now()
-      });
-      if (typeof cloud.flush === "function") void Promise.resolve(cloud.flush()).catch(() => {});
-      return true;
-    } catch { return false; }
-  }
+  /* v4.4 (P0-2.1): облачная синхронизация Заметок — без секретной папки. */
+  const pushNotesToCloud = notes => pushNotesToCloudFor(ctx.hub?.cloud, notes);
 
-  const saveAll = notes => {
-    const ok = writeNotes(notes);
+  const getNotes = () => state.notes;
+  const saveAll = async notes => {
+    const next = prepareNotesForStorage(notes);
+    const ok = await defaultStore.save(next);
     if (!ok) notify("Не хватило места для сохранения заметки.");
-    else pushNotesToCloud(notes);
+    else { state.notes = next; pushNotesToCloud(next); }
     return ok;
   };
 
@@ -329,11 +497,11 @@ export async function mount(container, ctx = {}) {
   function refreshListOnly() {
     const host = root.querySelector('[data-testid="notes-list"]');
     if (!host) { paint(); return; }
-    host.replaceChildren(...buildList(readNotes()).childNodes);
+    host.replaceChildren(...buildList(getNotes()).childNodes);
   }
 
   function paint() {
-    const notes = readNotes();
+    const notes = getNotes();
     const tags = [...new Set(notes.flatMap(note => note.tags || []))].sort();
     const visible = visibleNotes(notes);
 
@@ -388,6 +556,8 @@ export async function mount(container, ctx = {}) {
     void visible;
 
     body.replaceChildren(toolbar, folderRow, chips, secretRow);
+    const archiveHint = notesArchiveHint(notes.length);
+    if (archiveHint) body.append(el("p", { class: "notes-hint", "data-testid": "notes-archive-hint", text: archiveHint }));
     if (state.secretUnlocked) {
       const secretList = el("div", { class: "notes-list notes-secret-list", "data-testid": "notes-secret-list" });
       if (!state.secretNotes.length) secretList.append(el("p", { class: "notes-empty", text: "В секретной папке пока нет заметок." }));
@@ -416,8 +586,10 @@ export async function mount(container, ctx = {}) {
     if (!secret) {
       const pin = el("button", { type: "button", class: "notes-mini", text: note.pinned ? "Открепить" : "Закрепить" });
       pin.addEventListener("click", () => {
-        const notes = readNotes().map(item => item.id === note.id ? { ...item, pinned: !item.pinned } : item);
-        if (saveAll(notes)) paint();
+        void (async () => {
+          const notes = getNotes().map(item => item.id === note.id ? { ...item, pinned: !item.pinned } : item);
+          if (await saveAll(notes)) paint();
+        })();
       });
       actions.append(pin);
     }
@@ -496,10 +668,10 @@ export async function mount(container, ctx = {}) {
           if (await persistSecretNotes(next)) { dialog.close(); paint(); notify("Секретная заметка сохранена."); }
           return;
         }
-        const notes = readNotes();
+        const notes = getNotes().slice();
         const index = notes.findIndex(note => note.id === draft.id);
         if (index >= 0) notes.splice(index, 1, draft); else notes.unshift(draft);
-        if (saveAll(notes)) { dialog.close(); paint(); notify("Заметка сохранена."); }
+        if (await saveAll(notes)) { dialog.close(); paint(); notify("Заметка сохранена."); }
       })();
     });
 
@@ -512,7 +684,7 @@ export async function mount(container, ctx = {}) {
             if (await persistSecretNotes(next)) { dialog.close(); paint(); notify("Секретная заметка удалена."); }
             return;
           }
-          if (saveAll(readNotes().filter(note => note.id !== existing.id))) { dialog.close(); paint(); notify("Заметка удалена."); }
+          if (await saveAll(getNotes().filter(note => note.id !== existing.id))) { dialog.close(); paint(); notify("Заметка удалена."); }
         })();
       });
     }
@@ -579,6 +751,7 @@ export async function mount(container, ctx = {}) {
     setTimeout(() => passInput.focus({ preventScroll: true }), 40);
   }
 
+  state.notes = await loadNotes();
   paint();
 
   /* Бэкап: обычные заметки (включая папки) с уровня модуля; секретная папка не попадает. */

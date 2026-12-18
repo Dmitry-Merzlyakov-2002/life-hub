@@ -10,6 +10,7 @@ import {
   deleteUserPreset, AMBIENCE_LAYER_BY_ID
 } from "./ambience_catalog.js";
 import { natureVisualMood, createSound } from "./sound.js";
+import { playback } from "./playback_controller.js";
 
 const MIX_KEY = "hub_ambience_mix_v1";
 const VOLUME_KEY = "hub_ambience_volume_v1";
@@ -454,6 +455,14 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
   state.sound = engine || createSound({ win, doc });
   readNumbers();
   state.mix = readStoredMix(win?.localStorage || null);
+  /* v4.7: PlaybackController знает об Атмосфере: пилюля в шапке Хаба показывает её и умеет ставить на паузу. */
+  playback.registerAmbience({
+    setBookActive: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } },
+    setSuppressed: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } },
+    isActive: () => state.mix.length > 0,
+    pause: () => pauseAmbience(),
+    getTitle: () => "Атмосфера"
+  });
   doc.addEventListener("click", event => {
     const trigger = event.target?.closest?.("[data-ambience-open]");
     if (!trigger) return;
@@ -468,6 +477,13 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
   return { open: openSheet, close: closeSheet, state };
 }
 
+/* v4.7: мгновенная пауза Атмосферы (микс запоминается в lastMix и возвращается из листа). */
+export function pauseAmbience() {
+  if (!state.mix.length) return false;
+  state.lastMix = state.mix.slice();
+  applyMix([]);
+  return true;
+}
 export function openAmbience() { return openSheet(); }
 export function closeAmbience() { return closeSheet(); }
 export function ambienceSnapshot() { return { mix: state.mix.slice(), volume: state.volume, duck: state.duck, sleepMinutes: state.sleepMinutes }; }

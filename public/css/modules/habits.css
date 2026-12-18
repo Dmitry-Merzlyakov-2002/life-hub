@@ -526,3 +526,6 @@
 .habits-freeze { display: grid; gap: 8px; }
 .habits-freeze select, .habits-freeze .habits-secondary { min-height: 44px; }
 .habits-freeze-note { margin: 0; font-size: 12.5px; color: var(--muted); }
+
+/* v4.7: бейдж привязки привычки (🗺️ Roadmap, ∑ Математика). */
+.habits-auto-badge { margin-left: 6px; font-size: 13px; opacity: .85; }

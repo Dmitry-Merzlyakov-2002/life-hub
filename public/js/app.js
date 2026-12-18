@@ -1364,7 +1364,7 @@ async function start() {
   const autoDifficulty = field(study, "Авто-усложнение карточек", checkbox(), true); autoDifficulty.id = "setting-srs-autoDifficulty";
   const tabBadge = field(study, "Число повторов на вкладке «Слова»", checkbox(), true); tabBadge.id = "setting-srs-showTabBadge";
   const newPerDay = field(study, "Новых слов в день", selectOf([5, 10, 15, 20, 25, 30].map(n => [n, String(n)]))); newPerDay.id = "setting-srs-newCardsPerDay";
-  const retention = field(study, "Целевая запоминаемость", selectOf([[0.8, "80%"], [0.85, "85%"], [0.9, "90%"], [0.95, "95%"]])); retention.id = "setting-srs-desiredRetention";
+  const retention = field(study, "Целевая запоминаемость", selectOf([[0.8, "80% · мягче"], [0.85, "85% · спокойно"], [0.9, "90% · стандарт"], [0.92, "92% · IELTS"], [0.95, "95% · строже"]])); retention.id = "setting-srs-desiredRetention";
   const srsControls = [[autoDifficulty, "autoDifficulty", "checked"], [tabBadge, "showTabBadge", "checked"], [newPerDay, "newCardsPerDay", "value"], [retention, "desiredRetention", "value"]];
   for (const [control, key, prop] of srsControls) {
     control.addEventListener("change", () => {
@@ -1722,7 +1722,7 @@ async function start() {
   }
 
   const api = {
-    version: "4.6", appVersion: "4.6",
+    version: "4.7", appVersion: "4.7",
     destroy: disconnectObservers,
     storage,
     audio,

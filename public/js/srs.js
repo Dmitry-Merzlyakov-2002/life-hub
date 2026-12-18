@@ -103,6 +103,7 @@ function reviewIntervals(c,opts,now,trainingMode="auto"){
   if(c.fsrs_state==="mastered"||(futurePasses>=2&&good/(9*(1/opts.desiredRetention-1))>=90))return {hard:120,good:240,easy:365};
   return {hard,good,easy};
 }
+export const SRS_RETENTION_PRESETS=Object.freeze([{value:.85,label:"85% · спокойно"},{value:.9,label:"90% · стандарт"},{value:.92,label:"92% · IELTS"}]);
 // Deliberately lightweight DSR heuristic, not official FSRS weights/training.
 export function scheduleCard(raw,rating,settings={},now=Date.now(),trainingMode="auto",typedExact=false){
   if(typedExact&&typeof typedExact==="object")typedExact=typedExact.typedExact===true;
@@ -1686,7 +1687,8 @@ export function mountSRS(container,app,service){
   async function showEnrichment(){showPage("Дополнение слов из v2");const generation=formToken,p=node("p","Подготавливаем…");page.append(p);const r=await service.enrichCardsFromDict(v=>{if(alive&&generation===formToken)p.textContent=`Обработано ${v.completed} / ${v.total} · дополнено ${v.updated} · ошибок ${v.failed}`;});if(alive&&generation===formToken)p.textContent=`Готово: дополнено ${r.updated}, ошибок ${r.failed}. Расписание, переводы и ваши примеры не менялись.`;}
   function showSettings(){
     showPage("Настройки тренажёра");const o=service.options,form=node("form",undefined,"srs-form"),values={};
-    for(const [key,label,min,max,step]of [["newCardsPerDay","Новых в день",5,30,1],["desiredRetention","Целевая запоминаемость",.8,.95,.01],["leechThreshold","Пиявка после ошибок",2,20,1]]){const x=input(o[key]);x.type="number";x.min=min;x.max=max;x.step=step;values[key]=x;form.append(field(label,x));}
+    for(const [key,label,min,max,step]of [["newCardsPerDay","Новых в день",5,30,1],["leechThreshold","Пиявка после ошибок",2,20,1]]){const x=input(o[key]);x.type="number";x.min=min;x.max=max;x.step=step;values[key]=x;form.append(field(label,x));}
+    {const ret=node("select");const list=[...SRS_RETENTION_PRESETS];if(!list.some(p=>Math.abs(p.value-o.desiredRetention)<.001))list.push({value:o.desiredRetention,label:Math.round(o.desiredRetention*100)+"% · своя"});for(const p of list){const x=node("option",p.label);x.value=String(p.value);ret.append(x);}ret.value=String(list.find(p=>Math.abs(p.value-o.desiredRetention)<.001).value);ret.setAttribute("data-testid","srs-retention");values.desiredRetention=ret;form.append(field("Целевая запоминаемость (чем выше, тем чаще повторы)",ret));}
     const steps=input(o.learningStepsMinutes.join(", "));form.append(field("Шаги заучивания, минуты через запятую",steps));
     const pause=node("select");for(const n of [2,3,4,5]){const x=node("option",n+" сек");x.value=String(n);pause.append(x);}pause.value=String(o.handsFreePauseSeconds);form.append(field("Пауза аудиоповтора",pause));
     const gm=node("select");for(const [v,t]of [["swipe","Свайпы (Тиндер)"],["classic","4 кнопки (Anki)"]]){const x=node("option",t);x.value=v;gm.append(x);}gm.value=o.gradeMode;form.append(field("Режим оценки",gm));
