@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.2");
+  assert.equal(release, version); assert.equal(release, "4.3");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.2"); assert.equal(profile30.PROFILE_META.version, "4.2");
+  assert.equal(profile30.APP_VERSION, "4.3"); assert.equal(profile30.PROFILE_META.version, "4.3");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,25 +675,25 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v42-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v42-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.2"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.2"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v43-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v43-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.3"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.3"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
-test("v4.2: 83 пути, guide.js и library.json последним", () => {
+test("v4.3: 92 пути, guide.js и library.json последним", () => {
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 83);
+  assert.equal(paths.length, 92);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб"]);
-  assert.equal(guide.GUIDE_SECTIONS.length, 8);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб"]);
+  assert.equal(guide.GUIDE_SECTIONS.length, 9);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
   assert.match(source, /export function openGuide/);
@@ -1007,8 +1007,9 @@ test("v4.0: HUB_MODULES — 12 плиток, уникальные id, 5 акти
   assert.equal(new Set(ids).size, 12);
   assert.deepEqual(hub40.HUB_MODULES_BY_ID.reader_en.id, "reader_en");
   const active = hub40.HUB_MODULES.filter(item => item.state === "active").map(item => item.id);
-  assert.deepEqual(active.sort(), ["expenses", "habits", "math", "pronunciation", "reader_en", "reader_ru",
-    "roadmap", "translator"]);
+  assert.deepEqual(active.sort(), ["expenses", "habits", "inspiration", "math", "news", "notes", "pronunciation",
+    "reader_en", "reader_ru", "roadmap", "translator", "vault"]);
+  assert.equal(hub40.HUB_MODULES.some(item => item.state === "soon"), false);
   for (const item of hub40.HUB_MODULES) {
     assert.equal(typeof item.icon, "string");
     assert.equal(item.icon.length > 0, true);
@@ -1137,7 +1138,7 @@ test("v4.0: cloud_sync — конфиг Firebase, путь пользовате�
   assert.equal(cloud40.FIREBASE_CONFIG.appId, "1:877432029282:web:9d9758ba756f72c884113b");
   assert.equal(cloud40.syncDocPath("uid1", "roadmap"), "users/uid1/hub_sync/roadmap");
   assert.equal(cloud40.workspacePath("ws1", "hub", "doc1"), "workspaces/ws1/hub/doc1");
-  assert.deepEqual([...cloud40.SYNC_SECTIONS], ["reading_state", "srs_summary", "roadmap", "hub_prefs"]);
+  assert.deepEqual([...cloud40.SYNC_SECTIONS], ["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation"]);
   const payload = cloud40.sanitizeSyncPayload("roadmap", { days: [], title: "Маршрут", vault: "secret", apiKey: "sk-x", updatedAt: 5 });
   assert.equal(payload.title, "Маршрут");
   assert.equal("vault" in payload, false);
@@ -1341,9 +1342,12 @@ test("v4.1: buildHabitHeatmapMatrix — матрица недель по 7 дн�
   assert.equal(hab41.buildHabitHeatmapMatrix(habitDaily, logs, 2, TODAY41).length, 4);
 });
 
-test("v4.1: привычки — 28 иконок, 10 цветов и читаемая галочка", () => {
+test("v4.3: привычки — 28 иконок, 16 адаптивных цветов и читаемая галочка", () => {
   assert.equal(hab41.HABIT_ICONS.length, 28);
-  assert.equal(hab41.HABIT_COLORS.length, 10);
+  assert.equal(hab41.HABIT_COLORS.length, 16);
+  assert.equal(hab41.resolveHabitColor("clay", "editorial-light"), "#c9634b");
+  assert.equal(hab41.resolveHabitColor("clay", "rammstein"), "#e08a72");
+  assert.equal(hab41.resolveHabitColor("unknown", "rusty-lake"), "#e08a72");
   assert.equal(hab41.HABIT_SCHEDULE_TYPES.length, 4);
   assert.equal(hab41.readableOn("#f0c419"), "#0a0a0a");
   assert.equal(hab41.readableOn("#1b1b1b"), "#ffffff");
@@ -1616,4 +1620,270 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   assert.match(hub, /Life Hub v4\.2 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
+});
+
+/* ================= v4.3: Этап 4 — крипто, заметки, сейф, новости, вдохновение ================= */
+const crypto43 = await import("../public/js/crypto_local.js");
+const notes43 = await import("../public/js/modules/notes.js");
+const vault43 = await import("../public/js/modules/vault.js");
+const news43 = await import("../public/js/modules/news.js");
+const insp43 = await import("../public/js/modules/inspiration.js");
+const backup43 = await import("../public/js/backup_usb.js");
+const exp43 = await import("../public/js/modules/expenses.js");
+const ai43 = await import("../public/js/ai_tutor.js");
+
+test("v4.3: crypto_local — параметры AES-256-GCM и PBKDF2", () => {
+  assert.equal(crypto43.CRYPTO_VERSION, 1);
+  assert.equal(crypto43.PBKDF2_ITERATIONS, 250000);
+  assert.equal(crypto43.IV_BYTES, 12);
+  assert.equal(crypto43.SALT_BYTES, 16);
+  assert.equal(crypto43.CANARY_TEXT, "life-hub-vault-canary-v1");
+  assert.equal(crypto43.randomBytes(16).length, 16);
+  assert.notDeepEqual(crypto43.randomBytes(16), crypto43.randomBytes(16));
+});
+
+test("v4.3: crypto_local — base64 и текст переживают круговой обход", () => {
+  const bytes = crypto43.textToBytes("Секретная папка · 42");
+  assert.equal(crypto43.bytesToText(crypto43.base64ToBytes(crypto43.bytesToBase64(bytes))), "Секретная папка · 42");
+  assert.equal(crypto43.base64ToBytes(crypto43.bytesToBase64(new Uint8Array([0, 1, 255]))).length, 3);
+});
+
+test("v4.3: crypto_local — seal/open возвращают исходный объект и не принимают чужой пароль", async () => {
+  const container = await crypto43.sealWithPassword({ title: "Паспорт", number: "123" }, "parol-1");
+  assert.equal(container.version, 1);
+  assert.equal(container.iterations, 250000);
+  assert.equal(typeof container.saltB64, "string");
+  assert.equal(container.body && typeof container.body.ivB64, "string", true);
+  assert.deepEqual(await crypto43.openSealed(container, "parol-1"), { title: "Паспорт", number: "123" });
+  assert.equal(await crypto43.openSealed(container, "parol-2"), null);
+});
+
+test("v4.3: crypto_local — заголовки двух паролей независимы (разные соли)", async () => {
+  const first = await crypto43.createVaultHeader("parol-1");
+  const second = await crypto43.createVaultHeader("parol-2");
+  assert.notEqual(first.saltB64, second.saltB64);
+  assert.ok(await crypto43.unlockVaultHeader(first, "parol-1"));
+  assert.equal(await crypto43.unlockVaultHeader(first, "parol-2"), null);
+});
+
+test("v4.3: заметки — теги, чек-листы и предпросмотр", () => {
+  const text = "Список #Дом и #работа\n- [ ] хлеб\n- [x] сыр\n- [ ] вода";
+  assert.deepEqual(notes43.extractNoteTags(text), ["дом", "работа"]);
+  assert.deepEqual(notes43.extractNoteTags("#дом снова #дом"), ["дом"]);
+  assert.equal(notes43.countNoteCheckboxes(text), 3);
+  const toggled = notes43.toggleNoteCheckbox(text, 0);
+  assert.match(toggled, /- \[x\] хлеб/);
+  assert.match(notes43.toggleNoteCheckbox(toggled, 0), /- \[ \] хлеб/);
+  assert.equal(notes43.toggleNoteCheckbox(text, 9), text);
+  assert.equal(notes43.notePreview("**Жирный**   текст", 6), "Жирны…");
+});
+
+test("v4.3: заметки — поиск, теги и вырезание секретной папки", () => {
+  const list = [
+    { id: "1", title: "Дом", body: "купить хлеб", folder: "main", tags: ["дом"] },
+    { id: "2", title: "Работа", body: "отчёт", folder: "main", tags: ["работа"] },
+    { id: "3", title: "Коды", body: "секрет", folder: "secret", tags: ["дом"] }
+  ];
+  assert.deepEqual(notes43.filterNotes(list, { query: "хлеб" }).map(note => note.id), ["1"]);
+  assert.deepEqual(notes43.filterNotes(list, { tag: "дом" }).map(note => note.id), ["1", "3"]);
+  assert.deepEqual(notes43.filterNotes(list).length, 3);
+  assert.deepEqual(notes43.stripSecretForCloud(list).map(note => note.id), ["1", "2"]);
+  assert.equal(JSON.stringify(notes43.notesBackupPayload(list)).includes("секрет"), false);
+  assert.equal(notes43.normalizeNote({}), null);
+  assert.equal(notes43.NOTES_MAX, 500);
+});
+
+test("v4.3: заметки — подсказки идей берутся из локального списка", () => {
+  const ideas = notes43.suggestNoteIdeas(["дом"], 4);
+  assert.equal(ideas.length, 4);
+  assert.equal(new Set(ideas).size, 4);
+  assert.ok(ideas.every(idea => notes43.NOTE_IDEAS.includes(idea)));
+  assert.equal(notes43.suggestNoteIdeas([], 999).length, notes43.NOTE_IDEAS.length);
+});
+
+test("v4.3: сейф — два независимых пароля и подпись Пароль №1 / Пароль №2", () => {
+  assert.equal(notes43.SECRET_HEADER_INPUT, "Пароль №1");
+  assert.equal(vault43.VAULT_PASSWORD_HINT, "Пароль №2");
+  assert.notEqual(notes43.SECRET_HEADER_INPUT, vault43.VAULT_PASSWORD_HINT);
+  assert.notEqual(notes43.NOTES_SECRET_LS, vault43.VAULT_LS);
+});
+
+test("v4.3: сейф — EAN-13 контрольная сумма и 95 модулей", () => {
+  assert.equal(vault43.ean13Checksum("400638133393"), 1);
+  assert.equal(vault43.isValidEan13("4006381333931"), true);
+  assert.equal(vault43.isValidEan13("4006381333932"), false);
+  const bits = vault43.encodeEan13Bits("4006381333931");
+  assert.equal(bits.length, 95);
+  assert.equal(bits.slice(0, 3), "101");
+  assert.equal(bits.slice(-3), "101");
+  assert.equal(vault43.encodeEan13Bits("123"), "");
+});
+
+test("v4.3: сейф — Code 128 считает контрольный символ и длину", () => {
+  assert.equal(vault43.encodeCode128Bits("ABC-123").length, 112);
+  assert.deepEqual(vault43.code128Values("A"), [33]);
+  assert.deepEqual(vault43.code128Values("Ж"), []);
+  assert.equal(vault43.encodeCode128Bits(""), "");
+});
+
+test("v4.3: сейф — сроки действия, метки и сортировка", () => {
+  assert.equal(vault43.daysUntilExpiry("2026-12-31", "2026-12-18"), 13);
+  assert.equal(vault43.daysUntilExpiry("", "2026-12-18"), null);
+  assert.equal(vault43.expiryLabel(0), "истекает сегодня");
+  assert.equal(vault43.expiryLabel(-3), "просрочен 3 дн. назад");
+  assert.equal(vault43.expiryLabel(5), "осталось 5 дн.");
+  const sorted = vault43.sortByExpiry([
+    { id: "late", expires: "2027-06-01" },
+    { id: "soon", expires: "2026-12-20" },
+    { id: "none", expires: "" }
+  ], "2026-12-18");
+  assert.deepEqual(sorted.map(item => item.id), ["soon", "late", "none"]);
+});
+
+test("v4.3: сейф — нормализация карты выбирает формат по коду", () => {
+  assert.equal(vault43.normalizeCard({ title: "Maxi", code: "4006381333931" }).format, "ean13");
+  assert.equal(vault43.normalizeCard({ title: "Maxi", code: "ABC-123" }).format, "code128");
+  assert.equal(vault43.normalizeCard({ title: "", code: "1" }), null);
+  assert.equal(vault43.normalizeCard({ title: "X", code: "4006 3813 3393 1" }).code, "4006381333931");
+  assert.equal(vault43.normalizeDoc({ number: "1" }), null);
+});
+
+test("v4.3: новости — 10 сфер и заголовки", () => {
+  assert.equal(news43.DEFAULT_NEWS_SPHERES.length, 10);
+  assert.deepEqual([...news43.NEWS_SPHERE_IDS], ["world", "serbia", "tech", "science", "money", "health", "culture", "work", "sport", "climate"]);
+  assert.equal(news43.sphereTitle("serbia"), "Сербия");
+  assert.equal(news43.sphereTitle("unknown"), "Прочее");
+});
+
+test("v4.3: новости — разбор ответа ИИ в строгие группы", () => {
+  const fenced = "```json\n{\"spheres\":[{\"sphereId\":\"tech\",\"items\":[{\"title\":\"Чип\",\"summary\":\"Анонс\"}]}]}\n```";
+  const groups = news43.parseNewsDigestResponse(fenced);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].id, "tech");
+  assert.equal(groups[0].items[0].title, "Чип");
+  assert.equal(news43.parseNewsDigestResponse("не json").length, 0);
+  const flat = news43.parseNewsDigestResponse({ items: [{ title: "Дождь", sphere: "climate" }] });
+  assert.equal(flat.length, 1);
+  assert.equal(flat[0].id, "climate");
+  assert.equal(news43.normalizeNewsItem({ title: "X", url: "javascript:alert(1)" }).url, "");
+});
+
+test("v4.3: новости — фильтр по сферам и поиск по тексту", () => {
+  const items = [
+    { sphereId: "tech", title: "Чип", summary: "", source: "Habr" },
+    { sphereId: "money", title: "Курс", summary: "динар", source: "" },
+    { sphereId: "tech", title: "Курс валют", summary: "", source: "" }
+  ];
+  assert.deepEqual(news43.filterNews(items, { sphereIds: ["tech"] }).map(item => item.title), ["Чип", "Курс валют"]);
+  assert.deepEqual(news43.filterNews(items, { query: "динар" }).map(item => item.title), ["Курс"]);
+  assert.equal(news43.filterNews(items).length, 3);
+});
+
+test("v4.3: новости — промпт дайджеста перечисляет сферы и вопрос", () => {
+  const prompt = news43.buildNewsDigestPrompt([
+    { sphereId: "science", title: "Телескоп", summary: "Снимок", source: "Nature" }
+  ], "Что важно?");
+  assert.match(prompt, /\[Наука\]/);
+  assert.match(prompt, /Телескоп: Снимок \(Nature\)/);
+  assert.match(prompt, /Вопрос: Что важно\?/);
+  assert.match(news43.buildNewsDigestPrompt([], ""), /\(пусто\)/);
+});
+
+test("v4.3: вдохновение — три настроения и шесть стартовых карточек", () => {
+  assert.equal(insp43.INSPIRATION_TAGS.length, 3);
+  assert.deepEqual([...insp43.INSPIRATION_TAG_IDS], ["rammstein", "rusty-lake", "zone"]);
+  assert.equal(insp43.seedInspirationCards().length, 6);
+  assert.equal(insp43.inspirationTagTitle("zone"), "Zone");
+  assert.equal(insp43.normalizeInspirationCard({ text: "  " }), null);
+});
+
+test("v4.3: вдохновение — фильтр, группировка и случайная карточка", () => {
+  const cards = insp43.seedInspirationCards().map((card, index) => ({ ...card, favorite: index === 0 }));
+  assert.equal(insp43.filterInspirationCards(cards, { tag: "zone" }).length, 2);
+  assert.equal(insp43.filterInspirationCards(cards, { favoriteOnly: true }).length, 1);
+  assert.equal(insp43.filterInspirationCards(cards, { query: "Тишина" }).length, 1);
+  assert.deepEqual(insp43.groupInspirationCards(cards).map(group => group.id), ["rammstein", "rusty-lake", "zone"]);
+  assert.equal(insp43.pickRandomCard(cards, 0).id, cards[0].id);
+  assert.equal(insp43.pickRandomCard(cards, 7).id, cards[7 % cards.length].id);
+  assert.equal(insp43.pickRandomCard([], 1), null);
+});
+
+test("v4.3: бэкап — секреты уходят только зашифрованными", () => {
+  assert.deepEqual([...backup43.SECRET_BACKUP_PROVIDERS], ["notes_secret", "vault_docs"]);
+  assert.equal(backup43.isSealedPayload({ sealed: true, cipher: "AES-256-GCM", iv: "a", ct: "b" }), true);
+  assert.equal(backup43.isSealedPayload({ sealed: true, cipher: "AES-GCM", iv: "a", ct: "b" }), false);
+  assert.equal(backup43.isSealedPayload({ notes: [] }), false);
+  assert.equal(backup43.backupEntryName("notes_secret"), "hub_notes_secret.enc.json");
+  assert.equal(backup43.backupEntryName("notes").endsWith(".json"), true);
+});
+
+test("v4.3: расходы — импорт CSV, TXT и JSON приводится к центам", () => {
+  const csv = exp43.parseExpensesImportFile("2026-12-10; 1450; RSD; Еда; Maxi", "r.csv");
+  assert.equal(csv.length, 1);
+  assert.equal(csv[0].amountCents, 145000);
+  assert.equal(csv[0].currency, "RSD");
+  assert.equal(csv[0].catId, "food");
+  assert.equal(csv[0].date, "2026-12-10");
+  const txt = exp43.parseExpensesImportFile("10.12.2026 25 EUR продукты", "r.txt");
+  assert.equal(txt[0].amountCents, 2500);
+  assert.equal(txt[0].currency, "EUR");
+  assert.equal(txt[0].catId, "food");
+  const json = exp43.parseExpensesImportFile(JSON.stringify([{ amount: 12.5, currency: "eur", category: "food", date: "2026-12-01" }]), "r.json");
+  assert.equal(json[0].amountCents, 1250);
+  assert.equal(json[0].currency, "EUR");
+  assert.equal(json[0].key, "2026-12-01:1250:eur:food");
+});
+
+test("v4.3: ИИ — ключи из txt и выбор модели по скорости", () => {
+  const keys = ai43.parseApiKeysText("GEMINI: AIza123456789012345678901234567890123\ngroq = gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ");
+  assert.equal(keys.geminiKey, "AIza123456789012345678901234567890123");
+  assert.equal(keys.groqKey, "gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ");
+  assert.equal(ai43.selectAiModel("text", "fast", keys), "gemini-3.5-flash-lite");
+  assert.equal(ai43.selectAiModel("text", "deep", { groqKey: "gsk_x" }), "openai/gpt-oss-120b");
+  assert.equal(ai43.selectAiModel("text", "fast", {}), null);
+  assert.equal(ai43.selectAiModel("image", "fast", keys), null);
+});
+
+test("v4.3: crypto_local — encryptJson/decryptJson круговой обход с ключом", async () => {
+  const salt = crypto43.randomBytes(16);
+  const key = await crypto43.deriveAesKey("parol-3", salt, 250000);
+  const payload = await crypto43.encryptJson({ a: [1, 2, 3], b: "текст" }, key);
+  assert.equal(typeof payload.ivB64, "string");
+  assert.deepEqual(await crypto43.decryptJson(payload, key), { a: [1, 2, 3], b: "текст" });
+  const other = await crypto43.deriveAesKey("parol-4", salt, 250000);
+  await assert.rejects(async () => crypto43.decryptJson(payload, other));
+});
+
+test("v4.3: новости — группировка идёт в порядке сфер и отбрасывает мусор", () => {
+  const groups = news43.groupDigestBySphere([
+    { sphereId: "money", title: "A" },
+    { sphereId: "world", title: "B" },
+    { sphereId: "bogus", title: "C" }
+  ]);
+  assert.deepEqual(groups.map(group => group.id), ["world", "money"]);
+  assert.equal(groups[0].items[0].title, "B");
+  assert.deepEqual(news43.groupDigestBySphere([]), []);
+});
+
+test("v4.3: расходы — TSV с заголовком и стабильный ключ импорта", () => {
+  const rows = exp43.parseExpensesImportFile("date\tamount\tcurrency\tcategory\n2026-12-05\t19.99\teur\tfood", "x.tsv");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].amountCents, 1999);
+  assert.equal(rows[0].currency, "EUR");
+  assert.equal(rows[0].key, "2026-12-05:1999:eur:food");
+});
+
+test("v4.3: ИИ — слияние ключей не теряет и не дублирует строки", () => {
+  assert.equal(ai43.mergeApiKeys({ geminiKey: "k1" }, { geminiKey: "k2" }).geminiKey, "k1\nk2");
+  assert.equal(ai43.mergeApiKeys({ geminiKey: "k1\nk2" }, { geminiKey: "k2\nk3" }).geminiKey, "k1\nk2\nk3");
+  assert.equal(ai43.mergeApiKeys({}, {}).geminiKey, "");
+});
+
+test("v4.3: сейф — нормализация документа сохраняет срок и номер", () => {
+  const doc = vault43.normalizeDoc({ title: "Паспорт", number: " 123456 ", expires: "2030-05-01", createdAt: 5 });
+  assert.equal(doc.title, "Паспорт");
+  assert.equal(doc.number, " 123456 ");
+  assert.equal(doc.expires, "2030-05-01");
+  assert.equal(doc.createdAt, 5);
+  assert.equal(vault43.normalizeDoc({ title: "X", expires: "01.02.2030" }).expires, "");
 });

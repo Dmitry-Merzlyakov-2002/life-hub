@@ -276,6 +276,152 @@ function csvCell(value) {
   return /[";]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/* ---------- 📥 Импорт чеков из файла ----------
+   Понимает .csv, .tsv, .txt и .json: строки вида
+   «2026-12-10; 1450; RSD; Еда; Maxi» или «10.12.2026 25 EUR продукты». */
+const IMPORT_CURRENCY_TOKENS = Object.freeze({
+  rsd: "RSD", din: "RSD", дин: "RSD", "дин.": "RSD",
+  eur: "EUR", "€": "EUR", евро: "EUR",
+  usd: "USD", "$": "USD", доллар: "USD",
+  rub: "RUB", "₽": "RUB", руб: "RUB",
+  gbp: "GBP", "£": "GBP"
+});
+
+function parseImportAmount(raw) {
+  const text = String(raw ?? "").replace(/\s|\u00a0/g, "").replace(/,(\d{1,2})$/, ".$1").replace(/,/g, "");
+  const value = Number(text);
+  return Number.isFinite(value) ? Math.round(Math.abs(value) * 100) : 0;
+}
+
+function parseImportDate(raw) {
+  const text = String(raw ?? "").trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dotted = text.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})$/);
+  if (dotted) {
+    const [, day, month, year] = dotted;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  return "";
+}
+
+function importCurrencyFromToken(token, fallback) {
+  const key = String(token ?? "").trim().toLowerCase();
+  return IMPORT_CURRENCY_TOKENS[key] || (CURRENCIES.includes(String(token || "").toUpperCase()) ? String(token).toUpperCase() : fallback);
+}
+
+const IMPORT_CATEGORY_HINTS = Object.freeze([
+  ["medical", ["здоров", "аптек", "лекарств", "врач", "medical", "health", "апотек"]],
+  ["food", ["продукт", "еда", "кафе", "ресторан", "food", "market", "макси", "maxi", "lidl", "idea"]],
+  ["local_transport", ["метро", "автобус", "такси", "проезд", "bus", "taxi", "metro", "карта"]],
+  ["transport_intl", ["билет", "самолёт", "самолет", "поезд", "flight", "train"]],
+  ["housing", ["аренда", "квартир", "жиль", "коммунал", "rent", "stan"]],
+  ["connectivity", ["интернет", "связ", "мобил", "телефон", "internet", "mobile", "yettel", "mts"]],
+  ["visas", ["документ", "виза", "паспорт", "visa", "passport", "dozvola"]],
+  ["furniture", ["мебел", "техник", "furniture", "ikea"]]
+]);
+
+function matchImportCategory(raw, list) {
+  const needle = String(raw ?? "").trim().toLowerCase();
+  if (!needle) return "";
+  const byId = list.find(cat => cat.id.toLowerCase() === needle);
+  if (byId) return byId.id;
+  const byName = list.find(cat => cat.name.toLowerCase() === needle);
+  if (byName) return byName.id;
+  const partial = list.find(cat => needle.includes(cat.name.toLowerCase()) || cat.name.toLowerCase().includes(needle));
+  if (partial) return partial.id;
+  for (const [id, words] of IMPORT_CATEGORY_HINTS) {
+    if (words.some(word => needle.includes(word)) && list.some(cat => cat.id === id)) return id;
+  }
+  return "";
+}
+
+function importItemKey(item) {
+  return `${item.date}:${item.amountCents}:${item.currency}:${item.catId || item.comment || ""}`.toLowerCase();
+}
+
+export function parseExpensesImportFile(text, filename = "", options = {}) {
+  const source = String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!source) return [];
+  const catList = Array.isArray(options.categories) && options.categories.length ? options.categories : DEFAULT_CATEGORIES;
+  const baseCurrency = options.baseCurrency || "EUR";
+  const today = localDateISO();
+  const out = [];
+  const push = item => {
+    if (!item || !item.amountCents) return;
+    if (!item.date) item.date = today;
+    out.push({ ...item, key: importItemKey(item) });
+  };
+
+  const isJson = /\.json$/i.test(filename) || /^[[{]/.test(source);
+  if (isJson) {
+    try {
+      const parsed = JSON.parse(source);
+      const rows = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.expenses) ? parsed.expenses : [];
+      for (const row of rows) {
+        if (!row || typeof row !== "object") continue;
+        const amountCents = Number.isFinite(Number(row.amountCents)) && Number(row.amountCents) > 0
+          ? Math.round(Number(row.amountCents))
+          : parseImportAmount(row.amount);
+        push({
+          amountCents,
+          currency: importCurrencyFromToken(row.currency, baseCurrency),
+          catId: matchImportCategory(row.catId || row.category || "", catList),
+          date: parseImportDate(row.date) || today,
+          comment: String(row.comment || row.note || "").slice(0, 140),
+          method: row.method === "cash" ? "cash" : "card",
+          type: row.type === "recurring" ? "recurring" : "one"
+        });
+      }
+      return out;
+    } catch { return []; }
+  }
+
+  const lines = source.split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+  const delimiter = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : lines[0].includes(",") ? "," : "";
+  for (const line of lines) {
+    if (/^\"?(date|дата|amount|сумма)\"?([;,t]|$)/i.test(line)) continue;
+    let date = "";
+    let amountCents = 0;
+    let currency = baseCurrency;
+    let category = "";
+    let comment = "";
+    if (delimiter) {
+      const cells = line.split(delimiter).map(cell => cell.trim().replace(/^"|"$/g, ""));
+      date = parseImportDate(cells[0]) || (parseImportDate(cells[1]) || "");
+      const amountCell = cells.find(cell => /^[\d\s.,]+$/.test(cell) && parseImportAmount(cell) > 0) || "";
+      amountCents = parseImportAmount(cells[1] && parseImportAmount(cells[1]) ? cells[1] : amountCell);
+      const currencyCell = cells.find(cell => IMPORT_CURRENCY_TOKENS[cell.toLowerCase()] || CURRENCIES.includes(cell.toUpperCase()));
+      if (currencyCell) currency = importCurrencyFromToken(currencyCell, baseCurrency);
+      const rest = cells.filter(cell => cell && cell !== date && cell !== currencyCell && !/^[\d\s.,]+$/.test(cell));
+      category = matchImportCategory(rest[0] || "", catList);
+      comment = rest.slice(category ? 1 : 0).join(" ").slice(0, 140);
+    } else {
+      const dateMatch = line.match(/\b(\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})\b/);
+      if (dateMatch) date = parseImportDate(dateMatch[1]);
+      const currencyMatch = line.match(/\b(RSD|EUR|USD|RUB|GBP)\b/i) || line.match(/[€$₽£]/);
+      if (currencyMatch) currency = importCurrencyFromToken(currencyMatch[0], baseCurrency);
+      const withoutDate = line.replace(dateMatch ? dateMatch[0] : "", "").replace(currencyMatch ? currencyMatch[0] : "", "");
+      const amountMatch = withoutDate.match(/(\d[\d\s.,]*\d|\d)/);
+      if (amountMatch) amountCents = parseImportAmount(amountMatch[0]);
+      const words = withoutDate.replace(amountMatch ? amountMatch[0] : "", "").replace(/\s+/g, " ").trim();
+      category = matchImportCategory(words.split(" ")[0] || "", catList);
+      comment = (category ? words.split(" ").slice(1).join(" ") : words).slice(0, 140);
+    }
+    if (!amountCents) continue;
+    push({
+      amountCents,
+      currency,
+      catId: category,
+      date: date || today,
+      comment,
+      method: "card",
+      type: "one"
+    });
+  }
+  return out;
+}
+
 export function buildExpenseCsv(expenses, categories = DEFAULT_CATEGORIES) {
   const names = new Map((Array.isArray(categories) ? categories : []).map(cat => [cat.id, cat.name]));
   const header = ["date", "category", "type", "method", "currency", "amount", "amountCents", "comment"];
@@ -702,14 +848,49 @@ export async function mount(container, ctx = {}) {
     } catch { return null; }
   }
 
+  /* ВАЖНО: само по себе открытие модуля НИКОГДА не создаёт пространство и не перезаписывает
+     users/{uid}.workspaceId. Только читаем users/{uid} → workspaces/{workspaceId}.
+     Новое пространство появляется лишь по явному действию createWorkspace/joinWorkspace. */
+  async function adoptWorkspaceDoc(snap) {
+    const data = snap && snap.exists ? (snap.data() || {}) : null;
+    if (!data) return;
+    const patch = {};
+    if (CURRENCIES.includes(data.baseCurrency) && data.baseCurrency !== state.prefs.baseCurrency) patch.baseCurrency = data.baseCurrency;
+    const remoteCats = Array.isArray(data.categories) ? data.categories.filter(cat => cat && typeof cat.id === "string" && typeof cat.name === "string") : [];
+    if (remoteCats.length) {
+      const merged = [...state.prefs.categories];
+      for (const cat of remoteCats) {
+        if (!merged.some(local => local.id === cat.id)) merged.push({ id: cat.id, name: cat.name, icon: cat.icon || "dots" });
+      }
+      if (merged.length !== state.prefs.categories.length) patch.categories = merged;
+    }
+    if (Object.keys(patch).length) await persistPrefs(patch);
+  }
+
   async function ensureWorkspace(handle) {
     const { db, uid } = handle;
-    if (state.prefs.workspaceId) {
+    let userData = {};
+    try {
+      const userSnap = await db.collection("users").doc(uid).get();
+      userData = userSnap && userSnap.exists ? (userSnap.data() || {}) : {};
+    } catch { return null; }
+    const known = String(userData.workspaceId || state.prefs.workspaceId || "").trim();
+    if (known) {
       try {
-        const snap = await db.collection("workspaces").doc(state.prefs.workspaceId).get();
-        if (snap?.exists) return state.prefs.workspaceId;
-      } catch { /* попробуем создать заново */ }
+        const snap = await db.collection("workspaces").doc(known).get();
+        if (snap?.exists) {
+          if (known !== state.prefs.workspaceId) await persistPrefs({ workspaceId: known });
+          await adoptWorkspaceDoc(snap);
+          return known;
+        }
+      } catch { return null; }
+      return null;
     }
+    return null;
+  }
+
+  async function createWorkspace(handle) {
+    const { db, uid } = handle;
     const workspaceId = makeClientTxId("ws", `${uid}:${Date.now()}`);
     const payload = {
       createdBy: uid,
@@ -722,6 +903,21 @@ export async function mount(container, ctx = {}) {
     await db.collection("users").doc(uid).set({ workspaceId, email: cloudStatus().email || "" }, { merge: true });
     await persistPrefs({ workspaceId });
     return workspaceId;
+  }
+
+  async function joinWorkspace(handle, rawCode) {
+    const { db, uid } = handle;
+    const code = String(rawCode || "").trim();
+    if (!code) return "";
+    const snap = await db.collection("workspaces").doc(code).get();
+    if (!snap?.exists) throw new Error("Пространство с таким кодом не найдено.");
+    await db.collection("workspaces").doc(code).set({
+      members: firebase.firestore.FieldValue.arrayUnion(uid)
+    }, { merge: true });
+    await db.collection("users").doc(uid).set({ workspaceId: code, email: cloudStatus().email || "" }, { merge: true });
+    await persistPrefs({ workspaceId: code });
+    await adoptWorkspaceDoc(await db.collection("workspaces").doc(code).get());
+    return code;
   }
 
   function expenseDoc(item, uid) {
@@ -758,6 +954,7 @@ export async function mount(container, ctx = {}) {
     if (!handle) { await enqueue("expense", item); return false; }
     try {
       const workspaceId = await ensureWorkspace(handle);
+      if (!workspaceId) { await enqueue("expense", item); return false; }
       await handle.db.collection("workspaces").doc(workspaceId).collection("expenses").doc(item.id).set(expenseDoc(item, handle.uid), { merge: true });
       await dequeue(`expense:${item.id}`);
       state.lastSync = Date.now();
@@ -770,6 +967,7 @@ export async function mount(container, ctx = {}) {
     if (!handle) { await enqueue("fx", item); return false; }
     try {
       const workspaceId = await ensureWorkspace(handle);
+      if (!workspaceId) { await enqueue("fx", item); return false; }
       await handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").doc(item.id).set(fxDoc(item, handle.uid), { merge: true });
       await dequeue(`fx:${item.id}`);
       return true;
@@ -1156,6 +1354,93 @@ export async function mount(container, ctx = {}) {
     }
   }
 
+  /* ---------- Диалог предпросмотра импорта ---------- */
+  function openImportDialog(items) {
+    openDialog(dialog => {
+      const head = el("div", { class: "sheet-heading" });
+      const closeBtn = el("button", { type: "button", text: "Закрыть" });
+      closeBtn.addEventListener("click", () => dialog.close());
+      head.append(el("h2", { text: "Импорт расходов" }), closeBtn);
+
+      const rows = [];
+      const list = el("div", { class: "expenses-import-list" });
+      const submit = el("button", { type: "button", class: "expenses-primary", text: "Импортировать выбранные (0)", "data-testid": "exp-import-confirm" });
+
+      const refreshCount = () => {
+        const count = rows.filter(row => row.checkbox.checked).length;
+        submit.textContent = `Импортировать выбранные (${count})`;
+        submit.disabled = count === 0;
+      };
+
+      for (const item of items) {
+        const checkbox = el("input", { type: "checkbox", "aria-label": "Выбрать расход", checked: true });
+        const catSel = el("select", { "aria-label": "Категория расхода", "data-testid": "exp-import-cat" });
+        for (const cat of categories()) {
+          const option = el("option", { value: cat.id, text: cat.name });
+          if (cat.id === item.catId) option.selected = true;
+          catSel.append(option);
+        }
+        if (!item.catId) catSel.value = "other";
+        const cell = el("div", { class: "expenses-import-main" },
+          el("span", { class: "expenses-import-sum", text: `${fromCents(item.amountCents).toFixed(2).replace(".", ",")} ${CURRENCY_SYMBOLS[item.currency] || item.currency}` }),
+          el("span", { class: "expenses-muted", text: [item.date, item.comment].filter(Boolean).join(" · ") })
+        );
+        const row = el("label", { class: "expenses-import-row" }, checkbox, cell, catSel);
+        checkbox.addEventListener("change", refreshCount);
+        list.append(row);
+        rows.push({ item, checkbox, catSel });
+      }
+
+      const selectAll = el("button", { type: "button", class: "expenses-secondary expenses-nowrap", text: "Выбрать все" });
+      selectAll.addEventListener("click", () => {
+        const target = rows.some(row => !row.checkbox.checked);
+        for (const row of rows) row.checkbox.checked = target;
+        selectAll.textContent = target ? "Снять все" : "Выбрать все";
+        refreshCount();
+      });
+
+      submit.addEventListener("click", () => {
+        const chosen = rows.filter(row => row.checkbox.checked);
+        submit.disabled = true;
+        void (async () => {
+          let saved = 0;
+          const seen = new Set(state.expenses.map(expense => importItemKey({
+            date: expense.date,
+            amountCents: expense.amountCents,
+            currency: expense.currency,
+            catId: expense.catId,
+            comment: expense.comment
+          })));
+          for (const row of chosen) {
+            const key = row.item.key;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const created = await saveExpense({
+              amountCents: row.item.amountCents,
+              currency: row.item.currency,
+              catId: row.catSel.value,
+              type: "one",
+              method: row.item.method || "card",
+              date: row.item.date,
+              comment: row.item.comment || ""
+            });
+            if (created) saved += 1;
+          }
+          dialog.close();
+          notify(saved ? `Импортировано расходов: ${saved}.` : "Ничего нового не добавлено — такие расходы уже есть.");
+        })();
+      });
+
+      dialog.append(
+        el("p", { class: "expenses-muted", text: `Найдено строк: ${items.length}. Снимите галочки с лишних и проверьте категории.` }),
+        el("div", { class: "expenses-import-actions" }, selectAll),
+        list,
+        submit
+      );
+      refreshCount();
+    });
+  }
+
   function openSettings() {
     openDialog(dialog => {
       const head = el("div", { class: "sheet-heading" });
@@ -1184,16 +1469,65 @@ export async function mount(container, ctx = {}) {
       const copyBtn = el("button", { type: "button", class: "expenses-mini-wide", text: "Скопировать" });
       copyBtn.addEventListener("click", () => copyText(state.prefs.workspaceId || "", copyBtn));
 
-      const joinInput = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра" });
-      const joinBtn = el("button", { type: "button", class: "expenses-secondary", text: "Присоединиться" });
+      const joinInput = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра", "data-testid": "exp-join-input" });
+      const joinBtn = el("button", { type: "button", class: "expenses-secondary expenses-nowrap", text: "Присоединиться", "data-testid": "exp-join" });
+      const wsStatus = el("p", { class: "expenses-muted", "data-testid": "exp-ws-status", text: state.prefs.workspaceId ? "Пространство подключено." : "Пространство ещё не создано — данные пока только на этом устройстве." });
       joinBtn.addEventListener("click", () => {
         const code = String(joinInput.value || "").trim();
-        if (!code) return;
+        if (!code) { notify("Введите код пространства."); joinInput.focus(); return; }
+        joinBtn.disabled = true;
         void (async () => {
-          await persistPrefs({ workspaceId: code });
-          notify("Код сохранён. Нажмите ↻, чтобы подтянуть данные.");
-          paint();
-          joinBtn.textContent = "Код сохранён";
+          try {
+            const handle = await cloudHandle();
+            if (!handle) { notify("Сначала подключите облако — вход в Google."); return; }
+            const joined = await joinWorkspace(handle, code);
+            wsStatus.textContent = "Вы присоединились к общему пространству.";
+            notify(joined ? "Пространство подключено." : "Пространство не найдено.");
+            await syncNow();
+          } catch {
+            notify("Этот код не найден. Проверьте его у партнёра.");
+          } finally {
+            joinBtn.disabled = false;
+            paint();
+          }
+        })();
+      });
+
+      const createWsBtn = el("button", { type: "button", class: "expenses-secondary", text: "⊕ Создать пространство", "data-testid": "exp-create-ws" });
+      createWsBtn.addEventListener("click", () => {
+        createWsBtn.disabled = true;
+        void (async () => {
+          try {
+            const handle = await cloudHandle();
+            if (!handle) { notify("Сначала подключите облако — вход в Google."); return; }
+            const id = await createWorkspace(handle);
+            wsStatus.textContent = "Общее пространство создано. Передайте код партнёру.";
+            notify(id ? "Пространство создано." : "Не удалось создать пространство.");
+            paint();
+          } catch {
+            notify("Не удалось создать пространство. Проверьте сеть.");
+          } finally {
+            createWsBtn.disabled = false;
+          }
+        })();
+      });
+
+      const importInput = el("input", { type: "file", accept: ".csv,.tsv,.txt,.json,text/csv,text/plain,application/json", hidden: true, "data-testid": "exp-import-file" });
+      const importBtn = el("button", { type: "button", class: "expenses-secondary", text: "📥 Импорт из файла", "data-testid": "exp-import-open" });
+      importBtn.addEventListener("click", () => { importInput.value = ""; importInput.click(); });
+      importInput.addEventListener("change", () => {
+        const file = importInput.files && importInput.files[0];
+        if (!file) return;
+        void (async () => {
+          try {
+            const text = await file.text();
+            const items = parseExpensesImportFile(text, file.name, { categories: categories(), baseCurrency: state.prefs.baseCurrency });
+            if (!items.length) { notify("В файле не нашлось расходов. Проверьте формат CSV или TXT."); return; }
+            dialog.close();
+            openImportDialog(items);
+          } catch {
+            notify("Не удалось прочитать файл.");
+          }
         })();
       });
 
@@ -1228,7 +1562,10 @@ export async function mount(container, ctx = {}) {
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Тема модуля" }), themeSel),
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Код пространства" }), el("div", { class: "expenses-code-row" }, codeValue, copyBtn)),
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Присоединиться по коду" }), el("div", { class: "expenses-code-row" }, joinInput, joinBtn)),
-        el("div", { class: "expenses-settings-actions" }, fxBtn, connectBtn, csvBtn)
+        wsStatus,
+        createWsBtn,
+        el("div", { class: "expenses-settings-actions" }, fxBtn, importBtn, csvBtn, connectBtn),
+        importInput
       );
     });
   }

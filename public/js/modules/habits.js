@@ -27,17 +27,32 @@ export const HABIT_WEEKDAYS = Object.freeze([
 ]);
 
 export const HABIT_COLORS = Object.freeze([
-  { id: "clay", hex: "#c0503c" },
-  { id: "ocean", hex: "#3f7b8c" },
-  { id: "amber", hex: "#b5892f" },
-  { id: "moss", hex: "#4f8a4a" },
-  { id: "indigo", hex: "#4a63b0" },
-  { id: "plum", hex: "#7a4f9e" },
-  { id: "berry", hex: "#a8477a" },
-  { id: "pine", hex: "#3f7b6b" },
-  { id: "cocoa", hex: "#8a6d3b" },
-  { id: "slate", hex: "#5d6b7a" }
+  { id: "clay", light: "#c9634b", dark: "#e08a72", hex: "#e08a72" },
+  { id: "coral", light: "#c96a3a", dark: "#f0a878", hex: "#f0a878" },
+  { id: "ocean", light: "#3f7b8c", dark: "#7fb9c9", hex: "#7fb9c9" },
+  { id: "sky", light: "#3d7fae", dark: "#8fc4e8", hex: "#8fc4e8" },
+  { id: "amber", light: "#a8802a", dark: "#d9b25c", hex: "#d9b25c" },
+  { id: "sand", light: "#a08a55", dark: "#ddc99a", hex: "#ddc99a" },
+  { id: "moss", light: "#4f8a4a", dark: "#8fc47f", hex: "#8fc47f" },
+  { id: "mint", light: "#3f8a72", dark: "#86d6b6", hex: "#86d6b6" },
+  { id: "indigo", light: "#4a63b0", dark: "#93a7e6", hex: "#93a7e6" },
+  { id: "lilac", light: "#6f5aa8", dark: "#b3a1e6", hex: "#b3a1e6" },
+  { id: "plum", light: "#7a4f9e", dark: "#bb96d8", hex: "#bb96d8" },
+  { id: "berry", light: "#a8477a", dark: "#e08fb8", hex: "#e08fb8" },
+  { id: "rose", light: "#b5527a", dark: "#efa1bd", hex: "#efa1bd" },
+  { id: "pine", light: "#3f7b6b", dark: "#7cc0ae", hex: "#7cc0ae" },
+  { id: "cocoa", light: "#8a6d3b", dark: "#c9a978", hex: "#c9a978" },
+  { id: "slate", light: "#5d6b7a", dark: "#9fb0c0", hex: "#9fb0c0" }
 ]);
+
+export const HABIT_LIGHT_THEMES = Object.freeze(["editorial-light", "rusty-parchment"]);
+
+/* Палитра адаптивная: на светлых темах берём насыщенный пастельный тон,
+   на тёмных — его же, но осветлённый, чтобы остаться читаемым. */
+export function resolveHabitColor(colorId, themeId = "rammstein") {
+  const entry = HABIT_COLORS.find(item => item.id === colorId) || HABIT_COLORS[0];
+  return HABIT_LIGHT_THEMES.includes(String(themeId)) ? entry.light : entry.dark;
+}
 
 export const HABIT_ICONS = Object.freeze([
   "book", "water", "sport", "pill", "broom", "sleep", "coffee", "razor",
@@ -475,8 +490,10 @@ function normalizeHabit(raw) {
   };
 }
 
+let activeThemeId = "rammstein";
+
 function colorHex(colorId) {
-  return (HABIT_COLORS.find(entry => entry.id === colorId) || HABIT_COLORS[0]).hex;
+  return resolveHabitColor(colorId, activeThemeId);
 }
 
 function svgIcon(name, { size = 20, className = "" } = {}) {
@@ -539,6 +556,11 @@ export async function mount(container, ctx = {}) {
   const todayISO = () => habitDateISO();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
   const playSound = type => { try { ctx.app?.sound?.playUi?.(type); } catch { /* звук запрещён настройками */ } };
+  const syncTheme = () => {
+    try { activeThemeId = typeof ctx.theme === "function" ? (ctx.theme() || "rammstein") : "rammstein"; }
+    catch { activeThemeId = "rammstein"; }
+  };
+  syncTheme();
   const activeHabits = () => state.habits.filter(habit => !habit.archived).sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 
   let rerenderTimer = 0;
@@ -694,7 +716,7 @@ export async function mount(container, ctx = {}) {
     const iconGrid = el("div", { class: "habits-icon-grid", role: "radiogroup", "aria-label": "Иконка" });
     for (const name of HABIT_ICONS) {
       const btn = el("button", { type: "button", class: "habits-icon-btn", role: "radio", "aria-checked": String(name === icon), "aria-label": name, "data-testid": "habit-icon-" + name });
-      btn.append(svgIcon(name, { size: 20 }));
+      btn.append(svgIcon(name, { size: 30 }));
       btn.addEventListener("click", () => {
         icon = name;
         for (const other of iconGrid.children) other.setAttribute("aria-checked", "false");
@@ -706,8 +728,9 @@ export async function mount(container, ctx = {}) {
     const colorGrid = el("div", { class: "habits-color-grid", role: "radiogroup", "aria-label": "Цвет" });
     for (const entry of HABIT_COLORS) {
       const btn = el("button", { type: "button", class: "habits-color-btn", role: "radio", "aria-checked": String(entry.id === color), "aria-label": entry.id, "data-testid": "habit-color-" + entry.id });
-      btn.style.background = entry.hex;
-      btn.style.color = readableOn(entry.hex);
+      const swatch = resolveHabitColor(entry.id, activeThemeId);
+      btn.style.background = swatch;
+      btn.style.color = readableOn(swatch);
       btn.append(svgIcon("check", { size: 14 }));
       btn.addEventListener("click", () => {
         color = entry.id;
@@ -862,7 +885,7 @@ export async function mount(container, ctx = {}) {
     const card = el("div", { class: "habits-card", "data-testid": "habit-card", "data-id": habit.id });
     card.style.setProperty("--habit-color", color);
     const icon = el("button", { type: "button", class: "habits-badge", "aria-label": "Изменить привычку " + habit.name });
-    icon.append(svgIcon(habit.icon, { size: 20 }));
+    icon.append(svgIcon(habit.icon, { size: 24 }));
     icon.addEventListener("click", () => openHabitDialog(habit));
     const strip = el("button", { type: "button", class: "habits-strip", "aria-label": "Открыть привычку " + habit.name });
     const stripTitle = el("span", { class: "habits-strip-title", text: habit.name });
@@ -933,7 +956,7 @@ export async function mount(container, ctx = {}) {
     card.style.setProperty("--habit-color", color);
     const head = el("div", { class: "habits-heat-head" });
     const badge = el("span", { class: "habits-badge habits-badge-small" });
-    badge.append(svgIcon(habit.icon, { size: 18 }));
+    badge.append(svgIcon(habit.icon, { size: 24 }));
     const title = el("div", { class: "habits-heat-title" });
     title.append(
       el("strong", { text: habit.name }),
@@ -1108,6 +1131,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function paint() {
+    syncTheme();
     const shell = el("div", { class: "habits-shell" });
     const scroll = el("div", { class: "habits-body" });
     if (state.screen === "analytics") scroll.append(analyticsView());

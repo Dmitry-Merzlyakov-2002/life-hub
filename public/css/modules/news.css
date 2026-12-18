@@ -1,0 +1,177 @@
+/* v4.3 «🌍 Новости · 10 сфер» — спокойный дайджест и контекстный ИИ-чат. */
+
+.news-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+.news-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--surface);
+  flex: 0 0 auto;
+}
+.news-title { margin: 0; font-size: 17px; font-family: var(--font-heading); }
+
+.news-btn,
+.news-secondary,
+.news-mini,
+.news-sphere {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 11px;
+  min-height: 40px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.news-btn:hover, .news-secondary:hover, .news-mini:hover, .news-sphere:hover { border-color: var(--accent); }
+.news-btn:focus-visible, .news-secondary:focus-visible, .news-mini:focus-visible,
+.news-sphere:focus-visible, .news-primary:focus-visible, .news-search:focus-visible,
+.news-dialog input:focus-visible, .news-dialog textarea:focus-visible,
+.news-dialog select:focus-visible, .news-chat textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.news-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.news-spheres { display: flex; flex-wrap: wrap; gap: 6px; }
+.news-sphere { min-height: 34px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
+.news-sphere[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+.news-toolbar { display: flex; gap: 8px; align-items: center; }
+.news-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 12px;
+}
+.news-root .news-primary {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  white-space: nowrap;
+  font: inherit;
+  font-weight: 650;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  border: 1px solid var(--accent-fill, var(--accent));
+  border-radius: 12px;
+  cursor: pointer;
+}
+.news-secondary { white-space: nowrap; }
+
+.news-list { display: grid; gap: 14px; }
+.news-group { display: grid; gap: 8px; }
+.news-group-title { margin: 2px 0 0; font-size: 14px; color: var(--accent); font-family: var(--font-heading); }
+.news-card {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 14px;
+  background: var(--surface-raised, var(--surface));
+}
+.news-card-title { margin: 0; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.news-card-summary { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.news-meta { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.news-link { font-size: 13px; color: var(--accent); }
+.news-actions { display: flex; gap: 8px; margin-top: 2px; }
+.news-mini { min-height: 34px; padding: 4px 10px; font-size: 13px; }
+.news-empty { margin: 8px 0; font-size: 14px; color: var(--muted); }
+.news-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
+
+.news-chat {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: var(--surface-raised, var(--surface));
+}
+.news-chat-log { display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; }
+.news-bubble {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.news-bubble-user { background: var(--surface); border: 1px solid var(--border, rgba(255, 255, 255, 0.16)); justify-self: end; max-width: 92%; }
+.news-bubble-ai { background: var(--surface); border-left: 3px solid var(--ai-ok, var(--accent)); max-width: 96%; }
+.news-chat textarea {
+  width: 100%;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 11px;
+  resize: vertical;
+}
+.news-chat .news-primary { width: 100%; }
+
+.news-dialog {
+  width: min(540px, calc(100vw - 24px));
+  max-height: 88dvh;
+  overflow-y: auto;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+.news-dialog::backdrop { background: rgba(0, 0, 0, 0.62); }
+.news-dialog h2 { font-family: var(--font-heading); }
+.news-dialog input,
+.news-dialog textarea,
+.news-dialog select {
+  width: 100%;
+  padding: 10px 12px;
+  margin: 6px 0 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 11px;
+  resize: vertical;
+}
+.news-dialog .news-primary { width: 100%; margin-top: 4px; }
+.news-error { margin: 4px 0; font-size: 13px; color: var(--accent-2, var(--accent)); }
+
+@media (max-width: 380px) {
+  .news-toolbar { flex-wrap: wrap; }
+  .news-root .news-primary { width: 100%; }
+  .news-secondary { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .news-root * { transition: none !important; animation: none !important; }
+}

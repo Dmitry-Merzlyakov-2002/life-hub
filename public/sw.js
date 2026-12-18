@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v42-1";
+const SHELL_CACHE = "ear-shell-v43-1";
 const DATA_CACHE = "ear-data-v7b-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
 const SHELL_PATHS = [
@@ -86,6 +86,15 @@ const SHELL_PATHS = [
   "./js/modules/ru_reader.js",
   "./js/modules/translator.js",
   "./js/modules/pronunciation.js",
+  "./js/crypto_local.js",
+  "./js/modules/notes.js",
+  "./js/modules/vault.js",
+  "./js/modules/news.js",
+  "./js/modules/inspiration.js",
+  "./css/modules/notes.css",
+  "./css/modules/vault.css",
+  "./css/modules/news.css",
+  "./css/modules/inspiration.css",
   "./data/library.json"
 ];
 const scope = new URL(self.registration.scope);

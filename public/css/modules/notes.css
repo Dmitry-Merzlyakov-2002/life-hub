@@ -1,0 +1,196 @@
+/* v4.3 «📝 Заметки» — обычные и секретная папка.
+   Все цвета берутся из темы Хаба, поэтому модуль живёт в любой из 6 тем. */
+
+.notes-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+.notes-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--surface);
+  flex: 0 0 auto;
+}
+
+.notes-title { margin: 0; font-size: 17px; font-family: var(--font-heading); letter-spacing: 0.01em; }
+
+.notes-btn,
+.notes-mini,
+.notes-chip,
+.notes-secret-btn,
+.notes-secondary {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 11px;
+  min-height: 40px;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.notes-btn:hover,
+.notes-mini:hover,
+.notes-chip:hover,
+.notes-secondary:hover { border-color: var(--accent); }
+
+.notes-btn:focus-visible,
+.notes-mini:focus-visible,
+.notes-chip:focus-visible,
+.notes-primary:focus-visible,
+.notes-secret-btn:focus-visible,
+.notes-search:focus-visible,
+.notes-root input:focus-visible,
+.notes-root textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.notes-back { flex: 0 0 auto; }
+
+.notes-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.notes-toolbar { display: flex; gap: 8px; align-items: center; }
+.notes-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 12px;
+}
+
+.notes-root .notes-primary {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  white-space: nowrap;
+  font: inherit;
+  font-weight: 650;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  border: 1px solid var(--accent-fill, var(--accent));
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.notes-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.notes-chip { min-height: 34px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
+.notes-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+.notes-secret-row { display: grid; gap: 6px; }
+.notes-secret-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 600;
+  border-style: dashed;
+}
+.notes-hint { margin: 0; font-size: 12px; color: var(--muted); }
+
+.notes-section { margin: 4px 0 0; font-size: 14px; color: var(--accent); font-family: var(--font-heading); }
+.notes-list { display: grid; gap: 10px; }
+
+.notes-card {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  border-radius: 14px;
+  background: var(--surface-raised, var(--surface));
+}
+.notes-card-head { display: flex; align-items: center; gap: 8px; }
+.notes-card-title { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.notes-pin { color: var(--accent); font-size: 14px; }
+.notes-meta { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.notes-preview { margin: 0; font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.notes-card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.notes-mini { min-height: 36px; padding: 4px 10px; font-size: 13px; }
+.notes-secret-list .notes-card { border-color: var(--accent); }
+.notes-empty { margin: 8px 0; color: var(--muted); font-size: 14px; }
+
+.notes-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: 88dvh;
+  overflow-y: auto;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+.notes-dialog::backdrop { background: rgba(0, 0, 0, 0.62); }
+.notes-dialog h2 { font-family: var(--font-heading); }
+.notes-dialog input,
+.notes-dialog textarea {
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 11px;
+  resize: vertical;
+}
+.notes-dialog .notes-primary { width: 100%; margin-top: 4px; }
+.notes-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.notes-ideas { display: grid; gap: 6px; margin-bottom: 8px; }
+.notes-idea {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+}
+.notes-error { margin: 4px 0; font-size: 13px; color: var(--accent-2, var(--accent)); }
+.notes-danger {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 44px;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.2));
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+@media (max-width: 380px) {
+  .notes-toolbar { flex-wrap: wrap; }
+  .notes-root .notes-primary { width: 100%; }
+  .notes-card-title { font-size: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-root * { transition: none !important; animation: none !important; }
+}

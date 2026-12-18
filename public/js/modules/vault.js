@@ -1,0 +1,499 @@
+/* v4.3 Life Hub: модуль «🔐 Сейф и Карты».
+   Две независимые зоны:
+   - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 250 000 итераций);
+   - «Скидочные карты» — без пароля, но с локальным штрихкодом (EAN-13 / Code 128).
+   Ни документы, ни карты НИКОГДА не уходят в Firebase и НИКОГДА не отправляются в ИИ.
+   В бэкап на флешку документы попадают строго зашифрованным контейнером.
+   Чистое ядро (encodeEan13Bits, encodeCode128Bits, daysUntilExpiry, normalizeCard)
+   не трогает DOM; разметка строится через createElement / createElementNS. */
+
+import { sealWithPassword, openSealed } from "../crypto_local.js";
+import { registerBackupProvider } from "../backup_usb.js";
+
+export const VAULT_LS = "hub_vault_docs_v1";
+export const VAULT_CARDS_LS = "hub_vault_cards_v1";
+export const VAULT_BACKUP_ID = "vault_docs";
+export const VAULT_PASSWORD_HINT = "Пароль №2";
+export const CARD_FORMATS = Object.freeze(["ean13", "code128"]);
+export const EXPIRY_WARN_DAYS = 30;
+
+/* ---------- EAN-13 ---------- */
+const EAN_L = Object.freeze(["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"]);
+const EAN_G = Object.freeze(["0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111"]);
+const EAN_R = Object.freeze(["1110010", "1100110", "1101100", "1000010", "1011100", "1001110", "1010000", "1000100", "1001000", "1110100"]);
+const EAN_PARITY = Object.freeze(["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"]);
+
+export function ean13Checksum(digits12) {
+  const text = String(digits12 ?? "").replace(/\D/g, "");
+  if (text.length !== 12) return -1;
+  let sum = 0;
+  for (let i = 0; i < 12; i += 1) sum += Number(text[i]) * (i % 2 === 0 ? 1 : 3);
+  return (10 - (sum % 10)) % 10;
+}
+
+export function isValidEan13(code) {
+  const text = String(code ?? "").replace(/\D/g, "");
+  if (text.length !== 13) return false;
+  return ean13Checksum(text.slice(0, 12)) === Number(text[12]);
+}
+
+/* Возвращает 95 модулей «0/1» или пустую строку, если код не EAN-13. */
+export function encodeEan13Bits(code) {
+  const text = String(code ?? "").replace(/\D/g, "");
+  if (text.length !== 13) return "";
+  const first = Number(text[0]);
+  const parity = EAN_PARITY[first];
+  if (!parity) return "";
+  let bits = "101";
+  for (let i = 0; i < 6; i += 1) {
+    const digit = Number(text[i + 1]);
+    bits += parity[i] === "L" ? EAN_L[digit] : EAN_G[digit];
+  }
+  bits += "01010";
+  for (let i = 0; i < 6; i += 1) bits += EAN_R[Number(text[i + 7])];
+  bits += "101";
+  return bits.length === 95 ? bits : "";
+}
+
+/* ---------- Code 128 (набор B) ---------- */
+const CODE128_WIDTHS = Object.freeze([
+  "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213",
+  "221312", "231212", "112232", "122132", "122231", "113222", "123122", "123221", "223211", "221132",
+  "221231", "213212", "223112", "312131", "311222", "321122", "321221", "312212", "322112", "322211",
+  "212123", "212321", "232121", "111323", "131123", "131321", "112313", "132113", "132311", "211313",
+  "231113", "231311", "112133", "112331", "132131", "113123", "113321", "133121", "313121", "211331",
+  "231131", "213113", "213311", "213131", "311123", "311321", "331121", "312113", "312311", "332111",
+  "314111", "221411", "431111", "111224", "111422", "121124", "121421", "141122", "141221", "112214",
+  "112412", "122114", "122411", "142112", "142211", "241211", "221114", "413111", "241112", "134111",
+  "111242", "121142", "121241", "114212", "124112", "124211", "411212", "421112", "421211", "212141",
+  "214121", "412121", "111143", "111341", "131141", "114113", "114311", "411113", "411311", "113141",
+  "114131", "311141", "411131", "211412", "211214", "211232", "2331112"
+]);
+
+function widthsToBits(widths) {
+  let bits = "";
+  for (let i = 0; i < widths.length; i += 1) {
+    const count = Number(widths[i]) || 0;
+    bits += (i % 2 === 0 ? "1" : "0").repeat(count);
+  }
+  return bits;
+}
+
+export function code128Values(text) {
+  const source = String(text ?? "");
+  const values = [];
+  for (const char of source) {
+    const code = char.codePointAt(0);
+    if (code < 32 || code > 126) return [];
+    values.push(code - 32);
+  }
+  return values;
+}
+
+export function encodeCode128Bits(text) {
+  const values = code128Values(text);
+  if (!values.length || String(text).length > 40) return "";
+  const START_B = 104;
+  let checksum = START_B;
+  for (let i = 0; i < values.length; i += 1) checksum += values[i] * (i + 1);
+  const check = checksum % 103;
+  const patterns = [START_B, ...values, check, 106].map(value => CODE128_WIDTHS[value]).filter(Boolean);
+  return patterns.map(widthsToBits).join("");
+}
+
+/* ---------- Сроки ---------- */
+export function daysUntilExpiry(dateISO, todayISO) {
+  const text = String(dateISO || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const target = new Date(`${text}T00:00:00`);
+  if (Number.isNaN(target.getTime())) return null;
+  const today = String(todayISO || "") || (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  })();
+  const base = new Date(`${today}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return null;
+  return Math.round((target.getTime() - base.getTime()) / 86400000);
+}
+
+export function expiryLabel(days) {
+  if (days === null || days === undefined) return "";
+  if (days < 0) return `просрочен ${Math.abs(days)} дн. назад`;
+  if (days === 0) return "истекает сегодня";
+  if (days <= EXPIRY_WARN_DAYS) return `осталось ${days} дн.`;
+  return `до ${new Date(Date.now() + days * 86400000).toLocaleDateString("ru-RU")}`;
+}
+
+export function normalizeCard(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const code = String(raw.code || "").replace(/\s+/g, "").slice(0, 40);
+  const title = String(raw.title || "").trim().slice(0, 80);
+  if (!code || !title) return null;
+  const format = CARD_FORMATS.includes(raw.format) ? raw.format : (/^\d{13}$/.test(code) ? "ean13" : "code128");
+  return {
+    id: String(raw.id || `card_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`),
+    title,
+    code,
+    format,
+    note: String(raw.note || "").slice(0, 160),
+    expires: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.expires || "")) ? raw.expires : "",
+    createdAt: Number(raw.createdAt || 0) || Date.now()
+  };
+}
+
+export function normalizeDoc(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const title = String(raw.title || "").trim().slice(0, 120);
+  if (!title) return null;
+  return {
+    id: String(raw.id || `doc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`),
+    title,
+    number: String(raw.number || "").slice(0, 80),
+    note: String(raw.note || "").slice(0, 400),
+    expires: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.expires || "")) ? raw.expires : "",
+    createdAt: Number(raw.createdAt || 0) || Date.now()
+  };
+}
+
+export function sortByExpiry(items, todayISO) {
+  return (Array.isArray(items) ? items : []).slice().sort((a, b) => {
+    const left = a?.expires ? daysUntilExpiry(a.expires, todayISO) : null;
+    const right = b?.expires ? daysUntilExpiry(b.expires, todayISO) : null;
+    if (left === null && right === null) return 0;
+    if (left === null) return 1;
+    if (right === null) return -1;
+    return left - right;
+  });
+}
+
+/* ---------- DOM ---------- */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = String(value);
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (value === true) node.setAttribute(key, "");
+    else node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat(3)) {
+    if (child == null || child === false) continue;
+    node.append(child.nodeType ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/* Штрихкод рисуем сами: никаких библиотек и никаких внешних запросов. */
+export function buildBarcodeSvg(code, format) {
+  const bits = format === "ean13" ? encodeEan13Bits(code) : encodeCode128Bits(code);
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "vault-barcode");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Штрихкод ${code}`);
+  if (!bits) {
+    svg.setAttribute("viewBox", "0 0 100 40");
+    const text = document.createElementNS(SVG_NS, "text");
+    text.setAttribute("x", "50"); text.setAttribute("y", "24");
+    text.setAttribute("text-anchor", "middle");
+    text.setAttribute("class", "vault-barcode-fallback");
+    text.textContent = code;
+    svg.append(text);
+    return svg;
+  }
+  const moduleWidth = 2;
+  svg.setAttribute("viewBox", `0 0 ${bits.length * moduleWidth} 60`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  let index = 0;
+  while (index < bits.length) {
+    if (bits[index] !== "1") { index += 1; continue; }
+    let run = 1;
+    while (bits[index + run] === "1") run += 1;
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("x", String(index * moduleWidth));
+    rect.setAttribute("y", "4");
+    rect.setAttribute("width", String(run * moduleWidth));
+    rect.setAttribute("height", "44");
+    rect.setAttribute("class", "vault-barcode-bar");
+    svg.append(rect);
+    index += run;
+  }
+  const label = document.createElementNS(SVG_NS, "text");
+  label.setAttribute("x", String((bits.length * moduleWidth) / 2));
+  label.setAttribute("y", "57");
+  label.setAttribute("text-anchor", "middle");
+  label.setAttribute("class", "vault-barcode-label");
+  label.textContent = code;
+  svg.append(label);
+  return svg;
+}
+
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch { return fallback; }
+}
+
+function writeJson(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+  catch { return false; }
+}
+
+let mounted = null;
+
+export async function mount(container, ctx = {}) {
+  unmount();
+  const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
+  const state = { tab: "docs", docsUnlocked: false, docsPassword: "", docs: [], cards: [] };
+  state.cards = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
+
+  const root = el("div", { class: "vault-root", "data-testid": "vault-root" });
+  const head = el("header", { class: "vault-top" });
+  const back = el("button", { type: "button", class: "vault-btn vault-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+  back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
+  head.append(back, el("h2", { class: "vault-title", text: "Сейф и Карты" }));
+  const body = el("div", { class: "vault-body" });
+  root.append(head, body);
+  container.replaceChildren(root);
+  mounted = { root };
+
+  function saveCards(next) {
+    state.cards = next;
+    if (!writeJson(VAULT_CARDS_LS, next)) notify("Не удалось сохранить карту.");
+    paint();
+  }
+
+  async function persistDocs(next) {
+    const containerData = await sealWithPassword(next, state.docsPassword);
+    if (!writeJson(VAULT_LS, containerData)) { notify("Не удалось сохранить документы."); return false; }
+    state.docs = next;
+    return true;
+  }
+
+  function paint() {
+    const tabs = el("div", { class: "vault-tabs", role: "tablist", "aria-label": "Разделы сейфа" });
+    for (const [id, label] of [["docs", "🔒 Документы"], ["cards", "💳 Скидочные карты"]]) {
+      const tab = el("button", { type: "button", class: "vault-tab", role: "tab", text: label, "aria-selected": String(state.tab === id), "data-testid": `vault-tab-${id}` });
+      tab.addEventListener("click", () => { state.tab = id; paint(); });
+      tabs.append(tab);
+    }
+    body.replaceChildren(tabs);
+    if (state.tab === "docs") body.append(docsView());
+    else body.append(cardsView());
+  }
+
+  function docsView() {
+    const wrap = el("div", { class: "vault-panel" });
+    wrap.append(el("p", { class: "vault-hint", text: "Документы шифруются Паролем №2 на этом устройстве. В облако и в ИИ они не уходят." }));
+    if (!state.docsUnlocked) {
+      const open = el("button", { type: "button", class: "vault-primary", text: readJson(VAULT_LS, null) ? "🔓 Открыть сейф · Пароль №2" : "🔒 Задать Пароль №2", "data-testid": "vault-unlock" });
+      open.addEventListener("click", openUnlockDialog);
+      wrap.append(open);
+      return wrap;
+    }
+    const add = el("button", { type: "button", class: "vault-primary", text: "＋ Документ", "data-testid": "vault-add-doc" });
+    add.addEventListener("click", () => openDocDialog(null));
+    wrap.append(add);
+    const list = el("div", { class: "vault-list", "data-testid": "vault-docs" });
+    if (!state.docs.length) list.append(el("p", { class: "vault-empty", text: "Сейф пуст. Добавьте первый документ." }));
+    for (const doc of sortByExpiry(state.docs)) {
+      const card = el("article", { class: "vault-card" });
+      card.append(el("h3", { class: "vault-card-title", text: doc.title }));
+      if (doc.number) card.append(el("p", { class: "vault-mono", text: doc.number }));
+      if (doc.expires) {
+        const days = daysUntilExpiry(doc.expires);
+        card.append(el("p", { class: `vault-expiry${days !== null && days <= EXPIRY_WARN_DAYS ? " vault-expiry-warn" : ""}`, text: `${doc.expires} · ${expiryLabel(days)}` }));
+      }
+      if (doc.note) card.append(el("p", { class: "vault-note", text: doc.note }));
+      const actions = el("div", { class: "vault-actions" });
+      const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить" });
+      edit.addEventListener("click", () => openDocDialog(doc));
+      const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить" });
+      remove.addEventListener("click", () => {
+        void (async () => { if (await persistDocs(state.docs.filter(item => item.id !== doc.id))) { paint(); notify("Документ удалён."); } })();
+      });
+      actions.append(edit, remove);
+      card.append(actions);
+      list.append(card);
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
+  function cardsView() {
+    const wrap = el("div", { class: "vault-panel" });
+    wrap.append(el("p", { class: "vault-hint", text: "Карты магазинов хранятся только на устройстве. Пароль не нужен — покажите штрихкод на кассе." }));
+    const add = el("button", { type: "button", class: "vault-primary", text: "＋ Карта", "data-testid": "vault-add-card" });
+    add.addEventListener("click", () => openCardDialog(null));
+    wrap.append(add);
+    const list = el("div", { class: "vault-list", "data-testid": "vault-cards" });
+    if (!state.cards.length) list.append(el("p", { class: "vault-empty", text: "Пока нет карт. Добавьте номер — штрихкод соберётся сам." }));
+    for (const card of sortByExpiry(state.cards)) {
+      const item = el("article", { class: "vault-card vault-card-barcode" });
+      const titleRow = el("div", { class: "vault-card-head" });
+      titleRow.append(el("h3", { class: "vault-card-title", text: card.title }), el("span", { class: "vault-tag", text: card.format === "ean13" ? "EAN-13" : "Code 128" }));
+      item.append(titleRow, buildBarcodeSvg(card.code, card.format));
+      item.append(el("p", { class: "vault-mono", text: card.code }));
+      if (card.expires) {
+        const days = daysUntilExpiry(card.expires);
+        item.append(el("p", { class: `vault-expiry${days !== null && days <= EXPIRY_WARN_DAYS ? " vault-expiry-warn" : ""}`, text: `${card.expires} · ${expiryLabel(days)}` }));
+      }
+      if (card.note) item.append(el("p", { class: "vault-note", text: card.note }));
+      const actions = el("div", { class: "vault-actions" });
+      const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить" });
+      edit.addEventListener("click", () => openCardDialog(card));
+      const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить" });
+      remove.addEventListener("click", () => saveCards(state.cards.filter(entry => entry.id !== card.id)));
+      actions.append(edit, remove);
+      item.append(actions);
+      list.append(item);
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
+  function openUnlockDialog() {
+    const hasVault = Boolean(readJson(VAULT_LS, null));
+    const dialog = el("dialog", { class: "vault-dialog", "aria-label": "Сейф документов" });
+    const headRow = el("div", { class: "sheet-heading" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    headRow.append(el("h2", { text: "Сейф документов" }), close);
+    const passInput = el("input", { type: "password", placeholder: "Пароль №2", "aria-label": "Пароль сейфа", "data-testid": "vault-pass", autocomplete: "new-password" });
+    const repeat = hasVault ? null : el("input", { type: "password", placeholder: "Повторите пароль", "aria-label": "Повтор пароля", "data-testid": "vault-pass-repeat", autocomplete: "new-password" });
+    const error = el("p", { class: "vault-error", hidden: true });
+    const submit = el("button", { type: "button", class: "vault-primary", text: hasVault ? "Открыть" : "Задать Пароль №2", "data-testid": "vault-unlock-submit" });
+    submit.addEventListener("click", () => {
+      const password = passInput.value || "";
+      if (password.length < 6) { error.textContent = "Пароль должен быть не короче 6 символов."; error.hidden = false; return; }
+      if (!hasVault && repeat && repeat.value !== password) { error.textContent = "Пароли не совпадают."; error.hidden = false; return; }
+      submit.disabled = true;
+      void (async () => {
+        try {
+          if (!hasVault) {
+            const created = await sealWithPassword([], password);
+            if (!writeJson(VAULT_LS, created)) { error.textContent = "Не удалось создать сейф."; error.hidden = false; return; }
+            state.docsUnlocked = true; state.docsPassword = password; state.docs = [];
+            dialog.close(); paint(); notify("Сейф документов создан.");
+            return;
+          }
+          const opened = await openSealed(readJson(VAULT_LS, null), password);
+          if (!Array.isArray(opened)) { error.textContent = "Неверный пароль."; error.hidden = false; return; }
+          state.docsUnlocked = true; state.docsPassword = password;
+          state.docs = opened.map(normalizeDoc).filter(Boolean);
+          dialog.close(); paint(); notify("Сейф открыт.");
+        } finally { submit.disabled = false; }
+      })();
+    });
+    dialog.append(headRow, el("p", { class: "vault-hint", text: "Пароль №2 не связан с Паролем №1 из Заметок. Восстановить его нельзя." }), passInput);
+    if (repeat) dialog.append(repeat);
+    dialog.append(error, submit);
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.showModal();
+    setTimeout(() => passInput.focus({ preventScroll: true }), 40);
+  }
+
+  function openDocDialog(existing) {
+    const dialog = el("dialog", { class: "vault-dialog", "aria-label": "Документ" });
+    const headRow = el("div", { class: "sheet-heading" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    headRow.append(el("h2", { text: existing ? "Изменить документ" : "Новый документ" }), close);
+    const title = el("input", { type: "text", placeholder: "Название (например, медстраховка)", "aria-label": "Название", "data-testid": "vault-doc-title", value: existing?.title || "" });
+    const number = el("input", { type: "text", placeholder: "Номер или серия", "aria-label": "Номер", "data-testid": "vault-doc-number", value: existing?.number || "" });
+    const expires = el("input", { type: "date", "aria-label": "Действует до", "data-testid": "vault-doc-expires", value: existing?.expires || "" });
+    const note = el("textarea", { rows: 3, placeholder: "Заметка", "aria-label": "Заметка", "data-testid": "vault-doc-note" });
+    note.value = existing?.note || "";
+    const error = el("p", { class: "vault-error", hidden: true });
+    const save = el("button", { type: "button", class: "vault-primary", text: "Сохранить", "data-testid": "vault-doc-save" });
+    save.addEventListener("click", () => {
+      const draft = normalizeDoc({ ...existing, title: title.value, number: number.value, note: note.value, expires: expires.value });
+      if (!draft) { error.textContent = "Нужно название документа."; error.hidden = false; return; }
+      void (async () => {
+        const next = existing ? state.docs.map(item => item.id === draft.id ? draft : item) : [...state.docs, draft];
+        if (await persistDocs(next)) { dialog.close(); paint(); notify("Документ сохранён."); }
+      })();
+    });
+    dialog.append(headRow, title, number, el("label", { class: "vault-label", text: "Действует до" }), expires, note, error, save);
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.showModal();
+    setTimeout(() => title.focus({ preventScroll: true }), 40);
+  }
+
+  function openCardDialog(existing) {
+    const dialog = el("dialog", { class: "vault-dialog", "aria-label": "Скидочная карта" });
+    const headRow = el("div", { class: "sheet-heading" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    headRow.append(el("h2", { text: existing ? "Изменить карту" : "Новая карта" }), close);
+    const title = el("input", { type: "text", placeholder: "Магазин (например, Maxi)", "aria-label": "Магазин", "data-testid": "vault-card-title", value: existing?.title || "" });
+    const code = el("input", { type: "text", inputmode: "numeric", placeholder: "Номер карты", "aria-label": "Номер карты", "data-testid": "vault-card-code", value: existing?.code || "" });
+    const format = el("select", { "aria-label": "Формат штрихкода", "data-testid": "vault-card-format" });
+    for (const [value, label] of [["ean13", "EAN-13 (13 цифр)"], ["code128", "Code 128 (буквы и цифры)"]]) {
+      const option = el("option", { value, text: label });
+      if ((existing?.format || "ean13") === value) option.selected = true;
+      format.append(option);
+    }
+    const expires = el("input", { type: "date", "aria-label": "Действует до", "data-testid": "vault-card-expires", value: existing?.expires || "" });
+    const note = el("input", { type: "text", placeholder: "Заметка (необязательно)", "aria-label": "Заметка", "data-testid": "vault-card-note", value: existing?.note || "" });
+    const preview = el("div", { class: "vault-preview" });
+    const refresh = () => {
+      const draft = normalizeCard({ title: title.value || "—", code: code.value, format: format.value });
+      preview.replaceChildren(draft ? buildBarcodeSvg(draft.code, draft.format) : el("p", { class: "vault-hint", text: "Введите номер карты — покажу штрихкод." }));
+    };
+    code.addEventListener("input", refresh);
+    format.addEventListener("change", refresh);
+    refresh();
+    const error = el("p", { class: "vault-error", hidden: true });
+    const save = el("button", { type: "button", class: "vault-primary", text: "Сохранить", "data-testid": "vault-card-save" });
+    save.addEventListener("click", () => {
+      const draft = normalizeCard({ ...existing, title: title.value, code: code.value, format: format.value, expires: expires.value, note: note.value });
+      if (!draft) { error.textContent = "Нужны название и номер карты."; error.hidden = false; return; }
+      const next = existing ? state.cards.map(item => item.id === draft.id ? draft : item) : [...state.cards, draft];
+      dialog.close();
+      saveCards(next);
+      notify("Карта сохранена.");
+    });
+    dialog.append(headRow, title, code, format, el("label", { class: "vault-label", text: "Действует до" }), expires, note, preview, error, save);
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.showModal();
+    setTimeout(() => title.focus({ preventScroll: true }), 40);
+  }
+
+  paint();
+
+  /* Бэкап на флешку: только зашифрованный контейнер сейфа, без пароля и без открытых данных. */
+  try {
+    registerBackupProvider(VAULT_BACKUP_ID, () => {
+      const containerData = readJson(VAULT_LS, null);
+      if (!containerData || !containerData.body?.ivB64 || !containerData.body?.ctB64) return null;
+      return {
+        sealed: true,
+        cipher: "AES-256-GCM",
+        kind: "vault_docs",
+        iterations: containerData.iterations,
+        saltB64: containerData.saltB64,
+        canary: containerData.canary,
+        version: containerData.version,
+        iv: containerData.body.ivB64,
+        ct: containerData.body.ctB64
+      };
+    }, null);
+  } catch { /* реестр бэкапа недоступен */ }
+
+  return () => unmount();
+}
+
+export function unmount() {
+  if (!mounted) return;
+  mounted.root.remove();
+  mounted = null;
+}

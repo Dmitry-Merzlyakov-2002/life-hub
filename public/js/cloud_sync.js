@@ -16,7 +16,10 @@ export const FIREBASE_CONFIG = Object.freeze({
   appId: "1:877432029282:web:9d9758ba756f72c884113b"
 });
 
-export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs"]);
+/* v4.3: к чтению, SRS и роадмапу добавились математика, заметки и произношение —
+   всё несекретное. Секретная папка, Сейф документов, скидочные карты и API-ключи
+   сюда не входят никогда (см. FORBIDDEN_KEYS). */
+export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation"]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -195,6 +198,12 @@ export function createCloudSync(app) {
     await init();
     const provider = new globalThis.firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters?.({ prompt: "select_account" });
+    /* На iPad в режиме PWA (и в Safari на iOS) всплывающее окно почти всегда закрывается —
+       сразу идём через redirect, чтобы вход не выглядел «сломанным». */
+    if (shouldUseRedirect()) {
+      await auth.signInWithRedirect(provider);
+      return { ok: true, mode: "redirect" };
+    }
     try {
       const result = await auth.signInWithPopup(provider);
       user = result.user;
@@ -207,6 +216,18 @@ export function createCloudSync(app) {
       await auth.signInWithRedirect(provider);
       return { ok: true, mode: "redirect" };
     }
+  }
+
+  /* Чистая проверка среды: где popup заведомо ненадёжен. */
+  function shouldUseRedirect() {
+    try {
+      if (globalThis.navigator?.standalone === true) return true;
+      const ua = String(globalThis.navigator?.userAgent || "");
+      const isIOS = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && Number(globalThis.navigator?.maxTouchPoints || 0) > 1);
+      if (!isIOS) return false;
+      const standalone = globalThis.matchMedia?.("(display-mode: standalone)")?.matches;
+      return standalone === true || /Safari/.test(ua);
+    } catch { return false; }
   }
 
   async function completeRedirect() {

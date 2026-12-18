@@ -196,15 +196,32 @@ export function usbBackupDue(state, nowTs = Date.now()) {
   return shouldRemindUsbBackup(lastAt, intervalDays, nowTs);
 }
 
+/* ---------- Секретные разделы: только в зашифрованном виде ---------- */
+export const SECRET_BACKUP_PROVIDERS = Object.freeze(["notes_secret", "vault_docs"]);
+
+/* Контейнер считается зашифрованным, только если он явно это заявляет:
+   { sealed: true, cipher: "AES-256-GCM", ... }. Всё остальное в архив не попадает. */
+export function isSealedPayload(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  if (payload.sealed !== true) return false;
+  if (typeof payload.cipher !== "string" || !/aes-256-gcm/i.test(payload.cipher)) return false;
+  return typeof payload.iv === "string" && typeof payload.ct === "string" && payload.iv.length > 0 && payload.ct.length > 0;
+}
+
+export function backupEntryName(id) {
+  return SECRET_BACKUP_PROVIDERS.includes(id) ? `hub_${id}.enc.json` : `hub_${id}.json`;
+}
+
 /* ---------- Сборка и разбор полного архива ---------- */
 export async function buildBackupEntries(app, { now = Date.now() } = {}) {
   const entries = [];
   const manifest = {
     app: "life-hub",
-    version: "4.2",
+    version: "4.3",
     created_at: new Date(now).toISOString(),
     files: [],
-    providers: []
+    providers: [],
+    encrypted: []
   };
   const push = (name, data, kind) => {
     entries.push({ name, data });
@@ -226,8 +243,11 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
     try {
       const payload = await provider.exportFn({ app, now });
       if (payload == null) continue;
-      push(`hub_${id}.json`, JSON.stringify(payload, null, 2), id);
+      const secret = SECRET_BACKUP_PROVIDERS.includes(id);
+      if (secret && !isSealedPayload(payload)) continue; /* незашифрованное — никогда */
+      push(backupEntryName(id), JSON.stringify(payload, null, 2), secret ? "secret" : id);
       manifest.providers.push(id);
+      if (secret) manifest.encrypted.push(id);
     } catch { /* провайдер не должен ломать общий экспорт */ }
   }
   entries.unshift({ name: "manifest.json", data: JSON.stringify(manifest, null, 2) });

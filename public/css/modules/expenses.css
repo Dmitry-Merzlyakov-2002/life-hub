@@ -513,8 +513,48 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.expenses-code-row { display: flex; align-items: center; gap: 8px; }
-.expenses-code-row input { flex: 1 1 auto; }
+.expenses-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.expenses-code-row input,
+.expenses-code-row .expenses-code { min-width: 0; }
+.expenses-code-row .expenses-code { overflow-wrap: anywhere; }
+.expenses-root .expenses-nowrap {
+  white-space: nowrap;
+  padding: 0 16px;
+  min-width: fit-content;
+  flex: 0 0 auto;
+}
+@media (max-width: 380px) {
+  .expenses-code-row { grid-template-columns: minmax(0, 1fr); }
+  .expenses-root .expenses-nowrap { width: 100%; }
+}
+/* ---------- Импорт из файла ---------- */
+.expenses-import-list {
+  display: grid;
+  gap: 8px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+.expenses-import-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 12px;
+  background: var(--surface-raised, var(--surface));
+}
+.expenses-import-row select { grid-column: 1 / -1; width: 100%; }
+.expenses-import-main { display: grid; gap: 2px; min-width: 0; }
+.expenses-import-sum { font-weight: 650; font-size: 15px; }
+.expenses-import-main .expenses-muted { overflow-wrap: anywhere; }
+.expenses-import-actions { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
 .expenses-settings-actions { display: grid; gap: 8px; }
 .expenses-copy-area { position: fixed; top: -200px; left: -200px; width: 10px; height: 10px; opacity: 0; }
 

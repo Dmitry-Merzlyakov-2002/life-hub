@@ -163,8 +163,8 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 83:
-              errors.append(f"v4.2: SHELL_PATHS должен содержать 83 пути, найдено {len(sw_paths)}")
+          if len(sw_paths) != 92:
+              errors.append(f"v4.3: SHELL_PATHS должен содержать 92 пути, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -350,8 +350,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v42-1" not in sw_js or "ear-shell-v42-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v4.2: SHELL_CACHE=ear-shell-v42-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v43-1" not in sw_js or "ear-shell-v43-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v4.3: SHELL_CACHE=ear-shell-v43-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -377,6 +377,75 @@ jobs:
                              (pron_js, "modules/pronunciation.js"), (rm_js, "modules/roadmap.js")):
               if "kitty" in text.lower():
                   errors.append(f"v4.2: {name} содержит запрещённый Hello Kitty")
+
+
+          # 9d) v4.3 Stage 4: крипто, заметки, сейф, новости, вдохновение
+          crypto_js = (pub / "js/crypto_local.js").read_text(encoding="utf-8")
+          notes_js = (pub / "js/modules/notes.js").read_text(encoding="utf-8")
+          notes_css = (pub / "css/modules/notes.css").read_text(encoding="utf-8")
+          vault_js = (pub / "js/modules/vault.js").read_text(encoding="utf-8")
+          vault_css = (pub / "css/modules/vault.css").read_text(encoding="utf-8")
+          news_js = (pub / "js/modules/news.js").read_text(encoding="utf-8")
+          news_css = (pub / "css/modules/news.css").read_text(encoding="utf-8")
+          insp_js = (pub / "js/modules/inspiration.js").read_text(encoding="utf-8")
+          insp_css = (pub / "css/modules/inspiration.css").read_text(encoding="utf-8")
+          backup_js = (pub / "js/backup_usb.js").read_text(encoding="utf-8")
+          for new_path in ("./js/crypto_local.js", "./js/modules/notes.js", "./js/modules/vault.js",
+                           "./js/modules/news.js", "./js/modules/inspiration.js",
+                           "./css/modules/notes.css", "./css/modules/vault.css",
+                           "./css/modules/news.css", "./css/modules/inspiration.css"):
+              if sw_paths.count(new_path) != 1:
+                  errors.append(f"v4.3: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
+          for needle in ('import("./modules/notes.js")', 'import("./modules/vault.js")',
+                         'import("./modules/news.js")', 'import("./modules/inspiration.js")'):
+              if needle not in hub_js:
+                  errors.append(f"v4.3: hub.js не содержит загрузчик {needle}")
+          for needle in ('"./css/modules/notes.css"', '"./css/modules/vault.css"',
+                         '"./css/modules/news.css"', '"./css/modules/inspiration.css"'):
+              if needle not in index_html:
+                  errors.append(f"v4.3: index.html не содержит {needle}")
+          for needle in ("PBKDF2_ITERATIONS = 250000", "AES-GCM", "CANARY_TEXT", "sealWithPassword",
+                         "openSealed", "unlockVaultHeader"):
+              if needle not in crypto_js:
+                  errors.append(f"v4.3: crypto_local.js не содержит маркер {needle}")
+          for needle in ("Пароль №1", "hub_notes_secret_v1", "extractNoteTags", "stripSecretForCloud",
+                         "toggleNoteCheckbox"):
+              if needle not in notes_js:
+                  errors.append(f"v4.3: modules/notes.js не содержит маркер {needle}")
+          for needle in ("Пароль №2", "hub_vault_docs_v1", "encodeEan13Bits", "encodeCode128Bits",
+                         "daysUntilExpiry", "buildBarcodeSvg"):
+              if needle not in vault_js:
+                  errors.append(f"v4.3: modules/vault.js не содержит маркер {needle}")
+          for needle in ("DEFAULT_NEWS_SPHERES", "parseNewsDigestResponse", "buildNewsDigestPrompt",
+                         "NEWS_SPHERE_IDS"):
+              if needle not in news_js:
+                  errors.append(f"v4.3: modules/news.js не содержит маркер {needle}")
+          for needle in ("INSPIRATION_TAGS", "pickRandomCard", "seedInspirationCards", "filterInspirationCards"):
+              if needle not in insp_js:
+                  errors.append(f"v4.3: modules/inspiration.js не содержит маркер {needle}")
+          for needle in ("notes_secret", "vault_docs", "isSealedPayload", "AES-256-GCM", "encrypted"):
+              if needle not in backup_js:
+                  errors.append(f"v4.3: backup_usb.js не содержит маркер {needle}")
+          if "soon" in hub_js:
+              errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
+          if hub_js.count('state: "active"') < 12:
+              errors.append("v4.3: в hub.js должно быть 12 активных плиток")
+          if 'APP_VERSION = "4.3"' not in prof or 'APP_RELEASE = "4.3"' not in offline_js:
+              errors.append("v4.3: APP_VERSION и APP_RELEASE должны быть 4.3")
+          for css_text, name in ((notes_css, "modules/notes.css"), (vault_css, "modules/vault.css"),
+                                 (news_css, "modules/news.css"), (insp_css, "modules/inspiration.css")):
+              for needle in ("var(--accent-fill, var(--accent))", "var(--on-accent, #111)"):
+                  if needle not in css_text:
+                      errors.append(f"v4.3: нет обязательного акцентного правила {needle} в {name}")
+              if "kitty" in css_text.lower() or "hello" in css_text.lower():
+                  errors.append(f"v4.3: {name} содержит запрещённый Hello Kitty")
+          for text, name in ((crypto_js, "js/crypto_local.js"), (notes_js, "modules/notes.js"),
+                             (vault_js, "modules/vault.js"), (news_js, "modules/news.js"),
+                             (insp_js, "modules/inspiration.js"), (backup_js, "js/backup_usb.js")):
+              if re.search(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b|\beval\s*\(|new\s+Function", text):
+                  errors.append(f"v4.3: {name} содержит запрещённый Zero-XSS приём")
+              if "kitty" in text.lower() or "hello" in text.lower():
+                  errors.append(f"v4.3: {name} содержит запрещённый Hello Kitty")
 
           if errors:
               print("Sanity Check FAILED:")

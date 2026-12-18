@@ -242,6 +242,97 @@ export function saveKeys(keys, ls = globalThis.localStorage) {
 }
 export const hasAnyKey = keys => keysView(keys).totalCount > 0;
 
+/* v4.3: загрузка ключей из обычного .txt — по одному на строку, с префиксом провайдера или без.
+   Понимает «GEMINI: AIza…», «groq = gsk_…», «OpenRouter sk-or-v1-…» и голые ключи. */
+const KEY_PROVIDER_ALIASES = Object.freeze({
+  gemini: "geminiKey", google: "geminiKey", "google ai": "geminiKey", "google ai studio": "geminiKey", гугл: "geminiKey", гемини: "geminiKey",
+  groq: "groqKey", грок: "groqKey",
+  openrouter: "openrouterKey", "open router": "openrouterKey", or: "openrouterKey", опенроутер: "openrouterKey"
+});
+
+function guessKeyProvider(key) {
+  if (/^AIza[0-9A-Za-z_\-]{10,}$/.test(key)) return "geminiKey";
+  if (/^gsk_[0-9A-Za-z]{10,}$/.test(key)) return "groqKey";
+  if (/^sk-or-v1-[0-9A-Za-z]{8,}$/.test(key)) return "openrouterKey";
+  return "";
+}
+
+export function parseApiKeysText(rawText) {
+  const pool = { geminiKey: [], groqKey: [], openrouterKey: [] };
+  const lines = String(rawText ?? "").replace(/\r\n?/g, "\n").split("\n");
+  for (const line of lines) {
+    const text = line.trim();
+    if (!text || text.startsWith("#") || text.startsWith("//")) continue;
+    let provider = "";
+    let value = text;
+    const match = text.match(/^([A-Za-zА-Яа-я ]{2,20})\s*[:=]\s*(.+)$/);
+    if (match) {
+      const alias = KEY_PROVIDER_ALIASES[match[1].trim().toLowerCase()];
+      if (alias) { provider = alias; value = match[2].trim(); }
+    }
+    if (!provider) {
+      const words = value.split(/\s+/);
+      if (words.length > 1 && KEY_PROVIDER_ALIASES[words[0].toLowerCase()]) {
+        provider = KEY_PROVIDER_ALIASES[words[0].toLowerCase()];
+        value = words.slice(1).join(" ").trim();
+      }
+    }
+    for (const key of parseKeyList(value)) {
+      const target = provider || guessKeyProvider(key);
+      if (!target) continue;
+      if (!pool[target].includes(key)) pool[target].push(key);
+    }
+  }
+  return normalizeKeys({
+    geminiKey: pool.geminiKey.join("\n"),
+    groqKey: pool.groqKey.join("\n"),
+    openrouterKey: pool.openrouterKey.join("\n")
+  });
+}
+
+export function mergeApiKeys(current, incoming) {
+  const base = normalizeKeys(current);
+  const add = normalizeKeys(incoming);
+  return normalizeKeys({
+    geminiKey: [...parseKeyList(base.geminiKey), ...parseKeyList(add.geminiKey)].join("\n"),
+    groqKey: [...parseKeyList(base.groqKey), ...parseKeyList(add.groqKey)].join("\n"),
+    openrouterKey: [...parseKeyList(base.openrouterKey), ...parseKeyList(add.openrouterKey)].join("\n")
+  });
+}
+
+export function apiKeysTemplate() {
+  return [
+    "# Life Hub — ключи нейросетей",
+    "# По одному ключу на строку. Префикс провайдера можно не писать: он определяется по виду ключа.",
+    "# Строки, начинающиеся с #, игнорируются.",
+    "GEMINI=AIzaSy...ваш_ключ_Google_AI_Studio",
+    "GROQ=gsk_...ваш_ключ_Groq",
+    "OPENROUTER=sk-or-v1-...ваш_ключ_OpenRouter",
+    ""
+  ].join("\n");
+}
+
+/* Роутер: какую модель взять под задачу, если известны доступные ключи. */
+const SPEED_SLOT = Object.freeze({ fast: "geminiLite", balanced: "geminiMain", deep: "geminiDeep" });
+
+export function selectAiModel(modality = "text", speedMode = "balanced", availableKeys = {}) {
+  const keys = availableKeys && typeof availableKeys === "object" ? availableKeys : {};
+  const has = provider => parseKeyList(keys[provider]).length > 0;
+  const speed = SPEED_SLOT[speedMode] ? speedMode : "balanced";
+  if (modality === "image") return null;
+  if (has("geminiKey")) {
+    const model = DEFAULT_MODELS[SPEED_SLOT[speed]];
+    if (isTextModelId(model)) return model;
+  }
+  if (has("groqKey") && isTextModelId(DEFAULT_MODELS.groqMain)) return DEFAULT_MODELS.groqMain;
+  if (has("openrouterKey") && isTextModelId(DEFAULT_MODELS.openrouterMain)) return DEFAULT_MODELS.openrouterMain;
+  if (has("geminiKey")) {
+    const fallback = DEFAULT_MODELS.geminiMain;
+    if (isTextModelId(fallback)) return fallback;
+  }
+  return null;
+}
+
 /* ---------------- блоки главы ---------------- */
 const wordCount = text => (String(text || "").match(/\S+/g) || []).length;
 
@@ -2372,6 +2463,42 @@ export function installAiTutor(app) {
       const l = $el("label"); l.append(document.createTextNode(label), input); wrap.append(l, eye); body.append(wrap, count, hint);
     }
     body.append($el("p", "muted small", "Ключи хранятся только на этом устройстве и не входят в бэкап."));
+    /* v4.3: ключи можно залить одним .txt-файлом или скачать шаблон. */
+    const keysTools = $el("div", "ai-keys-tools");
+    const keysFile = $el("input", "ai-keys-file"); keysFile.type = "file";
+    keysFile.accept = ".txt,text/plain"; keysFile.hidden = true;
+    const loadKeysBtn = $el("button", "ai-keys-load", "📄 Загрузить ключи из .txt"); loadKeysBtn.type = "button";
+    const templateBtn = $el("button", "ai-keys-template", "⬇ Скачать шаблон keys.txt"); templateBtn.type = "button";
+    const keysNote = $el("p", "muted small ai-keys-note");
+    loadKeysBtn.addEventListener("click", () => { keysFile.value = ""; keysFile.click(); });
+    keysFile.addEventListener("change", () => {
+      const file = keysFile.files && keysFile.files[0];
+      if (!file) return;
+      void (async () => {
+        try {
+          const parsed = parseApiKeysText(await file.text());
+          const merged = mergeApiKeys(keys, parsed);
+          const added = keysView(merged).totalCount - keysView(keys).totalCount;
+          keys = saveKeys(merged);
+          applyAll();
+          keysNote.textContent = added > 0 ? `Добавлено ключей: ${added}.` : "Новых ключей в файле не нашлось.";
+          if (hasAnyKey(keys) && store.options.consentState === "unset") ensureConsent();
+          app.notify(added > 0 ? "Ключи загружены" : "Новых ключей нет");
+        } catch { app.notify("Не удалось прочитать файл с ключами"); }
+      })();
+    });
+    templateBtn.addEventListener("click", () => {
+      try {
+        const url = URL.createObjectURL(new Blob([apiKeysTemplate()], { type: "text/plain;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url; link.download = "keys.txt";
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        app.notify("Шаблон keys.txt скачан");
+      } catch { app.notify("Скачивание недоступно"); }
+    });
+    keysTools.append(loadKeysBtn, templateBtn);
+    body.append(keysTools, keysFile, keysNote);
     const consentLine = $el("p", "muted small ai-consent-status"), consentBtn = $el("button", "ai-consent-toggle"); consentBtn.type = "button";
     refreshers.push(() => {
       const st = o().consentState;

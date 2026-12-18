@@ -4,6 +4,80 @@
 
 export const MATH_APP_PATH = "./apps/math/index.html";
 export const MATH_TOP_HEIGHT = 48;
+export const MATH_THEME_STYLE_ID = "hub-math-theme";
+export const MATH_LS_PREFIX = "perelman.";
+export const MATH_SYNC_SECTION = "math";
+export const MATH_SYNC_DOC = uid => `users/${String(uid || "").trim()}/hub_sync/${MATH_SYNC_SECTION}`;
+
+const MATH_THEME_VARS = Object.freeze([
+  "--bg", "--surface", "--surface-raised", "--text", "--muted",
+  "--accent", "--accent-fill", "--on-accent", "--border", "--ai-ok"
+]);
+
+/* Собираем реальные значения CSS-переменных активной темы Хаба. */
+export function collectThemeVars(style) {
+  const out = {};
+  if (!style || typeof style.getPropertyValue !== "function") return out;
+  for (const name of MATH_THEME_VARS) {
+    const value = String(style.getPropertyValue(name) || "").trim();
+    if (value) out[name] = value;
+  }
+  return out;
+}
+
+/* Чистая функция: по набору переменных строим CSS для iframe. */
+export function buildMathThemeCss(vars = {}) {
+  const lines = [];
+  for (const [name, value] of Object.entries(vars || {})) {
+    if (!/^--[a-z-]+$/.test(name)) continue;
+    const safe = String(value).replace(/[;{}<>]/g, "").trim();
+    if (safe) lines.push(`  ${name}: ${safe};`);
+  }
+  const body = lines.length ? `:root {\n${lines.join("\n")}\n}` : "";
+  return [
+    body,
+    "html, body { background: var(--bg, #121214); color: var(--text, #f2f2f3); }",
+    "body { accent-color: var(--accent, #d8b45a); }",
+    "a { color: var(--accent, #d8b45a); }",
+    "::selection { background: var(--accent-fill, var(--accent, #d8b45a)); color: var(--on-accent, #111); }"
+  ].filter(Boolean).join("\n");
+}
+
+/* Прогресс «Живой математики» живёт в localStorage с префиксом perelman. */
+export function collectMathProgress(storage) {
+  const out = {};
+  const store = storage || (typeof localStorage === "undefined" ? null : localStorage);
+  if (!store || typeof store.length !== "number") return out;
+  for (let i = 0; i < store.length; i += 1) {
+    const key = store.key(i);
+    if (!key || !key.startsWith(MATH_LS_PREFIX)) continue;
+    const value = store.getItem(key);
+    if (typeof value === "string" && value.length <= 20000) out[key] = value;
+  }
+  return out;
+}
+
+/* Слияние без потери локального прогресса: свои значения всегда важнее. */
+export function mergeMathProgress(localProgress, remoteProgress) {
+  const local = localProgress && typeof localProgress === "object" ? localProgress : {};
+  const remote = remoteProgress && typeof remoteProgress === "object" ? remoteProgress : {};
+  const merged = { ...remote };
+  for (const [key, value] of Object.entries(local)) {
+    if (key.startsWith(MATH_LS_PREFIX)) merged[key] = value;
+  }
+  return merged;
+}
+
+export function applyMathProgress(progress, storage) {
+  const store = storage || (typeof localStorage === "undefined" ? null : localStorage);
+  if (!store) return 0;
+  let written = 0;
+  for (const [key, value] of Object.entries(progress || {})) {
+    if (!key.startsWith(MATH_LS_PREFIX) || typeof value !== "string") continue;
+    try { store.setItem(key, value); written += 1; } catch { /* квота — не критично */ }
+  }
+  return written;
+}
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -83,6 +157,33 @@ export async function mount(container, ctx = {}) {
     ));
   };
 
+  const paintThemeInto = frame => {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || !doc.head) return false;
+      const style = getComputedStyle(document.documentElement);
+      const css = buildMathThemeCss(collectThemeVars(style));
+      if (!css) return false;
+      let node = doc.getElementById(MATH_THEME_STYLE_ID);
+      if (!node) {
+        node = doc.createElement("style");
+        node.id = MATH_THEME_STYLE_ID;
+        doc.head.append(node);
+      }
+      node.textContent = css;
+      return true;
+    } catch { return false; }
+  };
+
+  let themeObserver = null;
+  const watchTheme = frame => {
+    try { themeObserver?.disconnect(); } catch { /* нет наблюдателя */ }
+    try {
+      themeObserver = new MutationObserver(() => { paintThemeInto(frame); });
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+    } catch { themeObserver = null; }
+  };
+
   const renderFrame = () => {
     const frame = el("iframe", {
       class: "math-frame",
@@ -98,6 +199,10 @@ export async function mount(container, ctx = {}) {
     frame.style.flex = "1 1 auto";
     frame.style.background = "var(--bg)";
     frame.style.height = "calc(100dvh - " + MATH_TOP_HEIGHT + "px)";
+    frame.addEventListener("load", () => {
+      paintThemeInto(frame);
+      watchTheme(frame);
+    });
     stage.replaceChildren(frame);
     return frame;
   };
@@ -109,16 +214,56 @@ export async function mount(container, ctx = {}) {
     })();
   });
 
-  if (await appAvailable(MATH_APP_PATH)) renderFrame();
-  else showHint();
+  /* Прогресс «Живой математики»: тянем облако один раз, локальное не затираем. */
+  const syncMath = async mode => {
+    try {
+      const cloud = ctx.hub?.cloud;
+      if (!cloud || typeof cloud.status !== "function") return;
+      const status = cloud.status();
+      if (status?.status !== "signed") return;
+      const { db } = await cloud.init();
+      const uid = cloud.uid;
+      if (!db || !uid) return;
+      const doc = db.doc(MATH_SYNC_DOC(uid));
+      if (mode === "pull") {
+        const snap = await doc.get();
+        if (snap?.exists) {
+          const remote = snap.data()?.progress || {};
+          const local = collectMathProgress();
+          const missing = {};
+          for (const [key, value] of Object.entries(remote)) {
+            if (key.startsWith(MATH_LS_PREFIX) && typeof value === "string" && !(key in local)) missing[key] = value;
+          }
+          applyMathProgress(missing);
+        }
+      }
+      const progress = collectMathProgress();
+      if (Object.keys(progress).length) await doc.set({ progress, updatedAt: Date.now() }, { merge: true });
+    } catch { /* синхронизация прогресса не блокирует книгу */ }
+  };
 
-  return () => unmount();
+  if (await appAvailable(MATH_APP_PATH)) {
+    await syncMath("pull");
+    renderFrame();
+  } else showHint();
+
+  const flush = () => { void syncMath("push"); };
+  try { window.addEventListener("pagehide", flush); } catch { /* среда без window */ }
+
+  return () => {
+    try { themeObserver?.disconnect(); } catch { /* уже отключён */ }
+    themeObserver = null;
+    try { window.removeEventListener("pagehide", flush); } catch { /* уже снят */ }
+    flush();
+    unmount();
+  };
 }
 
 export function unmount() {
   if (!mounted) return;
   const frame = mounted.stage.querySelector("iframe");
   if (frame) frame.setAttribute("src", "about:blank");
+  try { mounted.observer?.disconnect?.(); } catch { /* наблюдателя нет */ }
   mounted.root.remove();
   mounted = null;
 }

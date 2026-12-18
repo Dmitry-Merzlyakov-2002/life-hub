@@ -34,10 +34,10 @@ export const HUB_MODULES = Object.freeze([
   { id: "reader_ru", icon: "📚", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
   { id: "translator", icon: "🔤", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
   { id: "pronunciation", icon: "🎙️", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 14 звуков" },
-  { id: "notes", icon: "📝", title: "Заметки", group: "tools", stage: 4, state: "soon", subtitle: "Секретная папка" },
-  { id: "vault", icon: "🔐", title: "Сейф и Карты", group: "personal", stage: 4, state: "soon", subtitle: "Документы и скидки" },
-  { id: "news", icon: "🌍", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "soon", subtitle: "Спокойный дайджест" },
-  { id: "inspiration", icon: "🖼️", title: "Вдохновение", group: "personal", stage: 4, state: "soon", subtitle: "Сохранённые цитаты" },
+  { id: "notes", icon: "📝", title: "Заметки", group: "tools", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
+  { id: "vault", icon: "🔐", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
+  { id: "news", icon: "🌍", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" },
+  { id: "inspiration", icon: "🖼️", title: "Вдохновение", group: "personal", stage: 4, state: "active", kind: "module", entry: "inspiration", subtitle: "Доска карточек · три настроения" },
   { id: "math", icon: "∑", title: "Живая математика", group: "personal", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" }
 ]);
 
@@ -52,6 +52,10 @@ const MODULE_LOADERS = Object.freeze({
   reader_ru: () => import("./modules/ru_reader.js"),
   translator: () => import("./modules/translator.js"),
   pronunciation: () => import("./modules/pronunciation.js"),
+  notes: () => import("./modules/notes.js"),
+  vault: () => import("./modules/vault.js"),
+  news: () => import("./modules/news.js"),
+  inspiration: () => import("./modules/inspiration.js"),
   math: () => import("./modules/math_embed.js")
 });
 
