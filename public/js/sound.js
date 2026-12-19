@@ -455,6 +455,8 @@ export class SoundEngine {
     this.natureNodes = new Map();
     this.natureBuffers = new Map();
     this.natureLoads = new Set();
+    this.natureGen = new Map();
+    this.natureAborts = new Map();
     this.natureLru = [];
     this.natureMix = [];
     this.natureTimer = null;
@@ -476,11 +478,18 @@ export class SoundEngine {
     this.syncNature();
     return this.natureVolume;
   }
+  /* v4.8: точечное изменение усиления — setTargetAtTime, без перерисовки и щелчков. */
   setNatureLayerGain(id, value) {
     const entry = this.natureNodes?.get?.(String(id));
     const spec = NATURE_SPECS[id];
     if (!entry || !spec || !this.ctx) return false;
-    try { this.ramp(entry.group.gain, (spec.gain ?? 0.4) * clamp(Number(value) || 0, 0, 1), 0.25); } catch { return false; }
+    try {
+      const target = (spec.gain ?? 0.4) * clamp(Number(value) || 0, 0, 1);
+      const now = this.ctx.currentTime;
+      const param = entry.group.gain;
+      if (typeof param.setTargetAtTime === "function") param.setTargetAtTime(target, now, 0.04);
+      else this.ramp(param, target, 0.04);
+    } catch { return false; }
     return true;
   }
   syncNature() {
@@ -520,11 +529,17 @@ export class SoundEngine {
       }
     }
     this.natureNodes.set(id, { nodes, group });
+    this.natureGen.set(String(id), (this.natureGen.get(String(id)) || 0) + 1);
     this.maybeNatureFile(id);
     this.scheduleNatureEvents();
     return true;
   }
   stopNatureLayer(id) {
+    /* v4.8: поколение растёт при выключении — догруженный .m4a уже не заиграет. */
+    this.natureGen.set(String(id), (this.natureGen.get(String(id)) || 0) + 1);
+    try { this.natureAborts.get(String(id))?.abort?.(); } catch { /* загрузка уже завершилась */ }
+    this.natureAborts.delete(String(id));
+    this.natureLoads.delete(String(id));
     const entry = this.natureNodes.get(id);
     if (!entry) return false;
     this.natureNodes.delete(id);
@@ -544,8 +559,11 @@ export class SoundEngine {
     const layer = this.natureFileTable?.[id];
     if (!layer?.file || typeof this.win.fetch !== "function") return;
     this.natureLoads.add(id);
+    const gen = this.natureGen.get(String(id)) || 0;
+    const controller = typeof this.win.AbortController === "function" ? new this.win.AbortController() : null;
+    this.natureAborts.set(String(id), controller);
     const tryUrl = async url => {
-      const response = await this.win.fetch(url, { cache: "force-cache" });
+      const response = await this.win.fetch(url, controller ? { cache: "force-cache", signal: controller.signal } : { cache: "force-cache" });
       if (!response.ok) return null;
       const bytes = await response.arrayBuffer();
       return await this.ctx.decodeAudioData(bytes);
@@ -557,6 +575,7 @@ export class SoundEngine {
         if (buffer) break;
       }
       if (!buffer || this.disposed) return;
+      if (!natureFileStillWanted({ requestGen: gen, currentGen: this.natureGen.get(String(id)) || 0, active: Boolean(this.natureNodes.get(id)) })) return;
       this.natureBuffers.set(id, buffer);
       this.natureLru = [id, ...this.natureLru.filter(item => item !== id)].slice(0, 6);
       for (const stale of [...this.natureBuffers.keys()]) if (!this.natureLru.includes(stale)) this.natureBuffers.delete(stale);
@@ -605,7 +624,12 @@ export class SoundEngine {
    Гибридный источник: родная запись `./audio/ambience/<id>.m4a` (+ опциональный фолбэк .mp3),
    а если файла нет — бесшовный процедурный синтез. Ошибки сети глушим:
    в консоли не должно быть ни одной строки. */
-export const NATURE_SPECS = Object.freeze({
+/* v4.8: загрузка .m4a завершилась — но слой уже выключили или включили заново. Чистая проверка. */
+export function natureFileStillWanted({ requestGen = 0, currentGen = 0, active = false } = {}) {
+  return Boolean(active) && Number(requestGen) === Number(currentGen);
+}
+
+const NATURE_SPECS = Object.freeze({
   rain: { noise: { type: "bandpass", freq: 2400, q: 0.55 }, gain: 0.42, lfo: { rate: 0.09, depth: 0.22 }, event: { kind: "drip", every: [1.1, 2.8], gain: 0.05 } },
   heavy_rain: { noise: { type: "lowpass", freq: 1400, q: 0.7 }, gain: 0.55, lfo: { rate: 0.06, depth: 0.18 }, event: { kind: "drip", every: [0.4, 1.2], gain: 0.06 } },
   thunder: { noise: { type: "lowpass", freq: 260, q: 0.9 }, gain: 0.36, lfo: { rate: 0.04, depth: 0.3 }, event: { kind: "thunder", every: [9, 22], gain: 0.22 } },

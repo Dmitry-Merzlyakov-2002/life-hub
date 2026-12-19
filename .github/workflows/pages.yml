@@ -168,8 +168,8 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 100:
-              errors.append(f"v4.7: SHELL_PATHS должен содержать 100 путей, найдено {len(sw_paths)}")
+          if len(sw_paths) != 101:
+              errors.append(f"v4.8: SHELL_PATHS должен содержать 101 путь, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -383,8 +383,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v47-1" not in sw_js or "ear-shell-v47-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v4.7: SHELL_CACHE=ear-shell-v47-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v48-1" not in sw_js or "ear-shell-v48-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v4.8: SHELL_CACHE=ear-shell-v48-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -463,8 +463,8 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "4.7"' not in prof or 'APP_RELEASE = "4.7"' not in offline_js:
-              errors.append("v4.5: APP_VERSION и APP_RELEASE должны быть 4.7")
+          if 'APP_VERSION = "4.8"' not in prof or 'APP_RELEASE = "4.8"' not in offline_js:
+              errors.append("v4.8: APP_VERSION и APP_RELEASE должны быть 4.8")
           # 9e-3) v4.6: новые модули, приватность Сейфа, .m4a
           for new_path in ("./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"):
               if sw_paths.count(new_path) != 1:

@@ -2,6 +2,8 @@
    Модуль — тонкая обёртка: компактная полоса сверху и полноэкранный iframe с офлайн-книгой.
    Никаких CSS/JS-конфликтов с ридером: всё живёт внутри своего контейнера. */
 
+import { createUiIcon } from "../ui_icons.js";
+
 import { registerBackupProvider } from "../backup_registry.js";
 
 export const MATH_APP_PATH = "./apps/math/index.html";
@@ -209,7 +211,9 @@ export async function mount(container, ctx = {}) {
   root.style.minHeight = "0";
 
   const bar = el("header", { class: "math-top" });
-  const back = el("button", { type: "button", class: "math-btn math-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+  const back = el("button", { type: "button", class: "math-btn math-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
   const title = el("strong", { class: "math-title", text: "Живая математика" });
   const reload = el("button", { type: "button", class: "math-btn", text: "↻", "aria-label": "Перезагрузить приложение" });

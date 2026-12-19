@@ -4,6 +4,8 @@
    Чистое ядро (detectTextLanguage, swapDirection, normalizeQuery, buildTranslatePrompt,
    parseTranslateResult) не трогает DOM. Разметка — только createElement/textContent. */
 
+import { createUiIcon } from "../ui_icons.js";
+
 import { COLOR_SWATCHES } from "../dictionary.js";
 import { registerBackupProvider } from "../backup_registry.js";
 
@@ -285,7 +287,9 @@ export async function mount(container, ctx = {}) {
 
   const header = () => {
     const bar = el("header", { class: "tr-top" });
-    const back = el("button", { type: "button", class: "tr-btn tr-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    const back = el("button", { type: "button", class: "tr-btn tr-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "tr-title-block" });
     title.append(el("strong", { class: "tr-title", text: "Переводчик" }), el("small", { class: "tr-sub", text: "EN ⇄ RU · офлайн-ядро и ИИ" }));

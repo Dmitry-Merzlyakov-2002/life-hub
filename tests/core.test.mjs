@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.7");
+  assert.equal(release, version); assert.equal(release, "4.8");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.7"); assert.equal(profile30.PROFILE_META.version, "4.7");
+  assert.equal(profile30.APP_VERSION, "4.8"); assert.equal(profile30.PROFILE_META.version, "4.8");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v47-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v47-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.7"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.7"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v48-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v48-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"4\.8"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"4\.8"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -686,7 +686,7 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 100);
+  assert.equal(paths.length, 101);
   assert.equal(paths.filter(item => item === "./js/playback_controller.js").length, 1);
   for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
@@ -694,8 +694,8 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб", "v4.6", "v4.7"]);
-  assert.equal(guide.GUIDE_SECTIONS.length, 11);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб", "v4.6", "v4.7", "v4.8"]);
+  assert.equal(guide.GUIDE_SECTIONS.length, 12);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
   assert.match(source, /export function openGuide/);
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /Life Hub v4\.7 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /Life Hub v4\.8 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -2598,7 +2598,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "4.7");
+  assert.equal(usb.APP_VERSION, "4.8");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2861,11 +2861,177 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v47-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v48-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
   for (const file of ["playback_controller.js", "hub.js", "modules/notes.js", "modules/expenses.js", "modules/translator.js", "modules/habits.js", "modules/roadmap.js", "ielts.js", "reading.js", "modules/inspiration.js", "modules/ru_reader.js", "learning.js"]) {
     assert.doesNotMatch(src47(file), /\.innerHTML|\.outerHTML|insertAdjacentHTML|\beval\(|new Function/, file);
   }
+});
+
+// ===== v4.8: премиальный визуальный редизайн =====
+const icons48 = await import("../public/js/ui_icons.js");
+const storage48 = await import("../public/js/storage.js");
+const ruReader48 = await import("../public/js/modules/ru_reader.js");
+const hub48 = await import("../public/js/hub.js");
+const ambient48 = await import("../public/js/ambient_fx.js");
+const sound48 = await import("../public/js/sound.js");
+
+test("v4.8: ui_icons содержит все 12 иконок модулей Хаба", () => {
+  const expected = ["book_en", "roadmap", "expenses", "habits", "book_ru", "translator", "pronunciation", "notes", "vault", "news", "inspiration", "math"];
+  assert.deepEqual([...icons48.UI_MODULE_ICON_IDS], expected);
+  for (const name of expected) assert.equal(icons48.hasUiIcon(name), true, name);
+});
+
+test("v4.8: системные иконки home, sun, moon объявлены и валидны", () => {
+  for (const name of ["home", "sun", "moon"]) {
+    assert.equal(icons48.hasUiIcon(name), true, name);
+    const signature = icons48.uiIconSignature(name);
+    assert.equal(signature.viewBox, "0 0 24 24");
+    assert.equal(signature.fill, "none");
+    assert.equal(signature.stroke, "currentColor");
+    assert.equal(signature["stroke-width"], "1.75");
+    assert.equal(signature["stroke-linecap"], "round");
+    assert.equal(signature["stroke-linejoin"], "round");
+    assert.ok(icons48.uiIconPaths(name).length >= 1);
+  }
+});
+
+test("v4.8: семь папок Заметок имеют отдельные SVG-иконки", () => {
+  const expected = ["inbox", "books", "movies", "series", "music", "ideas", "secret_lock"];
+  assert.deepEqual([...icons48.UI_NOTE_FOLDER_ICON_IDS], expected);
+  for (const id of expected) assert.equal(icons48.hasUiIcon(id), true, id);
+});
+
+test("v4.8: четыре вида Привычек имеют SVG-иконки", () => {
+  const expected = ["view_list", "view_grid", "view_today", "view_archive"];
+  assert.deepEqual([...icons48.UI_HABIT_VIEW_ICON_IDS], expected);
+  for (const id of expected) assert.equal(icons48.hasUiIcon(id), true, id);
+});
+
+test("v4.8: 18 слоёв Атмосферы получают 18 уникальных иконок", () => {
+  const expected = ["rain", "heavy_rain", "thunder", "tent_rain", "waves", "seagulls", "stream", "waterfall", "forest_wind", "birds", "crickets", "leaves", "campfire", "fireplace", "coffee_shop", "vinyl", "train", "zone_drone"];
+  assert.deepEqual([...icons48.UI_AMBIENCE_ICON_IDS], expected);
+  const signatures = expected.map(id => JSON.stringify(icons48.uiIconPaths(id)));
+  assert.equal(new Set(signatures).size, 18);
+  for (const signature of signatures) assert.ok(signature.length > 20);
+  for (const id of expected) assert.equal(icons48.hasUiIcon(id), true, id);
+});
+
+test("v4.8: неизвестная иконка не создаёт SVG, createUiIcon без DOM возвращает null", () => {
+  assert.equal(icons48.hasUiIcon("not-an-icon"), false);
+  assert.ok(Array.isArray(icons48.uiIconPaths("not-an-icon")));
+  assert.equal(icons48.uiIconPaths("not-an-icon"), icons48.uiIconPaths(icons48.FALLBACK_ICON));
+  assert.equal(icons48.createUiIcon("home", 20), null);
+});
+
+test("v4.8: ui_icons.js собирает SVG только через createElementNS и без Zero-XSS", () => {
+  const source = readFileSync(new URL("../public/js/ui_icons.js", import.meta.url), "utf8");
+  assert.match(source, /const SVG_NS = "http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(source, /document\.createElementNS\(SVG_NS, "svg"\)/);
+  for (const bad of ["innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function"]) assert.equal(source.includes(bad), false, bad);
+});
+
+test("v4.8: стартовый экран по умолчанию — Хаб", () => {
+  assert.equal(storage48.DEFAULT_START_VIEW, "hub");
+  assert.deepEqual([...storage48.START_VIEW_IDS], ["hub", "reader_en"]);
+  assert.equal(storage48.normalizeSettings({}).startView, "hub");
+  assert.equal(storage48.normalizeSettings({ startView: "reader_en" }).startView, "reader_en");
+  assert.equal(storage48.normalizeSettings({ startView: "unknown" }).startView, "hub");
+});
+
+test("v4.8: app.js открывает Хаб на холодном старте и поддерживает reader_en", () => {
+  const source = readFileSync(new URL("../public/js/app.js", import.meta.url), "utf8");
+  assert.match(source, /export const DEFAULT_START_VIEW = "hub"/);
+  assert.match(source, /if \(startView !== "reader_en"\) return "hub"/);
+  assert.match(source, /if \(startView === "hub"\)/);
+});
+
+test("v4.8: удаление RU-книги убирает её и выбирает следующую", () => {
+  const shelf = [{ id: "b1", title: "Первая" }, { id: "b2", title: "Вторая" }];
+  const plan = ruReader48.planRuBookDeletion(shelf, "b1");
+  assert.equal(plan.removed.id, "b1");
+  assert.deepEqual(plan.shelf.map(item => item.id), ["b2"]);
+  assert.equal(plan.nextBookId, "b2");
+  assert.equal(plan.empty, false);
+});
+
+test("v4.8: удаление последней RU-книги даёт пустое состояние", () => {
+  const plan = ruReader48.planRuBookDeletion([{ id: "only", title: "Одна" }], "only");
+  assert.equal(plan.removed.id, "only");
+  assert.equal(plan.shelf.length, 0);
+  assert.equal(plan.nextBookId, null);
+  assert.equal(plan.empty, true);
+  const missing = ruReader48.planRuBookDeletion([{ id: "a" }], "нет-такой");
+  assert.equal(missing.removed, null);
+  assert.equal(missing.shelf.length, 1);
+});
+
+test("v4.8: ru_reader удаляет файлы книги и не блокирует UI", () => {
+  const source = readFileSync(new URL("../public/js/modules/ru_reader.js", import.meta.url), "utf8");
+  assert.match(source, /export function planRuBookDeletion/);
+  assert.match(source, /export async function deleteRuBookFiles/);
+  assert.match(source, /ru_books\//);
+  assert.match(source, /Удалить книгу/);
+  assert.match(source, /Отмена/);
+});
+
+test("v4.8: Пульс недели по умолчанию свёрнут и помнит состояние", () => {
+  assert.equal(hub48.PULSE_OPEN_LS, "hub_pulse_open_v1");
+  const source = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  assert.match(source, /localStorage\.getItem\(PULSE_OPEN_LS\) === "1"/);
+  assert.match(source, /localStorage\.setItem\(PULSE_OPEN_LS, card\.open \? "1" : "0"\)/);
+});
+
+test("v4.8: настройки Хаба дают выбор стартового экрана Хаб / Книги EN", () => {
+  const source = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  assert.match(source, /id: "hub-start-view"/);
+  assert.match(source, /app\?\.settings\?\.startView === "reader_en" \? "reader_en" : "hub"/);
+  assert.match(source, /updateSettings\?\.\(\{ startView: startSelect\.value \}\)/);
+});
+
+test("v4.8: Атмосфера без выбранных слоёв включает дождь на 60%", () => {
+  const plan = ambient48.resolvePlayMix({ mix: [], lastMix: [] });
+  assert.deepEqual(plan.mix, ["rain"]);
+  assert.equal(plan.started, true);
+  assert.equal(plan.volume, 0.6);
+  const remembered = ambient48.resolvePlayMix({ mix: [], lastMix: ["waves", "train"] });
+  assert.deepEqual(remembered.mix, ["waves", "train"]);
+  const playing = ambient48.resolvePlayMix({ mix: ["vinyl"], lastMix: ["rain"] });
+  assert.equal(playing.started, false);
+});
+
+test("v4.8: гонка загрузки .m4a отменяется поколением и AbortController", () => {
+  assert.equal(sound48.natureFileStillWanted({ requestGen: 2, currentGen: 2, active: true }), true);
+  assert.equal(sound48.natureFileStillWanted({ requestGen: 1, currentGen: 2, active: true }), false);
+  assert.equal(sound48.natureFileStillWanted({ requestGen: 2, currentGen: 2, active: false }), false);
+  const source = readFileSync(new URL("../public/js/sound.js", import.meta.url), "utf8");
+  assert.match(source, /AbortController/);
+  assert.match(source, /natureGen/);
+  assert.match(source, /setTargetAtTime\(target, now, 0\.04\)/);
+});
+
+test("v4.8: Атмосфера обновляет усиление без перерисовки листа", () => {
+  const source = readFileSync(new URL("../public/js/ambient_fx.js", import.meta.url), "utf8");
+  assert.match(source, /scheduleLayerGainPersist/);
+  assert.match(source, /markLayerLoading/);
+  assert.equal(/\.replaceWith\(/.test(source), false);
+  assert.match(source, /Math\.min\(state\.win\?\.devicePixelRatio \|\| 1, 1\.5\)/);
+});
+
+test("v4.8: двойной туман сверху и снизу объявлен в темах", () => {
+  const css = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
+  assert.match(css, /@keyframes hub-fog-drift-top/);
+  assert.match(css, /@keyframes hub-fog-drift-bottom/);
+  assert.match(css, /26s/);
+  assert.match(css, /34s/);
+  assert.match(css, /pointer-events: none/);
+});
+
+test("v4.8: туман слушается reduced-motion и отключается на Бумаге", () => {
+  const css = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
+  assert.match(css, /prefers-reduced-motion: reduce/);
+  assert.match(css, /\[data-glow="off"\] #ambient-fog/);
+  assert.match(css, /data-fog-paused/);
 });

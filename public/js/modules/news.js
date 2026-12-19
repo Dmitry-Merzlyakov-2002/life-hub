@@ -5,6 +5,7 @@
    groupDigestBySphere) не трогает DOM; разметка — только createElement/textContent. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { createUiIcon } from "../ui_icons.js";
 
 export const NEWS_LS = "hub_news_digest_v1";
 export const NEWS_PREFS_LS = "hub_news_prefs_v1";
@@ -203,7 +204,9 @@ export async function mount(container, ctx = {}) {
 
   const root = el("div", { class: "news-root", "data-testid": "news-root" });
   const head = el("header", { class: "news-top" });
-  const back = el("button", { type: "button", class: "news-btn news-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+  const back = el("button", { type: "button", class: "news-btn news-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
   head.append(back, el("h2", { class: "news-title", text: "Новости · 10 сфер" }));
   const body = el("div", { class: "news-body" });

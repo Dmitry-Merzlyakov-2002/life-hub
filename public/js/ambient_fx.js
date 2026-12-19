@@ -11,6 +11,7 @@ import {
 } from "./ambience_catalog.js";
 import { natureVisualMood, createSound } from "./sound.js";
 import { playback } from "./playback_controller.js";
+import { createUiIcon } from "./ui_icons.js";
 
 const MIX_KEY = "hub_ambience_mix_v1";
 const VOLUME_KEY = "hub_ambience_volume_v1";
@@ -30,6 +31,15 @@ export function sleepTimerRemaining(startedAt, minutes, now = Date.now()) {
 
 export function ambientFxAllowed({ hidden = false, reducedMotion = false, paperMode = false, effectsEnabled = true } = {}) {
   return Boolean(effectsEnabled) && !hidden && !reducedMotion && !paperMode;
+}
+
+/* v4.8: Play без выбранных слоёв возвращает последний микс или тихий дождь на 60%. Чистая функция. */
+export function resolvePlayMix({ mix = [], lastMix = [], fallback = ["rain"] } = {}) {
+  const current = sanitizeMix(mix);
+  if (current.length) return { mix: current, started: false };
+  const previous = sanitizeMix(lastMix);
+  const next = previous.length ? previous : sanitizeMix(fallback);
+  return { mix: next.length ? next : ["rain"], started: true, volume: 0.6 };
 }
 
 export function clampLayerGain(value) {
@@ -168,11 +178,17 @@ function buildSheet() {
   head.append(titleWrap, close);
 
   const transport = node("div", { class: "ambience-transport" });
-  const play = node("button", { type: "button", class: "ambience-play", "aria-label": "Играть или пауза", "data-testid": "ambience-play", text: "▶" });
+  const play = node("button", { type: "button", class: "ambience-play", "aria-label": "Играть или пауза", "data-testid": "ambience-play" });
   play.addEventListener("click", () => {
-    if (state.mix.length) { fadeAndClear(); }
-    else if (state.lastMix?.length) applyMix(state.lastMix);
-    else applyMix(AMBIENCE_PRESETS[0].layers);
+    if (state.mix.length) { fadeAndClear(); return; }
+    /* v4.8: без выбранных слоёв Play поднимает последний микс или дождь на 60%. */
+    const plan = resolvePlayMix({ mix: state.mix, lastMix: state.lastMix || [] });
+    if (plan.volume && typeof plan.volume === "number") {
+      state.volume = clampLayerGain(plan.volume);
+      persist(VOLUME_KEY, state.volume);
+      if (state.ui?.volume) state.ui.volume.value = String(Math.round(state.volume * 100));
+    }
+    applyMix(plan.mix);
   });
   const volume = node("input", { type: "range", min: "0", max: "100", value: String(Math.round(state.volume * 100)), class: "ambience-volume", "aria-label": "Общая громкость природы", "data-testid": "ambience-volume" });
   volume.addEventListener("input", () => {
@@ -199,9 +215,12 @@ function buildSheet() {
   sleep.addEventListener("change", () => setSleepTimer(Number(sleep.value)));
   const reset = node("button", { type: "button", class: "ambience-reset", "data-testid": "ambience-reset", text: "Сбросить все" });
   reset.addEventListener("click", () => {
+    /* v4.8: «Сбросить все» мгновенно гасит слои, UI и полотно. */
     state.layerGain = {}; persist(LAYER_GAIN_KEY, state.layerGain);
     setSleepTimer(0); sleep.value = "0";
+    for (const id of state.mix.slice()) { try { sound()?.stopNatureLayer?.(id); } catch { /* слой уже остановлен */ } }
     applyMix([]);
+    stopFx();
   });
   sleepRow.append(sleepLabel, sleep, reset);
 
@@ -252,29 +271,53 @@ function buildLayerCard(layer) {
   const active = state.mix.includes(layer.id);
   const card = node("div", { class: "ambience-card" + (active ? " is-active" : ""), "data-layer": layer.id, "data-testid": "ambience-layer-" + layer.id });
   const button = node("button", { type: "button", class: "ambience-layer-btn", "aria-pressed": String(active), title: layer.name });
-  button.append(glyph(layer.cat, { size: 26 }), node("span", { class: "ambience-layer-name", text: layer.name }));
+  /* v4.8: у каждого из 18 слоёв свой узнаваемый контурный SVG (раньше было 4 облака). */
+  const icon = createUiIcon(layer.id, 26) || createUiIcon(layer.cat, 26) || glyph(layer.cat, { size: 26 });
+  button.append(icon, node("span", { class: "ambience-layer-name", text: layer.name }));
   button.addEventListener("click", () => {
     state.lastMix = state.mix.slice();
+    const willStart = !state.mix.includes(layer.id);
+    if (willStart) markLayerLoading(layer.id);
     applyMix(toggleMix(state.mix, layer.id));
   });
   card.append(button);
-  if (active) {
-    const slider = node("input", { type: "range", min: "0", max: "100", value: String(Math.round((state.layerGain[layer.id] ?? 1) * 100)), class: "ambience-layer-slider", "aria-label": "Громкость: " + layer.name, "data-testid": "ambience-slider-" + layer.id });
-    slider.addEventListener("input", () => {
-      const value = clampLayerGain(Number(slider.value) / 100);
-      state.layerGain[layer.id] = value;
-      persist(LAYER_GAIN_KEY, state.layerGain);
-      try { sound()?.setNatureLayerGain?.(layer.id, value); } catch { /* ignore */ }
-    });
-    card.append(slider);
-  }
+  const slider = node("input", {
+    type: "range", min: "0", max: "100",
+    value: String(Math.round((state.layerGain[layer.id] ?? 1) * 100)),
+    class: "ambience-layer-slider", "aria-label": "Громкость: " + layer.name,
+    "data-testid": "ambience-slider-" + layer.id
+  });
+  /* v4.8: ползунок живёт в карточке постоянно — input обновляет только свой слой, без перерисовки листа. */
+  slider.hidden = !active;
+  slider.addEventListener("input", () => {
+    const value = clampLayerGain(Number(slider.value) / 100);
+    state.layerGain[layer.id] = value;
+    scheduleLayerGainPersist();
+    try { sound()?.setNatureLayerGain?.(layer.id, value); } catch { /* звук недоступен */ }
+  });
+  card.append(slider);
   return card;
+}
+
+/* v4.8: тонкий индикатор загрузки .m4a — только класс на конкретной плитке. */
+function markLayerLoading(id) {
+  const card = state.ui?.grid?.querySelector(`[data-layer="${id}"]`);
+  if (!card) return;
+  card.dataset.loading = "true";
+  setTimeout(() => { if (card.isConnected) delete card.dataset.loading; }, 1600);
+}
+
+let layerGainTimer = null;
+function scheduleLayerGainPersist() {
+  if (layerGainTimer) clearTimeout(layerGainTimer);
+  layerGainTimer = setTimeout(() => { layerGainTimer = null; persist(LAYER_GAIN_KEY, state.layerGain); }, 200);
 }
 
 function paintMix() {
   if (!state.ui) return;
   const { play, grid } = state.ui;
-  play.textContent = state.mix.length ? "⏸" : "▶";
+  const icon = createUiIcon(state.mix.length ? "pause" : "play", 20);
+  if (icon) play.replaceChildren(icon);
   play.setAttribute("aria-pressed", String(state.mix.length > 0));
   for (const card of grid.children) {
     const id = card.dataset.layer;
@@ -282,14 +325,9 @@ function paintMix() {
     card.classList.toggle("is-active", active);
     const button = card.querySelector(".ambience-layer-btn");
     button?.setAttribute("aria-pressed", String(active));
-    const hasSlider = Boolean(card.querySelector(".ambience-layer-slider"));
-    if (active && !hasSlider) {
-      const layer = ambienceLayer(id);
-      if (layer) card.replaceWith(buildLayerCard(layer));
-      else card.append(node("span", { class: "ambience-layer-error", text: "!" }));
-    } else if (!active && hasSlider) {
-      card.querySelector(".ambience-layer-slider")?.remove();
-    }
+    const slider = card.querySelector(".ambience-layer-slider");
+    /* Никаких replaceWith: ползунок просто появляется/скрывается, карточка остаётся той же. */
+    if (slider) slider.hidden = !active;
   }
   const counter = state.sheet?.querySelector(".ambience-count");
   if (counter) counter.textContent = `${state.mix.length} / ${AMBIENCE_MAX_LAYERS}`;
@@ -368,7 +406,9 @@ function ensureCanvas() {
   state.canvas = canvas;
   state.ctx2d = canvas.getContext?.("2d") || null;
   const resize = () => {
-    const ratio = Math.min(2, state.win?.devicePixelRatio || 1);
+    /* v4.8: ограничиваем DPR до 1.5 — полотно не тормозит на плотных экранах. */
+    const ratio = Math.min(state.win?.devicePixelRatio || 1, 1.5);
+    state.ratio = ratio;
     canvas.width = Math.floor((state.win?.innerWidth || 360) * ratio);
     canvas.height = Math.floor((state.win?.innerHeight || 800) * ratio);
   };
@@ -391,11 +431,32 @@ function paintFx() {
   canvas.dataset.mood = natureVisualMood(state.mix, Boolean(document.querySelector(".reader-audio, #reader-audio")));
 }
 
+/* v4.8: туман замирает, когда вкладка скрыта — ни одного кадра в фоне. */
+function syncFogPause() {
+  try { document.documentElement.dataset.fogPaused = document.hidden ? "true" : "false"; } catch { /* среда без DOM */ }
+}
+
+function stopFx() {
+  if (state.raf) { cancelAnimationFrame(state.raf); state.raf = 0; }
+  paintFx();
+}
+
 function startFx() {
   ensureCanvas();
   paintFx();
+  syncFogPause();
+  if (!state.fxListening) {
+    state.fxListening = true;
+    document.addEventListener("visibilitychange", () => { syncFogPause(); paintFx(); });
+  }
   if (state.raf) return;
   const loop = time => {
+    /* Полотно живёт только когда есть активные слои или открыт лист «Слушать». */
+    if (!state.mix.length && !document.body.classList.contains("ambience-open")) {
+      state.raf = 0;
+      paintFx();
+      return;
+    }
     state.raf = requestAnimationFrame(loop);
     if (time - state.lastFrame < 33) return;
     state.lastFrame = time;
@@ -403,7 +464,6 @@ function startFx() {
     drawFx(time);
   };
   state.raf = requestAnimationFrame(loop);
-  document.addEventListener("visibilitychange", () => { paintFx(); });
 }
 
 function drawFx(time) {

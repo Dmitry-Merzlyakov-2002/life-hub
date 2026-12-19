@@ -2,6 +2,8 @@
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
 
+import { createUiIcon } from "../ui_icons.js";
+
 export const ROADMAP_LS = "hub_roadmap_v1";
 export const ROADMAP_VERSION = 1;
 
@@ -562,7 +564,9 @@ export async function mount(container, ctx = {}) {
 
   const header = () => {
     const bar = el("header", { class: "roadmap-top" });
-    const back = el("button", { type: "button", class: "roadmap-btn roadmap-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    const back = el("button", { type: "button", class: "roadmap-btn roadmap-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "roadmap-top-title" });
     title.append(el("strong", { text: "Roadmap" }), el("small", { text: roadmap.title }));

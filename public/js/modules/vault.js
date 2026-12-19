@@ -10,6 +10,8 @@
    Чистое ядро (encodeEan13Bits, encodeCode128Bits, daysUntilExpiry, normalizeCard)
    не трогает DOM; разметка строится через createElement / createElementNS. */
 
+import { createUiIcon } from "../ui_icons.js";
+
 import { sealWithPassword, openSealed } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
 import {
@@ -347,7 +349,9 @@ export async function mount(container, ctx = {}) {
   root.addEventListener("pointerdown", onVaultActivity);
   root.addEventListener("keydown", onVaultActivity);
   const head = el("header", { class: "vault-top" });
-  const back = el("button", { type: "button", class: "vault-btn vault-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+  const back = el("button", { type: "button", class: "vault-btn vault-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
   const idleSelect = el("select", { class: "vault-idle", "aria-label": "Автозакрытие сейфа", "data-testid": "vault-idle" });
   for (const minutes of VAULT_IDLE_OPTIONS) idleSelect.append(el("option", { value: String(minutes), text: `Автозакрытие: ${minutes} мин` }));

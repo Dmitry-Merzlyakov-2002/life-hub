@@ -207,6 +207,9 @@ export function migrateFontFamily(value) {
   return DEFAULTS.fontFamily;
 }
 
+export const START_VIEW_IDS = Object.freeze(["hub", "reader_en"]);
+export const DEFAULT_START_VIEW = "hub";
+
 export function normalizeSettings(value = {}) {
   value = value && typeof value === "object" ? value : {};
   const fontFamily = migrateFontFamily(value);
@@ -243,6 +246,8 @@ export function normalizeSettings(value = {}) {
     smartResumeDepth: ["short","scene"].includes(value.smartResumeDepth) ? value.smartResumeDepth : "scene",
     oledDimmer: Math.round(number(value.oledDimmer, 100, 40, 100) / 5) * 5,
     lastBookId: typeof value.lastBookId === "string" ? value.lastBookId : null,
+    /* v4.8: приложение открывается в Хабе; «Книги EN» — осознанный выбор в настройках. */
+    startView: START_VIEW_IDS.includes(value.startView) ? value.startView : "hub",
     seekStepSec: [5, 10, 15].includes(Number(value.seekStepSec)) ? Number(value.seekStepSec) : 10,
     ambientGlowIntensity: Math.round(number(value.ambientGlowIntensity, 85, 0, 100) / 5) * 5,
     ambientGlowSize: Math.round(number(value.ambientGlowSize, 115, 50, 150) / 5) * 5,

@@ -12,6 +12,7 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { monthKey, parseDayKey } from "../time.js";
+import { createUiIcon } from "../ui_icons.js";
 
 export const EXPENSES_DB_NAME = "hub_expenses_db";
 export const EXPENSES_DB_VERSION = 3;
@@ -1881,7 +1882,9 @@ export async function mount(container, ctx = {}) {
   /* ---------- Представления ---------- */
   function headerBar() {
     const bar = el("header", { class: "expenses-top" });
-    const back = el("button", { type: "button", class: "expenses-btn expenses-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    const back = el("button", { type: "button", class: "expenses-btn expenses-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
     const title = el("div", { class: "expenses-top-title" });
     title.append(

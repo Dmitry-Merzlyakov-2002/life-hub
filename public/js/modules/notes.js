@@ -8,6 +8,7 @@
 
 import { sealWithPassword, openSealed } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
+import { createUiIcon } from "../ui_icons.js";
 
 export const NOTES_LS = "hub_notes_v1";
 export const NOTES_SECRET_LS = "hub_notes_secret_v1";
@@ -25,13 +26,14 @@ export const SECRET_HEADER_INPUT = "Пароль №1";
 /* v4.4 (P0-2.1): пять постоянных папок Заметок + две системные.
    Идентификаторы латиницей (их видит облако и бэкап), подписи — русские. */
 export const NOTE_FOLDERS = Object.freeze([
-  { id: "main", title: "📥 Входящие", system: true },
-  { id: "books", title: "📚 Книги" },
-  { id: "movies", title: "🎬 Фильмы" },
-  { id: "series", title: "📺 Сериалы" },
-  { id: "music", title: "🎵 Музыка" },
-  { id: "wild_ideas", title: "💡 Бредовые идеи" },
-  { id: "secret", title: "🔒 Секретная", system: true, secret: true }
+  /* v4.8: вместо цветных эмодзи — контурные SVG из ui_icons.js. */
+  { id: "main", title: "Входящие", icon: "inbox", system: true },
+  { id: "books", title: "Книги", icon: "books" },
+  { id: "movies", title: "Фильмы", icon: "movies" },
+  { id: "series", title: "Сериалы", icon: "series" },
+  { id: "music", title: "Музыка", icon: "music" },
+  { id: "wild_ideas", title: "Бредовые идеи", icon: "ideas" },
+  { id: "secret", title: "Секретная", icon: "secret_lock", system: true, secret: true }
 ]);
 export const NOTE_FOLDER_IDS = Object.freeze(NOTE_FOLDERS.map(folder => folder.id));
 export const NOTE_USER_FOLDERS = Object.freeze(NOTE_FOLDERS.filter(folder => !folder.secret));
@@ -452,7 +454,9 @@ export async function mount(container, ctx = {}) {
   };
   const root = el("div", { class: "notes-root", "data-testid": "notes-root" });
   const head = el("header", { class: "notes-top" });
-  const back = el("button", { type: "button", class: "notes-btn notes-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+  const back = el("button", { type: "button", class: "notes-btn notes-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
   head.append(back, el("h2", { class: "notes-title", text: "Заметки" }));
   const body = el("div", { class: "notes-body" });
@@ -515,14 +519,15 @@ export async function mount(container, ctx = {}) {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(refreshListOnly, SEARCH_DEBOUNCE_MS);
     });
-    const addBtn = el("button", { type: "button", class: "notes-primary", text: "＋ Заметка", "data-testid": "notes-add" });
+    const addBtn = el("button", { type: "button", class: "notes-primary", text: "+ Заметка", "data-testid": "notes-add" });
     addBtn.addEventListener("click", () => openEditor(null));
     toolbar.append(search, addBtn);
 
     const chips = el("div", { class: "notes-tags", role: "group", "aria-label": "Теги" });
     const allChip = el("button", { type: "button", class: "notes-chip", text: "Все", "aria-pressed": String(!state.tag) });
     allChip.addEventListener("click", () => { state.tag = ""; paint(); });
-    chips.append(allChip);
+    /* v4.8: пустой ряд «#тегов» не показываем — только когда теги реально есть. */
+    if (tags.length) chips.append(allChip);
     for (const tag of tags.slice(0, 24)) {
       const chip = el("button", { type: "button", class: "notes-chip", text: `#${tag}`, "aria-pressed": String(state.tag === tag) });
       chip.addEventListener("click", () => { state.tag = state.tag === tag ? "" : tag; paint(); });
@@ -534,18 +539,23 @@ export async function mount(container, ctx = {}) {
     const folderRow = el("div", { class: "notes-folders", role: "group", "aria-label": "Папки заметок", "data-testid": "notes-folders" });
     const allFolders = el("button", { type: "button", class: "notes-chip notes-folder", "aria-pressed": String(state.folder === "all"), "data-testid": "notes-folder-all", text: `Все · ${notes.filter(note => note.folder !== "secret").length}` });
     allFolders.addEventListener("click", () => { state.folder = "all"; paint(); });
-    folderRow.append(allFolders);
+    const totalNotes = notes.filter(note => note.folder !== "secret").length;
+    /* v4.8: дубль «Все · 0» в пустом состоянии не нужен. */
+    if (totalNotes > 0) folderRow.append(allFolders);
     for (const folder of NOTE_USER_FOLDERS) {
-      const chip = el("button", { type: "button", class: "notes-chip notes-folder", "aria-pressed": String(state.folder === folder.id), "data-testid": "notes-folder-" + folder.id, text: `${folder.title} · ${counts[folder.id] || 0}` });
+      const chip = el("button", { type: "button", class: "notes-chip notes-folder", "aria-pressed": String(state.folder === folder.id), "data-testid": "notes-folder-" + folder.id, "aria-label": folder.title });
+      const folderIcon = createUiIcon(folder.icon, 16);
+      if (folderIcon) chip.append(folderIcon);
+      chip.append(el("span", { text: `${folder.title} · ${counts[folder.id] || 0}` }));
       chip.addEventListener("click", () => { state.folder = state.folder === folder.id ? "all" : folder.id; paint(); });
       folderRow.append(chip);
     }
 
     const secretRow = el("div", { class: "notes-secret-row" });
-    const secretBtn = el("button", {
-      type: "button", class: "notes-secret-btn", "data-testid": "notes-secret",
-      text: state.secretUnlocked ? "🔓 Секретная папка открыта" : "🔒 Секретная папка · Пароль №1"
-    });
+    const secretBtn = el("button", { type: "button", class: "notes-secret-btn", "data-testid": "notes-secret" });
+    const secretIcon = createUiIcon(state.secretUnlocked ? "eye" : "secret_lock", 20);
+    if (secretIcon) secretBtn.append(secretIcon);
+    secretBtn.append(el("span", { text: state.secretUnlocked ? "Секретная папка открыта" : "Секретная папка · Пароль №1" }));
     secretBtn.addEventListener("click", () => {
       if (state.secretUnlocked) { state.secretUnlocked = false; state.secretPassword = ""; state.secretNotes = []; paint(); return; }
       openSecretDialog();
@@ -555,7 +565,7 @@ export async function mount(container, ctx = {}) {
     const list = buildList(notes);
     void visible;
 
-    body.replaceChildren(toolbar, folderRow, chips, secretRow);
+    body.replaceChildren(...(tags.length ? [toolbar, folderRow, chips, secretRow] : [toolbar, folderRow, secretRow]));
     const archiveHint = notesArchiveHint(notes.length);
     if (archiveHint) body.append(el("p", { class: "notes-hint", "data-testid": "notes-archive-hint", text: archiveHint }));
     if (state.secretUnlocked) {
@@ -689,7 +699,7 @@ export async function mount(container, ctx = {}) {
       });
     }
 
-    dialog.append(headRow, titleInput, bodyInput, secret ? el("p", { class: "notes-meta", text: "Папка: 🔒 Секретная" }) : folderSelect, tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), ideaBox, error, save);
+    dialog.append(headRow, titleInput, bodyInput, secret ? el("p", { class: "notes-meta", text: "Папка: Секретная" }) : folderSelect, tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), ideaBox, error, save);
     if (remove) dialog.append(remove);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());

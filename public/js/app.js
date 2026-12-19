@@ -182,7 +182,11 @@ function notify(message, options = {}) {
 }
 
 /* START-BEGIN */
-export function decideStartView({ bookCount = 0, lastBookKnown = false, progressCount = 0 } = {}) {
+export const DEFAULT_START_VIEW = "hub";
+export const START_VIEW_IDS = Object.freeze(["hub", "reader_en"]);
+/* v4.8: по умолчанию приложение открывается в Хабе. «Книги EN» возвращает прежнее поведение. */
+export function decideStartView({ startView = DEFAULT_START_VIEW, bookCount = 0, lastBookKnown = false, progressCount = 0 } = {}) {
+  if (startView !== "reader_en") return "hub";
   return lastBookKnown || progressCount > 0 || bookCount > 0 ? "reader" : "library";
 }
 /* START-END */
@@ -1722,7 +1726,7 @@ async function start() {
   }
 
   const api = {
-    version: "4.7", appVersion: "4.7",
+    version: "4.8", appVersion: "4.8",
     destroy: disconnectObservers,
     storage,
     audio,
@@ -1813,7 +1817,8 @@ async function start() {
       }
     });
   } catch { /* шина недоступна — приложение работает как раньше */ }
-  try { installHub(api); } catch (error) { notify("Хаб не запустился: " + error.message); }
+  let hubApi = null;
+  try { hubApi = installHub(api); } catch (error) { notify("Хаб не запустился: " + error.message); }
   mountFontPreview(); mountScenarioRows();
   initHeaderDeclutter();
   initTocShelfButton();
@@ -1826,11 +1831,16 @@ async function start() {
   try {
     const progressCount = (await storage.all("progress").catch(() => [])).filter(item => library.find(item.book_id)).length;
     const startView = decideStartView({
+      startView: settings.startView,
       bookCount: library.books?.length || 0,
       lastBookKnown: Boolean(settings.lastBookId && library.find(settings.lastBookId)),
       progressCount
     });
-    if (view === "library" && !currentBook) {
+    if (startView === "hub") {
+      /* v4.8: холодный старт сразу в Хабе — главный экран приложения. */
+      document.getElementById("btn-open-hub")?.setAttribute("aria-expanded", "true");
+      hubApi?.open?.();
+    } else if (view === "library" && !currentBook) {
       if (startView === "reader") navigate("reader");
       else { navigate("library"); }
     }

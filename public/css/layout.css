@@ -958,3 +958,24 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
 
 /* v4.6: тач-зона кнопок верхней панели по высоте — не меньше 44 px */
 .tb-button { min-height: 44px; }
+
+/* ===== v4.8: единая кнопка «домой» 44×44 во всех шапках модулей ===== */
+.ui-home-btn.ui-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  box-sizing: border-box;
+  line-height: 1;
+}
+.ui-home-btn.ui-home-btn svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+}

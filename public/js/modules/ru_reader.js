@@ -5,6 +5,7 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { playback } from "../playback_controller.js";
+import { createUiIcon } from "../ui_icons.js";
 
 export const RU_DB_NAME = "hub_ru_reader_db";
 export const RU_DB_VERSION = 1;
@@ -292,6 +293,18 @@ async function idbAll(store) {
   } catch { return []; }
 }
 
+async function idbDelete(store, key) {
+  try {
+    const db = await openDb();
+    return await new Promise(resolve => {
+      const tx = db.transaction(store, "readwrite");
+      tx.objectStore(store).delete(String(key));
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch { return false; }
+}
+
 function readShelf() {
   const raw = readJson(RU_SHELF_LS, null);
   const books = raw && Array.isArray(raw.books) ? raw.books.filter(book => book && typeof book === "object" && Array.isArray(book.chapters)) : [];
@@ -301,6 +314,20 @@ function readShelf() {
 
 function writeShelf(books) {
   writeJson(RU_SHELF_LS, { version: 1, books });
+}
+
+/* v4.8: чистое планирование удаления RU-книги — тестируется в Node. */
+export function planRuBookDeletion(shelf, bookId) {
+  const list = (Array.isArray(shelf) ? shelf : []).filter(item => item && typeof item === "object" && item.id);
+  const key = String(bookId || "");
+  const removed = list.find(item => String(item.id) === key) || null;
+  const rest = list.filter(item => String(item.id) !== key);
+  return {
+    removed,
+    shelf: rest,
+    nextBookId: rest.length ? String(rest[0].id) : null,
+    empty: rest.length === 0
+  };
 }
 
 /* ---------- Бэкап ---------- */
@@ -366,6 +393,17 @@ export async function readRuBookBlob(bookId, fileName) {
     const handle = await bookDir.getFileHandle(String(fileName), { create: false });
     return await handle.getFile();
   } catch { return null; }
+}
+
+/* v4.8: полное удаление файлов книги из OPFS (ru_books/<bookId>). */
+export async function deleteRuBookFiles(bookId) {
+  const root = await opfsRoot();
+  if (!root) return false;
+  try {
+    const dir = await root.getDirectoryHandle(RU_OPFS_DIR, { create: false });
+    await dir.removeEntry(String(bookId), { recursive: true });
+    return true;
+  } catch { return false; }
 }
 
 /* ---------- Минимальный ZIP-ридер: аудиокниги приходят архивами ---------- */
@@ -805,24 +843,45 @@ export async function mount(container, ctx = {}) {
     root.dataset.indent = prefs.indent ? "on" : "off";
   };
 
+  function iconButton(name, label, extra = {}) {
+    const btn = el("button", { type: "button", class: "rur-btn rur-icon-btn" + (extra.class ? " " + extra.class : ""), "aria-label": label, ...(extra.attrs || {}) });
+    const icon = createUiIcon(name, 20);
+    if (icon) btn.append(icon);
+    return btn;
+  }
+
+  /* v4.8: компактная панель инструментов вместо тяжёлой строки над текстом. */
+  function toggleTools(trigger, force) {
+    const panel = root.querySelector("#rur-tool-panel");
+    if (!panel) return;
+    const open = typeof force === "boolean" ? force : panel.hidden;
+    panel.hidden = !open;
+    const btn = root.querySelector('[data-testid="rur-tools-toggle"]');
+    btn?.setAttribute("aria-expanded", String(open));
+    if (open) { try { panel.querySelector(".rur-search")?.focus?.({ preventScroll: true }); } catch { /* не критично */ } }
+  }
+
   function header() {
     const bar = el("header", { class: "rur-top" });
-    const back = el("button", { type: "button", class: "rur-btn rur-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    /* v4.8: кнопка «домой» — 44×44 с центрированной иконкой вместо текста «← Хаб». */
+    const back = iconButton("home", "На главный экран Life Hub", { class: "rur-back" });
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
-    const toc = el("button", { type: "button", class: "rur-btn rur-chapter-label", "data-testid": "rur-chapter", text: chapterShortLabel(chapter().title, chapterIndex) + " ▾", "aria-label": "Оглавление книги" });
+    const toc = el("button", { type: "button", class: "rur-btn rur-chapter-label", "data-testid": "rur-chapter", text: chapterShortLabel(chapter().title, chapterIndex) + " ▾", "aria-label": "Оглавление книги: " + (chapter().title || "") });
     toc.addEventListener("click", openToc);
-    const modes = el("div", { class: "rur-modes", role: "radiogroup", "aria-label": "Режим" });
-    for (const [id, label] of [["read", "Читать"], ["listen", "Слушать"]]) {
-      const btn = el("button", { type: "button", class: "rur-mode", role: "radio", "aria-checked": String(view === id), "data-testid": "rur-mode-" + id, text: label });
+    const modes = el("div", { class: "rur-modes", role: "radiogroup", "aria-label": "Режим чтения" });
+    for (const [id, iconName, label] of [["read", "book_open", "Читать текст"], ["listen", "headphones", "Слушать аудио"]]) {
+      const btn = el("button", { type: "button", class: "rur-mode", role: "radio", "aria-checked": String(view === id), "aria-label": label, title: label, "data-testid": "rur-mode-" + id });
+      const icon = createUiIcon(iconName, 20);
+      if (icon) btn.append(icon);
       if (view === id) btn.classList.add("is-active");
       btn.addEventListener("click", () => { view = id; prefs = writePrefs({ mode: id }); paint(); });
       modes.append(btn);
     }
-    const facts = el("button", { type: "button", class: "rur-btn rur-facts", "data-testid": "rur-facts", text: "✦", "aria-label": "Fun Facts о главе" });
-    facts.addEventListener("click", openItems);
-    const settings = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-settings", text: "⚙️", "aria-label": "Настройки чтения" });
+    const searchBtn = iconButton("search", "Поиск и закладки по главе", { class: "rur-tools-toggle", attrs: { "data-testid": "rur-tools-toggle", "aria-expanded": "false" } });
+    const settings = iconButton("settings", "Настройки чтения", { attrs: { "data-testid": "rur-settings" } });
     settings.addEventListener("click", openSettings);
-    bar.append(back, toc, modes, facts, settings);
+    searchBtn.addEventListener("click", () => toggleTools(searchBtn));
+    bar.append(back, toc, modes, searchBtn, settings);
     return bar;
   }
 
@@ -835,7 +894,8 @@ export async function mount(container, ctx = {}) {
     );
     wrap.append(head);
 
-    const tools = el("div", { class: "rur-read-tools" });
+    /* v4.8: чистое полотно чтения — поиск, закладки и «Во Вдохновение» живут в компактной панели. */
+    const tools = el("div", { class: "rur-tool-panel", id: "rur-tool-panel", hidden: true });
     const search = el("input", { type: "search", class: "rur-search", placeholder: "Поиск по главе", "aria-label": "Поиск по главе", "data-testid": "rur-search" });
     search.value = searchTerm;
     search.addEventListener("input", () => { searchTerm = search.value; paintText(); });
@@ -862,11 +922,17 @@ export async function mount(container, ctx = {}) {
       try { window.dispatchEvent(new CustomEvent("hub:link", { detail })); } catch { /* шина недоступна */ }
       Promise.resolve(detail.promise).then(card => notify(card ? "Сохранено во Вдохновение (★ Мои)." : "Вдохновение недоступно.")).catch(() => notify("Вдохновение недоступно."));
     });
-    tools.append(search, mark, inspire);
+    const facts = iconButton("sparkle", "Fun Facts о главе", { class: "rur-facts", attrs: { "data-testid": "rur-facts" } });
+    facts.addEventListener("click", openItems);
+    const closeTools = el("button", { type: "button", class: "rur-btn rur-tools-close", text: "Скрыть", "aria-label": "Скрыть панель инструментов" });
+    closeTools.addEventListener("click", () => toggleTools(null, false));
+    tools.append(search, mark, inspire, facts, closeTools);
     wrap.append(tools);
 
     const body = el("article", { class: "rur-text", "data-testid": "rur-text", lang: "ru" });
     body.id = "rur-text-body";
+    /* Долгий тап/двойной клик по абзацу открывает панель инструментов. */
+    body.addEventListener("dblclick", () => toggleTools(null, true));
     wrap.append(body);
     paintText(body);
     return wrap;
@@ -1166,8 +1232,81 @@ export async function mount(container, ctx = {}) {
     }
   }
 
+  function emptyShelfView() {
+    const wrap = el("div", { class: "rur-empty", "data-testid": "rur-empty" });
+    wrap.append(
+      el("h1", { class: "rur-empty-title", text: "Полка RU пуста" }),
+      el("p", { class: "rur-empty-text", text: "Добавьте книгу .fb2, .txt или аудио .mp3/.m4b — всё останется на устройстве." }),
+      (() => {
+        const btn = el("button", { type: "button", class: "rur-btn rur-empty-import", text: "＋ Импорт книги", "data-testid": "rur-empty-import" });
+        btn.addEventListener("click", () => openShelf());
+        return btn;
+      })()
+    );
+    return wrap;
+  }
+
+  /* v4.8: удаление книги со всеми следами — IDB, OPFS, прогресс, закладки, цитаты. */
+  async function deleteBook(bookId, { skipConfirm = false } = {}) {
+    const plan = planRuBookDeletion(shelf, bookId);
+    if (!plan.removed) return false;
+    if (!skipConfirm) {
+      const ok = await confirmBookDeletion(plan.removed);
+      if (!ok) return false;
+    }
+    shelf = plan.shelf;
+    writeShelf(shelf);
+    void idbDelete("chapters", plan.removed.id).catch(() => {});
+    void idbDelete("shelf", plan.removed.id).catch(() => {});
+    void idbDelete("bookmarks", plan.removed.id).catch(() => {});
+    try {
+      const store = readJson(RU_PROGRESS_LS, {});
+      if (store && typeof store === "object" && Object.hasOwn(store, plan.removed.id)) {
+        const next = { ...store };
+        delete next[plan.removed.id];
+        writeJson(RU_PROGRESS_LS, next);
+      }
+    } catch { /* прогресс перезапишется */ }
+    try { marks = normalizeBookmarkList(marks.filter(item => String(item.bookId) !== String(plan.removed.id))); writeJson(RU_BOOKMARKS_LS, marks); } catch { /* закладки не критичны */ }
+    try {
+      const quotes = readJson(RU_QUOTES_LS, []);
+      if (Array.isArray(quotes)) writeJson(RU_QUOTES_LS, quotes.filter(item => String(item?.bookId || "") !== String(plan.removed.id)));
+    } catch { /* цитаты не критичны */ }
+    void deleteRuBookFiles(plan.removed.id).catch(() => {});
+    if (String(book?.id || "") === String(plan.removed.id)) {
+      releasePlayer();
+      const nextBook = plan.nextBookId ? shelf.find(item => String(item.id) === plan.nextBookId) || null : null;
+      book = nextBook;
+      chapterIndex = 0;
+      pendingResumeSec = null;
+      view = "read";
+    }
+    paint();
+    notify(plan.empty ? "Книга удалена. Полка пуста." : "Книга удалена с устройства.");
+    return true;
+  }
+
+  function confirmBookDeletion(target) {
+    return new Promise(resolve => {
+      const dialog = el("dialog", { class: "rur-dialog rur-confirm", "aria-label": "Удалить книгу" });
+      const text = el("p", { class: "rur-confirm-text", text: `Удалить книгу „${target.title || "Без названия"}“ с устройства?` });
+      const actions = el("div", { class: "rur-confirm-actions" });
+      const yes = el("button", { type: "button", class: "rur-btn rur-danger", text: "Удалить", "data-testid": "rur-delete-confirm" });
+      const no = el("button", { type: "button", class: "rur-btn", text: "Отмена", "data-testid": "rur-delete-cancel" });
+      const done = value => { try { dialog.close(); } catch { /* уже закрыт */ } dialog.remove(); resolve(value); };
+      yes.addEventListener("click", () => done(true));
+      no.addEventListener("click", () => done(false));
+      dialog.addEventListener("cancel", event => { event.preventDefault(); done(false); });
+      actions.append(yes, no);
+      dialog.append(text, actions);
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  }
+
   function paint() {
     applyPrefs();
+    if (!book) { root.replaceChildren(emptyShelfView()); return; }
     root.replaceChildren(header(), view === "listen" ? listenView() : readView());
   }
 
@@ -1201,15 +1340,25 @@ export async function mount(container, ctx = {}) {
     head.append(el("h2", { text: "Полка книг RU" }), close);
     const list = el("div", { class: "rur-shelf-list", "data-testid": "rur-shelf-list" });
     for (const item of shelf) {
+      /* v4.8: карточка книги + отдельная кнопка удаления 44×44 справа от числа глав. */
+      const row = el("div", { class: "rur-shelf-row", "data-book": String(item.id) });
       const card = el("button", { type: "button", class: "rur-shelf-item" });
-      if (item.id === book.id) card.classList.add("is-active");
+      if (String(item.id) === String(book?.id)) card.classList.add("is-active");
+      const meta = el("span", { class: "rur-shelf-meta" },
+        el("span", { class: "rur-shelf-count", text: item.chapters.length + " гл." })
+      );
       card.append(
         el("strong", { class: "rur-shelf-title", text: item.title }),
         el("span", { class: "rur-shelf-author", text: (item.author || "") + " · " + genreLabel(item.genre) }),
-        el("span", { class: "rur-shelf-count", text: item.chapters.length + " гл." })
+        meta
       );
       card.addEventListener("click", () => { savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null; dialog.close(); paint(); });
-      list.append(card);
+      const trash = el("button", { type: "button", class: "rur-shelf-delete", "aria-label": "Удалить книгу „" + item.title + "“", "data-testid": "rur-delete-" + item.id });
+      const trashIcon = createUiIcon("trash", 20);
+      if (trashIcon) trash.append(trashIcon);
+      trash.addEventListener("click", () => { dialog.close(); void deleteBook(item.id); });
+      row.append(card, trash);
+      list.append(row);
     }
     const importRow = el("div", { class: "rur-shelf-actions" });
     const fileInput = el("input", { type: "file", accept: ".txt,.fb2,.epub,.mp3,.m4b,.zip", multiple: true, hidden: true, "data-testid": "rur-file" });

@@ -7,6 +7,7 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { playback } from "../playback_controller.js";
+import { createUiIcon } from "../ui_icons.js";
 
 export const PRON_PREFS_LS = "hub_pronunciation_prefs_v1";
 export const PRON_PROGRESS_LS = "hub_pronunciation_progress_v1";
@@ -407,7 +408,9 @@ export async function mount(container, ctx = {}) {
 
   const header = () => {
     const bar = el("header", { class: "pron-top" });
-    const back = el("button", { type: "button", class: "pron-btn pron-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    const back = el("button", { type: "button", class: "pron-btn pron-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { stopRecording(); if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "pron-title-block" });
     title.append(el("strong", { class: "pron-title", text: "Произношение" }), el("small", { class: "pron-sub", text: accentLabel(prefs.accent) + " · слух и голос" }));

@@ -608,8 +608,44 @@
 :root[data-fx="off"] #ambient-fog { display: none; }
 @media (prefers-reduced-motion: reduce) {
   #ambient-fog .ambient-fog-layer { animation: none; }
+  #ambient-fog .ambient-fog-top,
+  #ambient-fog .ambient-fog-bottom { animation: none; opacity: .55; }
   #ambient-fog { transition: none; }
 }
+
+/* ===== v4.8 «Двойной живой туман»: верхний и нижний слои в противофазе =====
+   Только GPU-свойства transform и opacity; дрейф медленный (26s / 34s), без красок.
+   Нижний слой живёт на весь экран (position: fixed), поэтому не влияет на раскладку. */
+@keyframes hub-fog-drift-top {
+  0% { transform: translate3d(-2%, -1.5%, 0) scale(1.05); opacity: .55; }
+  50% { transform: translate3d(2.5%, 1.5%, 0) scale(1.12); opacity: .9; }
+  100% { transform: translate3d(-2%, -1.5%, 0) scale(1.05); opacity: .55; }
+}
+@keyframes hub-fog-drift-bottom {
+  0% { transform: translate3d(2%, 1.5%, 0) scale(1.1); opacity: .8; }
+  50% { transform: translate3d(-2.5%, -1.5%, 0) scale(1.04); opacity: .5; }
+  100% { transform: translate3d(2%, 1.5%, 0) scale(1.1); opacity: .8; }
+}
+#ambient-fog { --fog-a: var(--ambient-1); --fog-b: var(--ambient-2); }
+#ambient-fog .ambient-fog-top {
+  background:
+    radial-gradient(calc(54% * var(--glow-size) / 100) calc(42% * var(--glow-size) / 100) at 50% -6%, color-mix(in srgb, var(--fog-a) 24%, transparent), transparent 74%),
+    radial-gradient(calc(34% * var(--glow-size) / 100) calc(28% * var(--glow-size) / 100) at 14% 8%, color-mix(in srgb, var(--fog-b) 16%, transparent), transparent 78%);
+  animation: hub-fog-drift-top 26s ease-in-out infinite;
+}
+#ambient-fog .ambient-fog-bottom {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(calc(58% * var(--glow-size) / 100) calc(46% * var(--glow-size) / 100) at 50% 108%, color-mix(in srgb, var(--fog-b) 22%, transparent), transparent 76%),
+    radial-gradient(calc(32% * var(--glow-size) / 100) calc(26% * var(--glow-size) / 100) at 88% 96%, color-mix(in srgb, var(--fog-a) 15%, transparent), transparent 80%);
+  animation: hub-fog-drift-bottom 34s ease-in-out infinite;
+}
+:root[data-fog-paused="true"] #ambient-fog .ambient-fog-layer { animation-play-state: paused; }
+:root[data-reading-surface="paper"] #ambient-fog .ambient-fog-layer,
+:root[data-glow="off"] #ambient-fog .ambient-fog-layer { animation: none; }
 
 /* ===== v4.5: дневные подписи тем ===== */
 /* Пепел и сталь · День: медно-янтарный дым по углам, стальные тонкие рамки, диагональная штриховка */

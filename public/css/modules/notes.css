@@ -229,3 +229,29 @@
   .notes-root * { transition: none !important; animation: none !important; }
 }
 
+/* ===== v4.8: тулбар без переполнения, спокойная секретная папка ===== */
+.notes-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.notes-toolbar .notes-search { min-width: 0; width: 100%; box-sizing: border-box; }
+.notes-root .notes-primary {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 16px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  border: 1px solid var(--accent-fill, var(--accent));
+  white-space: nowrap;
+}
+@media (max-width: 380px) {
+  .notes-root .notes-primary { padding: 0 14px; font-size: 13px; }
+}
+.notes-secret-btn { border-style: solid; }
+.notes-folder { display: inline-flex; align-items: center; gap: 6px; }
+.notes-folder svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.notes-secret-btn svg { width: 20px; height: 20px; flex: 0 0 auto; }

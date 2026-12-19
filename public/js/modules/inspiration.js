@@ -5,6 +5,7 @@
    pickRandomCard, groupInspirationCards) не трогает DOM. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { createUiIcon } from "../ui_icons.js";
 
 export const INSPIRATION_BOARD_LS = "hub_inspiration_board_v1";
 /* v4.4 (P0-2.4): старое хранилище цитат из Хаба. Данные не теряются — они
@@ -180,7 +181,9 @@ export async function mount(container, ctx = {}) {
 
   const root = el("div", { class: "insp-root", "data-testid": "inspiration-root" });
   const head = el("header", { class: "insp-top" });
-  const back = el("button", { type: "button", class: "insp-btn insp-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+  const back = el("button", { type: "button", class: "insp-btn insp-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const backIcon = createUiIcon("home", 20);
+  if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
   head.append(back, el("h2", { class: "insp-title", text: "Вдохновение" }));
   const body = el("div", { class: "insp-body" });
@@ -206,21 +209,28 @@ export async function mount(container, ctx = {}) {
       tagsRow.append(chip);
     }
 
-    const mineChip = el("button", { type: "button", class: "insp-chip", text: "★ Мои", "aria-pressed": String(state.favoriteOnly), "data-testid": "insp-mine" });
+    /* v4.8: настроения и «Мои» — контурные SVG вместо цветных эмодзи. */
+    const mineChip = el("button", { type: "button", class: "insp-chip insp-chip-icon", "aria-pressed": String(state.favoriteOnly), "aria-label": "Только мои карточки", "data-testid": "insp-mine" });
+    const starIcon = createUiIcon("star", 16);
+    if (starIcon) mineChip.append(starIcon);
+    mineChip.append(el("span", { text: "Мои" }));
     mineChip.addEventListener("click", () => { state.favoriteOnly = !state.favoriteOnly; paint(); });
     tagsRow.append(mineChip);
 
     const toolbar = el("div", { class: "insp-toolbar" });
     const search = el("input", { type: "search", class: "insp-search", placeholder: "Поиск по карточкам", "aria-label": "Поиск по карточкам", "data-testid": "insp-search", value: state.query });
     search.addEventListener("input", () => { state.query = search.value; paint(); setTimeout(() => search.focus({ preventScroll: true }), 0); });
-    const addBtn = el("button", { type: "button", class: "insp-primary", text: "＋ Карточка", "data-testid": "insp-add" });
+    const addBtn = el("button", { type: "button", class: "insp-primary", text: "+ Карточка", "data-testid": "insp-add" });
     addBtn.addEventListener("click", () => openCardDialog());
     toolbar.append(search, addBtn);
 
     const filters = el("div", { class: "insp-filters" });
     const favBtn = el("button", { type: "button", class: "insp-mini", text: state.favoriteOnly ? "★ Только избранное" : "☆ Избранное", "aria-pressed": String(state.favoriteOnly), "data-testid": "insp-favorite" });
     favBtn.addEventListener("click", () => { state.favoriteOnly = !state.favoriteOnly; paint(); });
-    const randomBtn = el("button", { type: "button", class: "insp-mini", text: "🎲 Случайная", "data-testid": "insp-random" });
+    const randomBtn = el("button", { type: "button", class: "insp-mini insp-mini-icon", "data-testid": "insp-random", "aria-label": "Случайная карточка" });
+    const diceIcon = createUiIcon("dice", 16);
+    if (diceIcon) randomBtn.append(diceIcon);
+    randomBtn.append(el("span", { text: "Случайная" }));
     randomBtn.addEventListener("click", () => {
       const pool = filterInspirationCards(readCards(), { tag: state.tag, query: state.query, favoriteOnly: state.favoriteOnly });
       const picked = pickRandomCard(pool, Date.now());

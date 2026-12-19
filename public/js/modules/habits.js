@@ -9,6 +9,7 @@
    - чистые функции расписания, серий, процентов и теплокарты тестируются в Node. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { createUiIcon } from "../ui_icons.js";
 import {
   HABIT_ICON_CATEGORIES, HABIT_ICONS_DATA, HABIT_ICON_IDS, HABIT_ICON_PATHS,
   HABIT_ICON_LABELS, habitIconsByCategory, searchHabitIcons
@@ -1142,7 +1143,10 @@ export async function mount(container, ctx = {}) {
   /* ---------- Экраны ---------- */
   function headerBar() {
     const bar = el("header", { class: "habits-top" });
-    const back = el("button", { type: "button", class: "habits-btn habits-back", text: "← Хаб", "aria-label": "Вернуться в Хаб" });
+    /* v4.8: единая шапка — 44×44 с центрированной иконкой дома. */
+    const back = el("button", { type: "button", class: "habits-btn habits-back", "aria-label": "На главный экран Life Hub" });
+    const homeIcon = createUiIcon("home", 20);
+    if (homeIcon) back.append(homeIcon);
     back.addEventListener("click", () => {
       if (state.screen === "analytics") { state.screen = "board"; paint(); return; }
       try { ctx.close?.(); } catch { /* возврат не критичен */ }
@@ -1160,12 +1164,20 @@ export async function mount(container, ctx = {}) {
       el("strong", { text: state.screen === "analytics" ? "Аналитика" : "Привычки" }),
       el("small", { text: subtitle })
     );
-    const themeBtn = el("button", { type: "button", class: "habits-btn", text: "◐", "aria-label": "Сменить тему привычек", "data-testid": "habit-theme-cycle" });
-    themeBtn.addEventListener("click", () => { try { ctx.cycleTheme?.(); } catch { /* тема не критична */ } });
-    const sync = el("button", { type: "button", class: "habits-btn", "aria-label": "Синхронизировать привычки", "data-testid": "habit-sync", text: "↻" });
+    const themeBtn = el("button", { type: "button", class: "habits-btn", "aria-label": "День или ночь", "data-testid": "habit-theme-cycle" });
+    const modeIcon = createUiIcon(ctx.mode?.() === "dark" ? "sun" : "moon", 20);
+    if (modeIcon) themeBtn.append(modeIcon);
+    themeBtn.addEventListener("click", () => {
+      try { ctx.toggleMode?.(); } catch { /* тема не критична */ }
+      themeBtn.replaceChildren(createUiIcon(ctx.mode?.() === "dark" ? "sun" : "moon", 20));
+    });
+    const sync = el("button", { type: "button", class: "habits-btn", "aria-label": "Синхронизировать привычки", "data-testid": "habit-sync" });
+    const syncIcon = createUiIcon("refresh", 20);
+    if (syncIcon) sync.append(syncIcon);
     sync.addEventListener("click", () => { void pullCloud(sync); });
     const chart = el("button", { type: "button", class: "habits-btn", "aria-label": "Аналитика привычек", "data-testid": "habit-analytics" });
-    chart.append(svgIcon("chart", { size: 18 }));
+    const chartIcon = createUiIcon("chart", 20);
+    if (chartIcon) chart.append(chartIcon);
     chart.addEventListener("click", () => { state.screen = state.screen === "analytics" ? "board" : "analytics"; paint(); });
     bar.append(back, title, themeBtn, sync, chart);
     return bar;
@@ -1438,8 +1450,12 @@ export async function mount(container, ctx = {}) {
 
   function viewSwitch() {
     const bar = el("div", { class: "habits-views", role: "tablist", "aria-label": "Вид привычек" });
-    for (const [id, label] of [["list", "Список"], ["grid", "Сетка"], ["today", "Сегодня"], ["archive", "Архив"]]) {
-      const btn = el("button", { type: "button", class: "habits-view-btn", role: "tab", text: label, "aria-selected": String(state.view === id), "data-testid": "habit-view-" + id });
+    /* v4.8: четыре режима в одну строку — 18px SVG + подпись 11px. */
+    for (const [id, label, iconName] of [["list", "Список", "view_list"], ["grid", "Сетка", "view_grid"], ["today", "Сегодня", "view_today"], ["archive", "Архив", "view_archive"]]) {
+      const btn = el("button", { type: "button", class: "habits-view-btn", role: "tab", "aria-selected": String(state.view === id), "aria-label": label, "data-testid": "habit-view-" + id });
+      const icon = createUiIcon(iconName, 18);
+      if (icon) btn.append(icon);
+      btn.append(el("span", { class: "habits-view-label", text: label }));
       btn.addEventListener("click", () => { state.view = id; paint(); });
       bar.append(btn);
     }

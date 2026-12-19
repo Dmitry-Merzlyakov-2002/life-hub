@@ -23,6 +23,7 @@ import {
   checkBackupCompat
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
+import { createUiIcon } from "./ui_icons.js";
 
 export { getModuleTheme, setModuleTheme, normalizeModuleThemes, shouldRemindUsbBackup, MODULE_IDS, DEFAULT_MODULE_THEMES };
 
@@ -49,6 +50,15 @@ export function themeMetaColor(theme, mode) {
   return THEME_META_COLORS[key] || THEME_META_COLORS["rammstein:dark"];
 }
 
+/* v4.8: тихая строка приветствия под заголовком «Life Hub» — без версии и служебных пилюль. */
+export function hubGreeting(date = new Date()) {
+  const hours = Number(date?.getHours?.() ?? 12);
+  const part = hours < 5 ? "Доброй ночи" : hours < 12 ? "Доброе утро" : hours < 18 ? "Добрый день" : "Добрый вечер";
+  let stamp = "";
+  try { stamp = date.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }); } catch { stamp = ""; }
+  return stamp ? `${part} · ${stamp}` : part;
+}
+
 export const HUB_GROUPS = Object.freeze([
   { id: "daily", title: "Ежедневное" },
   { id: "tools", title: "Инструменты и чтение" },
@@ -56,18 +66,18 @@ export const HUB_GROUPS = Object.freeze([
 ]);
 
 export const HUB_MODULES = Object.freeze([
-  { id: "reader_en", icon: "📖", title: "Книги EN", group: "daily", stage: 1, state: "active", kind: "reader", subtitle: "Английский ридер · ежедневный вход" },
-  { id: "roadmap", icon: "🗺️", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
-  { id: "expenses", icon: "💳", title: "Расходы", group: "daily", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
-  { id: "habits", icon: "✅", title: "Привычки", group: "daily", stage: 2, state: "active", kind: "module", entry: "habits", subtitle: "Серии · теплокарта · фокус дня" },
-  { id: "reader_ru", icon: "📚", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
-  { id: "translator", icon: "🔤", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
-  { id: "pronunciation", icon: "🎙️", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 14 звуков" },
-  { id: "notes", icon: "📝", title: "Заметки", group: "tools", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
-  { id: "vault", icon: "🔐", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
-  { id: "news", icon: "🌍", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" },
-  { id: "inspiration", icon: "🖼️", title: "Вдохновение", group: "personal", stage: 4, state: "active", kind: "module", entry: "inspiration", subtitle: "Доска карточек · три настроения" },
-  { id: "math", icon: "∑", title: "Живая математика", group: "personal", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" }
+  { id: "reader_en", icon: "book_en", title: "Книги EN", group: "daily", stage: 1, state: "active", kind: "reader", subtitle: "Английский ридер · ежедневный вход" },
+  { id: "roadmap", icon: "roadmap", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
+  { id: "expenses", icon: "expenses", title: "Расходы", group: "daily", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
+  { id: "habits", icon: "habits", title: "Привычки", group: "daily", stage: 2, state: "active", kind: "module", entry: "habits", subtitle: "Серии · теплокарта · фокус дня" },
+  { id: "reader_ru", icon: "book_ru", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
+  { id: "translator", icon: "translator", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
+  { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 14 звуков" },
+  { id: "notes", icon: "notes", title: "Заметки", group: "tools", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
+  { id: "vault", icon: "vault", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
+  { id: "news", icon: "news", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" },
+  { id: "inspiration", icon: "inspiration", title: "Вдохновение", group: "personal", stage: 4, state: "active", kind: "module", entry: "inspiration", subtitle: "Доска карточек · три настроения" },
+  { id: "math", icon: "math", title: "Живая математика", group: "personal", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" }
 ]);
 
 export const HUB_MODULES_BY_ID = Object.freeze(Object.fromEntries(HUB_MODULES.map(m => [m.id, m])));
@@ -468,6 +478,12 @@ export function installHub(app, options = {}) {
   let settingsDialog = null;
   let backupNote = el("p", { class: "hub-muted", text: "" });
   let cloudChip = el("button", { type: "button", class: "hub-cloud-chip" });
+  cloudChip.addEventListener("click", async () => {
+    const status = cloud.status()?.status;
+    if (status === "signed") { try { await cloud.flush(); } catch { /* повторится позже */ } void refreshCloudChip(); return; }
+    if (status === "offline") { notify("Нет сети — данные останутся на устройстве"); return; }
+    try { await cloud.signIn(); } catch (error) { notify("Вход не удался: " + (error?.message || "попробуйте позже")); }
+  });
   let bannerHost = el("div", { class: "hub-banner-host" });
 
   const notify = (message, kind) => {
@@ -647,16 +663,28 @@ export function installHub(app, options = {}) {
 
   /* ---------- v4.7: пилюля «Сейчас играет» (PlaybackController) ---------- */
   let nowPill = null;
+  let ambienceBtn = null;
+  function nowIconName(kind) {
+    if (kind === "ambience") return "leaf_ambience";
+    if (kind === "voice") return "pronunciation";
+    return "book_open";
+  }
   function paintNowPill() {
-    if (!nowPill || !nowPill.isConnected) return;
     const info = playback.getNowPlaying();
+    if (ambienceBtn?.isConnected) ambienceBtn.classList.toggle("is-playing", info?.kind === "ambience");
+    if (!nowPill || !nowPill.isConnected) return;
     nowPill.hidden = !info;
-    if (!info) return;
-    const icon = info.kind === "ambience" ? "🌿" : info.kind === "voice" ? "🎙️" : "📖";
+    if (!info) { nowPill.replaceChildren(); return; }
+    const iconHost = el("span", { class: "hub-now-icon", "aria-hidden": "true" });
+    const icon = createUiIcon(nowIconName(info.kind), 18);
+    if (icon) iconHost.append(icon);
+    const pauseHost = el("span", { class: "hub-now-pause", "aria-hidden": "true" });
+    const pause = createUiIcon("pause", 16);
+    if (pause) pauseHost.append(pause);
     nowPill.replaceChildren(
-      el("span", { class: "hub-now-icon", "aria-hidden": "true", text: icon }),
+      iconHost,
       el("span", { class: "hub-now-title", text: info.title || (info.kind === "ambience" ? "Атмосфера" : "Звучит") }),
-      el("span", { class: "hub-now-pause", "aria-hidden": "true", text: "⏸" })
+      pauseHost
     );
     nowPill.setAttribute("aria-label", `Сейчас играет: ${info.title || "аудио"}. Поставить на паузу`);
   }
@@ -670,29 +698,59 @@ export function installHub(app, options = {}) {
   const nowTimer = setInterval(paintNowPill, 2500);
 
   /* ---------- v4.7: единый статус синхронизации ---------- */
-  let syncChip = null;
+  let syncDot = null;
+  let syncPopover = null;
+  let syncInfo = { state: "local", count: 0, text: "○ Локально" };
+  function syncDotLabel(info) {
+    if (info.state === "waiting") return `Синхронизация: ${info.count} ждут сети`;
+    if (info.state === "saved") return "Синхронизация: сохранено и синхронизировано";
+    return "Синхронизация: данные только на устройстве";
+  }
+  function paintSyncPopover() {
+    if (!syncPopover || !syncPopover.isConnected) return;
+    const line = syncPopover.querySelector(".hub-sync-popover-text");
+    if (line) line.textContent = syncInfo.state === "waiting" ? `Ждут сети · ${syncInfo.count}` : syncInfo.state === "saved" ? "Сохранено · Синхронизировано" : "Сохранено на устройстве";
+    const flushBtn = syncPopover.querySelector(".hub-sync-flush");
+    if (flushBtn) flushBtn.disabled = syncInfo.state !== "waiting" || !cloud.uid;
+  }
   async function refreshSyncChip() {
-    if (!syncChip || !syncChip.isConnected) return;
+    if (!syncDot || !syncDot.isConnected) return;
     let expensesPending = 0;
     try { expensesPending = (await pulseReadStore("hub_expenses_db", "queue")).length; } catch { expensesPending = 0; }
     let cloudPending = 0;
     try { cloudPending = cloud.pendingCount(); } catch { cloudPending = 0; }
     const info = unifiedSyncStatus({ signed: Boolean(cloud.uid), cloudPending, expensesPending });
-    if (!syncChip.isConnected) return;
-    syncChip.textContent = info.text;
-    syncChip.dataset.state = info.state;
-    syncChip.setAttribute("aria-label", "Статус синхронизации: " + info.text.replace(/^[●○]\s*/, ""));
+    if (!syncDot.isConnected) return;
+    syncInfo = info;
+    syncDot.dataset.state = info.state;
+    const count = syncDot.querySelector(".hub-sync-count");
+    if (count) {
+      count.textContent = info.count > 0 ? String(info.count) : "";
+      count.hidden = info.count <= 0;
+    }
+    syncDot.setAttribute("aria-label", syncDotLabel(info));
+    syncDot.title = syncDotLabel(info);
+    paintSyncPopover();
   }
   function buildSyncChip() {
-    syncChip = el("button", { type: "button", class: "hub-cloud-chip hub-sync-chip", "data-testid": "hub-sync-status", text: "○ Локально" });
-    syncChip.addEventListener("click", async () => {
-      if (syncChip.dataset.state === "waiting" && cloud.uid) {
-        try { await cloud.flush(); } catch { /* повторится при появлении сети */ }
-        void refreshSyncChip();
-      } else openHubSettings();
+    syncDot = el("button", { type: "button", class: "hub-icon-btn hub-sync-dot", id: "hub-sync-indicator", "data-testid": "hub-sync-status", "aria-haspopup": "true", "aria-expanded": "false" });
+    syncDot.append(el("span", { class: "hub-sync-dot-mark", "aria-hidden": "true" }), el("span", { class: "hub-sync-count", "aria-hidden": "true", hidden: true }));
+    syncPopover = el("div", { class: "hub-sync-popover", hidden: true, role: "status", "aria-live": "polite" },
+      el("p", { class: "hub-sync-popover-text", text: "Сохранено · Синхронизировано" }),
+      el("button", { type: "button", class: "hub-sync-flush", text: "Синхронизировать сейчас" })
+    );
+    syncPopover.querySelector(".hub-sync-flush").addEventListener("click", async () => {
+      if (!cloud.uid) { openHubSettings(); return; }
+      try { await cloud.flush(); } catch { /* повторится при появлении сети */ }
+      void refreshSyncChip();
+    });
+    syncDot.addEventListener("click", () => {
+      syncPopover.hidden = !syncPopover.hidden;
+      syncDot.setAttribute("aria-expanded", String(!syncPopover.hidden));
+      paintSyncPopover();
     });
     void refreshSyncChip();
-    return syncChip;
+    return syncDot;
   }
   const onNetChange = () => { void refreshSyncChip(); };
   window.addEventListener("online", onNetChange);
@@ -731,29 +789,58 @@ export function installHub(app, options = {}) {
   function buildPulseCard() {
     if (pulseHidden()) return null;
     const card = el("details", { class: "hub-pulse", "data-testid": "hub-pulse" });
-    try { card.open = localStorage.getItem(PULSE_OPEN_LS) !== "0"; } catch { card.open = true; }
+    /* v4.8: по умолчанию «Пульс недели» — одна тихая строка; раскрытие запоминается. */
+    try { card.open = localStorage.getItem(PULSE_OPEN_LS) === "1"; } catch { card.open = false; }
     card.addEventListener("toggle", () => { try { localStorage.setItem(PULSE_OPEN_LS, card.open ? "1" : "0"); } catch { /* не критично */ } });
-    const summary = el("summary", { class: "hub-pulse-summary" }, el("span", { text: "Пульс недели" }), el("small", { class: "hub-pulse-range", text: "7 дней" }));
+    const mini = el("span", { class: "hub-pulse-mini", text: "7 дней" });
+    const summary = el("summary", { class: "hub-pulse-summary" },
+      el("span", { class: "hub-pulse-title", text: "Пульс недели" }),
+      mini,
+      el("span", { class: "hub-pulse-caret", "aria-hidden": "true" })
+    );
+    const caret = createUiIcon("chevron_down", 16);
+    if (caret) summary.querySelector(".hub-pulse-caret").append(caret);
     const body = el("div", { class: "hub-pulse-body" }, el("p", { class: "hub-muted", text: "Собираю сводку…" }));
     card.append(summary, body);
+    const rowIcon = { books: "book_en", habits: "habits", roadmap: "roadmap", math: "math" };
+    const rowUnits = { books: "слов", habits: "прив.", roadmap: "дел", math: "задач" };
     collectPulseSources().then(sources => {
       const pulse = buildWeeklyPulse(sources, localDayKeyFor());
-      const list = el("ul", { class: "hub-pulse-list" });
-      for (const row of pulse.rows) list.append(el("li", { class: "hub-pulse-row", "data-pulse": row.id }, el("span", { class: "hub-pulse-icon", "aria-hidden": "true", text: row.icon }), el("span", { class: "hub-pulse-label", text: row.label }), el("span", { class: "hub-pulse-text", text: row.text })));
+      const grid = el("div", { class: "hub-pulse-grid" });
+      const metrics = [];
+      for (const row of pulse.rows) {
+        const cell = el("div", { class: "hub-pulse-cell", "data-pulse": row.id });
+        const iconHost = el("span", { class: "hub-pulse-icon", "aria-hidden": "true" });
+        const icon = createUiIcon(rowIcon[row.id] || "chart", 18);
+        if (icon) iconHost.append(icon);
+        cell.append(
+          iconHost,
+          el("span", { class: "hub-pulse-label", text: row.label }),
+          el("span", { class: "hub-pulse-text", text: row.text })
+        );
+        grid.append(cell);
+        metrics.push(`${row.value} ${rowUnits[row.id] || ""}`.trim());
+      }
+      mini.textContent = metrics.slice(0, 3).join(" · ");
       let shown = false;
       try { shown = localStorage.getItem(PULSE_MONEY_LS) === "1"; } catch { shown = false; }
       const money = el("span", { class: "hub-pulse-text", "data-testid": "hub-pulse-money" });
       const eye = el("button", { type: "button", class: "hub-pulse-eye", "data-testid": "hub-pulse-eye" });
       const paintMoney = () => {
         money.textContent = shown ? pulse.expenses.text : PULSE_MONEY_MASK;
-        eye.textContent = shown ? "🙈" : "👁";
+        const icon = createUiIcon(shown ? "eye" : "eye_off", 18);
+        if (icon) eye.replaceChildren(icon);
         eye.setAttribute("aria-pressed", String(shown));
         eye.setAttribute("aria-label", shown ? "Скрыть суммы расходов" : "Показать суммы расходов");
       };
       eye.addEventListener("click", () => { shown = !shown; try { localStorage.setItem(PULSE_MONEY_LS, shown ? "1" : "0"); } catch { /* не критично */ } paintMoney(); });
       paintMoney();
-      list.append(el("li", { class: "hub-pulse-row", "data-pulse": "expenses" }, el("span", { class: "hub-pulse-icon", "aria-hidden": "true", text: "💳" }), el("span", { class: "hub-pulse-label", text: "Расходы" }), money, eye));
-      body.replaceChildren(list, el("p", { class: "hub-pulse-note", text: pulse.quiet ? "Спокойная неделя — это тоже нормально." : "Просто картина недели, без оценок." }));
+      const expensesRow = el("div", { class: "hub-pulse-expenses", "data-pulse": "expenses" },
+        el("span", { class: "hub-pulse-label", text: "Расходы" }),
+        money,
+        eye
+      );
+      body.replaceChildren(grid, expensesRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? "Спокойная неделя — это тоже нормально." : "Просто картина недели, без оценок." }));
     }).catch(() => { body.replaceChildren(el("p", { class: "hub-muted", text: "Сводка пока недоступна." })); });
     return card;
   }
@@ -779,7 +866,7 @@ export function installHub(app, options = {}) {
   /* ---------- Лаунчер ---------- */
   function refreshCloudChip() {
     const info = cloud.status();
-    const label = info.status === "signed" ? "● Синхронизировано" : info.status === "offline" ? "Офлайн" : info.status === "error" ? "● Ошибка синхронизации" : "Войти в Google";
+    const label = info.status === "signed" ? "Синхронизировано" : info.status === "offline" ? "Офлайн" : info.status === "error" ? "Ошибка синхронизации" : "Войти в Google";
     cloudChip.textContent = label;
     cloudChip.dataset.state = info.status;
   }
@@ -787,8 +874,11 @@ export function installHub(app, options = {}) {
   function buildTile(module) {
     const tile = el("button", { type: "button", class: "hub-tile", id: "hub-tile-" + module.id, "data-module-id": module.id, "aria-label": module.title });
     tile.dataset.state = module.state;
+    const iconHost = el("span", { class: "hub-tile-icon", "aria-hidden": "true" });
+    const icon = createUiIcon(module.icon, 24);
+    if (icon) iconHost.append(icon);
     tile.append(
-      el("span", { class: "hub-tile-icon", "aria-hidden": "true", text: module.icon }),
+      iconHost,
       el("strong", { class: "hub-tile-title", text: module.title }),
       el("small", { class: "hub-tile-sub", text: module.subtitle })
     );
@@ -811,43 +901,32 @@ export function installHub(app, options = {}) {
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
     const titleBlock = el("div", { class: "hub-title-block" });
-    const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь", text: "◐" });
+    titleBlock.append(
+      el("h1", { class: "hub-title", text: "Life Hub" }),
+      el("p", { class: "hub-greeting", text: hubGreeting() })
+    );
+    const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь" });
+    /* v4.8: иконка солнца/луны ставится синхронно при сборке шапки — без «прыжка» по центру. */
     const paintMode = () => {
       const mode = getModuleMode(state.modes, "hub");
-      modeBtn.textContent = mode === "dark" ? "☀️" : "🌙";
+      const icon = createUiIcon(mode === "dark" ? "sun" : "moon", 20);
+      if (icon) modeBtn.replaceChildren(icon);
       modeBtn.setAttribute("aria-pressed", String(mode === "light"));
       modeBtn.title = mode === "dark" ? "Сейчас ночь — включить день" : "Сейчас день — включить ночь";
     };
     paintMode();
     modeBtn.addEventListener("click", () => { toggleMode("hub"); paintMode(); });
-    titleBlock.append(
-      el("p", { class: "hub-kicker", text: "Life Hub · v4.7" }),
-      el("h1", { class: "hub-title", text: "Личный офлайн-комплекс" })
-    );
     const headActions = el("div", { class: "hub-head-actions" });
-    const close = el("button", { type: "button", class: "hub-icon-btn", "aria-label": "Закрыть Хаб", text: "✕" });
-    close.addEventListener("click", closeHub);
-    const ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы", text: "🌿" });
-    headActions.append(buildNowPill(), ambienceBtn, modeBtn, close);
-    header.append(titleBlock, headActions);
-
-    const statusRow = el("div", { class: "hub-status-row" });
-    cloudChip = el("button", { type: "button", class: "hub-cloud-chip" });
-    cloudChip.addEventListener("click", async () => {
-      try {
-        if (cloud.status().status === "signed") { await cloud.signOut(); notify("Вы вышли из Google. Данные остались локально."); }
-        else { await cloud.signIn(); notify("Вход выполнен."); }
-      } catch (error) {
-        notify("Google-вход не удался: " + (error?.message || "неизвестная ошибка"));
-      }
-      refreshCloudChip();
-    });
-    /* v4.4: постоянная кнопка «💾 Бэкап на флешку» убрана из шапки Хаба.
-       Ручной экспорт живёт в Настройках Хаба, а баннер появляется только когда бэкап просрочен. */
-    const settingsBtn = el("button", { type: "button", class: "hub-cloud-chip", text: "⚙️ Настройки Хаба" });
+    const syncBtn = buildSyncChip();
+    ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы" });
+    const leaf = createUiIcon("leaf_ambience", 20);
+    if (leaf) ambienceBtn.append(leaf);
+    const settingsBtn = el("button", { type: "button", class: "hub-icon-btn hub-settings-btn", "aria-label": "Настройки Хаба", title: "Настройки Хаба" });
+    const gear = createUiIcon("settings", 20);
+    if (gear) settingsBtn.append(gear);
     settingsBtn.addEventListener("click", openHubSettings);
-    statusRow.append(buildSyncChip(), cloudChip, settingsBtn);
-    refreshCloudChip();
+    headActions.append(syncBtn, ambienceBtn, modeBtn, settingsBtn);
+    header.append(titleBlock, headActions);
 
     const groups = el("div", { class: "hub-groups" });
     for (const group of HUB_GROUPS) {
@@ -870,15 +949,16 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "Life Hub v4.7 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "Life Hub v4.8 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
 
     const root = el("div", { class: "hub-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Life Hub" });
     const pulseCard = buildPulseCard();
-    if (pulseCard) root.append(header, statusRow, bannerHost, pulseCard, groups, footer);
-    else root.append(header, statusRow, bannerHost, groups, footer);
+    root.append(header, buildNowPill(), syncPopover, bannerHost);
+    if (pulseCard) root.append(pulseCard);
+    root.append(groups, footer);
     backdrop.replaceChildren(root);
     refreshThemeDots();
     return root;
@@ -977,8 +1057,23 @@ export function installHub(app, options = {}) {
     });
     pulseLine.append(pulseToggle, el("span", { text: "Показывать «Пульс недели» в Хабе" }));
     body.append(pulseLine);
+
+    /* v4.8: выбор стартового экрана — Хаб по умолчанию или сразу «Книги EN». */
+    const startLine = el("label", { class: "hub-setting-line" });
+    const startSelect = el("select", { "aria-label": "Стартовый экран", id: "hub-start-view", "data-testid": "hub-start-view" });
+    startSelect.append(el("option", { value: "hub", text: "Хаб (по умолчанию)" }), el("option", { value: "reader_en", text: "Книги EN" }));
+    startSelect.value = app?.settings?.startView === "reader_en" ? "reader_en" : "hub";
+    startSelect.addEventListener("change", () => { void app?.updateSettings?.({ startView: startSelect.value }); });
+    startLine.append(el("span", { text: "Стартовый экран" }), startSelect);
+    body.append(startLine);
+
+    /* v4.8: аккаунт синхронизации переехал из шапки Хаба в настройки. */
+    const cloudLine = el("div", { class: "hub-setting-line" });
+    cloudLine.append(el("span", { text: "Облачная синхронизация пары" }), cloudChip);
+    body.append(cloudLine);
+    refreshCloudChip();
     const themeList = el("div", { class: "hub-theme-rows" });
-    for (const module of [{ id: "hub", title: "Хаб", icon: "⊞" }, ...HUB_MODULES]) {
+    for (const module of [{ id: "hub", title: "Хаб" }, ...HUB_MODULES]) {
       const row = el("label", { class: "hub-theme-row" });
       const select = el("select", { "aria-label": "Тема модуля " + module.title });
       for (const theme of THEME_IDS) {
@@ -988,10 +1083,10 @@ export function installHub(app, options = {}) {
       select.value = getModuleTheme(state.themes, module.id);
       select.addEventListener("change", () => { setTheme(module.id, select.value); refreshThemeDots(); });
       const modeSelect = el("select", { "aria-label": "День или ночь для " + module.title, class: "hub-mode-select" });
-      modeSelect.append(el("option", { value: "light", text: "☀️ День" }), el("option", { value: "dark", text: "🌙 Ночь" }));
+      modeSelect.append(el("option", { value: "light", text: "День" }), el("option", { value: "dark", text: "Ночь" }));
       modeSelect.value = getModuleMode(state.modes, module.id);
       modeSelect.addEventListener("change", () => setMode(module.id, modeSelect.value));
-      row.append(el("span", { class: "hub-theme-row-name", text: `${module.icon} ${module.title}` }), select, modeSelect);
+      row.append(el("span", { class: "hub-theme-row-name", text: module.title }), select, modeSelect);
       themeList.append(row);
     }
     body.append(themeList);

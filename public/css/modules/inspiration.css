@@ -156,3 +156,36 @@
 @media (prefers-reduced-motion: reduce) {
   .insp-root * { transition: none !important; animation: none !important; }
 }
+
+/* ===== v4.8: Вдохновение без правого обрезания ===== */
+.insp-root { max-width: 100%; overflow-x: hidden; padding-inline: 16px; box-sizing: border-box; }
+.insp-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.insp-toolbar .insp-search { min-width: 0; width: 100%; box-sizing: border-box; }
+.insp-root .insp-primary { flex: 0 0 auto; min-width: 0; max-width: 100%; }
+.insp-tags {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
+  max-width: 100%;
+}
+.insp-tags .insp-chip { flex: 0 0 auto; white-space: nowrap; }
+.insp-chip-icon, .insp-mini-icon { display: inline-flex; align-items: center; gap: 6px; }
+.insp-chip-icon svg, .insp-mini-icon svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.insp-empty { max-width: 100%; }
+.insp-empty-text { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+@media (max-width: 380px) {
+  .insp-toolbar { grid-template-columns: minmax(0, 1fr) auto; flex-wrap: nowrap; }
+  .insp-root .insp-primary { width: auto; padding: 0 12px; font-size: 13px; }
+}

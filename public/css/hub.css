@@ -42,11 +42,13 @@ body.hub-open { overflow: hidden; }
   margin: 0 auto;
 }
 
+/* v4.8: единая строка шапки — заголовок слева, тихие иконки справа. */
 .hub-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
-  margin-block: 4px 14px;
+  margin-block: 2px 12px;
+  min-width: 0;
 }
 .hub-title-block { flex: 1 1 auto; min-width: 0; }
 .hub-kicker {
@@ -58,12 +60,24 @@ body.hub-open { overflow: hidden; }
 }
 .hub-title {
   margin: 0;
+  font-family: var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
   font-size: clamp(20px, 5.6vw, 26px);
-  line-height: 1.2;
-  font-weight: 600;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
+.hub-greeting {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .hub-head-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.hub-head-actions .hub-icon-btn { flex: 0 0 auto; }
 
 .hub-root :where(button),
 .hub-module-view :where(button),
@@ -98,7 +112,14 @@ body.hub-open { overflow: hidden; }
   font-size: 19px;
   text-align: center;
   border-radius: 999px;
+  color: var(--text);
+  background: transparent;
+  border-color: transparent;
+  transition: background .18s ease, color .18s ease, box-shadow .18s ease;
 }
+.hub-icon-btn:hover { background: var(--active); }
+.hub-icon-btn:active { transform: scale(0.98); }
+.hub-icon-btn svg { width: 20px; height: 20px; display: block; }
 
 .hub-status-row {
   display: flex;
@@ -191,8 +212,23 @@ body.hub-open { overflow: hidden; }
   border: 1px solid var(--border);
   position: relative;
 }
-.hub-tile:active { background: var(--active); }
-.hub-tile-icon { grid-area: icon; font-size: 21px; line-height: 1.2; align-self: start; }
+.hub-tile { transition: transform .16s ease, background .18s ease, border-color .18s ease; }
+.hub-tile:active { background: var(--active); transform: scale(0.98); }
+.hub-tile:active .hub-tile-icon { transform: scale(0.98); }
+.hub-tile-icon {
+  grid-area: icon;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  align-self: start;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+  transition: transform .18s ease;
+}
+.hub-tile-icon svg { width: 24px; height: 24px; display: block; }
 .hub-tile-title { grid-area: title; font-size: 14.5px; line-height: 1.3; font-weight: 600; color: var(--text); overflow-wrap: break-word; hyphens: none; }
 .hub-tile-sub { grid-area: sub; font-size: 12px; line-height: 1.35; color: var(--muted); }
 .hub-tile[data-state="active"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
@@ -514,44 +550,113 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 .math-hint-title { font-size: 15px; font-weight: 600; color: var(--accent); }
 .math-hint-meta { font-size: 12.5px; color: var(--muted); }
 
-/* v4.5: на узких экранах оставляем только «LIFE HUB · v4.5» — длинный титул не ломает шапку. */
+/* v4.8: шапка Хаба — одна аккуратная строка без служебных пилюль. */
 @media (max-width: 520px) {
-  .hub-title { display: none; }
-  .hub-kicker { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
-  .hub-ambience-btn { font-size: 16px; }
+  .hub-header { gap: 8px; }
+  .hub-title { font-size: 21px; }
+  .hub-greeting { font-size: 11.5px; }
+  .hub-icon-btn { width: 44px; min-width: 44px; }
+  .hub-ambience-btn svg { width: 20px; height: 20px; }
 }
 
-/* v4.7: пилюля «Сейчас играет», единый статус синхронизации и «Пульс недели». */
+/* v4.7: пилюля «Сейчас играет» и тихий индикатор синхронизации. */
 .hub-now-pill {
   display: inline-flex; align-items: center; gap: 6px;
-  min-height: 44px; min-width: 44px; max-width: 46vw; padding: 6px 12px;
+  min-height: 44px; min-width: 44px; max-width: 100%; padding: 6px 12px;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface-raised, var(--surface)); color: var(--text);
   font: inherit; font-size: 13px; cursor: pointer;
 }
 .hub-now-pill[hidden] { display: none; }
+.hub-now-icon, .hub-now-pause { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.hub-now-icon { color: var(--accent); }
 .hub-now-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-now-pause { color: var(--accent); }
-.hub-sync-chip[data-state="saved"] { color: var(--ai-ok, var(--accent)); border-color: var(--ai-ok, var(--accent)); }
-.hub-sync-chip[data-state="waiting"] { color: var(--text); border-style: dashed; }
-.hub-sync-chip[data-state="local"] { color: var(--muted); border-style: dashed; }
-.hub-pulse {
-  margin: 8px 0 12px; padding: 4px 14px;
+
+/* v4.8: точка синхронизации 44×44 с 8px маркером вместо широкой пилюли. */
+.hub-sync-dot {
+  position: relative;
+  gap: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.hub-sync-dot:hover { background: var(--active); }
+.hub-sync-dot-mark {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--muted) 14%, transparent);
+  transition: background .2s ease, box-shadow .2s ease;
+}
+.hub-sync-dot[data-state="saved"] .hub-sync-dot-mark {
+  background: var(--ai-ok, var(--accent));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ai-ok, var(--accent)) 16%, transparent);
+}
+.hub-sync-dot[data-state="waiting"] .hub-sync-dot-mark {
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.hub-sync-count {
+  position: absolute; top: 4px; right: 4px;
+  font: 600 9.5px/1 var(--font-ui, system-ui, sans-serif);
+  color: var(--accent); font-variant-numeric: tabular-nums;
+}
+.hub-sync-popover {
+  display: grid; gap: 8px; justify-items: start;
+  margin: 0 0 12px; padding: 12px 14px;
   border: 1px solid var(--border); border-radius: 14px;
   background: var(--surface-raised, var(--surface)); color: var(--text);
+  box-shadow: 0 10px 26px color-mix(in srgb, var(--shadow, #000) 10%, transparent);
+  font-size: 12.5px; line-height: 1.4;
 }
+.hub-sync-popover-text { margin: 0; color: var(--text); }
+.hub-sync-flush {
+  min-height: 40px; padding: 8px 14px; font-size: 12.5px;
+  border-radius: 999px; color: var(--text); background: var(--surface);
+}
+.hub-ambience-btn.is-playing { color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* v4.8: «Пульс недели» — одна тихая строка, раскрывается в чистую сетку 2×2. */
+.hub-pulse {
+  margin: 0 0 14px; padding: 2px 14px;
+  border: 1px solid var(--border); border-radius: 16px;
+  background: var(--surface-raised, var(--surface)); color: var(--text);
+}
+.hub-pulse > summary { list-style: none; }
+.hub-pulse > summary::-webkit-details-marker { display: none; }
 .hub-pulse-summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-height: 44px; cursor: pointer; font-weight: 600;
+  display: flex; align-items: center; gap: 10px;
+  min-height: 46px; cursor: pointer; font-weight: 600;
 }
-.hub-pulse-range { color: var(--muted); font-weight: 400; }
-.hub-pulse-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.hub-pulse-row { display: flex; align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--border); }
-.hub-pulse-row:first-child { border-top: 0; }
-.hub-pulse-label { flex: 0 0 auto; color: var(--muted); font-size: 13px; }
-.hub-pulse-text { flex: 1 1 auto; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
+.hub-pulse-title { flex: 0 0 auto; font-size: 13.5px; }
+.hub-pulse-mini {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: right; font-size: 12px; font-weight: 400; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hub-pulse-caret { display: inline-flex; color: var(--muted); transition: transform .2s ease; }
+.hub-pulse[open] .hub-pulse-caret { transform: rotate(180deg); }
+.hub-pulse-body { padding-block: 2px 10px; }
+.hub-pulse-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  margin-block: 2px 10px;
+}
+.hub-pulse-cell {
+  display: grid; gap: 2px; min-width: 0;
+  padding: 10px 12px; border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.hub-pulse-icon { display: inline-flex; color: var(--accent); }
+.hub-pulse-label { color: var(--muted); font-size: 12px; }
+.hub-pulse-text { min-width: 0; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.hub-pulse-expenses {
+  display: flex; align-items: center; gap: 8px;
+  padding-top: 8px; border-top: 1px solid var(--border);
+}
+.hub-pulse-expenses .hub-pulse-text { flex: 1 1 auto; text-align: right; }
 .hub-pulse-eye {
-  flex: 0 0 auto; min-width: 44px; min-height: 44px; border: 0; border-radius: 10px;
-  background: transparent; color: var(--text); font-size: 18px; cursor: pointer;
+  flex: 0 0 auto; display: inline-grid; place-items: center;
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px;
+  background: transparent; color: var(--text); cursor: pointer;
 }
-.hub-pulse-note { margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
+.hub-pulse-note { margin: 6px 0 2px; font-size: 12px; color: var(--muted); }

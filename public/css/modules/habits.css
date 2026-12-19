@@ -529,3 +529,44 @@
 
 /* v4.7: бейдж привязки привычки (🗺️ Roadmap, ∑ Математика). */
 .habits-auto-badge { margin-left: 6px; font-size: 13px; opacity: .85; }
+
+/* ===== v4.8: капсула видов в одну строку и чистая шапка ===== */
+.habits-footer { gap: 10px; }
+.habits-views {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex-wrap: nowrap;
+  gap: 2px;
+  min-height: 48px;
+}
+.habits-root .habits-view-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 4px 2px;
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.habits-root .habits-view-btn svg { width: 18px; height: 18px; display: block; flex: 0 0 auto; }
+.habits-view-label { font-size: 11px; line-height: 1.1; }
+.habits-root .habits-add {
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  min-height: 48px;
+  border-radius: 14px;
+}
+.habits-root .habits-back { width: 44px; min-width: 44px; padding: 0; }
+.habits-root .habits-back svg { width: 20px; height: 20px; }
+.habits-root .habits-top .habits-btn { width: 44px; min-width: 44px; min-height: 44px; padding: 0; display: inline-grid; place-items: center; }
+.habits-root .habits-top .habits-btn svg { width: 20px; height: 20px; }
+.habits-weekdays { padding-inline: 0 16px; }
+@media (max-width: 380px) {
+  .habits-root .habits-view-btn { font-size: 10px; padding: 4px 1px; }
+  .habits-view-label { font-size: 10px; }
+}
