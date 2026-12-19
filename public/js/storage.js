@@ -253,7 +253,9 @@ export function normalizeSettings(value = {}) {
     ambientGlowSize: Math.round(number(value.ambientGlowSize, 115, 50, 150) / 5) * 5,
     rareZipfThreshold: [0, 2.5, 2.8, 3].includes(Number(value.rareZipfThreshold)) && value.rareZipfThreshold !== null && value.rareZipfThreshold !== "" ? Number(value.rareZipfThreshold) : 2.5,
     moduleThemes: normalizeModuleThemes(value.moduleThemes),
-    moduleModes: normalizeModuleModes(value.moduleModes)
+    moduleModes: normalizeModuleModes(value.moduleModes),
+    /* v5.0: по умолчанию одна тема на все модули; тумблер «Своя тема» выключает. */
+    unifiedTheme: value.unifiedTheme !== false
   };
 }
 

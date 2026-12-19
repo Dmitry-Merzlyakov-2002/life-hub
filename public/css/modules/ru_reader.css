@@ -336,3 +336,95 @@
 .rur-confirm-text { margin: 0; font-size: 14.5px; line-height: 1.5; overflow-wrap: break-word; }
 .rur-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .rur-danger { border-color: var(--danger, var(--accent)); color: var(--danger, var(--accent)); }
+
+/* ===== v5.0: премиальная полка RU с вертикальными обложками 2:3 ===== */
+.rur-shelf-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0 10px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface, var(--bg));
+}
+.rur-shelf-mode {
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rur-shelf-mode.is-active { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font-weight: 600; }
+.rur-shelf-empty { margin: 4px 0; font-size: 13px; color: var(--muted); }
+.rur-shelf-row { align-items: stretch; }
+.rur-shelf-item { gap: 10px; align-items: start; }
+.rur-cover {
+  position: relative;
+  flex: 0 0 auto;
+  display: block;
+  width: 62px;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 82%, var(--accent) 8%);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  box-shadow: 0 8px 16px -12px rgb(0 0 0 / 55%);
+}
+.rur-cover-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.rur-cover-fallback {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  height: 100%;
+  padding: 6px 5px;
+  box-sizing: border-box;
+  background:
+    radial-gradient(circle at 20% 18%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 62%),
+    linear-gradient(160deg, color-mix(in srgb, var(--surface) 88%, var(--accent) 12%), var(--surface));
+  text-align: center;
+  overflow: hidden;
+}
+.rur-cover-ornament { font-size: 11px; color: var(--accent); }
+.rur-cover-title {
+  font-size: 8.5px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--text);
+  max-height: 4.8em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.rur-cover-author { font-size: 7.5px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rur-cover-edit {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.rur-shelf-body { display: grid; gap: 3px; min-width: 0; flex: 1 1 auto; }
+.rur-shelf-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+  overflow: hidden;
+}
+.rur-shelf-progress i { display: block; height: 100%; background: var(--accent-fill, var(--accent)); }

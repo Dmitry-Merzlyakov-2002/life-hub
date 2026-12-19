@@ -1,4 +1,4 @@
-export const SHELL_CACHE = "ear-shell-v48-1";
+export const SHELL_CACHE = "ear-shell-v50-1";
 export const DATA_CACHE = "ear-data-v7b-1";
 export const EXT_CACHE = "ear-dict-ext-v7b-1";
 export const SHELL_PATHS = [
@@ -89,10 +89,12 @@ export const SHELL_PATHS = [
   "./js/modules/vault.js",
   "./js/modules/news.js",
   "./js/modules/inspiration.js",
+  "./js/modules/planner.js",
   "./css/modules/notes.css",
   "./css/modules/vault.css",
   "./css/modules/news.css",
   "./css/modules/inspiration.css",
+  "./css/modules/planner.css",
   "./css/ambient_fx.css",
   "./js/habit_icons.js",
   "./js/ambience_catalog.js",
@@ -597,7 +599,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "4.8";
+export const APP_RELEASE = "5.0";
 function mountShelfTools(app, api) {
   const lib = document.getElementById("view-library");
   if (!lib || document.getElementById("shelf-update-tools")) return;

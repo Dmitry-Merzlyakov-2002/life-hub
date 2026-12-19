@@ -50,37 +50,55 @@ export function themeMetaColor(theme, mode) {
   return THEME_META_COLORS[key] || THEME_META_COLORS["rammstein:dark"];
 }
 
-/* v4.8: тихая строка приветствия под заголовком «Life Hub» — без версии и служебных пилюль. */
-export function hubGreeting(date = new Date()) {
+/* v5.0: четыре приветствия по локальному времени и короткая дата без многоточий. */
+export function hubGreetingPart(date = new Date()) {
   const hours = Number(date?.getHours?.() ?? 12);
-  const part = hours < 5 ? "Доброй ночи" : hours < 12 ? "Доброе утро" : hours < 18 ? "Добрый день" : "Добрый вечер";
-  let stamp = "";
-  try { stamp = date.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }); } catch { stamp = ""; }
-  return stamp ? `${part} · ${stamp}` : part;
+  if (hours >= 5 && hours <= 11) return "Доброе утро";
+  if (hours >= 12 && hours <= 17) return "Добрый день";
+  if (hours >= 18 && hours <= 22) return "Добрый вечер";
+  return "Доброй ночи";
+}
+
+export function hubShortDate(date = new Date()) {
+  const day = Number(date?.getDate?.() ?? 1);
+  const weekday = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"][Number(date?.getDay?.() ?? 0)] || "пн";
+  const month = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"][Number(date?.getMonth?.() ?? 0)] || "янв";
+  return `${weekday}, ${day} ${month}`;
+}
+
+export function hubGreeting(date = new Date()) {
+  return `${hubGreetingPart(date)} · ${hubShortDate(date)}`;
 }
 
 export const HUB_GROUPS = Object.freeze([
   { id: "daily", title: "Ежедневное" },
-  { id: "tools", title: "Инструменты и чтение" },
+  { id: "tools", title: "Развитие и чтение" },
   { id: "personal", title: "Личное и знания" }
 ]);
 
 export const HUB_MODULES = Object.freeze([
   { id: "reader_en", icon: "book_en", title: "Книги EN", group: "daily", stage: 1, state: "active", kind: "reader", subtitle: "Английский ридер · ежедневный вход" },
-  { id: "roadmap", icon: "roadmap", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
+  { id: "planner", icon: "planner", title: "Планнер", group: "daily", stage: 5, state: "active", kind: "module", entry: "planner", subtitle: "Сферы дня · список · календарь" },
   { id: "expenses", icon: "expenses", title: "Расходы", group: "daily", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "habits", icon: "habits", title: "Привычки", group: "daily", stage: 2, state: "active", kind: "module", entry: "habits", subtitle: "Серии · теплокарта · фокус дня" },
+  { id: "roadmap", icon: "roadmap", title: "Roadmap", group: "tools", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
   { id: "reader_ru", icon: "book_ru", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
   { id: "translator", icon: "translator", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
   { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 14 звуков" },
-  { id: "notes", icon: "notes", title: "Заметки", group: "tools", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
+  { id: "notes", icon: "notes", title: "Заметки", group: "personal", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
   { id: "vault", icon: "vault", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
   { id: "news", icon: "news", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" },
-  { id: "inspiration", icon: "inspiration", title: "Вдохновение", group: "personal", stage: 4, state: "active", kind: "module", entry: "inspiration", subtitle: "Доска карточек · три настроения" },
   { id: "math", icon: "math", title: "Живая математика", group: "personal", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" }
 ]);
 
-export const HUB_MODULES_BY_ID = Object.freeze(Object.fromEntries(HUB_MODULES.map(m => [m.id, m])));
+/* v5.0: «Вдохновение» остаётся полноценным модулем, но живёт отдельной полосой под сеткой 3×4. */
+export const HUB_INSPIRATION_MODULE = Object.freeze({
+  id: "inspiration", icon: "inspiration", title: "Вдохновение и цитаты", group: "personal",
+  stage: 4, state: "active", kind: "module", entry: "inspiration",
+  subtitle: "сохранённые фрагменты и постеры"
+});
+
+export const HUB_MODULES_BY_ID = Object.freeze(Object.fromEntries([...HUB_MODULES, HUB_INSPIRATION_MODULE].map(m => [m.id, m])));
 export const HUB_MODULE_COUNT = HUB_MODULES.length;
 
 /* Тяжёлые модули: только по клику. Ключ — entry из HUB_MODULES. */
@@ -95,7 +113,8 @@ const MODULE_LOADERS = Object.freeze({
   vault: () => import("./modules/vault.js"),
   news: () => import("./modules/news.js"),
   inspiration: () => import("./modules/inspiration.js"),
-  math: () => import("./modules/math_embed.js")
+  math: () => import("./modules/math_embed.js"),
+  planner: () => import("./modules/planner.js")
 });
 
 /* Человеческие названия тем — для aria-label и title переключателя в подвале Хаба. */
@@ -361,6 +380,7 @@ export function buildQuoteEmblem(seed, motif = "engraving") {
 export const PULSE_HIDDEN_LS = "hub_pulse_hidden_v1";
 export const PULSE_OPEN_LS = "hub_pulse_open_v1";
 export const PULSE_MONEY_LS = "hub_pulse_money_v1";
+export const PULSE_MODE_LS = "hub_pulse_mode_v1";
 export const PULSE_MATH_LS = "hub_pulse_math_v1";
 export const PULSE_MONEY_MASK = "••••";
 const PULSE_CURRENCY_SYMBOLS = Object.freeze({ RUB: "₽", RSD: "дин", GEL: "₾", USD: "$", EUR: "€" });
@@ -390,10 +410,11 @@ export function pulseFormatMoney(cents, currency) {
 }
 
 /* Окно — 7 календарных дней, включая сегодня. Недостающий источник даёт спокойный ноль, никогда NaN. */
-export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor()) {
+export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor(), days = 7) {
   const src = sources && typeof sources === "object" ? sources : {};
   const to = /^\d{4}-\d{2}-\d{2}$/.test(String(todayISO)) ? String(todayISO) : localDayKeyFor();
-  const from = pulseShiftDay(to, -6);
+  const span = Math.max(1, Math.min(31, Math.round(Number(days) || 7)));
+  const from = pulseShiftDay(to, -(span - 1));
   const inWindow = day => typeof day === "string" && day >= from && day <= to;
 
   const words = (Array.isArray(src.srsCards) ? src.srsCards : []).filter(card => card && inWindow(pulseDayOfMs(card.last_review_at))).length;
@@ -403,6 +424,9 @@ export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor()) {
   ), 0);
   const tasks = (Array.isArray(src.roadmapTasks) ? src.roadmapTasks : []).filter(task => task && task.done !== false && inWindow(pulseDayOfMs(task.completedAt))).length;
   const math = pulseCount(src.mathSolved);
+  const plannerDone = (Array.isArray(src.plannerTasks) ? src.plannerTasks : []).filter(task => (
+    task && task.done === true && !task.deleted && inWindow(String(task.date || "").slice(0, 10))
+  )).length;
 
   const byCurrency = new Map();
   for (const item of Array.isArray(src.expenses) ? src.expenses : []) {
@@ -422,7 +446,7 @@ export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor()) {
   ];
   const moneyText = totals.length ? totals.map(item => item.text).join(" · ") : "0";
   const quiet = rows.every(row => row.value === 0);
-  return { from, to, rows, expenses: { totals, text: moneyText, empty: !totals.length }, quiet };
+  return { from, to, days: span, plannerDone, rows, expenses: { totals, text: moneyText, empty: !totals.length }, quiet };
 }
 
 /* Дельта решённых задач считается от снимков суммарного прогресса perelman.*. */
@@ -583,10 +607,13 @@ export function installHub(app, options = {}) {
     return writeJsonLS(INSPIRATION_LS, items.slice(0, 300));
   }
 
-  function renderQuoteLayer(quote, index) {
-    const card = el("section", { class: "hub-quote-card", role: "dialog", "aria-modal": "true", "aria-label": "Цитата дня" });
+  function renderQuoteLayer(quote) {
+    /* v5.0: одна главная кнопка входа и монохромная звёздочка сохранения в углу. */
+    const card = el("section");
+    const star = el("button", { type: "button", class: "hub-quote-star", "aria-label": "Сохранить цитату во Вдохновение", title: "Сохранить во Вдохновение" });
+    const starIcon = createUiIcon("star", 20);
+    if (starIcon) star.append(starIcon);
     const art = el("div", { class: "hub-quote-art" });
-    art.append(buildQuoteEmblem(index + 7, quote.motif));
     const body = el("div", { class: "hub-quote-body" });
     body.append(
       el("p", { class: "hub-quote-kicker", text: "Цитата дня" }),
@@ -594,26 +621,17 @@ export function installHub(app, options = {}) {
       el("p", { class: "hub-quote-meta" }, el("span", { class: "hub-quote-author", text: quote.author }), quote.source ? el("span", { class: "hub-quote-source", text: quote.source }) : null)
     );
     const actions = el("div", { class: "hub-quote-actions" });
-    const more = el("button", { type: "button", class: "hub-quote-ghost", text: "↻ Другая" });
-    const save = el("button", { type: "button", class: "hub-quote-ghost", text: "★ Сохранить в Вдохновение" });
-    const open = el("button", { type: "button", class: "hub-quote-primary", text: "Открыть Ридер →" });
-    actions.append(more, save, open);
-    card.append(art, body, actions);
+    const enter = el("button", { type: "button", class: "hub-quote-primary", text: "Войти в MONOLITH" });
+    actions.append(enter);
+    card.append(star, art, body, actions);
 
-    let offset = 0;
-    more.addEventListener("click", () => {
-      offset += 1;
-      const next = getDailyQuoteNeighbour(localDayKey(), offset);
-      const fresh = renderQuoteLayer(next.quote, next.index);
-      quoteLayer.replaceChildren(fresh);
-      void animateIn(fresh);
-    });
-    save.addEventListener("click", () => {
+    star.addEventListener("click", () => {
       const ok = saveQuoteToInspiration(quote);
-      save.textContent = ok ? "★ Сохранено" : "★ Не удалось сохранить";
-      save.disabled = ok;
+      star.classList.toggle("is-saved", ok);
+      star.setAttribute("aria-pressed", String(ok));
+      star.setAttribute("aria-label", ok ? "Цитата сохранена" : "Сохранить цитату во Вдохновение");
     });
-    open.addEventListener("click", () => closeQuote(true));
+    enter.addEventListener("click", () => closeQuote(true));
     card.addEventListener("click", event => { if (event.target === card) closeQuote(true); });
 
     let touchY = 0;
@@ -653,7 +671,7 @@ export function installHub(app, options = {}) {
     /* "open" — показываем при каждом открытии Хаба; "daily" — только раз в календарный день. */
     if (!force && mode === "daily" && !shouldShowDailyQuote(last, today)) return false;
     const { quote, index } = getDailyQuoteForDate(today);
-    quoteLayer.replaceChildren(renderQuoteLayer(quote, index));
+    quoteLayer.replaceChildren(renderQuoteLayer(quote));
     quoteLayer.hidden = false;
     state.quoteShown = true;
     markQuoteShown();
@@ -761,10 +779,14 @@ export function installHub(app, options = {}) {
   const pulseHidden = () => { try { return localStorage.getItem(PULSE_HIDDEN_LS) === "1"; } catch { return false; } };
   async function collectPulseSources() {
     const today = localDayKeyFor();
-    const out = { srsCards: [], habitLogs: [], roadmapTasks: [], expenses: [], mathSolved: 0, readingMinutes: 0 };
+    const out = { srsCards: [], habitLogs: [], roadmapTasks: [], plannerTasks: [], expenses: [], mathSolved: 0, readingMinutes: 0 };
     try { out.srsCards = await app?.storage?.all?.("srs_cards") || []; } catch { out.srsCards = []; }
     out.habitLogs = await pulseReadStore("hub_habits_db", "logs");
     out.expenses = await pulseReadStore("hub_expenses_db", "expenses");
+    try {
+      const planner = await import("./modules/planner.js");
+      out.plannerTasks = await planner.readPlannerTasks();
+    } catch { out.plannerTasks = []; }
     try {
       const road = JSON.parse(localStorage.getItem("hub_roadmap_v1") || "null");
       for (const day of Array.isArray(road?.days) ? road.days : []) for (const task of Array.isArray(day?.tasks) ? day.tasks : []) {
@@ -788,36 +810,40 @@ export function installHub(app, options = {}) {
   }
   function buildPulseCard() {
     if (pulseHidden()) return null;
+    /* v5.0: «Пульс дня» по умолчанию, переключатель День | Неделя внутри карточки. */
     const card = el("details", { class: "hub-pulse", "data-testid": "hub-pulse" });
-    /* v4.8: по умолчанию «Пульс недели» — одна тихая строка; раскрытие запоминается. */
     try { card.open = localStorage.getItem(PULSE_OPEN_LS) === "1"; } catch { card.open = false; }
     card.addEventListener("toggle", () => { try { localStorage.setItem(PULSE_OPEN_LS, card.open ? "1" : "0"); } catch { /* не критично */ } });
-    const mini = el("span", { class: "hub-pulse-mini", text: "7 дней" });
-    const summary = el("summary", { class: "hub-pulse-summary" },
-      el("span", { class: "hub-pulse-title", text: "Пульс недели" }),
-      mini,
-      el("span", { class: "hub-pulse-caret", "aria-hidden": "true" })
-    );
+    const title = el("span", { class: "hub-pulse-title", text: "Пульс дня" });
+    const mini = el("span", { class: "hub-pulse-mini", text: "сегодня" });
+    const summary = el("summary", { class: "hub-pulse-summary" }, title, mini, el("span", { class: "hub-pulse-caret", "aria-hidden": "true" }));
     const caret = createUiIcon("chevron_down", 16);
     if (caret) summary.querySelector(".hub-pulse-caret").append(caret);
-    const body = el("div", { class: "hub-pulse-body" }, el("p", { class: "hub-muted", text: "Собираю сводку…" }));
+
+    const switchRow = el("div", { class: "hub-pulse-switch", role: "tablist", "aria-label": "Пульс: день или неделя" });
+    let mode = "day";
+    try { mode = localStorage.getItem(PULSE_MODE_LS) === "week" ? "week" : "day"; } catch { mode = "day"; }
+    const dayBtn = el("button", { type: "button", class: "hub-pulse-mode", role: "tab", text: "День", "data-testid": "hub-pulse-day" });
+    const weekBtn = el("button", { type: "button", class: "hub-pulse-mode", role: "tab", text: "Неделя", "data-testid": "hub-pulse-week" });
+    switchRow.append(dayBtn, weekBtn);
+    const body = el("div", { class: "hub-pulse-body" }, switchRow, el("p", { class: "hub-muted", text: "Собираю сводку…" }));
     card.append(summary, body);
-    const rowIcon = { books: "book_en", habits: "habits", roadmap: "roadmap", math: "math" };
-    const rowUnits = { books: "слов", habits: "прив.", roadmap: "дел", math: "задач" };
-    collectPulseSources().then(sources => {
-      const pulse = buildWeeklyPulse(sources, localDayKeyFor());
+
+    const rowIcon = { books: "book_en", habits: "habits", roadmap: "roadmap", math: "math", planner: "planner" };
+    const rowUnits = { books: "слов", habits: "прив.", roadmap: "дел", math: "задач", planner: "дел" };
+    const paint = sources => {
+      const span = mode === "week" ? 7 : 1;
+      const pulse = buildWeeklyPulse(sources, localDayKeyFor(), span);
+      title.textContent = mode === "week" ? "Пульс недели" : "Пульс дня";
       const grid = el("div", { class: "hub-pulse-grid" });
       const metrics = [];
-      for (const row of pulse.rows) {
+      const rows = [pulse.rows[0], { id: "planner", icon: "planner", label: "Планнер", text: `${pulse.plannerDone} дел сделано`, value: pulse.plannerDone }, ...pulse.rows.slice(1)];
+      for (const row of rows) {
         const cell = el("div", { class: "hub-pulse-cell", "data-pulse": row.id });
         const iconHost = el("span", { class: "hub-pulse-icon", "aria-hidden": "true" });
         const icon = createUiIcon(rowIcon[row.id] || "chart", 18);
         if (icon) iconHost.append(icon);
-        cell.append(
-          iconHost,
-          el("span", { class: "hub-pulse-label", text: row.label }),
-          el("span", { class: "hub-pulse-text", text: row.text })
-        );
+        cell.append(iconHost, el("span", { class: "hub-pulse-label", text: row.label }), el("span", { class: "hub-pulse-text", text: row.text }));
         grid.append(cell);
         metrics.push(`${row.value} ${rowUnits[row.id] || ""}`.trim());
       }
@@ -836,34 +862,25 @@ export function installHub(app, options = {}) {
       eye.addEventListener("click", () => { shown = !shown; try { localStorage.setItem(PULSE_MONEY_LS, shown ? "1" : "0"); } catch { /* не критично */ } paintMoney(); });
       paintMoney();
       const expensesRow = el("div", { class: "hub-pulse-expenses", "data-pulse": "expenses" },
-        el("span", { class: "hub-pulse-label", text: "Расходы" }),
-        money,
-        eye
-      );
-      body.replaceChildren(grid, expensesRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? "Спокойная неделя — это тоже нормально." : "Просто картина недели, без оценок." }));
-    }).catch(() => { body.replaceChildren(el("p", { class: "hub-muted", text: "Сводка пока недоступна." })); });
+        el("span", { class: "hub-pulse-label", text: "Расходы" }), money, eye);
+      body.replaceChildren(switchRow, grid, expensesRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? "Спокойный день — это тоже нормально." : "Просто картина дня, без оценок." }));
+      for (const button of [dayBtn, weekBtn]) {
+        const active = (button === dayBtn) === (mode === "day");
+        button.setAttribute("aria-selected", String(active));
+        button.classList.toggle("is-active", active);
+      }
+    };
+    const setMode = next => {
+      mode = next;
+      try { localStorage.setItem(PULSE_MODE_LS, mode); } catch { /* не критично */ }
+      collectPulseSources().then(paint).catch(() => body.replaceChildren(switchRow, el("p", { class: "hub-muted", text: "Сводка пока недоступна." })));
+    };
+    dayBtn.addEventListener("click", () => setMode("day"));
+    weekBtn.addEventListener("click", () => setMode("week"));
+    collectPulseSources().then(paint).catch(() => { body.replaceChildren(switchRow, el("p", { class: "hub-muted", text: "Сводка пока недоступна." })); });
     return card;
   }
 
-  /* ---------- v4.7: шина связок hub:link и авто-отметки hub:activity ---------- */
-  const onHubLink = event => {
-    const detail = event?.detail;
-    if (!detail || typeof detail !== "object") return;
-    if (detail.type === "inspiration") {
-      detail.promise = import("./modules/inspiration.js").then(mod => mod.addInspirationFromBook(detail.payload));
-    } else if (detail.type === "note") {
-      detail.promise = import("./modules/notes.js").then(mod => mod.addNoteFromLink(detail.payload, { cloud }));
-    }
-  };
-  window.addEventListener("hub:link", onHubLink);
-  const onHubActivity = event => {
-    const type = String(event?.detail?.type || event?.detail?.module || event?.detail?.source || "");
-    if (!type || state.moduleId === "habits") return; /* открытые «Привычки» отмечают сами */
-    import("./modules/habits.js").then(mod => mod.applyHabitActivity(type)).catch(() => {});
-  };
-  window.addEventListener("hub:activity", onHubActivity);
-
-  /* ---------- Лаунчер ---------- */
   function refreshCloudChip() {
     const info = cloud.status();
     const label = info.status === "signed" ? "Синхронизировано" : info.status === "offline" ? "Офлайн" : info.status === "error" ? "Ошибка синхронизации" : "Войти в Google";
@@ -898,11 +915,34 @@ export function installHub(app, options = {}) {
     void openModule(module.id);
   }
 
+  /* v5.0: одна тема на все модули, пока пользователь не включит «свою тему». */
+  function unifiedThemes() {
+    try { return app?.settings?.unifiedTheme !== false; } catch { return true; }
+  }
+  function setThemeEverywhere(themeId) {
+    const targets = ["hub", ...MODULE_IDS];
+    let next = state.themes;
+    for (const id of targets) next = setModuleTheme(next, id, themeId);
+    state.themes = next;
+    persistThemes();
+    applyTheme(state.moduleId || "hub");
+    return state.themes;
+  }
+  function setModeEverywhere(mode) {
+    const targets = ["hub", ...MODULE_IDS];
+    let next = state.modes;
+    for (const id of targets) next = setModuleMode(next, id, mode);
+    state.modes = next;
+    persistModes();
+    applyTheme(state.moduleId || "hub");
+    return state.modes;
+  }
+
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
     const titleBlock = el("div", { class: "hub-title-block" });
     titleBlock.append(
-      el("h1", { class: "hub-title", text: "Life Hub" }),
+      el("h1", { class: "hub-title", text: "MONOLITH" }),
       el("p", { class: "hub-greeting", text: hubGreeting() })
     );
     const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь" });
@@ -915,7 +955,16 @@ export function installHub(app, options = {}) {
       modeBtn.title = mode === "dark" ? "Сейчас ночь — включить день" : "Сейчас день — включить ночь";
     };
     paintMode();
-    modeBtn.addEventListener("click", () => { toggleMode("hub"); paintMode(); });
+    modeBtn.addEventListener("click", () => {
+      if (unifiedThemes()) {
+        const current = getModuleMode(state.modes, "hub");
+        setModeEverywhere(current === "dark" ? "light" : "dark");
+      } else {
+        toggleMode("hub");
+      }
+      paintMode();
+      refreshThemeDots();
+    });
     const headActions = el("div", { class: "hub-head-actions" });
     const syncBtn = buildSyncChip();
     ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы" });
@@ -938,6 +987,21 @@ export function installHub(app, options = {}) {
       groups.append(section);
     }
 
+    /* v5.0: «Вдохновение» — отдельная компактная полоса под сеткой 3×4. */
+    const inspirationStrip = el("button", {
+      type: "button", class: "hub-inspiration-strip", id: "hub-inspiration-strip",
+      "data-testid": "hub-inspiration-strip", "aria-label": "Открыть Вдохновение и сохранённые цитаты"
+    });
+    const stripIcon = el("span", { class: "hub-inspiration-icon", "aria-hidden": "true" });
+    const spark = createUiIcon("inspiration", 20);
+    if (spark) stripIcon.append(spark);
+    inspirationStrip.append(
+      stripIcon,
+      el("span", { class: "hub-inspiration-text", text: "Вдохновение и цитаты · сохранённые фрагменты и постеры" }),
+      el("span", { class: "hub-inspiration-arrow", "aria-hidden": "true", text: "→" })
+    );
+    inspirationStrip.addEventListener("click", () => openModule("inspiration"));
+
     const footer = el("div", { class: "hub-footer" });
     const dots = el("div", { class: "hub-theme-dots", id: "hub-theme-dots", role: "group", "aria-label": "Тема Хаба" });
     dots.dataset.current = getModuleTheme(state.themes, "hub");
@@ -945,20 +1009,20 @@ export function installHub(app, options = {}) {
       const label = THEME_LABELS[theme] || HUB_THEME_LABELS[theme] || theme;
       const dot = el("button", { type: "button", class: "hub-theme-dot", "aria-label": "Тема: " + label, title: "Тема: " + label });
       dot.dataset.themeId = theme;
-      dot.addEventListener("click", () => { setTheme("hub", theme); refreshThemeDots(); });
+      dot.addEventListener("click", () => { if (unifiedThemes()) setThemeEverywhere(theme); else setTheme("hub", theme); refreshThemeDots(); });
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "Life Hub v4.8 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "MONOLITH v5.0 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
 
-    const root = el("div", { class: "hub-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Life Hub" });
+    const root = el("div", { class: "hub-sheet", role: "dialog", "aria-modal": "true", "aria-label": "MONOLITH" });
     const pulseCard = buildPulseCard();
     root.append(header, buildNowPill(), syncPopover, bannerHost);
     if (pulseCard) root.append(pulseCard);
-    root.append(groups, footer);
+    root.append(groups, inspirationStrip, footer);
     backdrop.replaceChildren(root);
     refreshThemeDots();
     return root;
@@ -1072,7 +1136,24 @@ export function installHub(app, options = {}) {
     cloudLine.append(el("span", { text: "Облачная синхронизация пары" }), cloudChip);
     body.append(cloudLine);
     refreshCloudChip();
+    const ownThemeLine = el("label", { class: "hub-setting-line" });
+    const ownThemeToggle = el("input", { type: "checkbox", "data-testid": "hub-own-theme" });
+    ownThemeToggle.checked = app?.settings?.unifiedTheme === false;
+    ownThemeLine.append(ownThemeToggle, el("span", { text: "Своя тема для каждого модуля" }));
+    body.append(ownThemeLine);
     const themeList = el("div", { class: "hub-theme-rows" });
+    themeList.hidden = !ownThemeToggle.checked;
+    ownThemeToggle.addEventListener("change", () => {
+      themeList.hidden = !ownThemeToggle.checked;
+      void app?.updateSettings?.({ unifiedTheme: !ownThemeToggle.checked });
+      if (!ownThemeToggle.checked) {
+        const theme = getModuleTheme(state.themes, "hub");
+        const mode = getModuleMode(state.modes, "hub");
+        setThemeEverywhere(theme);
+        setModeEverywhere(mode);
+        refreshThemeDots();
+      }
+    });
     for (const module of [{ id: "hub", title: "Хаб" }, ...HUB_MODULES]) {
       const row = el("label", { class: "hub-theme-row" });
       const select = el("select", { "aria-label": "Тема модуля " + module.title });

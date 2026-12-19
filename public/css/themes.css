@@ -720,3 +720,15 @@
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px rgb(47 107 58 / 12%);
 }
+
+/* ===== v5.0: верхний туман равен нижнему — многоцентровая аура в верхних 40% ===== */
+#ambient-fog .ambient-fog-top {
+  height: 40%;
+  background:
+    radial-gradient(calc(52% * var(--glow-size) / 100) calc(40% * var(--glow-size) / 100) at 50% -8%, color-mix(in srgb, var(--fog-a) 26%, transparent), transparent 72%),
+    radial-gradient(calc(38% * var(--glow-size) / 100) calc(30% * var(--glow-size) / 100) at 16% 6%, color-mix(in srgb, var(--fog-b) 20%, transparent), transparent 76%),
+    radial-gradient(calc(34% * var(--glow-size) / 100) calc(26% * var(--glow-size) / 100) at 86% 4%, color-mix(in srgb, var(--fog-a) 18%, transparent), transparent 78%),
+    radial-gradient(calc(46% * var(--glow-size) / 100) calc(22% * var(--glow-size) / 100) at 62% 18%, color-mix(in srgb, var(--fog-b) 14%, transparent), transparent 82%);
+  animation: hub-fog-drift-top 24s ease-in-out infinite;
+  will-change: transform, opacity;
+}

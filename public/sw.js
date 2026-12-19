@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v48-1";
+const SHELL_CACHE = "ear-shell-v50-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 const DATA_CACHE = "ear-data-v7b-1";
@@ -93,10 +93,12 @@ const SHELL_PATHS = [
   "./js/modules/vault.js",
   "./js/modules/news.js",
   "./js/modules/inspiration.js",
+  "./js/modules/planner.js",
   "./css/modules/notes.css",
   "./css/modules/vault.css",
   "./css/modules/news.css",
   "./css/modules/inspiration.css",
+  "./css/modules/planner.css",
   "./css/ambient_fx.css",
   "./js/habit_icons.js",
   "./js/ambience_catalog.js",

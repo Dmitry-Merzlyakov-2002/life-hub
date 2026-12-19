@@ -293,7 +293,8 @@ export async function mount(container, ctx = {}) {
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "tr-title-block" });
     title.append(el("strong", { class: "tr-title", text: "Переводчик" }), el("small", { class: "tr-sub", text: "EN ⇄ RU · офлайн-ядро и ИИ" }));
-    const theme = el("button", { type: "button", class: "tr-btn tr-theme", text: "◐", "aria-label": "Сменить тему Переводчик", "data-testid": "tr-theme-cycle" });
+    const theme = el("button", { type: "button", class: "tr-btn tr-theme ui-icon-btn", "aria-label": "Сменить тему Переводчик", "data-testid": "tr-theme-cycle" });
+    const themeIcon = createUiIcon("moon", 20); if (themeIcon) theme.append(themeIcon);
     theme.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
     bar.append(back, title, theme);
     return bar;

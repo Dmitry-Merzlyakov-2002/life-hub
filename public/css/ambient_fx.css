@@ -220,3 +220,71 @@ body.ambience-open { overflow: hidden; }
 /* v4.6: все кнопки микшера — тач-зона не меньше 44 px */
 .ambience-sheet button { min-height: 44px; }
 .ambience-sheet .ambience-close, .ambience-sheet .ambience-preset-remove { min-width: 44px; }
+
+/* ===== v5.0: «Сейчас звучит» и компактный выбор микса ===== */
+.ambience-now-playing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 82%, transparent);
+  backdrop-filter: blur(14px);
+  color: var(--text);
+}
+.ambience-now-playing[hidden] { display: none; }
+.ambience-now-title { flex: 0 0 100%; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.ambience-now-layer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  font-size: 11.5px;
+}
+.ambience-now-layer svg { width: 16px; height: 16px; flex: 0 0 auto; color: var(--accent); }
+.ambience-now-name { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambience-now-slider { width: 64px; min-width: 0; accent-color: var(--accent); }
+.ambience-now-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ambience-tab.has-active::after {
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--accent-fill, var(--accent));
+  vertical-align: middle;
+}
+.ambience-presets { display: grid; gap: 8px; }
+.ambience-preset-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}

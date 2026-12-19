@@ -47,7 +47,12 @@ export const AMBIENCE_PRESETS = Object.freeze([
   { id: "campfire_river", name: "Ночной костёр у реки", layers: ["campfire", "stream", "crickets"] },
   { id: "sunset_beach", name: "Пляж на закате", layers: ["waves", "seagulls"] },
   { id: "night_train", name: "Ночной поезд", layers: ["train", "rain"] },
-  { id: "zone_camp", name: "Привал у Кордона", layers: ["zone_drone", "campfire", "forest_wind"] }
+  { id: "zone_camp", name: "Привал у Кордона", layers: ["zone_drone", "campfire", "forest_wind"] },
+  { id: "coffee_rain", name: "Кофейня под дождём", layers: ["coffee_shop", "rain", "vinyl"] },
+  { id: "morning_forest", name: "Утренний лес", layers: ["birds", "forest_wind", "stream"] },
+  { id: "fireplace_vinyl", name: "Камин и старый винил", layers: ["fireplace", "vinyl", "rain"] },
+  { id: "waterfall_gorge", name: "Водопад в ущелье", layers: ["waterfall", "leaves", "birds"] },
+  { id: "fog_road", name: "Дорога в тумане", layers: ["tent_rain", "forest_wind", "zone_drone"] }
 ]);
 
 export const AMBIENCE_LAYER_IDS = Object.freeze(AMBIENCE_LAYERS.map(layer => layer.id));

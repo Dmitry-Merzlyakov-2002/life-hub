@@ -570,9 +570,11 @@ export async function mount(container, ctx = {}) {
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "roadmap-top-title" });
     title.append(el("strong", { text: "Roadmap" }), el("small", { text: roadmap.title }));
-    const themeBtn = el("button", { type: "button", class: "roadmap-btn", text: "◐", "aria-label": "Сменить тему Roadmap" });
+    const themeBtn = el("button", { type: "button", class: "roadmap-btn ui-icon-btn", "aria-label": "Сменить тему Roadmap" });
+    const themeIcon = createUiIcon("moon", 20); if (themeIcon) themeBtn.append(themeIcon);
     themeBtn.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
-    const manage = el("button", { type: "button", class: "roadmap-btn", text: "⋯", "aria-label": "Импорт и редактирование" });
+    const manage = el("button", { type: "button", class: "roadmap-btn ui-icon-btn", "aria-label": "Импорт и редактирование" });
+    const manageIcon = createUiIcon("settings", 20); if (manageIcon) manage.append(manageIcon);
     manage.addEventListener("click", () => { view = view === "manage" ? "today" : "manage"; rerender(); });
     bar.append(back, title, themeBtn, manage);
     return bar;

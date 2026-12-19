@@ -175,3 +175,21 @@
 @media (prefers-reduced-motion: reduce) {
   .news-root * { transition: none !important; animation: none !important; }
 }
+
+/* ===== v5.0: Новости без горизонтального переполнения на 360px ===== */
+.news-root, .news-root * { box-sizing: border-box; }
+.news-root { width: 100%; max-width: 100%; overflow-x: hidden; }
+.news-root .news-body, .news-root main, .news-root section { min-width: 0; max-width: 100%; padding-inline: 16px; }
+.news-search { width: 100%; max-width: 100%; min-width: 0; }
+.news-spheres { flex-wrap: wrap; gap: 6px; min-width: 0; }
+.news-sphere { min-height: 34px; padding: 4px 9px; font-size: 12.5px; white-space: nowrap; }
+.news-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+.news-actions .news-mini { width: 100%; min-width: 0; }
+@media (max-width: 420px) {
+  .news-root .news-body, .news-root main, .news-root section { padding-inline: 12px; }
+}

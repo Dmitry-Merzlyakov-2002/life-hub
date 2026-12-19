@@ -1778,6 +1778,13 @@ export async function mount(container, ctx = {}) {
       const copyBtn = el("button", { type: "button", class: "expenses-mini-wide", text: "Скопировать" });
       copyBtn.addEventListener("click", () => copyText(state.prefs.workspaceId || "", copyBtn));
 
+      /* v5.0: подсказка при пустом новом пространстве ws_… — как присоединиться к старым общим расходам. */
+      const emptyWsHint = el("p", { class: "expenses-hint", "data-testid": "exp-join-hint" });
+      if (/^ws_/.test(String(state.prefs.workspaceId || "")) && (!Array.isArray(state.expenses) || state.expenses.length === 0)) {
+        emptyWsHint.textContent = "Открыто новое пустое пространство. Если вы вели общие расходы в старом приложении — вставьте его код (без ws_) в поле ниже и нажмите „Присоединиться“.";
+      } else {
+        emptyWsHint.hidden = true;
+      }
       const joinInput = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра", "data-testid": "exp-join-input" });
       const joinBtn = el("button", { type: "button", class: "expenses-secondary expenses-nowrap", text: "Присоединиться", "data-testid": "exp-join" });
       const wsStatus = el("p", { class: "expenses-muted", "data-testid": "exp-ws-status", text: state.prefs.workspaceId ? "Пространство подключено." : "Пространство ещё не создано — данные пока только на этом устройстве." });
@@ -1802,6 +1809,7 @@ export async function mount(container, ctx = {}) {
         })();
       });
 
+      if (emptyWsHint.textContent) wsStatus.before(emptyWsHint);
       const createWsBtn = el("button", { type: "button", class: "expenses-secondary", text: "⊕ Создать пространство", "data-testid": "exp-create-ws" });
       createWsBtn.addEventListener("click", () => {
         createWsBtn.disabled = true;
@@ -1891,7 +1899,8 @@ export async function mount(container, ctx = {}) {
       el("strong", { text: "Расходы" }),
       el("small", { text: state.prefs.workspaceId ? "Общее пространство пары" : "Локальный кошелёк пары" })
     );
-    const themeBtn = el("button", { type: "button", class: "expenses-btn", text: "◐", "aria-label": "Сменить тему расходов", "data-testid": "exp-theme-cycle" });
+    const themeBtn = el("button", { type: "button", class: "expenses-btn ui-icon-btn", "aria-label": "Сменить тему расходов", "data-testid": "exp-theme-cycle" });
+    const themeIcon = createUiIcon("moon", 20); if (themeIcon) themeBtn.append(themeIcon);
     themeBtn.addEventListener("click", () => { try { ctx.cycleTheme?.(); } catch { /* тема не критична */ } });
     const sync = el("button", { type: "button", class: "expenses-btn expenses-sync", "aria-label": "Синхронизировать", "data-testid": "exp-sync" });
     sync.append(svgIcon("refresh", { size: 18 }));

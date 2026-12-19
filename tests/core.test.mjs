@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "4.8");
+  assert.equal(release, version); assert.equal(release, "5.0");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "4.8"); assert.equal(profile30.PROFILE_META.version, "4.8");
+  assert.equal(profile30.APP_VERSION, "5.0"); assert.equal(profile30.PROFILE_META.version, "5.0");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v48-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v48-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"4\.8"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"4\.8"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v50-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v50-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.0"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.0"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -686,16 +686,16 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 101);
+  assert.equal(paths.length, 103);
   assert.equal(paths.filter(item => item === "./js/playback_controller.js").length, 1);
-  for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"]) assert.equal(paths.filter(item => item === path).length, 1);
+  for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js", "./js/modules/planner.js", "./css/modules/planner.css"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
   assert.equal(paths.at(-1), "./data/library.json");
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "Карта", "Режимы", "v4.3", "v4.2", "Наука", "Сценарии", "Шпаргалка", "Хаб", "v4.6", "v4.7", "v4.8"]);
-  assert.equal(guide.GUIDE_SECTIONS.length, 12);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "12 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
+  assert.equal(guide.GUIDE_SECTIONS.length, 5);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
   assert.match(source, /export function openGuide/);
@@ -1009,7 +1009,7 @@ test("v4.0: HUB_MODULES — 12 плиток, уникальные id, 5 акти
   assert.equal(new Set(ids).size, 12);
   assert.deepEqual(hub40.HUB_MODULES_BY_ID.reader_en.id, "reader_en");
   const active = hub40.HUB_MODULES.filter(item => item.state === "active").map(item => item.id);
-  assert.deepEqual(active.sort(), ["expenses", "habits", "inspiration", "math", "news", "notes", "pronunciation",
+  assert.deepEqual(active.sort(), ["expenses", "habits", "math", "news", "notes", "planner", "pronunciation",
     "reader_en", "reader_ru", "roadmap", "translator", "vault"]);
   assert.equal(hub40.HUB_MODULES.some(item => item.state === "soon"), false);
   for (const item of hub40.HUB_MODULES) {
@@ -1140,7 +1140,7 @@ test("v4.0: cloud_sync — конфиг Firebase, путь пользовате�
   assert.equal(cloud40.FIREBASE_CONFIG.appId, "1:877432029282:web:9d9758ba756f72c884113b");
   assert.equal(cloud40.syncDocPath("uid1", "roadmap"), "users/uid1/hub_sync/roadmap");
   assert.equal(cloud40.workspacePath("ws1", "hub", "doc1"), "workspaces/ws1/hub/doc1");
-  assert.deepEqual([...cloud40.SYNC_SECTIONS], ["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs"]);
+  assert.deepEqual([...cloud40.SYNC_SECTIONS], ["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner"]);
   const payload = cloud40.sanitizeSyncPayload("roadmap", { days: [], title: "Маршрут", vault: "secret", apiKey: "sk-x", updatedAt: 5 });
   assert.equal(payload.title, "Маршрут");
   assert.equal("vault" in payload, false);
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /Life Hub v4\.8 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /MONOLITH v5\.0 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -2297,10 +2297,10 @@ test("v4.5: 18 слоёв природы в 5 категориях", () => {
   }
 });
 
-test("v4.5: пять готовых пресетов и валидные слои в каждом", () => {
-  assert.equal(ambCat45.AMBIENCE_PRESETS.length, 5);
+test("v5.0: десять готовых миксов и валидные слои в каждом", () => {
+  assert.equal(ambCat45.AMBIENCE_PRESETS.length, 10);
   const names = ambCat45.AMBIENCE_PRESETS.map(preset => preset.name);
-  for (const name of ["Гроза за окном", "Ночной костёр у реки", "Пляж на закате", "Ночной поезд", "Привал у Кордона"]) {
+  for (const name of ["Гроза за окном", "Ночной костёр у реки", "Пляж на закате", "Ночной поезд", "Привал у Кордона", "Кофейня под дождём", "Утренний лес", "Камин и старый винил", "Водопад в ущелье", "Дорога в тумане"]) {
     assert.ok(names.includes(name), name);
   }
   for (const preset of ambCat45.AMBIENCE_PRESETS) {
@@ -2389,8 +2389,8 @@ test("v4.5: все 7 манифестов — валидный JSON с Life Hub"
   assert.equal(files.length, 7);
   for (const file of files) {
     const data = JSON.parse(fs45.readFileSync(new URL(file, dir), "utf8"));
-    assert.equal(data.short_name, "Life Hub", file);
-    assert.ok(data.name.startsWith("Life Hub"), file);
+    assert.equal(data.short_name, "MONOLITH", file);
+    assert.equal(data.name, "MONOLITH", file);
     assert.equal(data.description, "Личный офлайн-комплекс: книги EN/RU, расходы, привычки, заметки, сейф и инструменты", file);
     assert.ok(Array.isArray(data.icons) && data.icons.length >= 4, file);
   }
@@ -2585,8 +2585,9 @@ test("v4.6: guide — счётчики живые, устаревших утве
   assert.ok(Number(facts.BACKUP_COUNT) >= 12);
   const text = guide46.GUIDE_SECTIONS.map(section => guide46.resolveGuideMarkdown(section.markdown)).join("\n");
   assert.doesNotMatch(text, /5 модулей|28 иконок|4 файла|\{\{/);
-  assert.match(text, /\.\/audio\/ambience\/<id>\.m4a/);
-  assert.match(text, /Сейф документов/);
+  assert.doesNotMatch(text, /v4\.[2-8]/);
+  assert.match(text, /Сейф/);
+  assert.match(text, /Планнер/);
 });
 
 test("v4.6: backup_registry — 0 импортов, регистрация и список провайдеров", () => {
@@ -2598,7 +2599,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "4.8");
+  assert.equal(usb.APP_VERSION, "5.0");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2861,7 +2862,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v48-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v50-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -2879,7 +2880,7 @@ const ambient48 = await import("../public/js/ambient_fx.js");
 const sound48 = await import("../public/js/sound.js");
 
 test("v4.8: ui_icons содержит все 12 иконок модулей Хаба", () => {
-  const expected = ["book_en", "roadmap", "expenses", "habits", "book_ru", "translator", "pronunciation", "notes", "vault", "news", "inspiration", "math"];
+  const expected = ["book_en", "roadmap", "expenses", "habits", "book_ru", "translator", "pronunciation", "notes", "vault", "news", "inspiration", "math", "planner"];
   assert.deepEqual([...icons48.UI_MODULE_ICON_IDS], expected);
   for (const name of expected) assert.equal(icons48.hasUiIcon(name), true, name);
 });
@@ -3034,4 +3035,232 @@ test("v4.8: туман слушается reduced-motion и отключаетс
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\[data-glow="off"\] #ambient-fog/);
   assert.match(css, /data-fog-paused/);
+});
+
+/* ================= v5.0 MONOLITH: Планнер, темы, цитата, обложки ================= */
+const planner50 = await import("../public/js/modules/planner.js");
+const hub50 = await import("../public/js/hub.js");
+const storage50 = await import("../public/js/storage.js");
+const icons50 = await import("../public/js/ui_icons.js");
+const guide50 = await import("../public/js/guide.js");
+const ru50 = await import("../public/js/modules/ru_reader.js");
+const amb50 = await import("../public/js/ambience_catalog.js");
+const cloud50 = await import("../public/js/cloud_sync.js");
+const backup50 = await import("../public/js/backup_registry.js");
+
+test("v5.0: Планнер — ISO дня, сдвиг даты и заголовок дня", () => {
+  assert.equal(planner50.plannerIso(new Date(2026, 11, 19)), "2026-12-19");
+  assert.equal(planner50.plannerAddDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(planner50.plannerDayTitle("2026-12-19", "2026-12-19"), "Сегодня");
+  assert.equal(planner50.plannerDayTitle("2026-12-20", "2026-12-19"), "Завтра");
+  assert.equal(planner50.plannerDayTitle("2026-12-18", "2026-12-19"), "Вчера");
+});
+
+test("v5.0: Планнер — нормализация дела и безопасные значения", () => {
+  const task = planner50.normalizePlannerTask({ title: "  Написать главу  ", date: "2026-12-19", time: "09:30", main: 1, tag: "Работа", note: "x" });
+  assert.equal(task.title, "Написать главу");
+  assert.equal(task.time, "09:30");
+  assert.equal(task.main, true);
+  assert.equal(task.tag, "Работа");
+  assert.equal(planner50.normalizePlannerTask({ title: "" }), null);
+  assert.equal(planner50.normalizePlannerTask({ title: "A", time: "99:99" }).time, "");
+  assert.equal(planner50.normalizePlannerTask({ title: "A", date: "19.12.2026" }).date, "");
+});
+
+test("v5.0: Планнер — главное дело дня первым, затем по времени", () => {
+  const tasks = [
+    { id: "a", title: "A", date: "2026-12-19", time: "12:00", createdAt: 1 },
+    { id: "b", title: "B", date: "2026-12-19", time: "10:00", createdAt: 2 },
+    { id: "c", title: "C", date: "2026-12-19", main: true, time: "18:00", createdAt: 3 },
+    { id: "d", title: "D", date: "2026-12-20", time: "08:00", createdAt: 4 }
+  ];
+  assert.deepEqual(planner50.getPlannerTasksForDate(tasks, "2026-12-19").map(item => item.id), ["c", "b", "a"]);
+});
+
+test("v5.0: Планнер — завершение и отмена возвращают дело в список", () => {
+  const tasks = [{ id: "a", title: "A", date: "2026-12-19", done: true, doneAt: 5 }, { id: "b", title: "B", date: "2026-12-19", done: false }];
+  const listed = planner50.getPlannerTasksForDate(tasks, "2026-12-19");
+  assert.equal(listed.length, 2);
+  assert.deepEqual(listed.map(item => item.id).sort(), ["a", "b"]);
+  const undone = tasks.map(item => item.id === "a" ? { ...item, done: false, doneAt: 0 } : item);
+  assert.equal(planner50.getPlannerTasksForDate(undone, "2026-12-19").every(item => !item.done), true);
+});
+
+test("v5.0: Планнер — матрица месяца 6×7 с точками дел", () => {
+  const matrix = planner50.buildPlannerMonthMatrix(2026, 12, [
+    { id: "a", title: "A", date: "2026-12-19", main: true, done: false },
+    { id: "b", title: "B", date: "2026-12-19", done: true }
+  ]);
+  assert.equal(matrix.length, 6);
+  assert.equal(matrix.every(week => week.length === 7), true);
+  const cell = matrix.flat().find(item => item.iso === "2026-12-19");
+  assert.equal(cell.count, 2);
+  assert.equal(cell.main, true);
+  assert.equal(cell.done, 1);
+  assert.equal(matrix.flat().find(item => item.iso === "2026-11-30").inMonth, false);
+});
+
+test("v5.0: Планнер — пульс недели считает закрытые дела", () => {
+  const summary = planner50.summarizePlannerPulse([
+    { id: "a", title: "A", date: "2026-12-19", done: true, main: true },
+    { id: "b", title: "B", date: "2026-12-18", done: true },
+    { id: "c", title: "C", date: "2026-12-19", done: false },
+    { id: "d", title: "D", date: "2026-11-01", done: true }
+  ], "2026-12-19", 7);
+  assert.equal(summary.total, 3);
+  assert.equal(summary.done, 2);
+  assert.equal(summary.mainDone, 1);
+  assert.equal(planner50.plannerProgressLabel(summary), "2 из 3 дел закрыто");
+});
+
+test("v5.0: приветствие Хаба по местному часу", () => {
+  assert.match(hub50.hubGreeting(new Date(2026, 11, 19, 6, 30)), /^Доброе утро/);
+  assert.match(hub50.hubGreeting(new Date(2026, 11, 19, 14, 0)), /^Добрый день/);
+  assert.match(hub50.hubGreeting(new Date(2026, 11, 19, 20, 0)), /^Добрый вечер/);
+  assert.match(hub50.hubGreeting(new Date(2026, 11, 19, 2, 0)), /^Доброй ночи/);
+});
+
+test("v5.0: короткая дата Хаба без многоточия и обрезки", () => {
+  const text = hub50.hubGreeting(new Date(2026, 11, 19, 20, 0));
+  assert.equal(text.includes("..."), false);
+  assert.equal(text.includes("…"), false);
+  assert.match(text, /сб, 19 дек/);
+});
+
+test("v5.0: единая тема включена по умолчанию и переключается", () => {
+  assert.equal(storage50.normalizeSettings({}).unifiedTheme, true);
+  assert.equal(storage50.normalizeSettings({ unifiedTheme: false }).unifiedTheme, false);
+  const source = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  assert.match(source, /unifiedTheme !== false/);
+  assert.match(source, /setThemeEverywhere/);
+  assert.match(source, /Своя тема для каждого модуля/);
+});
+
+test("v5.0: Пульс дня по умолчанию и переключатель День | Неделя", () => {
+  const source = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  assert.match(source, /let mode = "day"/);
+  assert.match(source, /hub-pulse-day/);
+  assert.match(source, /hub-pulse-week/);
+  assert.match(source, /Пульс дня/);
+});
+
+test("v5.0: цитата — одна кнопка входа, звёздочка и без регенерации", () => {
+  const source = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  assert.match(source, /Войти в MONOLITH/);
+  assert.match(source, /hub-quote-star/);
+  assert.doesNotMatch(source, /Ещё одну/);
+  assert.doesNotMatch(source, /Перейти к ридеру/);
+});
+
+test("v5.0: Хаб — три группы по четыре плитки и Вдохновение полосой", () => {
+  assert.equal(hub50.HUB_GROUPS.length, 3);
+  for (const group of hub50.HUB_GROUPS) assert.equal(hub50.HUB_MODULES.filter(item => item.group === group.id).length, 4, group.id);
+  assert.equal(hub50.HUB_MODULES.some(item => item.id === "inspiration"), false);
+  assert.equal(hub50.HUB_MODULES_BY_ID.inspiration.id, "inspiration");
+  const source = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  assert.match(source, /hub-inspiration-strip/);
+});
+
+test("v5.0: Атмосфера — ровно 10 готовых миксов", () => {
+  assert.equal(amb50.AMBIENCE_PRESETS.length, 10);
+  for (const preset of amb50.AMBIENCE_PRESETS) {
+    assert.equal(amb50.sanitizeMix(preset.layers).length, preset.layers.length, preset.id);
+    assert.equal(preset.layers.length >= 2, true, preset.id);
+  }
+});
+
+test("v5.0: Атмосфера — выбор микса и полоса «Сейчас звучит»", () => {
+  const source = readFileSync(new URL("../public/js/ambient_fx.js", import.meta.url), "utf8");
+  assert.match(source, /ambience-preset-select/);
+  assert.match(source, /Сейчас звучит/);
+  assert.match(source, /paintNowPlaying/);
+  assert.match(source, /Готовый микс/);
+});
+
+function mp4Box(type, payload) {
+  const size = 8 + payload.length;
+  const out = new Uint8Array(size);
+  out[0] = (size >>> 24) & 255; out[1] = (size >>> 16) & 255; out[2] = (size >>> 8) & 255; out[3] = size & 255;
+  for (let i = 0; i < 4; i += 1) out[4 + i] = type.charCodeAt(i);
+  out.set(payload, 8);
+  return out;
+}
+
+test("v5.0: extractM4bCover читает JPEG из covr → data без загрузки всего файла", async () => {
+  const jpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5, 0xFF, 0xD9]);
+  const dataPayload = new Uint8Array(8 + jpeg.length);
+  dataPayload.set(jpeg, 8);
+  const data = mp4Box("data", dataPayload);
+  const covr = mp4Box("covr", data);
+  const ilst = mp4Box("ilst", covr);
+  const meta = mp4Box("meta", ilst);
+  const udta = mp4Box("udta", meta);
+  const moov = mp4Box("moov", udta);
+  const file = new Blob([moov]);
+  const bytes = await ru50.extractM4bCover(file);
+  assert.ok(bytes && bytes.length === jpeg.length);
+  assert.deepEqual([...bytes], [...jpeg]);
+});
+
+test("v5.0: extractFb2Cover достаёт Base64-обложку из coverpage", () => {
+  const payload = Buffer.from([0xFF, 0xD8, 0xFF, 1, 2, 3, 0xFF, 0xD9]).toString("base64");
+  const fb2 = `<FictionBook><description><coverpage><image l:href="#cover.jpg"/></coverpage></description><binary id="cover.jpg" content-type="image/jpeg">${payload}</binary></FictionBook>`;
+  const cover = ru50.extractFb2Cover(fb2);
+  assert.equal(cover.mime, "image/jpeg");
+  assert.deepEqual([...cover.bytes], [0xFF, 0xD8, 0xFF, 1, 2, 3, 0xFF, 0xD9]);
+  assert.equal(ru50.extractFb2Cover("<FictionBook></FictionBook>"), null);
+});
+
+test("v5.0: Полка RU — обложки 2:3 и переключатель Тексты | Аудио", () => {
+  const css = readFileSync(new URL("../public/css/modules/ru_reader.css", import.meta.url), "utf8");
+  assert.match(css, /aspect-ratio:\s*2\s*\/\s*3/);
+  const source = readFileSync(new URL("../public/js/modules/ru_reader.js", import.meta.url), "utf8");
+  assert.match(source, /rur-shelf-mode/);
+  assert.match(source, /isAudioRuBook/);
+});
+
+test("v5.0: ui_icons — шестерёнка не солнце, Σ и planner на месте", () => {
+  assert.notDeepEqual(icons50.uiIconPaths("settings"), icons50.uiIconPaths("sun"));
+  assert.equal(icons50.hasUiIcon("planner"), true);
+  assert.ok(icons50.uiIconPaths("planner").length >= 3);
+  assert.ok(icons50.uiIconPaths("math").length >= 1);
+  assert.equal(icons50.UI_MODULE_ICON_IDS.filter(id => id === "planner").length, 1);
+});
+
+test("v5.0: руководство — ровно 5 вкладок без старых версий", () => {
+  assert.deepEqual(guide50.GUIDE_SECTIONS.map(section => section.label), ["Старт", "12 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
+  const text = guide50.GUIDE_SECTIONS.map(section => section.markdown).join("\n");
+  assert.doesNotMatch(text, /v4\.[2-8]/);
+});
+
+test("v5.0: синхронизация и бэкап знают Планнер", () => {
+  assert.equal(cloud50.SYNC_SECTIONS.includes("planner"), true);
+  const payload = cloud50.sanitizeSyncPayload("planner", { tasks: [{ id: "a", title: "A" }], password: "x", updatedAt: 7 });
+  assert.equal(Array.isArray(payload.tasks), true);
+  assert.equal("password" in payload, false);
+  assert.equal(backup50.listBackupProviders().includes("planner"), true);
+});
+
+test("v5.0: Планнер не содержит Zero-XSS и уважает reduced-motion", () => {
+  const source = readFileSync(new URL("../public/js/modules/planner.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /\.innerHTML|\.outerHTML|insertAdjacentHTML|\beval\(|new Function/);
+  const css = readFileSync(new URL("../public/css/modules/planner.css", import.meta.url), "utf8");
+  assert.match(css, /prefers-reduced-motion/);
+  assert.match(css, /\.planner-sphere/);
+});
+
+test("v5.0: Новости и настройки ридера защищены от переполнения", () => {
+  const news = readFileSync(new URL("../public/css/modules/news.css", import.meta.url), "utf8");
+  assert.match(news, /overflow-x:\s*hidden/);
+  assert.match(news, /max-width:\s*100%/);
+  const layout = readFileSync(new URL("../public/css/layout.css", import.meta.url), "utf8");
+  assert.match(layout, /min\(64dvh,\s*470px\)/);
+  assert.match(layout, /\.settings-group > summary\s*\{[^}]*background:\s*var\(--surface-raised\)[^}]*color:\s*var\(--text\)/s);
+});
+
+test("v5.0: Расходы подсказывают, как присоединиться к старому пространству", () => {
+  const source = readFileSync(new URL("../public/js/modules/expenses.js", import.meta.url), "utf8");
+  assert.match(source, /Открыто новое пустое пространство/);
+  assert.match(source, /без ws_/);
+  assert.match(source, /arrayUnion\(uid\)/);
 });

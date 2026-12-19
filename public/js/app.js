@@ -1726,7 +1726,7 @@ async function start() {
   }
 
   const api = {
-    version: "4.8", appVersion: "4.8",
+    version: "5.0", appVersion: "5.0",
     destroy: disconnectObservers,
     storage,
     audio,

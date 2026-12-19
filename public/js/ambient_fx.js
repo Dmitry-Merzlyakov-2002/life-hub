@@ -254,13 +254,15 @@ function buildSheet() {
   });
   saveRow.append(nameInput, saveBtn);
 
-  panel.append(head, transport, sleepRow, tabs, grid, presets, saveRow, saveHint);
+  const nowPlaying = node("section", { class: "ambience-now-playing", "data-testid": "ambience-now-playing", "aria-label": "Сейчас звучит" });
+  nowPlaying.hidden = true;
+  panel.append(head, transport, sleepRow, nowPlaying, tabs, grid, presets, saveRow, saveHint);
   sheet.append(panel);
   sheet.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
   document.body.append(sheet);
 
   state.sheet = sheet;
-  state.ui = { play, volume, duckInput, sleep, tabs, grid, presets, saveHint, panel };
+  state.ui = { play, volume, duckInput, sleep, tabs, grid, presets, saveHint, panel, nowPlaying };
   state.built = true;
   paintPresets();
   paintMix();
@@ -331,6 +333,51 @@ function paintMix() {
   }
   const counter = state.sheet?.querySelector(".ambience-count");
   if (counter) counter.textContent = `${state.mix.length} / ${AMBIENCE_MAX_LAYERS}`;
+  paintNowPlaying();
+  for (const category of AMBIENCE_CATEGORIES) {
+    const tab = state.ui?.tabs?.querySelector(`[data-cat="${category.id}"]`);
+    if (!tab) continue;
+    const hasActive = state.mix.some(id => AMBIENCE_LAYER_BY_ID[id]?.cat === category.id);
+    tab.classList.toggle("has-active", hasActive);
+    tab.dataset.active = hasActive ? "true" : "false";
+  }
+}
+
+/* v5.0: стеклянная полоса «Сейчас звучит» — все активные слои из всех категорий. */
+function paintNowPlaying() {
+  const host = state.ui?.nowPlaying;
+  if (!host) return;
+  host.replaceChildren();
+  host.hidden = state.mix.length === 0;
+  if (!state.mix.length) return;
+  host.append(node("span", { class: "ambience-now-title", text: "Сейчас звучит" }));
+  for (const id of state.mix) {
+    const layer = ambienceLayer(id);
+    if (!layer) continue;
+    const row = node("span", { class: "ambience-now-layer", "data-layer": id });
+    const glyph = createUiIcon(layer.id, 18) || createUiIcon(layer.cat, 18);
+    if (glyph) row.append(glyph);
+    row.append(node("span", { class: "ambience-now-name", text: layer.name }));
+    const slider = node("input", {
+      type: "range", min: "0", max: "100",
+      value: String(Math.round((state.layerGain[id] ?? 1) * 100)),
+      class: "ambience-now-slider", "aria-label": "Громкость: " + layer.name,
+      "data-testid": "ambience-now-slider-" + id
+    });
+    slider.addEventListener("input", () => {
+      const value = clampLayerGain(Number(slider.value) / 100);
+      state.layerGain[id] = value;
+      scheduleLayerGainPersist();
+      /* Точечно, без перерисовки DOM: setTargetAtTime внутри движка. */
+      try { sound()?.setNatureLayerGain?.(id, value); } catch { /* звук недоступен */ }
+      const cardSlider = state.ui?.grid?.querySelector(`[data-layer="${id}"] .ambience-layer-slider`);
+      if (cardSlider && cardSlider !== slider) cardSlider.value = slider.value;
+    });
+    const remove = node("button", { type: "button", class: "ambience-now-remove", "aria-label": "Убрать слой: " + layer.name, text: "×" });
+    remove.addEventListener("click", () => { state.lastMix = state.mix.slice(); applyMix(toggleMix(state.mix, id)); });
+    row.append(slider, remove);
+    host.append(row);
+  }
 }
 
 function paintPresets() {
@@ -338,19 +385,21 @@ function paintPresets() {
   const { presets, saveHint } = state.ui;
   presets.replaceChildren();
   const userPresets = readUserPresets(storage());
-  for (const preset of [...AMBIENCE_PRESETS, ...userPresets]) {
-    const row = node("div", { class: "ambience-preset-row" });
-    const button = node("button", { type: "button", class: "ambience-preset", "data-testid": "ambience-preset-" + preset.id, title: presetSummary(preset) });
-    button.append(node("span", { class: "ambience-preset-name", text: preset.name }), node("span", { class: "ambience-preset-layers", text: presetSummary(preset) }));
-    button.addEventListener("click", () => { state.lastMix = state.mix.slice(); applyMix(preset.layers); });
-    row.append(button);
-    if (preset.user) {
-      const remove = node("button", { type: "button", class: "ambience-preset-remove", "aria-label": "Удалить микс: " + preset.name, text: "✕" });
-      remove.addEventListener("click", () => { deleteUserPreset(storage(), preset.id); paintPresets(); saveHint.textContent = "Микс удалён."; });
-      row.append(remove);
-    }
-    presets.append(row);
-  }
+  const select = node("select", { class: "ambience-preset-select", "data-testid": "ambience-preset-select", "aria-label": "Готовый микс" });
+  select.append(node("option", { value: "", text: "Готовый микс (" + AMBIENCE_PRESETS.length + ") + мои миксы…" }));
+  for (const preset of AMBIENCE_PRESETS) select.append(node("option", { value: preset.id, text: preset.name }));
+  for (const preset of userPresets) select.append(node("option", { value: preset.id, text: "★ " + preset.name }));
+  select.addEventListener("change", () => {
+    const id = select.value;
+    if (!id) return;
+    const preset = AMBIENCE_PRESETS.find(item => item.id === id) || userPresets.find(item => item.id === id);
+    if (!preset) return;
+    state.lastMix = state.mix.slice();
+    applyMix(preset.layers);
+    saveHint.textContent = "Микс: " + preset.name;
+    select.value = "";
+  });
+  presets.append(select);
 }
 
 function setSleepTimer(minutes) {

@@ -614,3 +614,15 @@
 .expenses-subs { display: grid; gap: 8px; }
 .expenses-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .expenses-check input { width: 22px; height: 22px; }
+
+/* v5.0: спокойная подсказка о присоединении к старому пространству */
+.expenses-hint {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised, var(--surface)));
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}

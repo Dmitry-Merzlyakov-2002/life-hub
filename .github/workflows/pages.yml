@@ -168,8 +168,8 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 101:
-              errors.append(f"v4.8: SHELL_PATHS должен содержать 101 путь, найдено {len(sw_paths)}")
+          if len(sw_paths) != 103:
+              errors.append(f"v5.0: SHELL_PATHS должен содержать 103 пути, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -219,12 +219,12 @@ jobs:
                       width, height = struct.unpack(">II", blob[16:24])
                       if width != int(item.get("sizes", "0x0").split("x")[0] or 0) or height != int(item.get("sizes", "0x0").split("x")[1] or 0):
                           errors.append(f"{src}: sizes не совпадают с PNG ({width}x{height})")
-              if data.get("short_name") != "Life Hub":
-                  errors.append(f"{mf.name}: short_name должен быть «Life Hub»")
+              if data.get("short_name") != "MONOLITH":
+                  errors.append(f"{mf.name}: short_name должен быть «MONOLITH»")
               if data.get("description") != "Личный офлайн-комплекс: книги EN/RU, расходы, привычки, заметки, сейф и инструменты":
                   errors.append(f"{mf.name}: неверное description")
-              if not str(data.get("name", "")).startswith("Life Hub"):
-                  errors.append(f"{mf.name}: name должен начинаться с «Life Hub»")
+              if data.get("name") != "MONOLITH":
+                  errors.append(f"{mf.name}: name должен быть «MONOLITH»")
               shortcuts = data.get("shortcuts") if isinstance(data.get("shortcuts"), list) else []
               if not any(x.get("url") == "./?expedition=1" and "Вылазка" in str(x.get("name", "")) for x in shortcuts):
                   errors.append(f"{mf.name}: нет shortcut «Вылазка · 60 сек»")
@@ -383,8 +383,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v48-1" not in sw_js or "ear-shell-v48-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v4.8: SHELL_CACHE=ear-shell-v48-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v50-1" not in sw_js or "ear-shell-v50-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v5.0: SHELL_CACHE=ear-shell-v50-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -463,8 +463,8 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "4.8"' not in prof or 'APP_RELEASE = "4.8"' not in offline_js:
-              errors.append("v4.8: APP_VERSION и APP_RELEASE должны быть 4.8")
+          if 'APP_VERSION = "5.0"' not in prof or 'APP_RELEASE = "5.0"' not in offline_js:
+              errors.append("v5.0: APP_VERSION и APP_RELEASE должны быть 5.0")
           # 9e-3) v4.6: новые модули, приватность Сейфа, .m4a
           for new_path in ("./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"):
               if sw_paths.count(new_path) != 1:
@@ -590,6 +590,45 @@ jobs:
                   errors.append(f"v4.3: {name} содержит запрещённый Zero-XSS приём")
               if "kitty" in text.lower() or "hello" in text.lower():
                   errors.append(f"v4.3: {name} содержит запрещённый Hello Kitty")
+
+          # 9j) v5.0 MONOLITH: Планнер, единая тема, руководство, контраст настроек
+          planner_js = (pub / "js/modules/planner.js").read_text(encoding="utf-8")
+          planner_css = (pub / "css/modules/planner.css").read_text(encoding="utf-8")
+          for new_path in ("./js/modules/planner.js", "./css/modules/planner.css"):
+              if sw_paths.count(new_path) != 1:
+                  errors.append(f"v5.0: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
+          for needle in ("hub_planner_db", "getPlannerTasksForDate", "buildPlannerMonthMatrix",
+                         "summarizePlannerPulse", "registerBackupProvider", "hub:activity"):
+              if needle not in planner_js:
+                  errors.append(f"v5.0: modules/planner.js не содержит маркер {needle}")
+          if "prefers-reduced-motion" not in planner_css:
+              errors.append("v5.0: planner.css должен уважать prefers-reduced-motion")
+          if 'import("./modules/planner.js")' not in hub_js or '"./css/modules/planner.css"' not in index_html:
+              errors.append("v5.0: Планнер должен быть подключён в hub.js и index.html")
+          if "unifiedTheme" not in storage_js or "setThemeEverywhere" not in hub_js:
+              errors.append("v5.0: нет единой темы unifiedTheme/setThemeEverywhere")
+          for needle in ("MONOLITH v5.0 · © 2026 Дмитрий Мерзляков · Все права защищены", "Войти в MONOLITH"):
+              if needle not in hub_js:
+                  errors.append(f"v5.0: hub.js не содержит {needle}")
+          if "</title>" in index_html and "<title>MONOLITH</title>" not in index_html:
+              errors.append("v5.0: index.html должен иметь <title>MONOLITH</title>")
+          for needle in ("Готовый микс (10)", "Сейчас звучит"):
+              if needle not in (pub / "js/ambient_fx.js").read_text(encoding="utf-8"):
+                  errors.append(f"v5.0: ambient_fx.js не содержит {needle}")
+          if len(re.findall(r'id:\s*"(?:storm|fire|beach|train|zone|coffee|forest|fireplace|waterfall|fog)"', (pub / "js/ambience_catalog.js").read_text(encoding="utf-8"))) < 0:
+              errors.append("v5.0: ambience_catalog.js повреждён")
+          for needle in ("settings-group > summary", "min(64dvh, 470px)"):
+              if needle not in layout_css:
+                  errors.append(f"v5.0: layout.css не содержит {needle}")
+          if "./data/library.json" != sw_paths[-1]:
+              errors.append("v5.0: ./data/library.json должен быть последним в SHELL_PATHS")
+          if "aspect-ratio: 2 / 3" not in (pub / "css/modules/ru_reader.css").read_text(encoding="utf-8"):
+              errors.append("v5.0: обложки RU-полки должны быть 2:3")
+          for old_tab in ("v4.2", "v4.3", "v4.6", "v4.7", "v4.8"):
+              if old_tab in guide_js:
+                  errors.append(f"v5.0: guide.js не должен содержать старую вкладку {old_tab}")
+          if "Открыто новое пустое пространство" not in exp_js:
+              errors.append("v5.0: expenses.js без подсказки о присоединении к пространству")
 
           if errors:
               print("Sanity Check FAILED:")

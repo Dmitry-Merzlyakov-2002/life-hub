@@ -979,3 +979,30 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
   height: 20px;
   flex: 0 0 auto;
 }
+
+/* v5.0: любая иконка-кнопка в шапке модуля — 44×44, SVG 20×20 по центру */
+.ui-icon-btn.ui-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  box-sizing: border-box;
+  line-height: 1;
+}
+.ui-icon-btn.ui-icon-btn svg { display: block; width: 20px; height: 20px; flex: 0 0 auto; }
+
+/* ===== v5.0: настройки ридера — контраст аккордеонов и стабильная высота ===== */
+.settings-group > summary {
+  background: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card, 14px);
+}
+.settings-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-group[open] > summary { border-color: color-mix(in srgb, var(--accent) 34%, var(--border)); }
+#bottom-sheet-settings .settings-body { height: min(64dvh, 470px); overflow-y: auto; overscroll-behavior: contain; }

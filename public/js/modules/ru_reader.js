@@ -191,6 +191,147 @@ export function chapterShortLabel(title, index = 0, lang = "ru") {
   return raw.slice(0, 7).trimEnd() + "…";
 }
 
+/* ---------- v5.0: обложки книг без внешних зависимостей ---------- */
+
+function base64ToBytes(base64) {
+  try {
+    const clean = String(base64 || "").replace(/\s+/g, "");
+    if (!clean) return null;
+    const binary = globalThis.atob ? globalThis.atob(clean) : "";
+    if (!binary) return null;
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  } catch { return null; }
+}
+
+/* FB2: <coverpage><image l:href="#cover.jpg"/></coverpage> + <binary id="cover.jpg">BASE64</binary>. */
+export function extractFb2Cover(text) {
+  const raw = String(text || "");
+  const page = raw.match(/<coverpage[^>]*>([\s\S]*?)<\/coverpage>/i);
+  if (!page) return null;
+  const href = page[1].match(/l:href="#([^"]+)"/i) || page[1].match(/href="#([^"]+)"/i);
+  if (!href) return null;
+  const id = href[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const binary = raw.match(new RegExp('<binary[^>]*id="' + id + '"[^>]*>([\\s\\S]*?)<\\/binary>', "i"));
+  if (!binary) return null;
+  const bytes = base64ToBytes(binary[1]);
+  if (!bytes) return null;
+  const mimeMatch = binary[0].match(/content-type="([^"]+)"/i);
+  return { mime: mimeMatch ? mimeMatch[1] : "image/jpeg", bytes };
+}
+
+function asciiAt(bytes, offset, text) {
+  if (offset < 0 || offset + text.length > bytes.length) return false;
+  for (let i = 0; i < text.length; i += 1) if (bytes[offset + i] !== text.charCodeAt(i)) return false;
+  return true;
+}
+
+function findAscii(bytes, text, from = 0) {
+  const limit = bytes.length - text.length;
+  for (let i = Math.max(0, from); i <= limit; i += 1) if (asciiAt(bytes, i, text)) return i;
+  return -1;
+}
+
+function readU32(bytes, offset) {
+  if (offset < 0 || offset + 4 > bytes.length) return 0;
+  return ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+}
+
+function coverFromBuffer(bytes) {
+  const marker = findAscii(bytes, "covr");
+  if (marker < 4) return null;
+  const covrStart = marker - 4;
+  const covrSize = readU32(bytes, covrStart);
+  const end = Math.min(bytes.length, covrSize > 16 ? covrStart + covrSize : bytes.length);
+  const dataAt = findAscii(bytes, "data", marker + 4);
+  if (dataAt < 4) return null;
+  const dataStart = dataAt - 4;
+  if (covrSize > 16 && dataStart >= end) return null;
+  const dataSize = readU32(bytes, dataStart);
+  const payloadStart = dataStart + 16;
+  const payloadEnd = dataSize > 16 ? Math.min(end, dataStart + dataSize) : Math.min(end, payloadStart + 65536);
+  if (payloadEnd <= payloadStart) return null;
+  return bytes.slice(payloadStart, payloadEnd);
+}
+
+/* M4B/MP4: moov → udta → meta → ilst → covr → data. Читаем только голову и хвост файла. */
+export async function extractM4bCover(file) {
+  try {
+    if (!file || typeof file.slice !== "function" || !Number.isFinite(Number(file.size))) return null;
+    const size = Number(file.size);
+    const headBytes = new Uint8Array(await file.slice(0, Math.min(size, 512 * 1024)).arrayBuffer());
+    const headCover = coverFromBuffer(headBytes);
+    if (headCover) return headCover;
+    if (size > 512 * 1024) {
+      const tailStart = Math.max(0, size - 1024 * 1024);
+      const tailBytes = new Uint8Array(await file.slice(tailStart, size).arrayBuffer());
+      const tailCover = coverFromBuffer(tailBytes);
+      if (tailCover) return tailCover;
+    }
+    return null;
+  } catch { return null; }
+}
+
+/* EPUB/ZIP: cover.jpg / cover.png / cover.webp или обложка из content.opf. */
+export async function extractZipCover(buffer) {
+  try {
+    const { entries } = await readZipDirectory(buffer);
+    const names = entries.map(entry => entry.name);
+    const direct = entries.find(entry => /(^|\/)(cover|folder)\.(jpe?g|png|webp)$/i.test(entry.name));
+    if (direct) {
+      const blob = await extractZipEntry(buffer, direct);
+      if (blob) return blob;
+    }
+    const opfName = names.find(name => /\.opf$/i.test(name));
+    if (opfName) {
+      const opfEntry = entries.find(entry => entry.name === opfName);
+      const opfBlob = opfEntry ? await extractZipEntry(buffer, opfEntry) : null;
+      if (opfBlob) {
+        const opf = await opfBlob.text();
+        const hrefs = [...opf.matchAll(/href="([^"]+\.(?:jpe?g|png|webp))"/gi)].map(match => match[1]);
+        const base = opfName.includes("/") ? opfName.slice(0, opfName.lastIndexOf("/") + 1) : "";
+        const candidate = hrefs.find(href => /cover/i.test(href)) || hrefs[0];
+        if (candidate) {
+          const wanted = (base + candidate.replace(/^\.\//, "")).replace(/\/\.\//g, "/");
+          const entry = entries.find(item => item.name === wanted) || entries.find(item => item.name.endsWith(candidate.split("/").pop()));
+          if (entry) {
+            const blob = await extractZipEntry(buffer, entry);
+            if (blob) return blob;
+          }
+        }
+      }
+    }
+    const anyImage = entries.find(entry => /\.(jpe?g|png|webp)$/i.test(entry.name) && !/__MACOSX/i.test(entry.name));
+    return anyImage ? await extractZipEntry(buffer, anyImage) : null;
+  } catch { return null; }
+}
+
+/* Компактный JPEG-превью 2:3 для полки: не тащим в localStorage мегабайты. */
+export async function coverThumbDataUrl(blob, width = 240, height = 360) {
+  try {
+    if (!blob || typeof document === "undefined") return "";
+    const bitmap = typeof createImageBitmap === "function" ? await createImageBitmap(blob) : null;
+    if (!bitmap) return "";
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+    const scale = Math.max(width / bitmap.width, height / bitmap.height);
+    const drawW = bitmap.width * scale;
+    const drawH = bitmap.height * scale;
+    ctx.drawImage(bitmap, (width - drawW) / 2, (height - drawH) / 2, drawW, drawH);
+    bitmap.close?.();
+    return canvas.toDataURL("image/jpeg", 0.82);
+  } catch { return ""; }
+}
+
+export function isAudioRuBook(book) {
+  const chapters = Array.isArray(book?.chapters) ? book.chapters : [];
+  return chapters.some(chapter => Boolean(chapter?.audio));
+}
+
 export function splitRuParagraphs(text) {
   return String(text ?? "")
     .replace(/\r\n?/g, "\n")
@@ -1167,11 +1308,18 @@ export async function mount(container, ctx = {}) {
         audio: file.name
       });
     }
+    let audioCover = "";
+    const m4bFile = list.find(file => /\.m4b$/i.test(file.name)) || list[0];
+    if (m4bFile && /\.(m4b|mp4)$/i.test(m4bFile.name)) {
+      const bytes = await extractM4bCover(m4bFile);
+      if (bytes && bytes.length) audioCover = await coverThumbDataUrl(new Blob([bytes], { type: "image/jpeg" }));
+    }
     const imported = {
       id: bookId,
       title: (list[0].name.split(" - ")[0] || "Аудиокнига").replace(/\.[^.]+$/, "").slice(0, 90),
       author: "Аудиокнига",
       genre: "fiction",
+      cover: audioCover,
       chapters
     };
     shelf = [imported, ...shelf];
@@ -1204,11 +1352,15 @@ export async function mount(container, ctx = {}) {
           if (blob) await saveRuBookFile(bookId, base, blob);
           chapters.push({ id: `${bookId}-ch-${index + 1}`, title: base.replace(/\.[^.]+$/, "").slice(0, 90), text: "", audio: base });
         }
+        let zipCover = "";
+        const coverBlob = await extractZipCover(buffer);
+        if (coverBlob) zipCover = await coverThumbDataUrl(coverBlob);
         const imported = {
           id: bookId,
           title: file.name.replace(/\.[^.]+$/, "").slice(0, 90),
           author: "Аудиокнига",
           genre: "fiction",
+          cover: zipCover,
           chapters
         };
         shelf = [imported, ...shelf];
@@ -1338,28 +1490,92 @@ export async function mount(container, ctx = {}) {
     const close = el("button", { type: "button", text: "Закрыть" });
     close.addEventListener("click", () => dialog.close());
     head.append(el("h2", { text: "Полка книг RU" }), close);
+    let shelfMode = view === "listen" ? "audio" : "text";
+    const modeSwitch = el("div", { class: "rur-shelf-modes", role: "tablist", "aria-label": "Тексты или аудио" });
     const list = el("div", { class: "rur-shelf-list", "data-testid": "rur-shelf-list" });
-    for (const item of shelf) {
-      /* v4.8: карточка книги + отдельная кнопка удаления 44×44 справа от числа глав. */
-      const row = el("div", { class: "rur-shelf-row", "data-book": String(item.id) });
-      const card = el("button", { type: "button", class: "rur-shelf-item" });
-      if (String(item.id) === String(book?.id)) card.classList.add("is-active");
-      const meta = el("span", { class: "rur-shelf-meta" },
-        el("span", { class: "rur-shelf-count", text: item.chapters.length + " гл." })
-      );
-      card.append(
-        el("strong", { class: "rur-shelf-title", text: item.title }),
-        el("span", { class: "rur-shelf-author", text: (item.author || "") + " · " + genreLabel(item.genre) }),
-        meta
-      );
-      card.addEventListener("click", () => { savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null; dialog.close(); paint(); });
-      const trash = el("button", { type: "button", class: "rur-shelf-delete", "aria-label": "Удалить книгу „" + item.title + "“", "data-testid": "rur-delete-" + item.id });
-      const trashIcon = createUiIcon("trash", 20);
-      if (trashIcon) trash.append(trashIcon);
-      trash.addEventListener("click", () => { dialog.close(); void deleteBook(item.id); });
-      row.append(card, trash);
-      list.append(row);
+    const paintShelfList = () => {
+      list.replaceChildren();
+      for (const button of modeSwitch.children) {
+        const active = button.dataset.mode === shelfMode;
+        button.classList.toggle("is-active", active);
+        button.setAttribute("aria-selected", String(active));
+      }
+      const items = shelf.filter(item => isAudioRuBook(item) === (shelfMode === "audio"));
+      if (!items.length) {
+        list.append(el("p", { class: "rur-shelf-empty", text: shelfMode === "audio" ? "Аудиокниг пока нет — добавьте .mp3 или .m4b." : "Текстов пока нет — добавьте .fb2, .epub или .txt." }));
+        return;
+      }
+      for (const item of items) {
+        const row = el("div", { class: "rur-shelf-row", "data-book": String(item.id) });
+        const card = el("button", { type: "button", class: "rur-shelf-item" });
+        if (String(item.id) === String(book?.id)) card.classList.add("is-active");
+        const coverWrap = el("span", { class: "rur-cover" });
+        let coverImg = null;
+        if (item.cover) {
+          coverImg = el("img", { class: "rur-cover-img", src: item.cover, alt: "Обложка: " + item.title, loading: "lazy" });
+          coverWrap.append(coverImg);
+        } else {
+          const fallback = el("span", { class: "rur-cover-fallback" });
+          fallback.append(
+            el("span", { class: "rur-cover-ornament", "aria-hidden": "true", text: "❖" }),
+            el("span", { class: "rur-cover-title", text: item.title }),
+            el("span", { class: "rur-cover-author", text: item.author || "" })
+          );
+          coverWrap.append(fallback);
+        }
+        const progress = (() => {
+          try { return readPlaybackProgress(item.id); } catch { return null; }
+        })();
+        const percent = progress && item.chapters.length
+          ? Math.min(100, Math.round(((Number(progress.chapterIndex) || 0) / item.chapters.length) * 100))
+          : 0;
+        const meta = el("span", { class: "rur-shelf-meta" },
+          el("span", { class: "rur-shelf-count", text: item.chapters.length + " гл." })
+        );
+        const body = el("span", { class: "rur-shelf-body" },
+          el("strong", { class: "rur-shelf-title", text: item.title }),
+          el("span", { class: "rur-shelf-author", text: (item.author || "") + " · " + genreLabel(item.genre) }),
+          meta
+        );
+        if (percent > 0) {
+          const bar = el("span", { class: "rur-shelf-progress", "aria-label": "Прогресс: " + percent + "%" });
+          const fill = el("i", { style: { width: percent + "%" } });
+          bar.append(fill);
+          body.append(bar);
+        }
+        card.append(coverWrap, body);
+        card.addEventListener("click", () => { savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null; dialog.close(); paint(); });
+        const editCover = el("button", { type: "button", class: "rur-cover-edit", "aria-label": "Заменить обложку: " + item.title, text: "＋" });
+        const coverInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+        editCover.addEventListener("click", () => coverInput.click());
+        coverInput.addEventListener("change", async () => {
+          const picked = coverInput.files?.[0];
+          if (!picked) return;
+          const dataUrl = await coverThumbDataUrl(picked);
+          if (!dataUrl) { notify("Не удалось прочитать изображение."); return; }
+          item.cover = dataUrl;
+          writeShelf(shelf);
+          if (coverImg) coverImg.src = dataUrl;
+          else {
+            coverWrap.replaceChildren(el("img", { class: "rur-cover-img", src: dataUrl, alt: "Обложка: " + item.title }));
+          }
+          notify("Обложка обновлена.");
+        });
+        coverWrap.append(editCover, coverInput);
+        const trash = el("button", { type: "button", class: "rur-shelf-delete", "aria-label": "Удалить книгу „" + item.title + "“", "data-testid": "rur-delete-" + item.id });
+        const trashIcon = createUiIcon("trash", 20);
+        if (trashIcon) trash.append(trashIcon);
+        trash.addEventListener("click", () => { dialog.close(); void deleteBook(item.id); });
+        row.append(card, trash);
+        list.append(row);
+      }
+    };
+    for (const [mode, label] of [["text", "Тексты"], ["audio", "Аудио"]]) {
+      const button = el("button", { type: "button", class: "rur-shelf-mode", role: "tab", "data-mode": mode, "data-testid": "rur-shelf-mode-" + mode, text: label });
+      button.addEventListener("click", () => { shelfMode = mode; view = mode === "audio" ? "listen" : "read"; paintShelfList(); });
+      modeSwitch.append(button);
     }
+    paintShelfList();
     const importRow = el("div", { class: "rur-shelf-actions" });
     const fileInput = el("input", { type: "file", accept: ".txt,.fb2,.epub,.mp3,.m4b,.zip", multiple: true, hidden: true, "data-testid": "rur-file" });
     const importBtn = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-import", text: "＋ Импорт книги" });
@@ -1371,10 +1587,11 @@ export async function mount(container, ctx = {}) {
       if (audioOnly) { await importAudioFiles(files, dialog); return; }
       const first = files[0];
       if (/\.zip$/i.test(first.name)) { await importZipBook(first, dialog); return; }
+      if (/\.epub$/i.test(first.name)) { await importEpubBook(first, dialog); return; }
       await importTextBook(first, dialog);
     });
     importRow.append(importBtn, fileInput);
-    dialog.append(head, list, importRow);
+    dialog.append(head, modeSwitch, list, importRow);
     document.body.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
@@ -1394,12 +1611,18 @@ export async function mount(container, ctx = {}) {
       const stored = typeof file.arrayBuffer === "function"
         ? await saveRuBookFile(bookId, file.name || "book.txt", file)
         : "";
+      let cover = "";
+      if (/\.fb2$/i.test(file.name)) {
+        const found = extractFb2Cover(text);
+        if (found) cover = await coverThumbDataUrl(new Blob([found.bytes], { type: found.mime }));
+      }
       const imported = {
         id: bookId,
         title: (file.name || "Книга").replace(/\.[^.]+$/, "").slice(0, 90),
         author: "Импорт",
         genre: "nonfiction",
         opfsPath: stored,
+        cover,
         chapters
       };
       void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
@@ -1412,6 +1635,51 @@ export async function mount(container, ctx = {}) {
       notify("Книга добавлена на Полку RU.");
     } catch (error) {
       notify("Импорт не удался: " + (error?.message || "ошибка"));
+    }
+  }
+
+  /* v5.0: EPUB — главы из XHTML, обложка из content.opf / cover.*. */
+  async function importEpubBook(file, dialog) {
+    try {
+      const buffer = await file.arrayBuffer();
+      const { entries } = await readZipDirectory(buffer);
+      const pages = entries
+        .filter(entry => /\.(x?html?)$/i.test(entry.name) && !/__MACOSX/i.test(entry.name))
+        .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+      const chapters = [];
+      for (const entry of pages) {
+        const blob = await extractZipEntry(buffer, entry);
+        if (!blob) continue;
+        const raw = await blob.text();
+        const parsed = typeof DOMParser === "function" ? new DOMParser().parseFromString(raw, "text/html") : null;
+        const text = (parsed?.body?.textContent || raw.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+        if (!text) continue;
+        const title = (parsed?.querySelector("h1,h2,title")?.textContent || entry.name.split("/").pop() || "").trim();
+        chapters.push({ id: "ch-" + (chapters.length + 1), title: title.slice(0, 120) || "Глава " + (chapters.length + 1), text });
+      }
+      if (!chapters.length) { notify("В EPUB не нашлось текста."); return; }
+      const bookId = "ru-" + Date.now().toString(36);
+      await saveRuBookFile(bookId, file.name || "book.epub", file);
+      const coverBlob = await extractZipCover(buffer);
+      const cover = coverBlob ? await coverThumbDataUrl(coverBlob) : "";
+      const imported = {
+        id: bookId,
+        title: (file.name || "Книга").replace(/\.[^.]+$/, "").slice(0, 90),
+        author: "EPUB",
+        genre: "fiction",
+        cover,
+        chapters
+      };
+      void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
+      shelf = [imported, ...shelf];
+      writeShelf(shelf);
+      book = imported;
+      chapterIndex = 0;
+      dialog?.close();
+      paint();
+      notify("EPUB добавлен на Полку RU.");
+    } catch (error) {
+      notify("EPUB не разобран: " + (error?.message || "ошибка"));
     }
   }
 

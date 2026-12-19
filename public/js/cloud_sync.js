@@ -19,7 +19,7 @@ export const FIREBASE_CONFIG = Object.freeze({
 /* v4.3: к чтению, SRS и роадмапу добавились математика, заметки и произношение —
    всё несекретное. Секретная папка, Сейф документов, скидочные карты и API-ключи
    сюда не входят никогда (см. FORBIDDEN_KEYS). */
-export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs"]);
+export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner"]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -83,7 +83,9 @@ export const SECTION_FIELDS = Object.freeze({
   notes: ["notes", "folders", "updatedAt", "deviceId"],
   pronunciation: ["progress", "sessions", "accent", "updatedAt", "deviceId"],
   /* v4.7: шаблоны авто-подписок расходов — только личные, НЕ в workspaces/{wsId}. */
-  expenses_subs: ["subscriptions", "updatedAt", "deviceId"]
+  expenses_subs: ["subscriptions", "updatedAt", "deviceId"],
+  /* v5.0: Планнер — только задачи, без заметок Сейфа и секретов. */
+  planner: ["tasks", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
