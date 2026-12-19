@@ -232,7 +232,7 @@ function renderMarkdown(markdown, body, sectionId) {
   flush();
 }
 
-/* v4.6: счётчики берутся из живых данных, а не из текста, чтобы руководство не устаревало. */
+/* v5.0: счётчики берутся из живых данных, а не из текста, чтобы руководство не устаревало. */
 export function guideFacts() {
   const active = HUB_MODULES.filter(module => module.state === "active");
   return {
