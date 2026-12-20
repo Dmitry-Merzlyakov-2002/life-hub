@@ -1315,11 +1315,6 @@ export function installHub(app, options = {}) {
       el("h1", { class: "hub-title" }, el("button", { type: "button", class: "hub-wordmark", "data-testid": "hub-wordmark", "aria-label": "MONOLITH", text: "MONOLITH" })),
       (() => {
         const row = el("div", { class: "hub-greeting-row" }, el("p", { class: "hub-greeting", text: hubGreetingDisplay() }));
-        const chestBtn = el("button", { type: "button", class: "hub-icon-btn hub-chest-btn-open", id: "hub-chest-open", "data-testid": "hub-chest-open", "aria-label": "Сундучок дня: цитата и фраза", title: "Сундучок дня" });
-        const chestIcon = createUiIcon("chest", 20);
-        if (chestIcon) chestBtn.append(chestIcon);
-        chestBtn.addEventListener("click", () => openChest());
-        row.append(chestBtn);
         return row;
       })()
     );
@@ -1346,6 +1341,54 @@ export function installHub(app, options = {}) {
     });
     const headActions = el("div", { class: "hub-head-actions" });
     const syncBtn = buildSyncChip();
+    const chestBtn = el(
+"
+button
+"
+, { type: 
+"
+button
+"
+, class: 
+"
+hub-icon-btn hub-chest-btn-open
+"
+, id: 
+"
+hub-chest-open
+"
+, 
+"
+data-testid
+"
+: 
+"
+hub-chest-open
+"
+, 
+"
+aria-label
+"
+: 
+"
+Сундучок дня: цитата и фраза
+"
+, title: 
+"
+Сундучок дня
+"
+ });
+    const chestIcon = createUiIcon(
+"
+chest
+"
+, 20);
+    if (chestIcon) chestBtn.append(chestIcon);
+    chestBtn.addEventListener(
+"
+click
+"
+, () => openChest());
     ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы" });
     const leaf = createUiIcon("leaf_ambience", 20);
     if (leaf) ambienceBtn.append(leaf);
@@ -1356,7 +1399,7 @@ export function installHub(app, options = {}) {
     gearDot.hidden = !app?.offline?.waiting;
     settingsBtn.append(gearDot);
     settingsBtn.addEventListener("click", openHubSettings);
-    headActions.append(syncBtn, ambienceBtn, modeBtn, settingsBtn);
+    headActions.append(syncBtn, chestBtn,  ambienceBtn, modeBtn, settingsBtn);
     header.append(titleBlock, headActions);
 
     const groups = el("div", { class: "hub-groups" });

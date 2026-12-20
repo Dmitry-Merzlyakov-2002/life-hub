@@ -392,8 +392,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v510-2" not in sw_js or "ear-shell-v510-2" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v5.10: SHELL_CACHE=ear-shell-v510-2 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v510-3" not in sw_js or "ear-shell-v510-3" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v5.10: SHELL_CACHE=ear-shell-v510-3 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
