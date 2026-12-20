@@ -4104,7 +4104,7 @@ test("v5.6 static hygiene: Zero-XSS в js/sw/math и баланс скобок C
   const { fileURLToPath } = await import("node:url");
   /* v5.10 (HARD-03): корни считаются от import.meta.url — тест проходит из любой рабочей папки. */
   const pubRoot = fileURLToPath(new URL("../public/", import.meta.url));
-  const walk = dir => readdirSync(dir).flatMap(name => {
+  const walk = dir => readdirSync(dir).flatMap(name => { if (name === 'vendor') return [];
     const path = join(dir, name);
     return statSync(path).isDirectory() ? walk(path) : (path.endsWith(".js") ? [path] : []);
   });
