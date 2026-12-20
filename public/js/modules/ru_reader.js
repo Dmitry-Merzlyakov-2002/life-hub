@@ -176,7 +176,7 @@ export function buildRuFunFactsPrompt(genre, bookTitle, chapterTitle, excerpt) {
 
 /* «Гл. 2 ▾» — компактный ярлык главы для тесной шапки. */
 export function chapterShortLabel(title, index = 0, lang = "ru") {
-  const raw = String(title ?? "").replace(/\s+/g, " ").trim();
+  const raw = String(title ?? "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
   const prefix = lang === "en" ? "Ch. " : "Гл. ";
   const num = raw.match(/(?:глава|гл\.?|chapter|part|часть)\s*([0-9]{1,3})/i);
   if (num) return prefix + num[1];
@@ -223,7 +223,7 @@ export function chapterRange(chapter, durationSec) {
 /* ---------- v5.4: главы внутри .m4b без библиотек ----------
    Поддерживаются Nero chpl (moov → udta → chpl) и текстовая дорожка QuickTime
    (tref/chap → trak → stts/stsc/stsz/stco). Разбор только читает байты:
-   ни eval, ни DOM, ни внешних зависимостей. Битый файл возвращает []. */
+   ни динамического выполнения кода, ни DOM, ни внешних зависимостей. Битый файл возвращает []. */
 
 const MP4_CONTAINER_BOXES = new Set([
   "moov", "udta", "trak", "mdia", "minf", "stbl", "tref", "edts", "dinf", "mvex"
@@ -1118,6 +1118,8 @@ export async function mount(container, ctx = {}) {
   let sleepUntil = 0;
   const bookmarks = readJson(RU_BOOKMARKS_LS, []);
   let marks = normalizeBookmarkList(bookmarks);
+  /* v5.5 BUG-02: позиция восстановления объявлена до чтения сохранённого прогресса. */
+  let pendingResumeSec = null;
   /* v4.4: при открытии книги возвращаемся на главу и позицию, где остановились. */
   const restored = book ? readPlaybackProgress(book.id) : null;
   if (restored && restored.chapterIndex < (book?.chapters?.length || 0)) {
@@ -1141,7 +1143,6 @@ export async function mount(container, ctx = {}) {
   let playerUrl = "";
   let playerKey = "";
   let sleepTimer = 0;
-  let pendingResumeSec = null;
   let savedAt = 0;
   let mediaStamp = 0;
   let playerTick = null;
@@ -1444,8 +1445,8 @@ export async function mount(container, ctx = {}) {
     const wrap = el("div", { class: "rur-read", "data-testid": "rur-read" });
     const head = el("div", { class: "rur-read-head" });
     head.append(
-      el("h1", { class: "rur-book-title", text: book.title }),
-      el("p", { class: "rur-book-meta", text: (book.author || "") + " · " + genreLabel(book.genre) })
+      el("h1", { class: "rur-book-title", text: prettyRuTitle(book.title) }),
+      el("p", { class: "rur-book-meta", text: (prettyRuTitle(book.author) || "") + " · " + genreLabel(book.genre) })
     );
     wrap.append(head);
 
@@ -1528,9 +1529,9 @@ export async function mount(container, ctx = {}) {
     const card = el("section", { class: "rur-player" });
     const current = chapter();
     card.append(
-      el("p", { class: "rur-player-kicker", text: "Слушать · " + book.title }),
-      el("h2", { class: "rur-player-chapter", text: current.title }),
-      el("p", { class: "rur-player-author", text: book.author || "" })
+      el("p", { class: "rur-player-kicker", text: "Слушать · " + prettyRuTitle(book.title) }),
+      el("h2", { class: "rur-player-chapter", text: prettyRuTitle(current.title) }),
+      el("p", { class: "rur-player-author", text: prettyRuTitle(book.author) })
     );
 
     const hasAudio = Boolean(current.audio);
@@ -1591,8 +1592,8 @@ export async function mount(container, ctx = {}) {
       const range = currentRange();
       const position = positionInChapter();
       progress.textContent = range.duration > 0
-        ? `${formatTime(position)} / ${formatTime(range.duration)} · ${chapter().title}`
-        : `Позиция ${formatTime(position)} · ${chapter().title}`;
+        ? `${formatTime(position)} / ${formatTime(range.duration)} · ${prettyRuTitle(chapter().title)}`
+        : `Позиция ${formatTime(position)} · ${prettyRuTitle(chapter().title)}`;
       if (range.duration > 0 && document.activeElement !== seekBar) {
         seekBar.value = String(Math.round((position / range.duration) * 1000));
       }
@@ -1931,7 +1932,7 @@ export async function mount(container, ctx = {}) {
     book.chapters.forEach((item, index) => {
       const btn = el("button", { type: "button", class: "rur-toc-item" });
       if (index === chapterIndex) btn.classList.add("is-active");
-      btn.append(el("span", { class: "rur-toc-num", text: String(index + 1) }), el("span", { class: "rur-toc-title", text: item.title }));
+      btn.append(el("span", { class: "rur-toc-num", text: String(index + 1) }), el("span", { class: "rur-toc-title", text: prettyRuTitle(item.title) }));
       btn.addEventListener("click", () => { savePosition(true); releasePlayer(); chapterIndex = index; pendingResumeSec = 0; dialog.close(); paint(); });
       list.append(btn);
     });
@@ -1977,7 +1978,7 @@ export async function mount(container, ctx = {}) {
           fallback.append(
             el("span", { class: "rur-cover-ornament", "aria-hidden": "true", text: "❖" }),
             el("span", { class: "rur-cover-title", text: displayTitle }),
-            el("span", { class: "rur-cover-author", text: item.author || "" })
+            el("span", { class: "rur-cover-author", text: prettyRuTitle(item.author) })
           );
           coverWrap.append(fallback);
         }
@@ -1993,7 +1994,7 @@ export async function mount(container, ctx = {}) {
         );
         const body = el("span", { class: "rur-shelf-body" },
           el("strong", { class: "rur-shelf-title", text: displayTitle }),
-          el("span", { class: "rur-shelf-author", text: item.author || "" }),
+          el("span", { class: "rur-shelf-author", text: prettyRuTitle(item.author) }),
           meta
         );
         if (percent > 0) {
@@ -2025,7 +2026,7 @@ export async function mount(container, ctx = {}) {
           notify("Обложка обновлена.");
         });
         coverWrap.append(editCover, coverInput);
-        const trash = el("button", { type: "button", class: "rur-shelf-delete", "aria-label": "Удалить книгу „" + item.title + "“", "data-testid": "rur-delete-" + item.id });
+        const trash = el("button", { type: "button", class: "rur-shelf-delete", "aria-label": "Удалить книгу „" + displayTitle + "“", "data-testid": "rur-delete-" + item.id });
         const trashIcon = createUiIcon("trash", 20);
         if (trashIcon) trash.append(trashIcon);
         trash.addEventListener("click", () => { dialog.close(); void deleteBook(item.id); });
@@ -2323,3 +2324,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

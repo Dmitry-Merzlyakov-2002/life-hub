@@ -217,6 +217,8 @@ export function pickTransferContext(card){
   return {context:c.context,context_ru:c.context_ru||"",transfer:true,senseId:c.senseId||null,audio:c.audio_end_ms>c.audio_start_ms?{book_id:c.book_id,chapter_id:c.chapter_id,chunk_id:c.chunk_id,audio_start_ms:c.audio_start_ms,audio_end_ms:c.audio_end_ms}:null};
 }
 export function contextLabel(p){return p.transfer?"Новый контекст (перенос)":"Контекст из книги";}
+/* v5.5 DIAG-07: если английского определения нет, русский перевод показываем сразу после ответа. */
+export function shouldAutoShowTranslation(card){return !String(card?.en_def||"").trim();}
 export function addSenseToCard(card,{meaning_ru,context,context_ru,book_id,chapter_id,chunk_id,audio_start_ms,audio_end_ms},now=Date.now()){
   const c={...card};const LIM=20;
   const push=(list,item)=>{const out=[...list,item];if(out.length<=LIM)return out;const i=out.findIndex(x=>x.source!=="manual"&&x!==item);out.splice(i>=0?i:0,1);return out;};
@@ -1213,6 +1215,7 @@ export function mountSRS(container,app,service){
   const fxVibe=(kind="pocket")=>{try{app.sound?.vibrate?.(kind);}catch{}};
   const reduceMotion=()=>!!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   const iconButton=(text,title,fn,className="")=>{const b=button(text,fn,("srs-icon-btn "+className).trim());b.title=title;b.setAttribute("aria-label",title);return b;};
+  const statsNode=(text)=>{const s=node("span",text,"srs-study-stats");s.title=text;s.setAttribute("aria-label",text);return s;};
   const svgNS="http://www.w3.org/2000/svg";
   function completeIcon(){
     const svg=document.createElementNS(svgNS,"svg");svg.setAttribute("viewBox","0 0 48 48");svg.setAttribute("class","srs-complete-icon");svg.setAttribute("aria-hidden","true");
@@ -1226,7 +1229,7 @@ export function mountSRS(container,app,service){
     const current=byKey.get(session.queue[0]),o=service.options,swipeMode=o.gradeMode!=="classic";
     const makeTop=(label,withKnown)=>{
       const top=node("header",undefined,"srs-study-top");
-      top.append(iconButton("×","Закрыть",()=>study.close()),node("span",label,"srs-study-stats"));
+      top.append(iconButton("×","Закрыть",()=>study.close()),statsNode(label));
       const undo=iconButton("↩","Отменить последнюю оценку",undoStudy,"srs-undo");undo.disabled=!localUndo;
       const toggle=iconButton(swipeMode?"👆":"▦",swipeMode?"Режим оценки: свайпы (Тиндер). Нажмите — 4 кнопки Anki":"Режим оценки: 4 кнопки (Anki). Нажмите — свайпы",async()=>{if(ratingBusy)return;await service.setGradeMode(swipeMode?"classic":"swipe");renderStudy();},"srs-mode-toggle");
       top.append(undo,toggle);if(withKnown)top.append(button("✓ Уже знаю",()=>grade("known"),"srs-known"));return top;
@@ -1321,7 +1324,7 @@ export function mountSRS(container,app,service){
     function reveal(){
       if(revealed||session?.queue[0]!==cardKey)return;revealed=true;try{activeDict?.stop?.();}catch{}answerMs=Date.now()-session.startedAt;
       wordEl.hidden=false;if(ipaEl.textContent)ipaEl.hidden=false;if(ctxText){ctxEl.hidden=false;if(clozeEl&&promptKind==="cloze")clozeEl.hidden=true;}
-      back.hidden=false;back.classList.add("srs-answer-in");showBtn.hidden=true;void attachSrsPackExtras(back,c.lemma);if(!swipeMode)classicRow.hidden=false;fxSound("flip");
+      back.hidden=false;back.classList.add("srs-answer-in");showBtn.hidden=true;if(shouldAutoShowTranslation(c))setRu(true);void attachSrsPackExtras(back,c.lemma);if(!swipeMode)classicRow.hidden=false;fxSound("flip");
       if(typed){const diff=node("p",undefined,"srs-spelling-diff");for(const part of spellingDiff(typed,stage==="active"?activePrompt(ce).answer:c.lemma)){const x=node("span",part.text,part.ok?"srs-letter-ok":"srs-letter-error");if(!part.ok)x.title="Ожидалось: "+(part.expected||"без символа");diff.append(x);}back.prepend(diff);}
       {let r=null;if(L1&&typed.trim())r=checkMeaningAnswer(typed,c,{activeSense,direction:"en"});else if((stage==="passive"||stage==="audio")&&typedRu.trim())r=checkMeaningAnswer(typedRu,c,{activeSense,direction:"ru"});
         if(r){verdict.hidden=false;verdict.dataset.status=r.status;
@@ -1413,7 +1416,7 @@ export function mountSRS(container,app,service){
   function ewaCards(limit){const {due,rest}=ewaOrdered();return due.length?due.slice(0,limit):rest.slice(0,Math.min(limit,10));}
   function ewaFrame(title,{lang=false,progress=""}={}){
     const top=node("header",undefined,"srs-study-top");
-    top.append(iconButton("×","Закрыть",()=>ewaDialog.close()),node("span",title+(progress?" · "+progress:""),"srs-study-stats"));
+    top.append(iconButton("×","Закрыть",()=>ewaDialog.close()),statsNode(title+(progress?" · "+progress:"")));
     ewa.langBtn=null;
     if(lang){const b=button(ewa.lang==="en"?"EN":"RU",()=>{ewa.lang=ewa.lang==="en"?"ru":"en";b.textContent=ewa.lang.toUpperCase();ewa.onLang?.();},"srs-lang-btn");b.title="Язык вариантов: EN-определения / RU-переводы";b.setAttribute("aria-label",b.title);ewa.langBtn=b;top.append(b);}
     const body=node("section",undefined,"srs-ewa-body");ewaDialog.replaceChildren(top,body);return body;
@@ -1928,3 +1931,4 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+

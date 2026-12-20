@@ -116,8 +116,8 @@
 
 /* ===== Release v1.1B: Tinder swipes, EWA games, study layout ===== */
 .srs-root .srs-study-dialog[open], .srs-root .srs-ewa-dialog[open] { display:flex; flex-direction:column; gap:10px; height:100vh; height:100dvh; overflow:hidden; }
-.srs-study-top { flex:0 0 auto; flex-wrap:nowrap; max-width:740px; margin-inline:auto; }
-.srs-study-top > .srs-study-stats { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.srs-study-top { flex:0 0 auto; flex-wrap:wrap; row-gap:6px; max-width:740px; margin-inline:auto; }
+.srs-study-top > .srs-study-stats { flex:1 0 100%; order:1; min-width:0; overflow:visible; text-overflow:clip; white-space:normal; overflow-wrap:anywhere; line-height:1.35; }
 .srs-root .srs-icon-btn { flex:0 0 auto; width:44px; min-width:44px; height:44px; min-height:44px; padding:0; font-size:20px; line-height:1; display:inline-grid; place-items:center; }
 .srs-root .srs-known { flex:0 0 auto; min-height:44px; padding:6px 10px; }
 .srs-root .srs-lang-btn { flex:0 0 auto; min-width:52px; min-height:44px; padding:6px 10px; font-weight:700; }
@@ -521,3 +521,4 @@
 /* v5.4: счётчики колоды и правило «Освоено» читаемы на всех фонах. */
 .srs-root .srs-deck-counts { color: var(--text); }
 .srs-root .srs-mastered-rule { opacity: 1; }
+

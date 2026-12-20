@@ -1783,7 +1783,7 @@ async function start() {
   }
 
   const api = {
-    version: "5.4", appVersion: "5.4",
+    version: "5.5", appVersion: "5.5",
     destroy: disconnectObservers,
     storage,
     audio,
@@ -1912,3 +1912,4 @@ start().catch(error => {
 
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
+

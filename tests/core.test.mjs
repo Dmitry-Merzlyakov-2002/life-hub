@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.4");
+  assert.equal(release, version); assert.equal(release, "5.5");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.4"); assert.equal(profile30.PROFILE_META.version, "5.4");
+  assert.equal(profile30.APP_VERSION, "5.5"); assert.equal(profile30.PROFILE_META.version, "5.5");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v54-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v54-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.4"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.4"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v55-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v55-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.5"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.5"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /MONOLITH v5\.4 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /MONOLITH v5\.5 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.4");
+  assert.equal(usb.APP_VERSION, "5.5");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v54-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v55-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v54-1/);
+    assert.match(text, /ear-shell-v55-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.4"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.4"/);
+  assert.match(off, /APP_RELEASE = "5\.5"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.5"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -3867,16 +3867,43 @@ test("v5.3 DEV-35/37: провайдерный интервал и суточн�
   assert.match(src, /bumpProviderUsage\(link\.provider/);
 });
 
-test("v5.4: шесть свотчей тем — единый двухцветный градиент, шесть разных пар", () => {
+test("v5.5: шесть сфер тем — радиальный объём, контрастная окантовка и свечение", () => {
   const css = readV52("css/layout.css"), hub = readV52("css/hub.css");
-  const pairs = [["rammstein", "#141518", "#FF5A1F"], ["rusty-parchment", "#EBD9B7", "#8B2635"], ["rusty-lake", "#0E6B5E", "#E0B85A"], ["midnight-glow", "#1E1B4B", "#7C6CF6"], ["editorial-light", "#FFFFFF", "#18181B"], ["stalker-pda", "#28321F", "#9AE62E"]];
+  const themes = [
+    { id: "rammstein", body: "radial-gradient(circle at 30% 28%, #ff884d 0%, #e04a17 48%, #241917 100%)", border: "#ff8f5c", glow: "rgba(255, 90, 31, 0.36)", active: "rgba(255, 90, 31, 0.55)" },
+    { id: "rusty-parchment", body: "radial-gradient(circle at 30% 28%, #fcf5e4 0%, #e6d1a7 56%, #c6a875 100%)", border: "#7c2d2d", glow: "rgba(124, 45, 45, 0.28)", active: "rgba(124, 45, 45, 0.48)" },
+    { id: "rusty-lake", body: "radial-gradient(circle at 30% 28%, #358b7b 0%, #154e44 54%, #0b241f 100%)", border: "#dfc075", glow: "rgba(42, 148, 128, 0.36)", active: "rgba(42, 148, 128, 0.55)" },
+    { id: "midnight-glow", body: "radial-gradient(circle at 30% 28%, #82f5e7 0%, #3d73de 52%, #151936 100%)", border: "#9af7ec", glow: "rgba(110, 231, 216, 0.38)", active: "rgba(110, 231, 216, 0.58)" },
+    { id: "editorial-light", body: "radial-gradient(circle at 30% 28%, #ffffff 0%, #f1f3f6 60%, #d5dae2 100%)", border: "#18181b", glow: "rgba(176, 218, 0, 0.32)", active: "rgba(176, 218, 0, 0.55)" },
+    { id: "stalker-pda", body: "radial-gradient(circle at 30% 28%, #708a4d 0%, #3a4c27 54%, #1a2313 100%)", border: "#d7b56d", glow: "rgba(136, 184, 96, 0.36)", active: "rgba(136, 184, 96, 0.55)" }
+  ];
   const esc = v => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  for (const [id, a, b] of pairs) {
-    const g = "linear-gradient\\(135deg,\\s*" + esc(a) + "\\s+50%,\\s*" + esc(b) + "\\s+50%\\)";
-    assert.match(css, new RegExp("\\.swatch-" + esc(id) + "\\{[^}]*--swatch:" + g), "layout swatch " + id);
-    assert.match(hub, new RegExp("\\[data-theme-id=\"" + esc(id) + "\"\\][^}]*--dot-bg:\\s*" + g), "hub dot " + id);
+  assert.equal((css.match(/linear-gradient\(135deg/g) || []).length, 0, "старый срез остался в layout.css");
+  assert.equal((hub.match(/linear-gradient\(135deg/g) || []).length, 0, "старый срез остался в hub.css");
+  for (const t of themes) {
+    const swatch = (css.match(new RegExp("\\.swatch-" + esc(t.id) + "\\s*\\{([^}]*)\\}")) || [])[1] || "";
+    assert.ok(swatch.includes("--swatch: " + t.body), "layout body " + t.id);
+    assert.ok(swatch.includes("--swatch-border: " + t.border), "layout border " + t.id);
+    assert.ok(swatch.includes("--swatch-glow: " + t.glow), "layout glow " + t.id);
+    assert.ok(swatch.includes("--swatch-glow-active: " + t.active), "layout active glow " + t.id);
+    const dot = (hub.match(new RegExp("\\[data-theme-id=\"" + esc(t.id) + "\"\\]\\s*\\{([^}]*)\\}")) || [])[1] || "";
+    assert.ok(dot.includes("--dot-bg: " + t.body), "hub body " + t.id);
+    assert.ok(dot.includes("--dot-border: " + t.border), "hub border " + t.id);
+    assert.ok(dot.includes("--dot-glow: " + t.glow), "hub glow " + t.id);
+    assert.ok(dot.includes("--dot-glow-active: " + t.active), "hub active glow " + t.id);
   }
-  assert.equal(new Set(pairs.map(([, a, b]) => a + "/" + b)).size, 6);
+  assert.equal(new Set(themes.map(t => t.body)).size, 6, "шесть сфер должны различаться");
+  assert.match(css, /\.theme-swatch > i \{[^}]*width: 32px;[^}]*height: 32px;[^}]*border-radius: 50%;[^}]*border: 2px solid/, "видимая сфера Настроек 32px с окантовкой");
+  assert.match(hub, /\.hub-theme-dot::before \{[^}]*inset: 6px;[^}]*border-radius: 50%;[^}]*border: 2px solid/, "видимая сфера Хаба 32px с окантовкой");
+  assert.match(hub, /\.hub-theme-dot[^}]*width: 44px;[^}]*height: 44px;/, "тап-зона Хаба 44×44");
+  for (const src of [css, hub]) {
+    assert.match(src, /inset 0 1px 1\.5px rgba\(255, 255, 255, 0\.45\)/, "верхний блик сферы");
+    assert.match(src, /inset 0 -2px 4px rgba\(0, 0, 0, 0\.22\)/, "нижняя тень сферы");
+    assert.match(src, /0 0 0 2px var\(--bg\)/, "воздушный зазор активного кольца");
+    assert.match(src, /0 0 14px/, "активное свечение");
+  }
+  assert.match(css, /prefers-reduced-motion: reduce\)[\s\S]*?\.theme-swatch:hover > i[^}]*transform: none/, "reduced-motion Настроек");
+  assert.match(hub, /prefers-reduced-motion: reduce\)[\s\S]*?\.hub-theme-dot:hover::before[^}]*transform: none/, "reduced-motion Хаба");
 });
 test("v5.4: runtime-фильтр отсекает wiki-обрывки, короткий текст и служебные источники", () => {
   const junk = { text: "См. :Категория:Произведения Михаила Булгакова", author: "Михаил Булгаков", source: "Статьи о произведениях" };
@@ -3943,4 +3970,74 @@ test("v5.4 RU: пустой и не-MP4 буфер не бросает искл�
   assert.deepEqual(rur42.parseM4bChapters(null), []);
   assert.equal(rur42.prettyRuTitle("Trevozhnyi_Mozg_Kuznetsov.m4b"), "Trevozhnyi Mozg Kuznetsov");
   assert.deepEqual(rur42.chapterRange({ startSec: 20, endSec: 50 }, 100), { start: 20, end: 50, duration: 30 });
+});
+
+
+test("v5.5 BUG-01/02: состояние прогрева и позиции объявлено до первого чтения", () => {
+  const translator = readFileSync(new URL("../public/js/modules/translator.js", import.meta.url), "utf8");
+  assert.ok(translator.indexOf("let warmStarted") > 0);
+  assert.ok(translator.indexOf("let warmStarted") < translator.indexOf("void warmDictionary()"));
+  assert.ok(translator.indexOf("let warmStarted") < translator.indexOf("if (warmStarted)"));
+  assert.ok(translator.indexOf("let warmPromise") < translator.indexOf("warmPromise = api"));
+  const ruReader = readFileSync(new URL("../public/js/modules/ru_reader.js", import.meta.url), "utf8");
+  assert.ok(ruReader.indexOf("let pendingResumeSec") > 0);
+  assert.ok(ruReader.indexOf("let pendingResumeSec") < ruReader.indexOf("restored.positionSec"));
+});
+
+test("v5.5 BUG-03: полоса тегов вдохновения не растягивается по высоте", () => {
+  const css = readFileSync(new URL("../public/css/modules/inspiration.css", import.meta.url), "utf8");
+  const block = css.match(/\.insp-tags\{([^}]*)\}/);
+  assert.ok(block, "нет финального правила .insp-tags");
+  assert.match(block[1], /overflow-y:hidden/);
+  assert.match(block[1], /min-height:44px/);
+  assert.match(block[1], /align-items:center/);
+});
+
+test("v5.5 BUG-04: .sr-only скрывает визуально, но оставляет для скринридера", () => {
+  const css = readFileSync(new URL("../public/css/layout.css", import.meta.url), "utf8");
+  const rule = css.match(/\.sr-only\s*\{([^}]*)\}/);
+  assert.ok(rule, "нет .sr-only");
+  for (const needle of ["position: absolute", "width: 1px", "height: 1px", "overflow: hidden", "clip-path: inset(50%)", "white-space: nowrap"]) {
+    assert.ok(rule[1].includes(needle), `.sr-only без ${needle}`);
+  }
+});
+
+test("v5.5 BUG-05: приветствие Хаба использует неразрывный пробел и не ломает дату", () => {
+  const display = hub50.hubGreetingDisplay(new Date(2026, 11, 19, 20, 0));
+  assert.match(display, /19\u00A0дек/);
+  assert.equal(display.includes("19 дек"), false);
+  const css = readFileSync(new URL("../public/css/hub.css", import.meta.url), "utf8");
+  assert.match(css, /@media \(max-width: 380px\)[\s\S]*\.hub-greeting \{[\s\S]*white-space: nowrap/);
+});
+
+test("v5.5 BUG-06: статистика SRS получает полный title и aria-label", () => {
+  const source = readFileSync(new URL("../public/js/srs.js", import.meta.url), "utf8");
+  assert.match(source, /const statsNode=\(text\)=>\{const s=node\("span",text,"srs-study-stats"\);s\.title=text;s\.setAttribute\("aria-label",text\);return s;\}/);
+  assert.ok(source.includes("statsNode(label)"));
+  assert.ok(source.includes("statsNode(title+(progress?\" · \"+progress:\"\")"));
+  const css = readFileSync(new URL("../public/css/srs.css", import.meta.url), "utf8");
+  assert.match(css, /\.srs-study-top \{[^}]*flex-wrap:wrap/);
+  assert.match(css, /\.srs-study-top > \.srs-study-stats \{[^}]*white-space:normal/);
+});
+
+test("v5.5 DIAG-07: карточка без en_def сразу показывает русский перевод", () => {
+  assert.equal(srs.shouldAutoShowTranslation({ en_def: "" }), true);
+  assert.equal(srs.shouldAutoShowTranslation({}), true);
+  assert.equal(srs.shouldAutoShowTranslation({ en_def: "patch up a wound" }), false);
+  const source = readFileSync(new URL("../public/js/srs.js", import.meta.url), "utf8");
+  assert.match(source, /if\(shouldAutoShowTranslation\(c\)\)setRu\(true\)/);
+});
+
+test("v5.5 DIAG-10: на полке EN нет элементов обновления", () => {
+  const css = readFileSync(new URL("../public/css/layout.css", import.meta.url), "utf8");
+  assert.match(css, /#app\[data-screen="library"\] \.update-hint \{ display: none; \}/);
+});
+
+test("v5.5 DIAG-01: видимые подписи RU-ридера нормализуют подчёркивания", () => {
+  const source = readFileSync(new URL("../public/js/modules/ru_reader.js", import.meta.url), "utf8");
+  assert.equal(rur42.chapterShortLabel("Глава_1_Долгая", 0), "Гл. 1");
+  assert.ok(!rur42.prettyRuTitle("file_name.m4b").includes("_"));
+  assert.match(source, /\$\{prettyRuTitle\(chapter\(\)\.title\)\}/);
+  assert.match(source, /rur-book-title[^\n]+prettyRuTitle\(book\.title\)/);
+  assert.match(source, /rur-toc-title[^\n]+prettyRuTitle\(item\.title\)/);
 });

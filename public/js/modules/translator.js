@@ -277,6 +277,9 @@ function el(tag, props = {}, ...children) {
 let mounted = null;
 
 export async function mount(container, ctx = {}) {
+  /* v5.5 BUG-01: состояние прогрева инициализируется до первого вызова warmDictionary(). */
+  let warmStarted = false;
+  let warmPromise = null;
   void warmDictionary();
   unmount();
   const notify = typeof ctx.notify === "function" ? ctx.notify : () => {};
@@ -446,8 +449,6 @@ export async function mount(container, ctx = {}) {
 
   /* v4.3: полный офлайн-словарь (data/dict) подгружается при открытии модуля,
      поэтому hello / approve / mauve находятся сразу — без захода на Полку книг. */
-  let warmStarted = false;
-  let warmPromise = null;
   function dictionaryApi() {
     const api = ctx.app?.dictionary;
     return api && typeof api.lookupWord === "function" ? api : null;
@@ -741,4 +742,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

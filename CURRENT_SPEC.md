@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.4
+# CURRENT_SPEC — earApp v5.5
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v54-1` (104 пути, `library.json` последним), `APP_RELEASE=5.4`, `APP_VERSION=5.4`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v55-1` (104 пути, `library.json` последним), `APP_RELEASE=5.5`, `APP_VERSION=5.5`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -263,7 +263,7 @@
 - Atmosphere: все 18 слоёв `./audio/ambience/<id>.m4a` (+ `.mp3` резерв); при 404 процедурный fallback; `sw.js` кеширует m4a/mp3 лениво в `ear-ambience-v1`.
 - Привычки: `frozenDates[]`, `freezePerMonth` (0–3, по умолчанию 2), ручная «❄ Пауза»; «Новая серия · Лучшая: N».
 - `cloud_sync.js`: очередь в `localStorage` `hub_cloud_queue_v1`, `flush()` на `visibilitychange→hidden`, `pagehide`, `online`.
-- Touch: `.hub-theme-dot` 44×44 (визуально 28×28), `.ambience-tab` и кнопки микшера ≥ 44 px. `guide.js` берёт счётчики из `HUB_MODULES`, `HABIT_ICON_IDS`, `BACKUP_SECTIONS`.
+- Touch: `.hub-theme-dot` 44×44 (визуально 32×32), `.ambience-tab` и кнопки микшера ≥ 44 px. `guide.js` берёт счётчики из `HUB_MODULES`, `HABIT_ICON_IDS`, `BACKUP_SECTIONS`.
 - `math_embed`: iframe `sandbox="allow-scripts allow-same-origin"` + `referrerpolicy="no-referrer"`; MutationObserver'ы `app.js` отключаются.
 
 ## v4.7 — Единая экосистема
@@ -326,8 +326,14 @@
 
 ## v5.4 (MONOLITH, визуальная полировка)
 - Контраст: `--card-bg`/`--card-border` заданы явно для 6 тем × День/Ночь; карточки книг, бейджи OPFS/аудио/текста, обслуживание и модальные поверхности используют режимные токены. Playwright-аудит 12 комбинаций на 360×800 с реальным альфа-композитом.
-- Свотчи: все шесть превью — `linear-gradient(135deg, цвет1 50%, цвет2 50%)` с контрастной рамкой; палитры самих тем не менялись.
+- Свотчи v5.4 (историческое): жёсткий `linear-gradient(135deg, цвет1 50%, цвет2 50%)`; в v5.5 заменён на радиальные сферы, палитры самих тем не менялись.
 - Обслуживание: «Проверить обновления» и «Обновить принудительно» — в самом низу Настроек Хаба перед футером версии; в Ридере — только зеркало после «ИИ-репетитора»; точка обновления на шестерёнках Хаба и Ридера, «Полка» без служебного UI.
 - Иконки: «Домик» — крыльцо из трёх ступеней в профиль; лист Ридера — монохромный SVG; узкие дубли заголовков убраны.
 - Цитаты: runtime-фильтр `isUsableQuote` отсекает «См.», «:Категория:», ссылки, wiki-разметку, текст короче 30 символов и служебные разделы источника.
 - Версии: `APP_VERSION=APP_RELEASE=5.4`, `SHELL_CACHE=ear-shell-v54-1`, 104 пути.
+
+## v5.5 (MONOLITH, стабилизация)
+- Закрыты шесть подтверждённых дефектов v5.4: TDZ Переводчика и Русского ридера, минимальная высота тегов Вдохновения, правило `.sr-only`, приветствие Хаба без сиротского переноса, полная статистика SRS без обрезки.
+- Диагностика `DIAG-01..DIAG-10` проверена на 360×800, 768×1024 и 1440×900; добавлены defensive unit/CI проверки.
+- Версии: `APP_VERSION=APP_RELEASE=5.5`, `SHELL_CACHE=ear-shell-v55-1`, 104 пути; `public/data/**` и `public/audio/**` вне оболочки.
+- Свотчи в Хабе, Настройках и общем Ридере — единые радиальные сферы 32 px с контрастной окантовкой 2 px, верхним бликом, нижней тенью и тематическим свечением; активная сфера получает воздушный зазор 2 px цветом `--bg` и свечение 14 px. Тап-зона `.hub-theme-dot` остаётся 44×44, `prefers-reduced-motion` отключает масштабирование и переходы.

@@ -73,6 +73,11 @@ export function hubGreeting(date = new Date()) {
   return `${hubGreetingPart(date)} · ${hubShortDate(date)}`;
 }
 
+/* v5.5 BUG-05: в интерфейсе число и месяц склеены NBSP и не рвутся на две строки. */
+export function hubGreetingDisplay(date = new Date()) {
+  return hubGreeting(date).replace(/ (\d{1,2}) (\S+)$/, " $1\u00A0$2");
+}
+
 export const HUB_GROUPS = Object.freeze([
   { id: "daily", title: "Ежедневное" },
   { id: "tools", title: "Развитие и чтение" },
@@ -1050,7 +1055,7 @@ export function installHub(app, options = {}) {
     const titleBlock = el("div", { class: "hub-title-block" });
     titleBlock.append(
       el("h1", { class: "hub-title", text: "MONOLITH" }),
-      el("p", { class: "hub-greeting", text: hubGreeting() })
+      el("p", { class: "hub-greeting", text: hubGreetingDisplay() })
     );
     const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь" });
     /* v4.8: иконка солнца/луны ставится синхронно при сборке шапки — без «прыжка» по центру. */
@@ -1123,7 +1128,7 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "MONOLITH v5.4 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "MONOLITH v5.5 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
@@ -1682,3 +1687,4 @@ export function installHub(app, options = {}) {
 
   return api;
 }
+
