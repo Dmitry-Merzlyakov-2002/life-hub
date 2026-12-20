@@ -6,6 +6,7 @@ import {
   syncBus
 } from "./storage.js";
 import { AudioEngine } from "./audio.js";
+import { installVisualViewportSupport } from "./storage.js";
 import { Library } from "./library.js";
 import { Reader, formatChapterLabel } from "./reader.js";
 import { installHub } from "./hub.js";
@@ -122,8 +123,19 @@ function createToastController(el, { setTimeoutFn = setTimeout, clearTimeoutFn =
     show(message, options = {}) {
       clearTimeoutFn(timer); clearTimeoutFn(leaving); token++; drag = null; reset();
       duration = toastDuration(message, options);
-      el.textContent = String(message ?? "");
-      el.dataset.kind = duration === TOAST_LONG_MS ? "long" : "short";
+      if (options.kind === "reward") {
+        const text = document.createElement("span");
+        text.textContent = String(message ?? "");
+        const close = document.createElement("button");
+        close.type = "button"; close.className = "toast-reward-close"; close.textContent = "Ок";
+        close.setAttribute("aria-label", "Закрыть сводку наград");
+        close.addEventListener("click", () => ctl.dismiss());
+        el.replaceChildren(text, close);
+        el.dataset.kind = "reward";
+      } else {
+        el.textContent = String(message ?? "");
+        el.dataset.kind = duration === TOAST_LONG_MS ? "long" : "short";
+      }
       el.hidden = false; arm(duration);
     },
     dismiss(dx = 0, dy = -28) {
@@ -179,6 +191,18 @@ function notify(message, options = {}) {
   const el = $("toast");
   if (!toastController) { toastController = createToastController(el); bindToastGestures(el, toastController); }
   toastController.show(message, options);
+}
+
+/* v5.3 (USR-21): несколько наград за короткое окно — один спокойный сводный тост. */
+let rewardNames = new Set(), rewardTimer = 0;
+function notifyReward(name = "") {
+  if (name) rewardNames.add(String(name));
+  clearTimeout(rewardTimer);
+  rewardTimer = setTimeout(() => {
+    const count = rewardNames.size || 1;
+    rewardNames = new Set();
+    notify(`Открыто наград: ${count}`, { kind: "reward", duration: 3400 });
+  }, 120);
 }
 
 /* START-BEGIN */
@@ -427,7 +451,7 @@ async function start() {
   function updateShelfButton() {
     const button = $("library-open"); if (!button) return;
     const onShelf = view === "library";
-    const label = onShelf ? "Назад к книге" : "Полка";
+    const label = onShelf ? "Книга" : "Полка";
     button.querySelector(".tb-shelf-label").textContent = label;
     button.setAttribute("aria-label", onShelf ? "Назад к книге" : "Полка");
     button.dataset.mode = onShelf ? "back" : "shelf";
@@ -437,19 +461,32 @@ async function start() {
   }
   let updateHintDismissed = false, offlineApi = null;
   function syncUpdateIndicator() {
-    const button = $("library-open"), dot = button?.querySelector(".tb-dot"), hint = $("update-hint");
+    /* v5.3 (PIN-01): индикатор обновления — на шестерёнке настроек, «Полка» остаётся чистой. */
+    const gear = document.getElementById("settings-open") || document.querySelector(".hub-settings-btn");
+    let dot = gear?.querySelector(".tb-dot");
+    if (gear && !dot) { dot = make("span", "", "tb-dot"); dot.hidden = true; dot.setAttribute("aria-hidden", "true"); gear.append(dot); }
+    const shelf = $("library-open");
+    shelf?.classList.remove("has-update");
+    shelf?.querySelector(".tb-dot")?.remove();
+    const hint = $("update-hint");
     const waiting = Boolean(offlineApi?.waiting);
     if (dot) dot.hidden = !waiting;
-    button?.classList.toggle("has-update", waiting);
-    if (hint) hint.hidden = !waiting || updateHintDismissed || view === "library";
+    gear?.classList.toggle("has-update", waiting);
+    if (hint) hint.hidden = !waiting || updateHintDismissed;
   }
   function bindOfflineIndicator(api) {
     if (!api || offlineApi === api) return;
     offlineApi = api; api.subscribe?.(syncUpdateIndicator); syncUpdateIndicator();
   }
-  const updateHint = make("button", "Доступно обновление — на Полку", "update-hint");
+  const updateHint = make("button", "Доступно обновление — в Настройки", "update-hint");
   updateHint.id = "update-hint"; updateHint.type = "button"; updateHint.hidden = true;
-  updateHint.addEventListener("click", () => { updateHintDismissed = true; navigate("library"); });
+  updateHint.addEventListener("click", () => {
+    updateHintDismissed = true; updateHint.hidden = true;
+    const gear = document.getElementById("settings-open");
+    if (gear) gear.click(); else document.dispatchEvent(new CustomEvent("ear:opensettings"));
+    const target = document.getElementById("settings-maintenance");
+    if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
   $("app").append(updateHint);
   document.addEventListener("ear:offlineready", event => bindOfflineIndicator(event.detail));
 
@@ -643,8 +680,13 @@ async function start() {
     if (wantedFont) settings.fontFamily = wantedFont;
     if (legacyFont) { writeExtFont(); if (settings.fontFamily === legacyFont) Promise.resolve().then(() => persistSettings()); }
     const root = document.documentElement;
-    root.dataset.theme = settings.theme;
-    root.dataset.mode = THEME_DEFAULT_MODE[settings.theme] || "dark";
+    /* v5.2 (DEV-01/02): тема и режим Книги EN берутся у Хаба (единая тема / День-Ночь); пока Хаб/модуль открыт, их не трогаем. */
+    let look = null, hubBusy = false;
+    try { hubBusy = Boolean(hubApi?.isOpen?.()); look = hubApi?.readerAppearance?.() || null; } catch { /* Хаб ещё не установлен */ }
+    if (!hubBusy) {
+      root.dataset.theme = look?.theme || settings.theme;
+      root.dataset.mode = look?.mode || THEME_DEFAULT_MODE[settings.theme] || "dark";
+    }
     root.dataset.font = settings.fontFamily;
     root.dataset.textAlign = settings.textAlign;
     root.dataset.margins = settings.textMargins;
@@ -659,7 +701,11 @@ async function start() {
     root.dataset.immersive = String(settings.immersiveScroll);
     root.style.setProperty("--font-size", settings.fontSize + "px");
     root.style.setProperty("--line-height", String(settings.lineHeight));
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_COLORS[settings.theme] || THEME_COLORS.rammstein);
+    /* v5.3 (DEV-43): color-scheme и theme-color считаем от активного data-mode и реального --bg. */
+    const activeMode = document.documentElement.dataset.mode === "dark" ? "dark" : "light";
+    const activeBg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    document.documentElement.style.colorScheme = activeMode;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", activeBg || (activeMode === "dark" ? "#0b0c0f" : "#f6f4ef"));
     root.style.colorScheme = LIGHT_THEMES_APP.includes(settings.theme) ? "light" : "dark";
     if (decorTheme !== settings.theme) {
       decorTheme = settings.theme;
@@ -1615,7 +1661,8 @@ async function start() {
   const QUICK_MATCH = { blur: /blur|размыт|◌/i, loop: /loop|петл|повтор|🔁/i };
   const quickMoved = { blur: null, loop: null };
   /* v1.8: контекстная шапка. Все кнопки остаются в DOM (ID сохранены), видимость задаётся ролью и текущим экраном. */
-  const SCREEN_TITLES = { library: "Полка", srs: "Слова", profile: "Профиль" };
+  /* v5.0.1: на Полке заголовок «Полка» уже есть крупным h1 — в топбаре его не дублируем (иначе «П…»). */
+  const SCREEN_TITLES = { library: "", srs: "Слова", profile: "Профиль" };
   /* v4.0: кнопка Хаба доступна на всех экранах, поэтому у неё своя роль hub. */
   const TB_ALLOWED = {
     library: ["hub", "shelf", "add", "ambience", "settings"],
@@ -1726,7 +1773,7 @@ async function start() {
   }
 
   const api = {
-    version: "5.0", appVersion: "5.0",
+    version: "5.3", appVersion: "5.3",
     destroy: disconnectObservers,
     storage,
     audio,
@@ -1738,6 +1785,7 @@ async function start() {
     closeSheets,
     showWordSheet,
     notify,
+    notifyReward,
     get settings() { return { ...settings }; },
     updateSettings(patch) { Object.assign(settings, patch); applySettings(); return persistSettings(); },
     get currentBook() { return currentBook; },
@@ -1851,3 +1899,6 @@ start().catch(error => {
   console.error(error);
   notify("Ошибка запуска: " + error.message);
 });
+
+/* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
+try { installVisualViewportSupport(); } catch { /* среда без DOM */ }

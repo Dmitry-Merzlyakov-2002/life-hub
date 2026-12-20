@@ -1,6 +1,8 @@
 // Block 9A: thin SVG icon registry, theme metadata and small pure UI helpers.
 // Every SVG is built with createElementNS from trusted static definitions;
 // no user data is ever interpreted as markup.
+import { UI_SHARED_SHAPES, uiIconStrokeWidth } from "./ui_icons.js";
+
 const NS = "http://www.w3.org/2000/svg";
 
 export const THEMES = Object.freeze([
@@ -61,7 +63,9 @@ export const ICONS = Object.freeze({
   reader: [P("M3 5.5c3-1 6-1 9 1 3-2 6-2 9-1V19c-3-1-6-1-9 1-3-2-6-2-9-1z"), P("M12 6.5V20")],
   words: [R(4, 8, 12, 12, 2), P("M8 4.5h11a1 1 0 0 1 1 1V16")],
   profile: [C(12, 8.2, 3.7), P("M5 20c0-3.700 3.100-6 7-6s7 2.300 7 6")],
-  settings: [P("M10.3 3.5h3.4l.5 2.3 1.6.9 2.2-.8 1.700 2.900-1.700 1.500v3.400l1.700 1.500-1.700 2.900-2.200-.8-1.600.9-.5 2.300h-3.400l-.5-2.300-1.600-.9-2.200.8-1.700-2.900 1.700-1.500v-3.400l-1.700-1.500 1.700-2.900 2.200.8 1.600-.9z"), C(12, 12, 3)],
+  /* v5.0.1: шестерёнка и домик — из единого источника ui_icons.js. */
+  settings: UI_SHARED_SHAPES.settings.map(([tag, attrs]) => [tag, attrs]),
+  home: UI_SHARED_SHAPES.home.map(([tag, attrs]) => [tag, attrs]),
   plus: [P("M12 5v14M5 12h14")],
   more: [C(5.500, 12, 1.200, FILL), C(12, 12, 1.200, FILL), C(18.500, 12, 1.200, FILL)],
   "more-vertical": [C(12, 5.500, 1.200, FILL), C(12, 12, 1.200, FILL), C(12, 18.500, 1.200, FILL)],
@@ -107,7 +111,7 @@ function create(tag, attrs = {}) {
   return el;
 }
 
-export function icon(name, { size = 22, className = "", strokeWidth = 1.75 } = {}) {
+export function icon(name, { size = 22, className = "", strokeWidth = uiIconStrokeWidth(name) } = {}) {
   const parts = ICONS[name];
   if (!parts) throw new Error("Неизвестная иконка: " + name);
   const svg = create("svg", {
@@ -278,3 +282,4 @@ if (globalThis.document?.readyState) {
   const start = () => mountStaticIcons(document);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true }); else start();
 }
+

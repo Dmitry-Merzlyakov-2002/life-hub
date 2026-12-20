@@ -1,10 +1,18 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v50-1";
+const SHELL_CACHE = "ear-shell-v53-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
+/* v5.1: учебные офлайн-пакеты (RU→EN, IELTS, Kokoro, цитаты) — только лениво, отдельным кэшем; в SHELL_PATHS их нет. */
+/* v5.2: версия пакетов растёт только при несовместимой смене формата; при активации удаляются лишь УСТАРЕВШИЕ ear-packs-v*. */
+const PACKS_VERSION = 2;
+const PACKS_CACHE = "ear-packs-v2";
+const PACK_PREFIXES = ["./data/dict_ru_en/", "./data/ielts/", "./data/ielts_pro/", "./data/dual_coding/", "./audio/pronunciation/", "./audio/ielts_listening/"];
+const PACK_FILES = ["./data/quotes_verified.json"];
 const DATA_CACHE = "ear-data-v7b-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
+/* v5.2: без этих файлов оболочка не поднимется — остальное (иконки, манифесты тем) необязательно. */
+/* v5.3 (DEV-34): обязательны ВСЕ shell-.js/.css, index и манифест: сбой любого отменяет установку. */
 const SHELL_PATHS = [
   "./",
   "./index.html",
@@ -108,17 +116,108 @@ const SHELL_PATHS = [
   "./js/time.js",
   "./js/playback_controller.js",
   "./js/ui_icons.js",
+  "./js/packs.js",
   "./data/library.json"
+];
+const CRITICAL_PATHS = [
+  "./",
+  "./index.html",
+  "./manifest.webmanifest",
+  "./css/fonts.css",
+  "./css/themes.css",
+  "./css/layout.css",
+  "./css/reader.css",
+  "./css/dictionary.css",
+  "./css/srs.css",
+  "./css/learning.css",
+  "./css/profile.css",
+  "./css/reading.css",
+  "./css/ai_tutor.css",
+  "./css/ielts.css",
+  "./js/storage.js",
+  "./js/zip.js",
+  "./js/audio.js",
+  "./js/library.js",
+  "./js/reader.js",
+  "./js/icons.js",
+  "./js/art.js",
+  "./js/sound.js",
+  "./js/app.js",
+  "./js/dictionary.js",
+  "./js/srs.js",
+  "./js/offline.js",
+  "./js/learning.js",
+  "./js/profile.js",
+  "./js/reading.js",
+  "./js/ai_tutor.js",
+  "./js/ielts.js",
+  "./css/zone.css",
+  "./js/zone.js",
+  "./js/guide.js",
+  "./css/hub.css",
+  "./css/modules/roadmap.css",
+  "./css/modules/ru_reader.css",
+  "./css/modules/translator.css",
+  "./css/modules/pronunciation.css",
+  "./css/modules/expenses.css",
+  "./css/modules/habits.css",
+  "./js/hub.js",
+  "./js/cloud_sync.js",
+  "./js/backup_usb.js",
+  "./js/modules/roadmap.js",
+  "./js/modules/math_embed.js",
+  "./js/modules/expenses.js",
+  "./js/modules/habits.js",
+  "./js/modules/ru_reader.js",
+  "./js/modules/translator.js",
+  "./js/modules/pronunciation.js",
+  "./js/crypto_local.js",
+  "./js/modules/notes.js",
+  "./js/modules/vault.js",
+  "./js/modules/news.js",
+  "./js/modules/inspiration.js",
+  "./js/modules/planner.js",
+  "./css/modules/notes.css",
+  "./css/modules/vault.css",
+  "./css/modules/news.css",
+  "./css/modules/inspiration.css",
+  "./css/modules/planner.css",
+  "./css/ambient_fx.css",
+  "./js/habit_icons.js",
+  "./js/ambience_catalog.js",
+  "./js/ambient_fx.js",
+  "./js/backup_registry.js",
+  "./js/vault_files.js",
+  "./js/time.js",
+  "./js/playback_controller.js",
+  "./js/ui_icons.js",
+  "./js/packs.js"
 ];
 const scope = new URL(self.registration.scope);
 const scoped = path => new URL(path, scope).href;
 const shellURLs = new Set(SHELL_PATHS.map(scoped));
 const dataPrefix = new URL("./data/", scope).pathname;
+const packPrefixes = PACK_PREFIXES.map(path => new URL(path, scope).pathname);
+const packFiles = new Set(PACK_FILES.map(path => new URL(path, scope).pathname));
 
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    await cache.addAll(SHELL_PATHS.filter(path => path !== "./data/library.json").map(path => new Request(scoped(path), { cache: "reload" })));
+    /* v5.2 (DEV-13): поэлементная загрузка вместо атомарного addAll — один недоступный файл не рушит установку. */
+    const shellList = SHELL_PATHS.filter(path => path !== "./data/library.json");
+    const results = await Promise.allSettled(shellList.map(async path => {
+      const response = await fetch(new Request(scoped(path), { cache: "reload" }));
+      if (!response.ok) throw new Error(path + " → " + response.status);
+      await cache.put(scoped(path), response);
+    }));
+    const failedCritical = [];
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") return;
+      const path = shellList[index];
+      if (CRITICAL_PATHS.includes(path)) failedCritical.push(path);
+      else console.warn("[sw] необязательный файл оболочки не загружен:", path, result.reason);
+    });
+    if (failedCritical.length) throw new Error("Не удалось подготовить обязательные файлы оболочки: " + failedCritical.join(", "));
     const url = scoped("./data/library.json");
     let library = await fetch(new Request(url, { cache: "reload" }));
     if (library.status === 404) library = new Response(JSON.stringify({ schema_version: "1.0", books: [] }), { headers: { "Content-Type": "application/json" } });
@@ -137,6 +236,10 @@ self.addEventListener("activate", event => {
       .filter(name => (name.startsWith("ear-shell-") && name !== SHELL_CACHE)
         || (name.startsWith("ear-data-") && name !== DATA_CACHE)
         || (name.startsWith("ear-ambience-") && name !== AMBIENCE_CACHE))
+      /* ear-packs-*: текущий PACKS_CACHE не трогаем (пакеты переживают апдейт оболочки), удаляем только старые версии */
+      .map(name => caches.delete(name)));
+    await Promise.all(names
+      .filter(name => /^ear-packs-v\d+$/.test(name) && Number(name.slice("ear-packs-v".length)) < PACKS_VERSION)
       .map(name => caches.delete(name)));
     await self.clients.claim();
   })());
@@ -200,7 +303,7 @@ async function staleWhileRevalidate(request, name) {
   }).catch(() => null);
   if (hit) return hit;
   const fetched = await network;
-  return fetched || new Response("Офлайн: приложение математики ещё не загружено.", {
+  return fetched || new Response("Офлайн: файл ещё не загружен.", {
     status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
   });
 }
@@ -220,7 +323,7 @@ async function mathEntry(request, name) {
   } catch { fetched = null; }
   if (fetched) return fetched;
   if (hit) return hit;
-  return new Response("Офлайн: приложение математики ещё не загружено.", {
+  return new Response("Офлайн: файл ещё не загружен.", {
     status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
   });
 }
@@ -251,6 +354,12 @@ self.addEventListener("fetch", event => {
   }
   if (url.pathname.startsWith(new URL("./apps/math/", scope).pathname)) {
     event.respondWith(mathApp(request, DATA_CACHE).catch(() => Response.error()));
+    return;
+  }
+  if (packFiles.has(url.pathname) || packPrefixes.some(prefix => url.pathname.startsWith(prefix))) {
+    /* v5.2: лёгкие манифесты пакетов — stale-while-revalidate, тяжёлые файлы — cache-first */
+    const light = /(?:^|\/)(?:manifest|index|pack)[^/]*\.json$/i.test(url.pathname);
+    event.respondWith((light ? staleWhileRevalidate(request, PACKS_CACHE) : cacheFirst(request, PACKS_CACHE)).catch(() => Response.error()));
     return;
   }
   if (url.pathname.startsWith(dataPrefix)) {

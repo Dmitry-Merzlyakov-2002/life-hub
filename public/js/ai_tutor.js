@@ -18,13 +18,20 @@ export const LEVELS = Object.freeze(["A1", "A2", "B1", "B2", "C1", "C2"]);
 export const NOTE_TYPES = Object.freeze(["grammar", "collocation", "idiom", "punctuation", "tone", "culture", "false_friend"]);
 export const REGISTER_TAGS = Object.freeze(["academic", "neutral", "spoken", "literary", "slang"]);
 export const REGISTER_LABELS = Object.freeze({ academic: "академ.", neutral: "нейтр.", spoken: "разг.", literary: "книжн.", slang: "сленг" });
-/* v4.6 (P1-4): модели для Google Search Grounding на бесплатном ключе (ветка 2.5, 500 запросов/сутки). */
-export const GROUNDING_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-2.5-flash"]);
+/* v5.2 (DEV-05): модели для Google Search Grounding (проверено по ai.google.dev на 19.12.2026).
+   gemini-2.5-flash с 1.12.2026 маршрутизируется в 3.5-flash-lite; gemini-2.5-flash-lite доступен без дедлайна,
+   но только проектам с прежним использованием 2.5 (там бесплатно ≈500 запросов/сутки).
+   Модели 3.x с поиском на бесплатном ключе недоступны (нужен платный проект) — они идут вторым и третьим звеном. */
+export const GROUNDING_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]);
 export function groundingErrorMessage(status, detail = "") {
   const tail = String(detail || "").trim().slice(0, 160);
-  if (Number(status) === 429) return "Лимит бесплатного поиска Google исчерпан (около 500 запросов в сутки на ключ Gemini). Попробуйте завтра или подключите платный ключ." + (tail ? " · " + tail : "");
+  if (Number(status) === 429) return "Лимит поиска Google исчерпан или поиск недоступен на бесплатном ключе (для моделей Gemini 3.x нужен платный проект; на 2.5-flash-lite бесплатно около 500 запросов в сутки). Попробуйте завтра или подключите платный ключ." + (tail ? " · " + tail : "");
   return "Сводка с поиском Google недоступна для этого ключа Gemini: проверьте, что ключ действителен и поиск разрешён в вашем проекте." + (tail ? " · " + tail : "");
 }
+export const TTS_MODELS = Object.freeze({ gemini: Object.freeze(["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts"]), groq: null });
+/* v5.3 (DEV-44): Groq Orpheus не работает на бесплатном ключе без принятия условий модели — только локальный голос. */
+export const GROUNDING_FREE_NOTE = "Без веб-поиска на бесплатном ключе — ответ по базе модели";
+export const TTS_GROQ_NOTE = "Groq Orpheus недоступен на бесплатном ключе — читает голос устройства.";
 export const DEFAULT_MODELS = Object.freeze({
   geminiDeep: "gemini-4-hydrogen", geminiMain: "gemini-3.8-flash", groqMain: "openai/gpt-oss-120b",
   openrouterMain: "openrouter/free", geminiLite: "gemini-3.5-flash-lite"
@@ -59,9 +66,8 @@ export const MODEL_PRESETS = Object.freeze({
   groqMain: Object.freeze([
     { id: "openai/gpt-oss-120b", note: "по умолчанию, ~500 tok/s" },
     { id: "openai/gpt-oss-20b", note: "самая быстрая, ~1000 tok/s" },
-    { id: "qwen/qwen3.8-27b", note: "preview, ~450 tok/s" },
-    { id: "minimaxai/minimax-m2.7", note: "preview, ~260 tok/s" },
-    { id: "meta-models/muse-spark-open", note: "preview, ~350 tok/s" }
+    { id: "qwen/qwen3.8-27b", note: "free-план Groq, 10 RPM / 100 RPD" },
+    /* v5.3 (DEV-35): enterprise-модели miniMax/Muse Spark убраны — на free-плане Groq их нет. */
   ].map(Object.freeze)),
   openrouterMain: Object.freeze([
     { id: "openrouter/free", note: "по умолчанию, авто-выбор" },
@@ -75,10 +81,11 @@ export const MODEL_PRESETS = Object.freeze({
     { id: "liquid/lfm-3-1.7b:free", note: "LFM3 1.7B, компактная" }
   ].map(Object.freeze))
 });
-/* v1.7: сохранённые модели, снятые с обслуживания или не работавшие, мягко заменяются при загрузке настроек. */
+/* v1.7: сохранённые модели, снятые с обслуживания или не работавшие, мягко заменяются при загрузке настроек.
+   v5.3 (DEV-32): gemini-3.5-flash → стабильный 3.8-flash; «lite» остаётся lite-веткой. */
 export const LEGACY_MODEL_FIXES = Object.freeze({
-  geminiMain: { "gemini-2.5-flash": "gemini-4-hydrogen", "gemini-2.5-pro": "gemini-3.8-flash", "gemini-4-argon": "gemini-4-carbon", "gemini-3.7-flash": "gemini-3.8-flash", "gemini-3.5-flash": "gemini-3.6-flash", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.1-pro-preview-customtools": "gemini-3.1-pro-preview" },
-  geminiLite: { "gemini-2.5-flash-lite": "gemini-3.5-flash-lite", "gemini-2.5-flash": "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.5-flash": "gemini-3.6-flash", "gemini-4-argon": "gemini-4-carbon" },
+  geminiMain: { "gemini-2.5-flash": "gemini-4-hydrogen", "gemini-2.5-pro": "gemini-3.8-flash", "gemini-4-argon": "gemini-4-carbon", "gemini-3.7-flash": "gemini-3.8-flash", "gemini-3.5-flash": "gemini-3.8-flash", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.1-pro-preview-customtools": "gemini-3.1-pro-preview" },
+  geminiLite: { "gemini-2.5-flash-lite": "gemini-3.5-flash-lite", "gemini-2.5-flash": "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.5-flash": "gemini-3.8-flash", "gemini-4-argon": "gemini-4-carbon" },
   groqMain: { "llama-3.3-70b-versatile": "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b": "openai/gpt-oss-120b" },
   openrouterMain: { "z-ai/glm-latest:free": "openrouter/free", "~z-ai/glm-latest:free": "openrouter/free", "recursive/flint-latest:free": "openrouter/free", "~recursive/flint-latest:free": "openrouter/free" }
 });
@@ -115,6 +122,57 @@ export const COOLDOWN_MS = 60000;
 export const COOLDOWN_AUTH_MS = 300000;
 export const OVERLOAD_COOLDOWN_MS = 180000;
 export const MAX_KEYS_PER_PROVIDER = 20;
+/* v5.3 (DEV-37/36): лимиты бесплатных планов по провайдерам вместо одного QUEUE_GAP_MS.
+   Gemini — 15 RPM / 500 RPD, сутки по America/Los_Angeles; Groq free — 10 RPM / 100 RPD;
+   OpenRouter free — консервативно 20 RPM / 50 RPD (значения ориентировочные, проверяйте в консоли). */
+export const PROVIDER_LIMITS = Object.freeze({
+  gemini: Object.freeze({ minGapMs: 4200, rpm: 15, rpd: 500, resetTz: "America/Los_Angeles" }),
+  groq: Object.freeze({ minGapMs: 6500, rpm: 10, rpd: 100, resetTz: "UTC" }),
+  openrouter: Object.freeze({ minGapMs: 4000, rpm: 20, rpd: 50, resetTz: "UTC" })
+});
+export function providerQueueWait(provider, lastAt, now = Date.now()) {
+  const last = Number(lastAt) || 0;
+  if (!last) return 0;
+  return Math.max(0, providerGapMs(provider) - Math.max(0, now - last));
+}
+export function providerUsageLabel({ storage = globalThis.localStorage, now = new Date() } = {}) {
+  return ["gemini", "groq", "openrouter"].map(provider => {
+    const limit = PROVIDER_LIMITS[provider], usage = readProviderUsage(provider, { storage, now });
+    return limit ? `${provider === "gemini" ? "Gemini" : provider === "groq" ? "Groq" : "OpenRouter"} ${Math.max(0, limit.rpd - usage.requests)}/${limit.rpd}` : "";
+  }).filter(Boolean).join(" · ");
+}
+export function providerGapMs(provider) {
+  const row = PROVIDER_LIMITS[String(provider || "").toLowerCase()];
+  return row ? row.minGapMs : QUEUE_GAP_MS;
+}
+export function providerDayKey(provider, now = new Date()) {
+  const key = String(provider || "").toLowerCase();
+  const tz = PROVIDER_LIMITS[key]?.resetTz || "UTC";
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).map(part => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  } catch { return new Date(now).toISOString().slice(0, 10); }
+}
+export const AI_PROVIDER_USAGE_LS = "ear_ai_provider_usage_v1";
+export function readProviderUsage(provider, { storage = globalThis.localStorage, now = new Date() } = {}) {
+  const key = String(provider || "").toLowerCase(), day = providerDayKey(key, now);
+  let all = {};
+  try { all = JSON.parse(storage?.getItem(AI_PROVIDER_USAGE_LS) || "{}") || {}; } catch { all = {}; }
+  const row = all[key];
+  if (!row || row.day !== day) return { day, requests: 0, errors: 0 };
+  return { day, requests: Math.max(0, row.requests | 0), errors: Math.max(0, row.errors | 0) };
+}
+export function bumpProviderUsage(provider, kind = "requests", { storage = globalThis.localStorage, now = new Date() } = {}) {
+  const key = String(provider || "").toLowerCase();
+  const usage = readProviderUsage(key, { storage, now });
+  usage.requests += 1;
+  if (kind === "errors") usage.errors += 1;
+  try {
+    let all = JSON.parse(storage?.getItem(AI_PROVIDER_USAGE_LS) || "{}") || {};
+    all[key] = usage; storage.setItem(AI_PROVIDER_USAGE_LS, JSON.stringify(all));
+  } catch { /* хранилище недоступно */ }
+  return usage;
+}
 export const QUEUE_GAP_MS = 3500;
 export const SCROLL_DEBOUNCE_MS = 2000;
 export const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
@@ -122,19 +180,45 @@ export const MAX_IGNORED = 300;
 export const PROMPT_IGNORED = 20;
 export const AI_USAGE_LS = "ear_ai_usage_v1";
 const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/* v5.2: ориентир бесплатного дневного лимита тяжёлой модели Gemini (3.8-flash / 4-hydrogen ≈ 20 запросов/сутки). */
+export const HEAVY_DAILY_LIMIT = 20;
+export const HEAVY_MODEL_RE = /^gemini-(?!.*lite)/i;
+/* v5.3 (DEV-32): явный реестр классов моделей вместо одного регулярного выражения. */
+export const MODEL_TIERS = Object.freeze({
+  gemini: Object.freeze({
+    heavy: Object.freeze(["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro-preview"]),
+    standard: Object.freeze(["gemini-3.1-flash", "gemini-3.1-pro"]),
+    lite: Object.freeze(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash"])
+  }),
+  groq: Object.freeze({ heavy: Object.freeze(["openai/gpt-oss-120b"]), standard: Object.freeze(["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]), lite: Object.freeze([]) }),
+  openrouter: Object.freeze({ heavy: Object.freeze(["nvidia/nemotron-3-ultra-550b-a55b:free"]), standard: Object.freeze([]), lite: Object.freeze([]) })
+});
+export function modelTier(provider, model) {
+  const p = String(provider || "").toLowerCase(), id = String(model || "");
+  const row = MODEL_TIERS[p];
+  if (row) {
+    if (row.heavy.includes(id)) return "heavy";
+    if (row.lite.includes(id)) return "lite";
+    if (row.standard.includes(id)) return "standard";
+  }
+  if (p === "gemini") return /lite/i.test(id) ? "lite" : "heavy";
+  return "standard";
+}
+export function isHeavyModel(provider, model) { return modelTier(provider, model) === "heavy"; }
 export function readUsage(storage = globalThis.localStorage) {
-  try { const v = JSON.parse(storage.getItem(AI_USAGE_LS) || "null"); if (v && v.date === todayKey()) return { date: v.date, requests: Math.max(0, v.requests | 0), errors: Math.max(0, v.errors | 0) }; } catch {}
-  return { date: todayKey(), requests: 0, errors: 0 };
+  try { const v = JSON.parse(storage.getItem(AI_USAGE_LS) || "null"); if (v && v.date === todayKey()) return { date: v.date, requests: Math.max(0, v.requests | 0), errors: Math.max(0, v.errors | 0), heavy: Math.max(0, v.heavy | 0) }; } catch {}
+  return { date: todayKey(), requests: 0, errors: 0, heavy: 0 };
 }
 export function bumpUsage(kind = "requests", storage = globalThis.localStorage) {
-  const u = readUsage(storage); u[kind === "errors" ? "errors" : "requests"] += 1;
+  const u = readUsage(storage); const k = kind === "errors" ? "errors" : kind === "heavy" ? "heavy" : "requests"; u[k] += 1;
   try { storage.setItem(AI_USAGE_LS, JSON.stringify(u)); } catch {}
   return u;
 }
 /* v4.4 (P1-4): компактная строка дневного счётчика для диагностики ИИ. */
 export function usageLine(storage = globalThis.localStorage) {
   const usage = readUsage(storage);
-  return `Сегодня: ${usage.requests} запросов · ${usage.errors} ошибок`;
+  const left = Math.max(0, HEAVY_DAILY_LIMIT - usage.heavy);
+  return `Сегодня: ${usage.requests} запросов · ${usage.errors} ошибок · тяжёлая модель Gemini: осталось ≈${left} из ${HEAVY_DAILY_LIMIT}`;
 }
 export const CONSENT_TEXT = "Текст читаемых фрагментов и ваши пересказы будут отправляться напрямую в выбранный вами API (Gemini / Groq / OpenRouter) по вашим ключам. Файл книги целиком никуда не загружается.";
 export const CONSENT_DICTATION_TEXT = "При использовании голосового ввода 🎤 браузер может отправлять аудио на сервер распознавания речи ОС/Google.";
@@ -327,60 +411,9 @@ export function apiKeysTemplate() {
 /* Роутер: какую модель взять под задачу, если известны доступные ключи. */
 const SPEED_SLOT = Object.freeze({ fast: "geminiLite", balanced: "geminiMain", deep: "geminiDeep" });
 
-/* v4.3: единый роутер моделей по модальности и режиму скорости.
-   text+fast → Groq llama-3.3-70b-versatile или gemini-2.5-flash-lite;
-   quality/background → gemini-2.5-pro; vision → gemini-2.5-flash / pro;
-   audio → gemini-2.5-flash или gemini-2.5-flash-preview-tts;
-   search → gemini-2.5-flash / pro (с google_search на стороне вызывающего). */
-export const AI_MODEL_ROUTES = Object.freeze({
-  groqFast: "llama-3.3-70b-versatile",
-  geminiLite: "gemini-2.5-flash-lite",
-  geminiFlash: "gemini-2.5-flash",
-  geminiPro: "gemini-2.5-pro",
-  geminiTts: "gemini-2.5-flash-preview-tts"
-});
-const QUALITY_SPEEDS = new Set(["quality", "deep", "background", "slow"]);
-const FAST_SPEEDS = new Set(["fast", "quick", "lite"]);
-
-export function selectAiModel(modality = "text", speedMode = "balanced", availableKeys = {}) {
-  const keys = availableKeys && typeof availableKeys === "object" ? availableKeys : {};
-  const has = provider => parseKeyList(keys[provider]).length > 0;
-  const kind = String(modality || "text").toLowerCase();
-  const speed = String(speedMode || "balanced").toLowerCase();
-  if (kind === "image" || kind === "video") return null;
-  const quality = QUALITY_SPEEDS.has(speed);
-  const fast = FAST_SPEEDS.has(speed);
-  const gemini = has("geminiKey");
-  const groq = has("groqKey");
-  const R = AI_MODEL_ROUTES;
-  if (kind === "vision") {
-    if (!gemini) return null;
-    return quality ? R.geminiPro : R.geminiFlash;
-  }
-  if (kind === "audio") {
-    if (!gemini) return null;
-    return speed === "tts" || speed === "speech" ? R.geminiTts : R.geminiFlash;
-  }
-  if (kind === "search") {
-    if (!gemini) return null;
-    return quality ? R.geminiPro : R.geminiFlash;
-  }
-  /* text (и всё остальное считаем текстом) */
-  if (fast) {
-    if (groq) return R.groqFast;
-    if (gemini) return R.geminiLite;
-    return null;
-  }
-  if (quality) {
-    if (gemini) return R.geminiPro;
-    if (groq) return R.groqFast;
-    return null;
-  }
-  if (gemini) return R.geminiFlash;
-  if (groq) return R.groqFast;
-  if (has("openrouterKey")) return DEFAULT_MODELS.openrouterMain;
-  return null;
-}
+/* v5.2 (DEV-06): устаревшая таблица AI_MODEL_ROUTES / selectAiModel (llama-3.3-70b-versatile, gemini-2.5-*,
+   gemini-2.5-flash-preview-tts) удалена: она нигде не использовалась в приложении, только в тестах.
+   Актуальные идентификаторы живут в DEFAULT_MODELS и TTS_MODELS. */
 
 /* ---------------- блоки главы ---------------- */
 const wordCount = text => (String(text || "").match(/\S+/g) || []).length;
@@ -841,11 +874,13 @@ export class ProviderChain {
         try {
           const text = await this.callLink(link, system, user, signal, { timeoutMs, thinking, maxOutputTokens, temperature, profile });
           const result = validate ? validate(text) : text;
+          bumpProviderUsage(link.provider);
           this.rr.set(group, (idx + 1) % list.length);
           this.current = null; this.lastOk = { provider: link.provider, model: link.model, link: link.id, at: this.now(), ms: this.now() - t0 };
           return { result, provider: link.provider, model: link.model, link: link.id, keyIndex: link.index };
         } catch (error) {
           this.current = null;
+          bumpProviderUsage(link.provider, "errors");
           if (error?.name === "AbortError") throw error;
           this.lastError = { provider: link.provider, model: link.model, link: link.id, status: error?.status || 0, message: String(error?.message || error).slice(0, 160), raw: error?.raw || "", timeoutMs: error?.timeoutMs || 0, at: this.now() };
           if (error?.status === 429) { const c = classify429(error.detail || error.raw, error.retryAfter, this.now(), link.provider); this.setCooldown(link.cooldownKey, this.now() + c.ms, c.kind); }
@@ -1479,6 +1514,7 @@ export const delay = (ms, signal) => new Promise((resolve, reject) => {
 export class PrefetchQueue {
   constructor({ isAsleep, gapMs = QUEUE_GAP_MS, sleep = delay, onChange = null }) {
     this.isAsleep = isAsleep; this.gapMs = gapMs; this.sleep = sleep; this.onChange = onChange;
+    this.lastRequestAt = new Map();
     this.jobs = []; this.keys = new Set(); this.running = false; this.controller = new AbortController();
     this.current = null; this.idle = Promise.resolve();
     this.holds = 0; this.waiters = new Set();
@@ -1528,11 +1564,19 @@ export class PrefetchQueue {
         if (this.holds) { await this.waitHolds(signal); if (signal.aborted) break; if (!this.jobs.length) break; }
         const job = this.jobs.shift();
         this.current = job; this.emit();
-        let network = false;
-        try { network = (await job.run(signal))?.network === true; }
-        catch (error) { if (error?.name === "AbortError") break; network = true; }
+        let network = false, provider = "";
+        try {
+          const result = await job.run(signal);
+          network = result?.network === true;
+          provider = String(result?.provider || job.meta?.provider || "");
+        } catch (error) { if (error?.name === "AbortError") break; network = true; provider = String(job.meta?.provider || ""); }
         finally { this.keys.delete(job.key); this.current = null; this.emit(); }
-        if (network && this.jobs.length) await this.sleep(this.gapMs, signal);
+        if (network && this.jobs.length) {
+          const last = this.lastRequestAt.get(provider) || 0;
+          const wait = provider ? providerQueueWait(provider, last) : (last ? Math.max(0, this.gapMs - (Date.now() - last)) : 0);
+          if (wait > 0) await this.sleep(wait, signal);
+          this.lastRequestAt.set(provider, Date.now());
+        }
       }
     } catch { /* abort */ }
     finally { this.running = false; this.current = null; this.emit(); }
@@ -1891,7 +1935,7 @@ export function installAiTutor(app) {
     if (ext) { if (ext.aborted) ctl.abort(); else ext.addEventListener("abort", () => ctl.abort(), { once: true }); }
     if (!waits.ctls.size) { waits.t0 = Date.now(); waits.timer = setInterval(paintWait, 1000); }
     waits.ctls.add(ctl); paintWait();
-    try { return await chain.run({ ...options, signal: ctl.signal }); } catch (e) { if (e?.name !== "AbortError") bumpUsage("errors"); throw e; }
+    try { const out = await chain.run({ ...options, signal: ctl.signal }); if (isHeavyModel(out?.provider, out?.model)) bumpUsage("heavy"); return out; } catch (e) { if (e?.name !== "AbortError") bumpUsage("errors"); throw e; }
     finally { waits.ctls.delete(ctl); if (!waits.ctls.size) { clearInterval(waits.timer); waits.timer = 0; } paintUsage(); paintWait(); }
   };
   const paintUsage = () => { if (ui.panel?.usage) ui.panel.usage.textContent = usageLine(); };
@@ -2261,7 +2305,7 @@ export function installAiTutor(app) {
     p.progress.textContent = `Готово в главе: ${buffer.doneInChapter} из ${buffer.total} блоков · буфер впереди: +${buffer.readyAhead}`;
     p.bar.style.width = (buffer.total ? Math.round(buffer.doneInChapter / buffer.total * 100) : 0) + "%";
     const ahead = store.options.prefetchAhead;
-    p.now.textContent = `Сейчас ${live.label}.`;
+    p.now.textContent = `Сейчас ${live.label}. Остаток сегодня: ${providerUsageLabel()}.`;
     if (busy && queue.current) {
       const idx = queue.current.meta?.index, via = chain.current ? ` через ${runLabel(chain.current)}` : "";
       p.action.textContent = `Анализирую блок ${Number.isInteger(idx) ? idx + 1 : "…"}${via}…`; p.action.className = "ai-mp-line";
@@ -2961,25 +3005,41 @@ export function installAiTutor(app) {
   const AI_VOICES = ["Kore", "Puck", "Charon", "Aoede", "Fenrir", "Zephyr"], ttsMem = new Map(); let ttsVoiceIdx = 0, ttsAudio = null;
   const ttsCacheReq = (voice, text) => "https://ear.local/tts/" + voice + "/" + encodeURIComponent(text.slice(0, 200));
   async function ttsCache() { try { return globalThis.caches ? await caches.open("ear-dict-ext-v7b-1") : null; } catch { return null; } }
+  /* v5.2 (DEV-03/04): TTS-превью gemini-2.5-flash-preview-tts отключается (официально 30.01.2027, часть источников называет 18.12.2026),
+     Groq playai-tts снят. Актуально: gemini-3.8-flash-lite-tts / gemini-3.8-flash-tts (бесплатно в AI Studio, v1beta)
+     и Groq Orpheus (WAV). v5.3 (DEV-44): Groq Orpheus убран из основного резерва — на бесплатном ключе не работает без принятия условий, мгновенный откат на голос устройства.
+     Модели 3.8 читают text дословно: стиль передаётся только через speech_metadata, а не префиксом в тексте. */
+  const GROQ_VOICES = ["hannah", "diana", "autumn", "austin", "daniel", "troy"];
   async function fetchAiVoice(text, voice, signal) {
-    const e = expandKeys(keys), gem = e.gemini[0], groq = e.groq[0];
-    if (!gem && !groq) throw new Error("Добавьте ключ Gemini или Groq в настройках ИИ.");
+    const e = expandKeys(keys), gem = e.gemini[0], groqKey = e.groq[0], groq = null;
+    if (!gem) throw new Error(groqKey ? TTS_GROQ_NOTE : "Добавьте ключ Gemini в настройках ИИ.");
     if (!online()) throw new Error("Нет сети: вариант ИИ можно получить только онлайн.");
+    let lastErr = null;
     if (gem) {
-      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent", { method: "POST", signal,
-        headers: { "Content-Type": "application/json", "x-goog-api-key": gem },
-        body: JSON.stringify({ contents: [{ parts: [{ text: "Say naturally, like a native British speaker, at a natural pace: " + text }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } }) });
-      if (!r.ok) throw new Error("Gemini TTS: HTTP " + r.status);
-      const j = await r.json(), part = j?.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data), b64 = part?.inlineData?.data;
-      if (!b64) throw new Error("Gemini TTS не вернул аудио.");
-      const bin = atob(b64), pcm = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
-      const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || "")?.[1]) || 24000;
-      return new Blob([pcm16ToWav(pcm, rate)], { type: "audio/wav" });
+      for (const model of TTS_MODELS.gemini) {
+        try {
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", signal,
+            headers: { "Content-Type": "application/json", "x-goog-api-key": gem },
+            body: JSON.stringify({ contents: [{ parts: [{ text, speech_metadata: { style: "Natural British English, calm natural pace" } }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } }) });
+          if (!r.ok) { lastErr = new Error("Gemini TTS: HTTP " + r.status); if (r.status === 429) break; continue; }
+          const j = await r.json(), part = j?.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data), b64 = part?.inlineData?.data;
+          if (!b64) { lastErr = new Error("Gemini TTS не вернул аудио."); continue; }
+          const bin = atob(b64), pcm = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
+          const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || "")?.[1]) || 24000;
+          return new Blob([pcm16ToWav(pcm, rate)], { type: "audio/wav" });
+        } catch (err) { if (err?.name === "AbortError") throw err; lastErr = err; }
+      }
     }
-    const r = await fetch("https://api.groq.com/openai/v1/audio/speech", { method: "POST", signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + groq },
-      body: JSON.stringify({ model: "playai-tts", input: text, voice: "Arista-PlayAI", response_format: "wav" }) });
-    if (!r.ok) throw new Error("Groq TTS: HTTP " + r.status);
-    return await r.blob();
+    if (groq) {
+      try {
+        const gv = GROQ_VOICES[Math.max(0, AI_VOICES.indexOf(voice)) % GROQ_VOICES.length];
+        const r = await fetch("https://api.groq.com/openai/v1/audio/speech", { method: "POST", signal, headers: { "Content-Type": "application/json", Authorization: "Bearer " + groq },
+          body: JSON.stringify({ model: TTS_MODELS.groq, input: text.slice(0, 200), voice: gv, response_format: "wav" }) });
+        if (r.ok) return await r.blob();
+        lastErr = new Error("Groq TTS: HTTP " + r.status + (r.status === 400 || r.status === 403 ? " (примите условия модели Orpheus в консоли Groq)" : ""));
+      } catch (err) { if (err?.name === "AbortError") throw err; lastErr = err; }
+    }
+    throw lastErr || new Error("Облачная озвучка недоступна.");
   }
   async function playAiVoice(text, btn, again) {
     const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 200); if (!clean) return;
@@ -2998,7 +3058,12 @@ export function installAiTutor(app) {
       const url = URL.createObjectURL(blob), a = new Audio(url); ttsAudio = a;
       a.addEventListener("ended", () => { URL.revokeObjectURL(url); if (ttsAudio === a) ttsAudio = null; }, { once: true });
       await a.play();
-    } catch (e) { app.notify("Вариант ИИ недоступен: " + String(e?.message || e).slice(0, 90)); }
+    } catch (e) {
+      if (e?.name === "AbortError") return;
+      /* v5.2: мгновенный локальный фолбэк на голос устройства (Web Speech), без краша. */
+      const spoke = (() => { try { return typeof app.dictionary?.speak === "function" ? (app.dictionary.speak(clean), true) : false; } catch { return false; } })();
+      app.notify((spoke ? "Облачная озвучка недоступна — читает голос устройства. " : "Вариант ИИ недоступен: ") + String(e?.message || e).slice(0, 70));
+    }
     finally { btn.disabled = false; btn.textContent = label; }
   }
   function csAudioRow(phrase, slice, chunk) {
@@ -3186,8 +3251,8 @@ export function installAiTutor(app) {
       if (!online()) throw new AiError("Нет сети: сводка с поиском недоступна офлайн.", 0);
       const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
       if (!links.length) throw new AiError("Для сводки с поиском Google нужен ключ Gemini.", 0);
-      /* v4.6 (P1-4): бесплатный Google Search Grounding (500 запросов/сутки) есть на ветке Gemini 2.5,
-         а не на 3.x. Поэтому grounding идёт на собственном слоте: 2.5-flash-lite → 2.5-flash. */
+      /* v4.6 (P1-4): бесплатный Google Search Grounding есть только на 2.5-flash-lite;
+         v5.2: цепочка GROUNDING_MODELS с переходом при 403/404. */
       const link = links[0];
       let lastError = null;
       for (const model of GROUNDING_MODELS) {
@@ -3211,9 +3276,14 @@ export function installAiTutor(app) {
           });
           if (!res.ok) {
             const body = await res.text();
+            if ((res.status === 403 || res.status === 404) && model !== GROUNDING_MODELS[GROUNDING_MODELS.length - 1]) {
+              /* v5.2: нет доступа к модели (2.5-flash-lite только для проектов с историей 2.5) — пробуем следующую. */
+              lastError = new AiError("Gemini: " + rawApiError(res.status, body), res.status, link.id);
+              continue;
+            }
             if (res.status === 429 || res.status === 403) {
               /* Лимит или ключ — другая модель не поможет, перебор бесполезен. */
-              lastError = new AiError(groundingErrorMessage(res.status, rawApiError(res.status, body)), res.status, link.id);
+              lastError = new AiError(GROUNDING_FREE_NOTE + ". " + groundingErrorMessage(res.status, rawApiError(res.status, body)), res.status, link.id);
               break;
             }
             lastError = new AiError("Gemini: " + rawApiError(res.status, body), res.status, link.id);
@@ -3291,6 +3361,7 @@ export function installAiTutor(app) {
       return { summary: res.result.summary, fromCache: false };
     }
   };
+  api.usageLine = () => usageLine();
   app.aiTutor = api;
   store.ready.then(() => {
     if (resolveStartupConsent(store.options, hasAnyKey(keys)) === "accepted" && store.options.consentState !== "accepted") { store.update({ consentState: "accepted" }).catch(() => {}); app.notify("ИИ отправляет читаемые фрагменты в ваш API (Gemini / Groq / OpenRouter) по вашим ключам; книга целиком не загружается."); }

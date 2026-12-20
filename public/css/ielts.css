@@ -117,3 +117,18 @@
 .ielts-diff-add { color: var(--ai-ok); font-weight: 600; }
 .ielts-diff .ielts-diff-del,
 .ielts-diff .ielts-diff-add { background: transparent; }
+
+
+/* v5.1: офлайн-пакеты IELTS */
+.ielts-chips { flex-wrap: wrap; }
+.ielts-chip[aria-pressed="true"] { border-color: var(--accent); }
+.ielts-cheat { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); }
+.ielts-cheat summary { cursor: pointer; font: 600 14px var(--font-ui); }
+.ielts-options { display: grid; gap: 8px; margin: 10px 0; }
+.ielts-option { min-height: 44px; padding: 8px 12px; text-align: left; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-raised); color: var(--text); font: 600 15px var(--font-ui); }
+.ielts-option.is-correct { border-color: var(--ai-ok); }
+.ielts-option.is-wrong { border-color: var(--danger); }
+.ielts-mask { letter-spacing: .08em; }
+.ielts-letter-ok { color: var(--ai-ok); }
+.ielts-letter-bad { color: var(--danger); text-decoration: underline; }
+.ielts-ref-list { display: grid; gap: 6px; margin: 8px 0; }

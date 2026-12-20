@@ -1,4 +1,8 @@
-export const SHELL_CACHE = "ear-shell-v50-1";
+import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
+
+export const SHELL_CACHE = "ear-shell-v53-1";
+/* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
+export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
 export const EXT_CACHE = "ear-dict-ext-v7b-1";
 export const SHELL_PATHS = [
@@ -104,6 +108,7 @@ export const SHELL_PATHS = [
   "./js/time.js",
   "./js/playback_controller.js",
   "./js/ui_icons.js",
+  "./js/packs.js",
   "./data/library.json"
 ];
 
@@ -517,7 +522,7 @@ const node = (tag, text, className) => {
 };
 
 function mountOffline(app, api) {
-  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid") || document.getElementById("view-library");
+  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
   if (!host) return;
   const box = node("section", undefined, "offline-panel");
   box.append(node("h3", "Офлайн-пакет (Авиарежим)"));
@@ -591,26 +596,82 @@ function mountOffline(app, api) {
   box.append(status, capacity, progress, results, errorList, actions,
     node("p", "Системный en-GB устанавливается отдельно. Аудио подключается в Библиотеке. Скачивайте пакет с включённым экраном: приостановленную загрузку можно продолжить. Очистка данных сайта браузером удаляет и кэши, и локальные данные — храните JSON-бэкап.", "srs-muted"));
   host.append(box);
-  const updateBanner = node("aside", undefined, "offline-update"); updateBanner.hidden = true;
-  updateBanner.append(node("p", "Доступно обновление приложения"), action("Обновить", () => api.applyUpdate()));
-  (document.getElementById("view-library") || host).append(updateBanner);
-  api.subscribe(() => { updateBanner.hidden = !api.waiting; });
-  api.ready.then(() => { updateBanner.hidden = !api.waiting; refresh().catch(error => { status.textContent = error.message; }); });
+  /* v5.3 (PIN-01): уведомление об обновлении — только в Настройках → «Обслуживание и версия». */
+  const updateBanner = node("aside", undefined, "settings-update-notice"); updateBanner.hidden = true;
+  updateBanner.append(node("p", "Новая версия готова — установите её в Настройках, внизу"), action("Обновить", () => api.applyUpdate()));
+  const mountBanner = () => {
+    const target = document.getElementById("settings-maintenance");
+    if (!target) return false;
+    if (updateBanner.parentElement !== target) target.append(updateBanner);
+    return true;
+  };
+  mountBanner();
+  api.subscribe(() => { updateBanner.hidden = !api.waiting; if (api.waiting) mountBanner(); });
+  api.ready.then(() => { updateBanner.hidden = !api.waiting; if (api.waiting) mountBanner(); refresh().catch(error => { status.textContent = error.message; }); });
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.0";
+export const APP_RELEASE = "5.3";
+
+function mountPackTools(app) {
+  /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
+  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  if (!host || document.getElementById("settings-packs")) return;
+  const section = node("section", undefined, "offline-panel packs-panel"); section.id = "settings-packs";
+  section.append(node("h3", "Учебные пакеты офлайн"), node("p", "Необязательно: словари, аудио и миниатюры скачиваются только по кнопке и кэшируются отдельно от оболочки.", "srs-muted"));
+  const checks = new Map(), list = node("div", undefined, "packs-list");
+  for (const group of PACK_GROUPS) {
+    const label = node("label", undefined, "packs-item"), box = node("input"); box.type = "checkbox"; box.checked = group.id === "study" || group.id === "ruen";
+    label.append(box, node("span", " " + group.label + " — " + group.hint)); list.append(label); checks.set(group.id, box);
+  }
+  const progress = node("progress"); progress.max = 1; progress.value = 0; progress.hidden = true; progress.setAttribute("aria-label", "Загрузка учебных пакетов");
+  const status = node("p", "", "srs-muted"); status.setAttribute("aria-live", "polite");
+  const go = node("button", "Скачать учебные пакеты офлайн", "maintenance-btn"); go.type = "button";
+  const stop = node("button", "Отменить", "maintenance-btn maintenance-btn-secondary"); stop.type = "button"; stop.hidden = true;
+  const clear = node("button", "Очистить пакеты", "maintenance-btn maintenance-btn-secondary"); clear.type = "button";
+  let ctl = null;
+  const stats = async () => { const n = await countPacksCache(); status.textContent = n ? `В офлайн-кэше пакетов: ${n} файлов.` : "Пакеты ещё не скачаны: разделы подгружают нужное сами при первом обращении."; };
+  go.addEventListener("click", async () => {
+    if (ctl) return;
+    if (typeof caches === "undefined") { status.textContent = "Офлайн-хранилище недоступно в этом браузере."; return; }
+    ctl = new AbortController(); go.disabled = true; stop.hidden = false; progress.hidden = false; progress.value = 0;
+    try {
+      status.textContent = "Готовлю список файлов…";
+      const files = [];
+      for (const [id, box] of checks) if (box.checked) { try { files.push(...await packGroupFiles(id)); } catch { /* пакет недоступен — пропускаем */ } }
+      if (!files.length) { status.textContent = "Нет доступных файлов выбранных пакетов."; }
+      else {
+        const r = await precachePackFiles(files, { signal: ctl.signal, onProgress: p => { progress.value = p.total ? p.done / p.total : 0; status.textContent = `Скачано ${p.done} из ${p.total}${p.failed ? ", ошибок: " + p.failed : ""}`; } });
+        status.textContent = packResultMessage(r);
+      }
+    } catch { status.textContent = "Не удалось скачать пакеты. Проверьте сеть и повторите."; }
+    ctl = null; go.disabled = false; stop.hidden = true; progress.hidden = true; void stats();
+  });
+  stop.addEventListener("click", () => ctl?.abort());
+  clear.addEventListener("click", async () => { try { await caches.delete(PACKS_CACHE); } catch { /* ok */ } void stats(); app.notify("Кэш учебных пакетов очищен."); });
+  const row = node("div", undefined, "maintenance-tools"); row.append(go, stop, clear);
+  section.append(list, progress, status, row); host.append(section); void stats();
+}
+function placeMaintenanceLast(section) {
+  /* v5.3 (PIN-01): группа «Обслуживание и версия» всегда последняя в сетке настроек, перед футером. */
+  const grid = document.getElementById("settings-grid") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  if (!grid || !section) return;
+  if (section.parentElement !== grid) grid.append(section);
+}
 function mountShelfTools(app, api) {
-  const lib = document.getElementById("view-library");
-  if (!lib || document.getElementById("shelf-update-tools")) return;
-  const row = node("div", undefined, "shelf-update-tools"); row.id = "shelf-update-tools";
-  const check = node("button", "Проверить обновления", "shelf-tool-btn"); check.type = "button";
-  const force = node("button", "Обновить принудительно (сброс оболочки)", "shelf-tool-btn shelf-tool-secondary"); force.type = "button";
-  const confirmBox = node("div", undefined, "shelf-force-confirm"); confirmBox.hidden = true;
+  /* v5.0.1: проверка обновлений и принудительный сброс оболочки живут в Настройках → «Память, офлайн и бэкапы» → «Обслуживание». Полка остаётся чистой. */
+  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  if (!host || document.getElementById("maintenance-tools")) return;
+  const section = node("section", undefined, "offline-panel maintenance-panel"); section.id = "settings-maintenance";
+  section.append(node("h3", "Обслуживание"));
+  const row = node("div", undefined, "maintenance-tools"); row.id = "maintenance-tools";
+  const check = node("button", "Проверить обновления", "maintenance-btn"); check.type = "button";
+  const force = node("button", "Обновить принудительно (сброс оболочки)", "maintenance-btn maintenance-btn-secondary"); force.type = "button";
+  const confirmBox = node("div", undefined, "maintenance-confirm"); confirmBox.hidden = true;
   confirmBox.append(node("p", "Сначала проверяется сеть; без неё ничего не удаляется. Затем оболочка пересобирается, удаляются только устаревшие кэши ear-shell-* и приложение перезагрузится. Словари (ear-data-*, ear-dict-ext-*), книги и .m4b (OPFS), прогресс, карточки SRS, закладки и ключи ИИ НЕ удаляются."));
-  const yes = node("button", "Да, обновить", "shelf-tool-btn"); yes.type = "button";
-  const no = node("button", "Отмена", "shelf-tool-btn shelf-tool-secondary"); no.type = "button";
-  const bar = node("div", undefined, "shelf-force-actions"); bar.append(yes, no); confirmBox.append(bar);
+  const yes = node("button", "Да, обновить", "maintenance-btn"); yes.type = "button";
+  const no = node("button", "Отмена", "maintenance-btn maintenance-btn-secondary"); no.type = "button";
+  const bar = node("div", undefined, "maintenance-actions"); bar.append(yes, no); confirmBox.append(bar);
   check.addEventListener("click", async () => {
     check.disabled = true;
     try {
@@ -626,8 +687,8 @@ function mountShelfTools(app, api) {
   no.addEventListener("click", () => { confirmBox.hidden = true; });
   yes.addEventListener("click", () => { yes.disabled = true; api.forceRefresh().then(r => { if (r?.cancelled) yes.disabled = false; }).catch(e => { yes.disabled = false; app.notify(e.message); }); });
   row.append(check, force, confirmBox);
-  const h1 = lib.querySelector("h1");
-  if (h1) h1.after(row); else lib.prepend(row);
+  section.append(row);
+  host.append(section); placeMaintenanceLast(section);
 }
 
 export function installOffline(app) {
@@ -636,6 +697,7 @@ export function installOffline(app) {
   app.offline = api;
   mountOffline(app, api);
   mountShelfTools(app, api);
+  try { mountPackTools(app); } catch { /* блок пакетов необязателен */ }
   document.dispatchEvent(new CustomEvent("ear:offlineready", { detail: api }));
   return api;
 }

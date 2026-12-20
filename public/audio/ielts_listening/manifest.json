@@ -1,0 +1,2096 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-19T18:13:42+00:00",
+  "sample_rate": 48000,
+  "codec": "aac",
+  "bitrate": "64k",
+  "total_bytes": 2258038,
+  "spelling": [
+    {
+      "id": "sp_001",
+      "file": "sp_001.m4a",
+      "ms": 950,
+      "voice": "bf_emma",
+      "bytes": 8999,
+      "word": "accommodation"
+    },
+    {
+      "id": "sp_002",
+      "file": "sp_002.m4a",
+      "ms": 1000,
+      "voice": "bm_george",
+      "bytes": 9436,
+      "word": "questionnaire"
+    },
+    {
+      "id": "sp_003",
+      "file": "sp_003.m4a",
+      "ms": 620,
+      "voice": "bf_emma",
+      "bytes": 6230,
+      "word": "committee"
+    },
+    {
+      "id": "sp_004",
+      "file": "sp_004.m4a",
+      "ms": 970,
+      "voice": "bm_george",
+      "bytes": 9205,
+      "word": "millennium"
+    },
+    {
+      "id": "sp_005",
+      "file": "sp_005.m4a",
+      "ms": 710,
+      "voice": "bf_emma",
+      "bytes": 7143,
+      "word": "wednesday"
+    },
+    {
+      "id": "sp_006",
+      "file": "sp_006.m4a",
+      "ms": 930,
+      "voice": "bm_george",
+      "bytes": 8843,
+      "word": "february"
+    },
+    {
+      "id": "sp_007",
+      "file": "sp_007.m4a",
+      "ms": 850,
+      "voice": "bf_emma",
+      "bytes": 8180,
+      "word": "bureaucracy"
+    },
+    {
+      "id": "sp_008",
+      "file": "sp_008.m4a",
+      "ms": 1010,
+      "voice": "bm_george",
+      "bytes": 9468,
+      "word": "maintenance"
+    },
+    {
+      "id": "sp_009",
+      "file": "sp_009.m4a",
+      "ms": 780,
+      "voice": "bf_emma",
+      "bytes": 7628,
+      "word": "restaurant"
+    },
+    {
+      "id": "sp_010",
+      "file": "sp_010.m4a",
+      "ms": 960,
+      "voice": "bm_george",
+      "bytes": 8962,
+      "word": "guarantee"
+    },
+    {
+      "id": "sp_011",
+      "file": "sp_011.m4a",
+      "ms": 940,
+      "voice": "bf_emma",
+      "bytes": 8856,
+      "word": "embarrassment"
+    },
+    {
+      "id": "sp_012",
+      "file": "sp_012.m4a",
+      "ms": 1160,
+      "voice": "bm_george",
+      "bytes": 10871,
+      "word": "entrepreneur"
+    },
+    {
+      "id": "sp_013",
+      "file": "sp_013.m4a",
+      "ms": 970,
+      "voice": "bf_emma",
+      "bytes": 9164,
+      "word": "environment"
+    },
+    {
+      "id": "sp_014",
+      "file": "sp_014.m4a",
+      "ms": 880,
+      "voice": "bm_george",
+      "bytes": 8383,
+      "word": "government"
+    },
+    {
+      "id": "sp_015",
+      "file": "sp_015.m4a",
+      "ms": 760,
+      "voice": "bf_emma",
+      "bytes": 7365,
+      "word": "necessary"
+    },
+    {
+      "id": "sp_016",
+      "file": "sp_016.m4a",
+      "ms": 1030,
+      "voice": "bm_george",
+      "bytes": 9639,
+      "word": "definitely"
+    },
+    {
+      "id": "sp_017",
+      "file": "sp_017.m4a",
+      "ms": 650,
+      "voice": "bf_emma",
+      "bytes": 6591,
+      "word": "separate"
+    },
+    {
+      "id": "sp_018",
+      "file": "sp_018.m4a",
+      "ms": 920,
+      "voice": "bm_george",
+      "bytes": 8749,
+      "word": "receive"
+    },
+    {
+      "id": "sp_019",
+      "file": "sp_019.m4a",
+      "ms": 650,
+      "voice": "bf_emma",
+      "bytes": 6536,
+      "word": "believe"
+    },
+    {
+      "id": "sp_020",
+      "file": "sp_020.m4a",
+      "ms": 970,
+      "voice": "bm_george",
+      "bytes": 9195,
+      "word": "achievement"
+    },
+    {
+      "id": "sp_021",
+      "file": "sp_021.m4a",
+      "ms": 840,
+      "voice": "bf_emma",
+      "bytes": 8166,
+      "word": "acquaintance"
+    },
+    {
+      "id": "sp_022",
+      "file": "sp_022.m4a",
+      "ms": 810,
+      "voice": "bm_george",
+      "bytes": 7751,
+      "word": "address"
+    },
+    {
+      "id": "sp_023",
+      "file": "sp_023.m4a",
+      "ms": 690,
+      "voice": "bf_emma",
+      "bytes": 6906,
+      "word": "aggressive"
+    },
+    {
+      "id": "sp_024",
+      "file": "sp_024.m4a",
+      "ms": 900,
+      "voice": "bm_george",
+      "bytes": 8476,
+      "word": "apparent"
+    },
+    {
+      "id": "sp_025",
+      "file": "sp_025.m4a",
+      "ms": 750,
+      "voice": "bf_emma",
+      "bytes": 7348,
+      "word": "argument"
+    },
+    {
+      "id": "sp_026",
+      "file": "sp_026.m4a",
+      "ms": 960,
+      "voice": "bm_george",
+      "bytes": 8998,
+      "word": "assistant"
+    },
+    {
+      "id": "sp_027",
+      "file": "sp_027.m4a",
+      "ms": 770,
+      "voice": "bf_emma",
+      "bytes": 7529,
+      "word": "attendance"
+    },
+    {
+      "id": "sp_028",
+      "file": "sp_028.m4a",
+      "ms": 690,
+      "voice": "bm_george",
+      "bytes": 6910,
+      "word": "awful"
+    },
+    {
+      "id": "sp_029",
+      "file": "sp_029.m4a",
+      "ms": 660,
+      "voice": "bf_emma",
+      "bytes": 6628,
+      "word": "basically"
+    },
+    {
+      "id": "sp_030",
+      "file": "sp_030.m4a",
+      "ms": 890,
+      "voice": "bm_george",
+      "bytes": 8487,
+      "word": "beginning"
+    },
+    {
+      "id": "sp_031",
+      "file": "sp_031.m4a",
+      "ms": 810,
+      "voice": "bf_emma",
+      "bytes": 7771,
+      "word": "beneficial"
+    },
+    {
+      "id": "sp_032",
+      "file": "sp_032.m4a",
+      "ms": 840,
+      "voice": "bm_george",
+      "bytes": 8222,
+      "word": "business"
+    },
+    {
+      "id": "sp_033",
+      "file": "sp_033.m4a",
+      "ms": 950,
+      "voice": "bf_emma",
+      "bytes": 9053,
+      "word": "cafeteria"
+    },
+    {
+      "id": "sp_034",
+      "file": "sp_034.m4a",
+      "ms": 920,
+      "voice": "bm_george",
+      "bytes": 8677,
+      "word": "calendar"
+    },
+    {
+      "id": "sp_035",
+      "file": "sp_035.m4a",
+      "ms": 740,
+      "voice": "bf_emma",
+      "bytes": 7290,
+      "word": "campaign"
+    },
+    {
+      "id": "sp_036",
+      "file": "sp_036.m4a",
+      "ms": 970,
+      "voice": "bm_george",
+      "bytes": 9190,
+      "word": "category"
+    },
+    {
+      "id": "sp_037",
+      "file": "sp_037.m4a",
+      "ms": 710,
+      "voice": "bf_emma",
+      "bytes": 6958,
+      "word": "cemetery"
+    },
+    {
+      "id": "sp_038",
+      "file": "sp_038.m4a",
+      "ms": 1080,
+      "voice": "bm_george",
+      "bytes": 10006,
+      "word": "certificate"
+    },
+    {
+      "id": "sp_039",
+      "file": "sp_039.m4a",
+      "ms": 660,
+      "voice": "bf_emma",
+      "bytes": 6600,
+      "word": "chocolate"
+    },
+    {
+      "id": "sp_040",
+      "file": "sp_040.m4a",
+      "ms": 790,
+      "voice": "bm_george",
+      "bytes": 7638,
+      "word": "colleague"
+    },
+    {
+      "id": "sp_041",
+      "file": "sp_041.m4a",
+      "ms": 600,
+      "voice": "bf_emma",
+      "bytes": 6073,
+      "word": "college"
+    },
+    {
+      "id": "sp_042",
+      "file": "sp_042.m4a",
+      "ms": 980,
+      "voice": "bm_george",
+      "bytes": 9122,
+      "word": "commercial"
+    },
+    {
+      "id": "sp_043",
+      "file": "sp_043.m4a",
+      "ms": 790,
+      "voice": "bf_emma",
+      "bytes": 7674,
+      "word": "community"
+    },
+    {
+      "id": "sp_044",
+      "file": "sp_044.m4a",
+      "ms": 1100,
+      "voice": "bm_george",
+      "bytes": 10201,
+      "word": "competition"
+    },
+    {
+      "id": "sp_045",
+      "file": "sp_045.m4a",
+      "ms": 840,
+      "voice": "bf_emma",
+      "bytes": 8128,
+      "word": "completely"
+    },
+    {
+      "id": "sp_046",
+      "file": "sp_046.m4a",
+      "ms": 1260,
+      "voice": "bm_george",
+      "bytes": 11446,
+      "word": "concentration"
+    },
+    {
+      "id": "sp_047",
+      "file": "sp_047.m4a",
+      "ms": 1330,
+      "voice": "bf_emma",
+      "bytes": 12140,
+      "word": "congratulations"
+    },
+    {
+      "id": "sp_048",
+      "file": "sp_048.m4a",
+      "ms": 890,
+      "voice": "bm_george",
+      "bytes": 8404,
+      "word": "conscience"
+    },
+    {
+      "id": "sp_049",
+      "file": "sp_049.m4a",
+      "ms": 680,
+      "voice": "bf_emma",
+      "bytes": 6786,
+      "word": "conscious"
+    },
+    {
+      "id": "sp_050",
+      "file": "sp_050.m4a",
+      "ms": 1170,
+      "voice": "bm_george",
+      "bytes": 10839,
+      "word": "controversy"
+    },
+    {
+      "id": "sp_051",
+      "file": "sp_051.m4a",
+      "ms": 850,
+      "voice": "bf_emma",
+      "bytes": 8215,
+      "word": "convenience"
+    },
+    {
+      "id": "sp_052",
+      "file": "sp_052.m4a",
+      "ms": 1160,
+      "voice": "bm_george",
+      "bytes": 10756,
+      "word": "correspondence"
+    },
+    {
+      "id": "sp_053",
+      "file": "sp_053.m4a",
+      "ms": 760,
+      "voice": "bf_emma",
+      "bytes": 7465,
+      "word": "courteous"
+    },
+    {
+      "id": "sp_054",
+      "file": "sp_054.m4a",
+      "ms": 990,
+      "voice": "bm_george",
+      "bytes": 9310,
+      "word": "curriculum"
+    },
+    {
+      "id": "sp_055",
+      "file": "sp_055.m4a",
+      "ms": 860,
+      "voice": "bf_emma",
+      "bytes": 8391,
+      "word": "defendant"
+    },
+    {
+      "id": "sp_056",
+      "file": "sp_056.m4a",
+      "ms": 1000,
+      "voice": "bm_george",
+      "bytes": 9387,
+      "word": "department"
+    },
+    {
+      "id": "sp_057",
+      "file": "sp_057.m4a",
+      "ms": 850,
+      "voice": "bf_emma",
+      "bytes": 8179,
+      "word": "dependent"
+    },
+    {
+      "id": "sp_058",
+      "file": "sp_058.m4a",
+      "ms": 1020,
+      "voice": "bm_george",
+      "bytes": 9552,
+      "word": "describe"
+    },
+    {
+      "id": "sp_059",
+      "file": "sp_059.m4a",
+      "ms": 860,
+      "voice": "bf_emma",
+      "bytes": 8396,
+      "word": "description"
+    },
+    {
+      "id": "sp_060",
+      "file": "sp_060.m4a",
+      "ms": 990,
+      "voice": "bm_george",
+      "bytes": 9326,
+      "word": "development"
+    },
+    {
+      "id": "sp_061",
+      "file": "sp_061.m4a",
+      "ms": 600,
+      "voice": "bf_emma",
+      "bytes": 6042,
+      "word": "dilemma"
+    },
+    {
+      "id": "sp_062",
+      "file": "sp_062.m4a",
+      "ms": 1120,
+      "voice": "bm_george",
+      "bytes": 10452,
+      "word": "disappointed"
+    },
+    {
+      "id": "sp_063",
+      "file": "sp_063.m4a",
+      "ms": 720,
+      "voice": "bf_emma",
+      "bytes": 7031,
+      "word": "discipline"
+    },
+    {
+      "id": "sp_064",
+      "file": "sp_064.m4a",
+      "ms": 980,
+      "voice": "bm_george",
+      "bytes": 9182,
+      "word": "dormitory"
+    },
+    {
+      "id": "sp_065",
+      "file": "sp_065.m4a",
+      "ms": 810,
+      "voice": "bf_emma",
+      "bytes": 7786,
+      "word": "efficiency"
+    },
+    {
+      "id": "sp_066",
+      "file": "sp_066.m4a",
+      "ms": 550,
+      "voice": "bm_george",
+      "bytes": 5714,
+      "word": "eighth"
+    },
+    {
+      "id": "sp_067",
+      "file": "sp_067.m4a",
+      "ms": 710,
+      "voice": "bf_emma",
+      "bytes": 7023,
+      "word": "eligible"
+    },
+    {
+      "id": "sp_068",
+      "file": "sp_068.m4a",
+      "ms": 1140,
+      "voice": "bm_george",
+      "bytes": 10599,
+      "word": "emergency"
+    },
+    {
+      "id": "sp_069",
+      "file": "sp_069.m4a",
+      "ms": 770,
+      "voice": "bf_emma",
+      "bytes": 7430,
+      "word": "equipment"
+    },
+    {
+      "id": "sp_070",
+      "file": "sp_070.m4a",
+      "ms": 1050,
+      "voice": "bm_george",
+      "bytes": 9753,
+      "word": "especially"
+    },
+    {
+      "id": "sp_071",
+      "file": "sp_071.m4a",
+      "ms": 930,
+      "voice": "bf_emma",
+      "bytes": 8822,
+      "word": "exaggerate"
+    },
+    {
+      "id": "sp_072",
+      "file": "sp_072.m4a",
+      "ms": 900,
+      "voice": "bm_george",
+      "bytes": 8516,
+      "word": "excellent"
+    },
+    {
+      "id": "sp_073",
+      "file": "sp_073.m4a",
+      "ms": 740,
+      "voice": "bf_emma",
+      "bytes": 7250,
+      "word": "exercise"
+    },
+    {
+      "id": "sp_074",
+      "file": "sp_074.m4a",
+      "ms": 1130,
+      "voice": "bm_george",
+      "bytes": 10443,
+      "word": "exhausted"
+    },
+    {
+      "id": "sp_075",
+      "file": "sp_075.m4a",
+      "ms": 680,
+      "voice": "bf_emma",
+      "bytes": 6726,
+      "word": "familiar"
+    },
+    {
+      "id": "sp_076",
+      "file": "sp_076.m4a",
+      "ms": 990,
+      "voice": "bm_george",
+      "bytes": 9332,
+      "word": "fascinate"
+    },
+    {
+      "id": "sp_077",
+      "file": "sp_077.m4a",
+      "ms": 730,
+      "voice": "bf_emma",
+      "bytes": 7200,
+      "word": "financial"
+    },
+    {
+      "id": "sp_078",
+      "file": "sp_078.m4a",
+      "ms": 780,
+      "voice": "bm_george",
+      "bytes": 7588,
+      "word": "foreign"
+    },
+    {
+      "id": "sp_079",
+      "file": "sp_079.m4a",
+      "ms": 610,
+      "voice": "bf_emma",
+      "bytes": 6196,
+      "word": "forty"
+    },
+    {
+      "id": "sp_080",
+      "file": "sp_080.m4a",
+      "ms": 970,
+      "voice": "bm_george",
+      "bytes": 9174,
+      "word": "fourteenth"
+    },
+    {
+      "id": "sp_081",
+      "file": "sp_081.m4a",
+      "ms": 610,
+      "voice": "bf_emma",
+      "bytes": 6241,
+      "word": "friendly"
+    },
+    {
+      "id": "sp_082",
+      "file": "sp_082.m4a",
+      "ms": 940,
+      "voice": "bm_george",
+      "bytes": 8850,
+      "word": "fulfil"
+    },
+    {
+      "id": "sp_083",
+      "file": "sp_083.m4a",
+      "ms": 930,
+      "voice": "bf_emma",
+      "bytes": 8899,
+      "word": "fundamental"
+    },
+    {
+      "id": "sp_084",
+      "file": "sp_084.m4a",
+      "ms": 720,
+      "voice": "bm_george",
+      "bytes": 7086,
+      "word": "gauge"
+    },
+    {
+      "id": "sp_085",
+      "file": "sp_085.m4a",
+      "ms": 690,
+      "voice": "bf_emma",
+      "bytes": 7025,
+      "word": "grateful"
+    },
+    {
+      "id": "sp_086",
+      "file": "sp_086.m4a",
+      "ms": 710,
+      "voice": "bm_george",
+      "bytes": 7064,
+      "word": "harass"
+    },
+    {
+      "id": "sp_087",
+      "file": "sp_087.m4a",
+      "ms": 520,
+      "voice": "bf_emma",
+      "bytes": 5506,
+      "word": "height"
+    },
+    {
+      "id": "sp_088",
+      "file": "sp_088.m4a",
+      "ms": 1020,
+      "voice": "bm_george",
+      "bytes": 9481,
+      "word": "hierarchy"
+    },
+    {
+      "id": "sp_089",
+      "file": "sp_089.m4a",
+      "ms": 690,
+      "voice": "bf_emma",
+      "bytes": 6918,
+      "word": "humorous"
+    },
+    {
+      "id": "sp_090",
+      "file": "sp_090.m4a",
+      "ms": 840,
+      "voice": "bm_george",
+      "bytes": 8143,
+      "word": "hygiene"
+    },
+    {
+      "id": "sp_091",
+      "file": "sp_091.m4a",
+      "ms": 810,
+      "voice": "bf_emma",
+      "bytes": 7853,
+      "word": "immediately"
+    },
+    {
+      "id": "sp_092",
+      "file": "sp_092.m4a",
+      "ms": 1110,
+      "voice": "bm_george",
+      "bytes": 10238,
+      "word": "independent"
+    },
+    {
+      "id": "sp_093",
+      "file": "sp_093.m4a",
+      "ms": 1120,
+      "voice": "bf_emma",
+      "bytes": 10434,
+      "word": "indispensable"
+    },
+    {
+      "id": "sp_094",
+      "file": "sp_094.m4a",
+      "ms": 1110,
+      "voice": "bm_george",
+      "bytes": 10172,
+      "word": "inevitable"
+    },
+    {
+      "id": "sp_095",
+      "file": "sp_095.m4a",
+      "ms": 920,
+      "voice": "bf_emma",
+      "bytes": 8693,
+      "word": "intelligence"
+    },
+    {
+      "id": "sp_096",
+      "file": "sp_096.m4a",
+      "ms": 1020,
+      "voice": "bm_george",
+      "bytes": 9553,
+      "word": "interesting"
+    },
+    {
+      "id": "sp_097",
+      "file": "sp_097.m4a",
+      "ms": 1200,
+      "voice": "bf_emma",
+      "bytes": 11170,
+      "word": "interpretation"
+    },
+    {
+      "id": "sp_098",
+      "file": "sp_098.m4a",
+      "ms": 750,
+      "voice": "bm_george",
+      "bytes": 7237,
+      "word": "jewellery"
+    },
+    {
+      "id": "sp_099",
+      "file": "sp_099.m4a",
+      "ms": 620,
+      "voice": "bf_emma",
+      "bytes": 6254,
+      "word": "knowledge"
+    },
+    {
+      "id": "sp_100",
+      "file": "sp_100.m4a",
+      "ms": 1050,
+      "voice": "bm_george",
+      "bytes": 9802,
+      "word": "laboratory"
+    },
+    {
+      "id": "sp_101",
+      "file": "sp_101.m4a",
+      "ms": 560,
+      "voice": "bf_emma",
+      "bytes": 5819,
+      "word": "leisure"
+    },
+    {
+      "id": "sp_102",
+      "file": "sp_102.m4a",
+      "ms": 900,
+      "voice": "bm_george",
+      "bytes": 8594,
+      "word": "library"
+    },
+    {
+      "id": "sp_103",
+      "file": "sp_103.m4a",
+      "ms": 730,
+      "voice": "bf_emma",
+      "bytes": 7234,
+      "word": "licence"
+    },
+    {
+      "id": "sp_104",
+      "file": "sp_104.m4a",
+      "ms": 830,
+      "voice": "bm_george",
+      "bytes": 7953,
+      "word": "lightning"
+    },
+    {
+      "id": "sp_105",
+      "file": "sp_105.m4a",
+      "ms": 800,
+      "voice": "bf_emma",
+      "bytes": 7840,
+      "word": "literature"
+    },
+    {
+      "id": "sp_106",
+      "file": "sp_106.m4a",
+      "ms": 880,
+      "voice": "bm_george",
+      "bytes": 8346,
+      "word": "mortgage"
+    },
+    {
+      "id": "sp_107",
+      "file": "sp_107.m4a",
+      "ms": 740,
+      "voice": "bf_emma",
+      "bytes": 7314,
+      "word": "neighbourhood"
+    },
+    {
+      "id": "sp_108",
+      "file": "sp_108.m4a",
+      "ms": 960,
+      "voice": "bm_george",
+      "bytes": 9007,
+      "word": "noticeable"
+    },
+    {
+      "id": "sp_109",
+      "file": "sp_109.m4a",
+      "ms": 700,
+      "voice": "bf_emma",
+      "bytes": 6928,
+      "word": "occasion"
+    },
+    {
+      "id": "sp_110",
+      "file": "sp_110.m4a",
+      "ms": 880,
+      "voice": "bm_george",
+      "bytes": 8356,
+      "word": "occurrence"
+    },
+    {
+      "id": "sp_111",
+      "file": "sp_111.m4a",
+      "ms": 590,
+      "voice": "bf_emma",
+      "bytes": 6120,
+      "word": "parallel"
+    },
+    {
+      "id": "sp_112",
+      "file": "sp_112.m4a",
+      "ms": 860,
+      "voice": "bm_george",
+      "bytes": 8262,
+      "word": "parliament"
+    },
+    {
+      "id": "sp_113",
+      "file": "sp_113.m4a",
+      "ms": 700,
+      "voice": "bf_emma",
+      "bytes": 6891,
+      "word": "permanent"
+    },
+    {
+      "id": "sp_114",
+      "file": "sp_114.m4a",
+      "ms": 890,
+      "voice": "bm_george",
+      "bytes": 8464,
+      "word": "persuade"
+    },
+    {
+      "id": "sp_115",
+      "file": "sp_115.m4a",
+      "ms": 770,
+      "voice": "bf_emma",
+      "bytes": 7503,
+      "word": "phenomenon"
+    },
+    {
+      "id": "sp_116",
+      "file": "sp_116.m4a",
+      "ms": 950,
+      "voice": "bm_george",
+      "bytes": 9143,
+      "word": "possession"
+    },
+    {
+      "id": "sp_117",
+      "file": "sp_117.m4a",
+      "ms": 760,
+      "voice": "bf_emma",
+      "bytes": 7433,
+      "word": "practical"
+    },
+    {
+      "id": "sp_118",
+      "file": "sp_118.m4a",
+      "ms": 930,
+      "voice": "bm_george",
+      "bytes": 8860,
+      "word": "preferred"
+    },
+    {
+      "id": "sp_119",
+      "file": "sp_119.m4a",
+      "ms": 710,
+      "voice": "bf_emma",
+      "bytes": 7093,
+      "word": "privilege"
+    },
+    {
+      "id": "sp_120",
+      "file": "sp_120.m4a",
+      "ms": 1290,
+      "voice": "bm_george",
+      "bytes": 11713,
+      "word": "pronunciation"
+    }
+  ],
+  "homophones": [
+    {
+      "id": "hm_01",
+      "type": "pair",
+      "note": "директор школы / принцип",
+      "words": [
+        {
+          "id": "hm_01",
+          "file": "hm_01_a.m4a",
+          "ms": 650,
+          "voice": "bf_emma",
+          "bytes": 6480,
+          "word": "principal"
+        },
+        {
+          "id": "hm_01",
+          "file": "hm_01_b.m4a",
+          "ms": 870,
+          "voice": "bm_george",
+          "bytes": 8321,
+          "word": "principle"
+        }
+      ]
+    },
+    {
+      "id": "hm_02",
+      "type": "pair",
+      "note": "неподвижный / канцтовары",
+      "words": [
+        {
+          "id": "hm_02",
+          "file": "hm_02_a.m4a",
+          "ms": 1040,
+          "voice": "bm_george",
+          "bytes": 9717,
+          "word": "stationary"
+        },
+        {
+          "id": "hm_02",
+          "file": "hm_02_b.m4a",
+          "ms": 820,
+          "voice": "bf_emma",
+          "bytes": 8020,
+          "word": "stationery"
+        }
+      ]
+    },
+    {
+      "id": "hm_03",
+      "type": "pair",
+      "note": "дополнять / делать комплимент",
+      "words": [
+        {
+          "id": "hm_03",
+          "file": "hm_03_a.m4a",
+          "ms": 760,
+          "voice": "bf_emma",
+          "bytes": 7385,
+          "word": "complement"
+        },
+        {
+          "id": "hm_03",
+          "file": "hm_03_b.m4a",
+          "ms": 900,
+          "voice": "bm_george",
+          "bytes": 8493,
+          "word": "compliment"
+        }
+      ]
+    },
+    {
+      "id": "hm_04",
+      "type": "pair",
+      "note": "пустыня, покидать / десерт",
+      "words": [
+        {
+          "id": "hm_04",
+          "file": "hm_04_a.m4a",
+          "ms": 780,
+          "voice": "bm_george",
+          "bytes": 7668,
+          "word": "desert"
+        },
+        {
+          "id": "hm_04",
+          "file": "hm_04_b.m4a",
+          "ms": 650,
+          "voice": "bf_emma",
+          "bytes": 6541,
+          "word": "dessert"
+        }
+      ]
+    },
+    {
+      "id": "hm_05",
+      "type": "pair",
+      "note": "их / там",
+      "words": [
+        {
+          "id": "hm_05",
+          "file": "hm_05_a.m4a",
+          "ms": 440,
+          "voice": "bf_emma",
+          "bytes": 4878,
+          "word": "their"
+        },
+        {
+          "id": "hm_05",
+          "file": "hm_05_b.m4a",
+          "ms": 650,
+          "voice": "bm_george",
+          "bytes": 6559,
+          "word": "there"
+        }
+      ]
+    },
+    {
+      "id": "hm_06",
+      "type": "pair",
+      "note": "погода / ли (союз)",
+      "words": [
+        {
+          "id": "hm_06",
+          "file": "hm_06_a.m4a",
+          "ms": 760,
+          "voice": "bm_george",
+          "bytes": 7337,
+          "word": "weather"
+        },
+        {
+          "id": "hm_06",
+          "file": "hm_06_b.m4a",
+          "ms": 540,
+          "voice": "bf_emma",
+          "bytes": 5571,
+          "word": "whether"
+        }
+      ]
+    },
+    {
+      "id": "hm_07",
+      "type": "pair",
+      "note": "кусок / мир",
+      "words": [
+        {
+          "id": "hm_07",
+          "file": "hm_07_a.m4a",
+          "ms": 495,
+          "voice": "bf_emma",
+          "bytes": 5200,
+          "word": "piece"
+        },
+        {
+          "id": "hm_07",
+          "file": "hm_07_b.m4a",
+          "ms": 610,
+          "voice": "bm_george",
+          "bytes": 6187,
+          "word": "peace"
+        }
+      ]
+    },
+    {
+      "id": "hm_08",
+      "type": "pair",
+      "note": "ломать, перерыв / тормоз",
+      "words": [
+        {
+          "id": "hm_08",
+          "file": "hm_08_a.m4a",
+          "ms": 580,
+          "voice": "bm_george",
+          "bytes": 5941,
+          "word": "break"
+        },
+        {
+          "id": "hm_08",
+          "file": "hm_08_b.m4a",
+          "ms": 525,
+          "voice": "bf_emma",
+          "bytes": 5578,
+          "word": "brake"
+        }
+      ]
+    },
+    {
+      "id": "hm_09",
+      "type": "pair",
+      "note": "мука / цветок",
+      "words": [
+        {
+          "id": "hm_09",
+          "file": "hm_09_a.m4a",
+          "ms": 570,
+          "voice": "bf_emma",
+          "bytes": 5843,
+          "word": "flour"
+        },
+        {
+          "id": "hm_09",
+          "file": "hm_09_b.m4a",
+          "ms": 820,
+          "voice": "bm_george",
+          "bytes": 7944,
+          "word": "flower"
+        }
+      ]
+    },
+    {
+      "id": "hm_10",
+      "type": "pair",
+      "note": "вслух / разрешено",
+      "words": [
+        {
+          "id": "hm_10",
+          "file": "hm_10_a.m4a",
+          "ms": 770,
+          "voice": "bm_george",
+          "bytes": 7446,
+          "word": "aloud"
+        },
+        {
+          "id": "hm_10",
+          "file": "hm_10_b.m4a",
+          "ms": 570,
+          "voice": "bf_emma",
+          "bytes": 5857,
+          "word": "allowed"
+        }
+      ]
+    },
+    {
+      "id": "hm_11",
+      "type": "pair",
+      "note": "доска, совет / скучающий",
+      "words": [
+        {
+          "id": "hm_11",
+          "file": "hm_11_a.m4a",
+          "ms": 460,
+          "voice": "bf_emma",
+          "bytes": 5050,
+          "word": "board"
+        },
+        {
+          "id": "hm_11",
+          "file": "hm_11_b.m4a",
+          "ms": 470,
+          "voice": "bm_george",
+          "bytes": 4998,
+          "word": "bored"
+        }
+      ]
+    },
+    {
+      "id": "hm_12",
+      "type": "pair",
+      "note": "покупать / у, около",
+      "words": [
+        {
+          "id": "hm_12",
+          "file": "hm_12_a.m4a",
+          "ms": 620,
+          "voice": "bm_george",
+          "bytes": 6241,
+          "word": "buy"
+        },
+        {
+          "id": "hm_12",
+          "file": "hm_12_b.m4a",
+          "ms": 410,
+          "voice": "bf_emma",
+          "bytes": 4465,
+          "word": "by"
+        }
+      ]
+    },
+    {
+      "id": "hm_13",
+      "type": "pair",
+      "note": "клетка / продавать",
+      "words": [
+        {
+          "id": "hm_13",
+          "file": "hm_13_a.m4a",
+          "ms": 455,
+          "voice": "bf_emma",
+          "bytes": 4807,
+          "word": "cell"
+        },
+        {
+          "id": "hm_13",
+          "file": "hm_13_b.m4a",
+          "ms": 640,
+          "voice": "bm_george",
+          "bytes": 6398,
+          "word": "sell"
+        }
+      ]
+    },
+    {
+      "id": "hm_14",
+      "type": "pair",
+      "note": "дорогой / олень",
+      "words": [
+        {
+          "id": "hm_14",
+          "file": "hm_14_a.m4a",
+          "ms": 690,
+          "voice": "bm_george",
+          "bytes": 6837,
+          "word": "dear"
+        },
+        {
+          "id": "hm_14",
+          "file": "hm_14_b.m4a",
+          "ms": 480,
+          "voice": "bf_emma",
+          "bytes": 5110,
+          "word": "deer"
+        }
+      ]
+    },
+    {
+      "id": "hm_15",
+      "type": "pair",
+      "note": "справедливый, ярмарка / плата за проезд",
+      "words": [
+        {
+          "id": "hm_15",
+          "file": "hm_15_a.m4a",
+          "ms": 425,
+          "voice": "bf_emma",
+          "bytes": 4663,
+          "word": "fair"
+        },
+        {
+          "id": "hm_15",
+          "file": "hm_15_b.m4a",
+          "ms": 620,
+          "voice": "bm_george",
+          "bytes": 6233,
+          "word": "fare"
+        }
+      ]
+    },
+    {
+      "id": "hm_16",
+      "type": "pair",
+      "note": "слышать / здесь",
+      "words": [
+        {
+          "id": "hm_16",
+          "file": "hm_16_a.m4a",
+          "ms": 680,
+          "voice": "bm_george",
+          "bytes": 6703,
+          "word": "hear"
+        },
+        {
+          "id": "hm_16",
+          "file": "hm_16_b.m4a",
+          "ms": 500,
+          "voice": "bf_emma",
+          "bytes": 5349,
+          "word": "here"
+        }
+      ]
+    },
+    {
+      "id": "hm_17",
+      "type": "pair",
+      "note": "дыра / целый",
+      "words": [
+        {
+          "id": "hm_17",
+          "file": "hm_17_a.m4a",
+          "ms": 520,
+          "voice": "bf_emma",
+          "bytes": 5474,
+          "word": "hole"
+        },
+        {
+          "id": "hm_17",
+          "file": "hm_17_b.m4a",
+          "ms": 690,
+          "voice": "bm_george",
+          "bytes": 6835,
+          "word": "whole"
+        }
+      ]
+    },
+    {
+      "id": "hm_18",
+      "type": "pair",
+      "note": "рыцарь / ночь",
+      "words": [
+        {
+          "id": "hm_18",
+          "file": "hm_18_a.m4a",
+          "ms": 600,
+          "voice": "bm_george",
+          "bytes": 6059,
+          "word": "knight"
+        },
+        {
+          "id": "hm_18",
+          "file": "hm_18_b.m4a",
+          "ms": 510,
+          "voice": "bf_emma",
+          "bytes": 5356,
+          "word": "night"
+        }
+      ]
+    },
+    {
+      "id": "hm_19",
+      "type": "pair",
+      "note": "почта / мужской",
+      "words": [
+        {
+          "id": "hm_19",
+          "file": "hm_19_a.m4a",
+          "ms": 570,
+          "voice": "bf_emma",
+          "bytes": 5850,
+          "word": "mail"
+        },
+        {
+          "id": "hm_19",
+          "file": "hm_19_b.m4a",
+          "ms": 730,
+          "voice": "bm_george",
+          "bytes": 7220,
+          "word": "male"
+        }
+      ]
+    },
+    {
+      "id": "hm_20",
+      "type": "pair",
+      "note": "мясо / встречать",
+      "words": [
+        {
+          "id": "hm_20",
+          "file": "hm_20_a.m4a",
+          "ms": 610,
+          "voice": "bm_george",
+          "bytes": 6247,
+          "word": "meat"
+        },
+        {
+          "id": "hm_20",
+          "file": "hm_20_b.m4a",
+          "ms": 525,
+          "voice": "bf_emma",
+          "bytes": 5334,
+          "word": "meet"
+        }
+      ]
+    },
+    {
+      "id": "hm_21",
+      "type": "pair",
+      "note": "пара / груша",
+      "words": [
+        {
+          "id": "hm_21",
+          "file": "hm_21_a.m4a",
+          "ms": 430,
+          "voice": "bf_emma",
+          "bytes": 4689,
+          "word": "pair"
+        },
+        {
+          "id": "hm_21",
+          "file": "hm_21_b.m4a",
+          "ms": 630,
+          "voice": "bm_george",
+          "bytes": 6351,
+          "word": "pear"
+        }
+      ]
+    },
+    {
+      "id": "hm_22",
+      "type": "pair",
+      "note": "простой, равнина / самолёт",
+      "words": [
+        {
+          "id": "hm_22",
+          "file": "hm_22_a.m4a",
+          "ms": 740,
+          "voice": "bm_george",
+          "bytes": 7232,
+          "word": "plain"
+        },
+        {
+          "id": "hm_22",
+          "file": "hm_22_b.m4a",
+          "ms": 540,
+          "voice": "bf_emma",
+          "bytes": 5588,
+          "word": "plane"
+        }
+      ]
+    },
+    {
+      "id": "hm_23",
+      "type": "pair",
+      "note": "правый, правильный / писать",
+      "words": [
+        {
+          "id": "hm_23",
+          "file": "hm_23_a.m4a",
+          "ms": 520,
+          "voice": "bf_emma",
+          "bytes": 5313,
+          "word": "right"
+        },
+        {
+          "id": "hm_23",
+          "file": "hm_23_b.m4a",
+          "ms": 690,
+          "voice": "bm_george",
+          "bytes": 6830,
+          "word": "write"
+        }
+      ]
+    },
+    {
+      "id": "hm_24",
+      "type": "pair",
+      "note": "слабый / неделя",
+      "words": [
+        {
+          "id": "hm_24",
+          "file": "hm_24_a.m4a",
+          "ms": 510,
+          "voice": "bm_george",
+          "bytes": 5289,
+          "word": "weak"
+        },
+        {
+          "id": "hm_24",
+          "file": "hm_24_b.m4a",
+          "ms": 500,
+          "voice": "bf_emma",
+          "bytes": 5218,
+          "word": "week"
+        }
+      ]
+    },
+    {
+      "id": "hm_25",
+      "type": "british",
+      "note": "две недели, а не «четырнадцать ночей»",
+      "words": [
+        {
+          "id": "hm_25",
+          "file": "hm_25_w.m4a",
+          "ms": 710,
+          "voice": "bf_emma",
+          "bytes": 7067,
+          "word": "fortnight"
+        }
+      ]
+    },
+    {
+      "id": "hm_26",
+      "type": "british",
+      "note": "очередь; пишется с немым -ue",
+      "words": [
+        {
+          "id": "hm_26",
+          "file": "hm_26_w.m4a",
+          "ms": 630,
+          "voice": "bm_george",
+          "bytes": 6372,
+          "word": "queue"
+        }
+      ]
+    },
+    {
+      "id": "hm_27",
+      "type": "british",
+      "note": "грузовик, не truck",
+      "words": [
+        {
+          "id": "hm_27",
+          "file": "hm_27_w.m4a",
+          "ms": 510,
+          "voice": "bf_emma",
+          "bytes": 5337,
+          "word": "lorry"
+        }
+      ]
+    },
+    {
+      "id": "hm_28",
+      "type": "british",
+      "note": "бензин, не gas",
+      "words": [
+        {
+          "id": "hm_28",
+          "file": "hm_28_w.m4a",
+          "ms": 790,
+          "voice": "bm_george",
+          "bytes": 7601,
+          "word": "petrol"
+        }
+      ]
+    },
+    {
+      "id": "hm_29",
+      "type": "british",
+      "note": "юрист по сделкам, не barrister",
+      "words": [
+        {
+          "id": "hm_29",
+          "file": "hm_29_w.m4a",
+          "ms": 800,
+          "voice": "bf_emma",
+          "bytes": 7889,
+          "word": "solicitor"
+        }
+      ]
+    },
+    {
+      "id": "hm_30",
+      "type": "british",
+      "note": "почтовый индекс, не zip code",
+      "words": [
+        {
+          "id": "hm_30",
+          "file": "hm_30_w.m4a",
+          "ms": 940,
+          "voice": "bm_george",
+          "bytes": 8839,
+          "word": "postcode"
+        }
+      ]
+    },
+    {
+      "id": "hm_31",
+      "type": "british",
+      "note": "шкаф; немое p",
+      "words": [
+        {
+          "id": "hm_31",
+          "file": "hm_31_w.m4a",
+          "ms": 530,
+          "voice": "bf_emma",
+          "bytes": 5572,
+          "word": "cupboard"
+        }
+      ]
+    },
+    {
+      "id": "hm_32",
+      "type": "british",
+      "note": "рецепт; произносится /ˈresəpi/",
+      "words": [
+        {
+          "id": "hm_32",
+          "file": "hm_32_w.m4a",
+          "ms": 950,
+          "voice": "bm_george",
+          "bytes": 8991,
+          "word": "recipe"
+        }
+      ]
+    },
+    {
+      "id": "hm_33",
+      "type": "british",
+      "note": "метро в Лондоне",
+      "words": [
+        {
+          "id": "hm_33",
+          "file": "hm_33_w.m4a",
+          "ms": 545,
+          "voice": "bf_emma",
+          "bytes": 5512,
+          "word": "tube"
+        }
+      ]
+    },
+    {
+      "id": "hm_34",
+      "type": "british",
+      "note": "тротуар, не sidewalk",
+      "words": [
+        {
+          "id": "hm_34",
+          "file": "hm_34_w.m4a",
+          "ms": 790,
+          "voice": "bm_george",
+          "bytes": 7633,
+          "word": "pavement"
+        }
+      ]
+    },
+    {
+      "id": "hm_35",
+      "type": "british",
+      "note": "квартира, не apartment",
+      "words": [
+        {
+          "id": "hm_35",
+          "file": "hm_35_w.m4a",
+          "ms": 520,
+          "voice": "bf_emma",
+          "bytes": 5391,
+          "word": "flat"
+        }
+      ]
+    },
+    {
+      "id": "hm_36",
+      "type": "british",
+      "note": "лифт, не elevator",
+      "words": [
+        {
+          "id": "hm_36",
+          "file": "hm_36_w.m4a",
+          "ms": 610,
+          "voice": "bm_george",
+          "bytes": 6211,
+          "word": "lift"
+        }
+      ]
+    },
+    {
+      "id": "hm_37",
+      "type": "british",
+      "note": "аптека, не drugstore",
+      "words": [
+        {
+          "id": "hm_37",
+          "file": "hm_37_w.m4a",
+          "ms": 590,
+          "voice": "bf_emma",
+          "bytes": 6023,
+          "word": "chemist"
+        }
+      ]
+    },
+    {
+      "id": "hm_38",
+      "type": "british",
+      "note": "мусор, не garbage",
+      "words": [
+        {
+          "id": "hm_38",
+          "file": "hm_38_w.m4a",
+          "ms": 730,
+          "voice": "bm_george",
+          "bytes": 7162,
+          "word": "rubbish"
+        }
+      ]
+    },
+    {
+      "id": "hm_39",
+      "type": "british",
+      "note": "расписание, не schedule",
+      "words": [
+        {
+          "id": "hm_39",
+          "file": "hm_39_w.m4a",
+          "ms": 810,
+          "voice": "bf_emma",
+          "bytes": 7867,
+          "word": "timetable"
+        }
+      ]
+    },
+    {
+      "id": "hm_40",
+      "type": "british",
+      "note": "банковский чек, не check",
+      "words": [
+        {
+          "id": "hm_40",
+          "file": "hm_40_w.m4a",
+          "ms": 570,
+          "voice": "bm_george",
+          "bytes": 5883,
+          "word": "cheque"
+        }
+      ]
+    }
+  ],
+  "self_correction": [
+    {
+      "id": "sc_01",
+      "file": "sc_01.m4a",
+      "ms": 4790,
+      "voice": "bf_emma",
+      "bytes": 41071,
+      "text": "Tuesday the fourteenth — sorry, make that Thursday the sixteenth at 3:45 pm.",
+      "question": "На какой день и во сколько перенесли бронирование?",
+      "answer": "Thursday the sixteenth at 3:45 pm",
+      "distractor": "Tuesday the fourteenth"
+    },
+    {
+      "id": "sc_02",
+      "file": "sc_02.m4a",
+      "ms": 4350,
+      "voice": "bm_george",
+      "bytes": 36894,
+      "text": "Ninety pounds — no, with the deposit it's one hundred and fifteen.",
+      "question": "Сколько всего нужно заплатить?",
+      "answer": "one hundred and fifteen pounds",
+      "distractor": "ninety pounds"
+    },
+    {
+      "id": "sc_03",
+      "file": "sc_03.m4a",
+      "ms": 3440,
+      "voice": "bf_emma",
+      "bytes": 29759,
+      "text": "Forty-two Mill Road — sorry, twenty-four Mill Road, flat 3B.",
+      "question": "Какой номер дома в адресе?",
+      "answer": "24 Mill Road",
+      "distractor": "42 Mill Road"
+    },
+    {
+      "id": "sc_04",
+      "file": "sc_04.m4a",
+      "ms": 3830,
+      "voice": "bm_george",
+      "bytes": 32697,
+      "text": "March the third — hold on, that's Sunday, so Monday the fourth.",
+      "question": "Когда начинается курс?",
+      "answer": "Monday the fourth of March",
+      "distractor": "the third of March"
+    },
+    {
+      "id": "sc_05",
+      "file": "sc_05.m4a",
+      "ms": 3700,
+      "voice": "bf_emma",
+      "bytes": 31716,
+      "text": "Second floor — sorry, fifth floor, room 512, by the lift.",
+      "question": "На каком этаже комната для встречи?",
+      "answer": "the fifth floor, room 512",
+      "distractor": "the second floor"
+    },
+    {
+      "id": "sc_06",
+      "file": "sc_06.m4a",
+      "ms": 3200,
+      "voice": "bm_george",
+      "bytes": 27594,
+      "text": "Eight fifteen — no, weekdays it's seven fifty.",
+      "question": "Во сколько уходит поезд по будням?",
+      "answer": "7:50",
+      "distractor": "8:15"
+    },
+    {
+      "id": "sc_07",
+      "file": "sc_07.m4a",
+      "ms": 3220,
+      "voice": "bf_emma",
+      "bytes": 28185,
+      "text": "Twelve chairs — actually make that twenty, we have more guests.",
+      "question": "Сколько стульев в итоге заказали?",
+      "answer": "twenty",
+      "distractor": "twelve"
+    },
+    {
+      "id": "sc_08",
+      "file": "sc_08.m4a",
+      "ms": 3560,
+      "voice": "bm_george",
+      "bytes": 30494,
+      "text": "Twenty percent — sorry, twenty-five if you pay monthly.",
+      "question": "Какой размер депозита при месячной оплате?",
+      "answer": "25 percent",
+      "distractor": "20 percent"
+    },
+    {
+      "id": "sc_09",
+      "file": "sc_09.m4a",
+      "ms": 3120,
+      "voice": "bf_emma",
+      "bytes": 26946,
+      "text": "Four four seven — no, four seven four, I always mix them.",
+      "question": "Какими цифрами заканчивается номер телефона?",
+      "answer": "474",
+      "distractor": "447"
+    },
+    {
+      "id": "sc_10",
+      "file": "sc_10.m4a",
+      "ms": 3280,
+      "voice": "bm_george",
+      "bytes": 28109,
+      "text": "Closed Mondays — sorry, in July it's Tuesdays.",
+      "question": "В какой день музей закрыт в июле?",
+      "answer": "Tuesdays",
+      "distractor": "Mondays"
+    },
+    {
+      "id": "sc_11",
+      "file": "sc_11.m4a",
+      "ms": 3060,
+      "voice": "bf_emma",
+      "bytes": 26497,
+      "text": "Friday the ninth — oh, that's a holiday, so Monday the twelfth.",
+      "question": "Когда сдавать эссе?",
+      "answer": "Monday the twelfth",
+      "distractor": "Friday the ninth"
+    },
+    {
+      "id": "sc_12",
+      "file": "sc_12.m4a",
+      "ms": 3830,
+      "voice": "bm_george",
+      "bytes": 32855,
+      "text": "Nine fifty — wait, with bills it's one thousand and forty.",
+      "question": "Сколько стоит квартира с учётом счетов?",
+      "answer": "1,040 a month",
+      "distractor": "950 a month"
+    },
+    {
+      "id": "sc_13",
+      "file": "sc_13.m4a",
+      "ms": 3100,
+      "voice": "bf_emma",
+      "bytes": 26827,
+      "text": "Seventeen Green Street — sorry, seventy Green Street.",
+      "question": "Какой номер дома нужен?",
+      "answer": "70 Green Street",
+      "distractor": "17 Green Street"
+    },
+    {
+      "id": "sc_14",
+      "file": "sc_14.m4a",
+      "ms": 3260,
+      "voice": "bm_george",
+      "bytes": 27931,
+      "text": "Three hours — no, three and a half, until one o'clock.",
+      "question": "Сколько длится мастер-класс?",
+      "answer": "three and a half hours",
+      "distractor": "three hours"
+    },
+    {
+      "id": "sc_15",
+      "file": "sc_15.m4a",
+      "ms": 2770,
+      "voice": "bf_emma",
+      "bytes": 24040,
+      "text": "Hartley — sorry, on the booking it's Carter, C-A-R-T-E-R.",
+      "question": "Какая фамилия указана в бронировании?",
+      "answer": "Carter",
+      "distractor": "Hartley"
+    },
+    {
+      "id": "sc_16",
+      "file": "sc_16.m4a",
+      "ms": 3450,
+      "voice": "bm_george",
+      "bytes": 29697,
+      "text": "Six forty — actually it's moved to seven twenty.",
+      "question": "Во сколько вылетает самолёт?",
+      "answer": "7:20",
+      "distractor": "6:40"
+    },
+    {
+      "id": "sc_17",
+      "file": "sc_17.m4a",
+      "ms": 2860,
+      "voice": "bf_emma",
+      "bytes": 24668,
+      "text": "Forty students — sorry, fourteen, I misread the list.",
+      "question": "Сколько студентов в группе?",
+      "answer": "fourteen",
+      "distractor": "forty"
+    },
+    {
+      "id": "sc_18",
+      "file": "sc_18.m4a",
+      "ms": 3420,
+      "voice": "bm_george",
+      "bytes": 29425,
+      "text": "King Street — no, it moved to Queen Street last year.",
+      "question": "На какой улице библиотека?",
+      "answer": "Queen Street",
+      "distractor": "King Street"
+    },
+    {
+      "id": "sc_19",
+      "file": "sc_19.m4a",
+      "ms": 2750,
+      "voice": "bf_emma",
+      "bytes": 23926,
+      "text": "By card — oh, the machine's broken, so cash, please.",
+      "question": "Как удобнее заплатить?",
+      "answer": "cash",
+      "distractor": "card"
+    },
+    {
+      "id": "sc_20",
+      "file": "sc_20.m4a",
+      "ms": 3850,
+      "voice": "bm_george",
+      "bytes": 32962,
+      "text": "Two fifteen — hold on, my diary says two forty-five.",
+      "question": "Во сколько собеседование?",
+      "answer": "2:45",
+      "distractor": "2:15"
+    },
+    {
+      "id": "sc_21",
+      "file": "sc_21.m4a",
+      "ms": 2840,
+      "voice": "bf_emma",
+      "bytes": 24884,
+      "text": "Table for six — actually eight, two more are joining us.",
+      "question": "На сколько человек стол?",
+      "answer": "eight",
+      "distractor": "six"
+    },
+    {
+      "id": "sc_22",
+      "file": "sc_22.m4a",
+      "ms": 2920,
+      "voice": "bm_george",
+      "bytes": 25077,
+      "text": "Rent due on the first — no, sorry, the fifth.",
+      "question": "Какого числа нужно платить аренду?",
+      "answer": "the fifth",
+      "distractor": "the first"
+    },
+    {
+      "id": "sc_23",
+      "file": "sc_23.m4a",
+      "ms": 3060,
+      "voice": "bf_emma",
+      "bytes": 26332,
+      "text": "Fifteen dollars — that's child; adult is twenty-two.",
+      "question": "Сколько стоит взрослый билет?",
+      "answer": "twenty-two dollars",
+      "distractor": "fifteen dollars"
+    },
+    {
+      "id": "sc_24",
+      "file": "sc_24.m4a",
+      "ms": 3280,
+      "voice": "bm_george",
+      "bytes": 28383,
+      "text": "Elm Road — sorry, Elm Street, just after the bridge.",
+      "question": "Как называется остановка?",
+      "answer": "Elm Street",
+      "distractor": "Elm Road"
+    },
+    {
+      "id": "sc_25",
+      "file": "sc_25.m4a",
+      "ms": 2110,
+      "voice": "bf_emma",
+      "bytes": 18513,
+      "text": "Hall B — oh, they've changed it to hall D.",
+      "question": "В каком зале лекция?",
+      "answer": "hall D",
+      "distractor": "hall B"
+    },
+    {
+      "id": "sc_26",
+      "file": "sc_26.m4a",
+      "ms": 3780,
+      "voice": "bm_george",
+      "bytes": 32736,
+      "text": "Three point two kilos — no, three point eight with packaging.",
+      "question": "Сколько весит посылка?",
+      "answer": "3.8 kilos",
+      "distractor": "3.2 kilos"
+    },
+    {
+      "id": "sc_27",
+      "file": "sc_27.m4a",
+      "ms": 2890,
+      "voice": "bf_emma",
+      "bytes": 25172,
+      "text": "Anna dot price — sorry, p-r-y-c-e, not price.",
+      "question": "Как пишется фамилия в адресе почты?",
+      "answer": "pryce",
+      "distractor": "price"
+    },
+    {
+      "id": "sc_28",
+      "file": "sc_28.m4a",
+      "ms": 3570,
+      "voice": "bm_george",
+      "bytes": 30771,
+      "text": "Four hundred eighty — actually four eighteen before June.",
+      "question": "Сколько стоит курс при раннем бронировании?",
+      "answer": "418 pounds",
+      "distractor": "480 pounds"
+    },
+    {
+      "id": "sc_29",
+      "file": "sc_29.m4a",
+      "ms": 2810,
+      "voice": "bf_emma",
+      "bytes": 24575,
+      "text": "Two hours — no, two and a quarter with the castle stop.",
+      "question": "Сколько длится экскурсия?",
+      "answer": "two and a quarter hours",
+      "distractor": "two hours"
+    },
+    {
+      "id": "sc_30",
+      "file": "sc_30.m4a",
+      "ms": 2980,
+      "voice": "bm_george",
+      "bytes": 25659,
+      "text": "Number eight — sorry, number eighteen, the blue door.",
+      "question": "Какой номер дома?",
+      "answer": "18",
+      "distractor": "8"
+    }
+  ]
+}

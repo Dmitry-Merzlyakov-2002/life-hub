@@ -392,9 +392,39 @@ export function reconcileSnapshot({ local = [], remote = [], known = new Set(), 
   return { merged, removed, syncedIds };
 }
 
-function csvCell(value) {
-  const text = String(value ?? "").replace(/\r?\n/g, " ");
+/* v5.2 (DEV-07): защита от инъекции формул в Excel/Sheets — значения, начинающиеся с = + - @ TAB CR,
+   получают префикс «'» (та же схема, что safeCell в srs.js). */
+export function csvFormulaGuard(value) {
+  const text = String(value ?? "");
+  return /^[\s\u00A0]*[=+\-@\t\r\n]/.test(text) ? "'" + text : text;
+}
+export function csvCell(value) {
+  const text = csvFormulaGuard(value).replace(/\r?\n/g, " ");
   return /[";]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/* v5.2 (DEV-09): чистые помощники защиты локальных данных при входе по коду. */
+export function localDataSummary(expenses, fx, queue) {
+  const count = value => (Array.isArray(value) ? value.length : 0);
+  const summary = { expenses: count(expenses), fx: count(fx), queue: count(queue) };
+  summary.total = summary.expenses + summary.fx + summary.queue;
+  return summary;
+}
+export function classifyJoinError(error, online = true) {
+  const code = String(error?.code || "").toLowerCase();
+  const text = String(error?.message || "");
+  if (error?.joinCode === "notfound") return "notfound";
+  if (error?.joinCode === "cancelled") return "cancelled";
+  if (!online || /unavailable|deadline|network|timeout|offline|failed-precondition/.test(code) || /network|timeout|offline|Failed to fetch|Load failed/i.test(text)) return "network";
+  if (/permission|unauthenticated/.test(code)) return "permission";
+  return "other";
+}
+export function joinErrorMessage(kind) {
+  if (kind === "network") return "Нет связи с облаком — попробуйте позже. Локальные данные не тронуты.";
+  if (kind === "notfound") return "Пространство с таким кодом не найдено.";
+  if (kind === "permission") return "Нет доступа к этому пространству: войдите в Google заново или проверьте код.";
+  if (kind === "cancelled") return "Вход отменён, локальные данные сохранены.";
+  return "Не удалось войти по коду. Попробуйте ещё раз.";
 }
 
 /* ---------- 📥 Импорт чеков из файла ----------
@@ -571,7 +601,6 @@ const ICON_PATHS = Object.freeze({
   trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"],
   pencil: ["M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"],
   chart: ["M4 20V10", "M10 20V4", "M16 20v-7", "M2 20h20"],
-  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"],
   refresh: ["M21 12a9 9 0 1 1-3-6.7", "M21 3v6h-6"],
   search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M21 21l-4.3-4.3"],
   copy: ["M9 9h11v11H9z", "M5 15H4V4h11v1"],
@@ -614,7 +643,7 @@ function el(tag, props = {}, ...children) {
     if (key === "class") node.className = value;
     else if (key === "text") node.textContent = String(value);
     else if (key === "dataset") Object.assign(node.dataset, value);
-    else if (key === "style") node.setAttribute("style", String(value));
+    else if (key === "style") applySafeStyle(node, value);
     else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
     else if (value === true) node.setAttribute(key, "");
     else node.setAttribute(key, String(value));
@@ -895,6 +924,7 @@ export async function mount(container, ctx = {}) {
     dueDismissed: false,
     syncing: false,
     lastSync: 0,
+    syncFailed: false,
     pendingDelete: null
   };
 
@@ -953,7 +983,11 @@ export async function mount(container, ctx = {}) {
     const status = cloudStatus();
     const queued = state.queue.length;
     if (queued > 0) return { text: `Офлайн · ${queued} в очереди`, tone: "warn" };
-    if (status.status === "signed" && online()) return { text: "Онлайн · Синхронизировано", tone: "ok" };
+    /* v5.0.1: «Синхронизировано» — только если подключён код пары и последний облачный запрос прошёл. */
+    if (status.status === "signed" && online() && !state.prefs.workspaceId) return { text: "Облако · код пары не подключён", tone: "warn" };
+    if (status.status === "signed" && online() && state.syncFailed) return { text: "Онлайн · не удалось синхронизировать", tone: "warn" };
+    if (status.status === "signed" && online() && state.lastSync) return { text: "Онлайн · Синхронизировано", tone: "ok" };
+    if (status.status === "signed" && online()) return { text: "Онлайн · проверяем облако…", tone: "idle" };
     if (status.status === "signed" && !online()) return { text: "Офлайн · 0 в очереди", tone: "warn" };
     return { text: "Локально · без облака", tone: "idle" };
   }
@@ -1142,20 +1176,57 @@ export async function mount(container, ctx = {}) {
     const { db, uid } = handle;
     const code = String(rawCode || "").trim();
     if (!code) return "";
-    const snap = await db.collection("workspaces").doc(code).get();
-    if (!snap?.exists) throw new Error("Пространство с таким кодом не найдено.");
-    await clearWorkspaceCache();
+    const snap = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "deadline-exceeded" })), 12000);
+      db.collection("workspaces").doc(code).get().then(
+        value => { clearTimeout(timer); resolve(value); },
+        error => { clearTimeout(timer); reject(error); }
+      );
+    });
+    if (!snap?.exists) throw Object.assign(new Error("Пространство с таким кодом не найдено."), { joinCode: "notfound" });
+    /* v5.2 (DEV-09): локальные траты и офлайн-очередь никогда не стираются молча. */
+    const local = localDataSummary(state.expenses, state.fx, state.queue);
+    if (local.total > 0) {
+      const choice = await askJoinReplace(local);
+      if (choice === "cancel") throw Object.assign(new Error("cancelled"), { joinCode: "cancelled" });
+      if (choice === "csv") downloadExpensesCsv();
+    }
+    /* v5.3 (DEV-33): сначала облачные операции и первичное чтение, локальный кеш чистим ТОЛЬКО после успеха. */
+    saveJoinSafetySnapshot(state);
     await db.collection("workspaces").doc(code).set({
       members: firebase.firestore.FieldValue.arrayUnion(uid)
     }, { merge: true });
     await db.collection("users").doc(uid).set({ workspaceId: code, email: cloudStatus().email || "" }, { merge: true });
     await persistPrefs({ workspaceId: code });
     const joinedSnap = await db.collection("workspaces").doc(code).get();
+    await clearWorkspaceCache();
     await adoptWorkspaceDoc(joinedSnap);
     const data = joinedSnap && joinedSnap.exists ? (joinedSnap.data() || {}) : {};
     if (CURRENCIES.includes(data.baseCurrency)) await persistPrefs({ baseCurrency: data.baseCurrency });
     await loadAll();
     return code;
+  }
+
+  /* v5.0.1: единый вход по коду пары — из настроек и с пустого экрана. */
+  async function runJoin(rawCode) {
+    const code = String(rawCode || "").trim();
+    if (!code) { notify("Введите код пространства."); return false; }
+    try {
+      const handle = await cloudHandle();
+      if (!handle) { notify("Сначала подключите облако — вход в Google."); return false; }
+      const joined = await joinWorkspace(handle, code);
+      if (!joined) { notify("Пространство не найдено."); return false; }
+      notify("Пространство подключено.");
+      void startLiveSync();
+      await syncNow(null);
+      return true;
+    } catch (error) {
+      const online = typeof navigator === "undefined" || navigator.onLine !== false;
+      notify(joinErrorMessage(classifyJoinError(error, online)));
+      return false;
+    } finally {
+      paint();
+    }
   }
 
   function expenseDoc(item, uid) {
@@ -1244,7 +1315,7 @@ export async function mount(container, ctx = {}) {
       pendingIds, pendingDeleteIds: kind === "fx" ? new Set() : pendingDeleteIds,
       authoritative, fromCache
     });
-    if (!fromCache) authoritativeDone[bucket] = true;
+    if (!fromCache) { authoritativeDone[bucket] = true; state.lastSync = Date.now(); state.syncFailed = false; }
     for (const id of result.removed) {
       try { void store.remove(bucket, id); } catch { /* запись уже удалена */ }
     }
@@ -1275,11 +1346,12 @@ export async function mount(container, ctx = {}) {
     } catch { stopLiveSync(); }
   }
 
-  async function syncNow(trigger) {
+  /* v5.0.1: auto=true — тихая синхронизация при открытии модуля: без тостов об успехе и без перехода в настройки. */
+  async function syncNow(trigger, { auto = false } = {}) {
     if (state.syncing) return;
     const status = cloudStatus();
-    if (status.status !== "signed") { notify("Сначала подключите облако в настройках расходов."); openSettings(); return; }
-    if (!online()) { notify("Нет сети: данные останутся в очереди."); return; }
+    if (status.status !== "signed") { if (!auto) { notify("Сначала подключите облако в настройках расходов."); openSettings(); } return; }
+    if (!online()) { if (!auto) notify("Нет сети: данные останутся в очереди."); return; }
     state.syncing = true;
     if (trigger) trigger.disabled = true;
     paint();
@@ -1287,6 +1359,11 @@ export async function mount(container, ctx = {}) {
       const handle = await cloudHandle();
       if (!handle) throw new Error("нет доступа к облаку");
       const workspaceId = await ensureWorkspace(handle);
+      if (!workspaceId) {
+        state.syncFailed = false;
+        if (!auto) { notify("Код пары не подключён: введите код партнёра или создайте пространство."); openSettings(); }
+        return;
+      }
       for (const op of [...state.queue]) {
         try {
           if (op.op === "expense") {
@@ -1303,14 +1380,18 @@ export async function mount(container, ctx = {}) {
         handle.db.collection("workspaces").doc(workspaceId).collection("expenses").get(),
         handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").get()
       ]);
+      /* Ответ из локального кэша SDK — это не синхронизация с облаком. */
+      if (expSnap?.metadata?.fromCache || fxSnap?.metadata?.fromCache) throw new Error("облако не ответило");
       applyLiveSnapshot("expenses", (expSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: expSnap?.metadata ? Boolean(expSnap.metadata.fromCache) : true });
       applyLiveSnapshot("fx", (fxSnap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: fxSnap?.metadata ? Boolean(fxSnap.metadata.fromCache) : true });
       state.lastSync = Date.now();
+      state.syncFailed = false;
       /* v4.4: после ручной синхронизации переподписываемся на живые обновления. */
       if (!liveUnsubs.length) void startLiveSync();
-      notify("Синхронизировано с облаком.");
+      if (!auto) notify("Синхронизировано с облаком.");
     } catch {
-      notify("Не удалось синхронизировать: данные сохранены локально.");
+      state.syncFailed = true;
+      if (!auto) notify("Не удалось синхронизировать: данные сохранены локально.");
     } finally {
       state.syncing = false;
       paint();
@@ -1394,6 +1475,38 @@ export async function mount(container, ctx = {}) {
     dialog.addEventListener("cancel", () => { setTimeout(() => dialog.remove(), 0); });
     dialog.showModal();
     return dialog;
+  }
+
+  function downloadExpensesCsv() {
+    const csv = buildExpenseCsv(state.expenses, categories());
+    const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = el("a", { href: url, download: `expenses-${localDateISO()}.csv` });
+    root.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  /* v5.2: подтверждение замены локальных данных при входе в чужое пространство. Возвращает "csv" | "replace" | "cancel". */
+  function askJoinReplace(local) {
+    return new Promise(resolve => {
+      let answered = false;
+      const answer = (value, dialog) => { if (answered) return; answered = true; resolve(value); try { dialog.close(); } catch { /* уже закрыт */ } };
+      const dialog = openDialog(box => {
+        box.setAttribute("data-testid", "exp-join-confirm");
+        box.append(
+          el("h2", { class: "expenses-dialog-title", text: "Заменить локальные данные?" }),
+          el("p", { class: "expenses-muted", text: `На этом устройстве есть записи: расходов ${local.expenses}, курсов ${local.fx}, ждут отправки ${local.queue}. Вход по коду заменит их данными общего пространства.` }),
+          el("div", { class: "expenses-dialog-actions expenses-stack" },
+            el("button", { type: "button", class: "expenses-primary", "data-testid": "exp-join-csv", text: "Сохранить CSV-копию и войти", onclick: () => answer("csv", box) }),
+            el("button", { type: "button", class: "expenses-secondary", "data-testid": "exp-join-replace", text: "Войти с заменой локальных данных", onclick: () => answer("replace", box) }),
+            el("button", { type: "button", class: "expenses-secondary", "data-testid": "exp-join-cancel", text: "Отмена", onclick: () => answer("cancel", box) })
+          )
+        );
+      });
+      dialog.addEventListener("close", () => { if (!answered) { answered = true; resolve("cancel"); } });
+    });
   }
 
   function currencyPicker(current, onPick) {
@@ -1789,24 +1902,8 @@ export async function mount(container, ctx = {}) {
       const joinBtn = el("button", { type: "button", class: "expenses-secondary expenses-nowrap", text: "Присоединиться", "data-testid": "exp-join" });
       const wsStatus = el("p", { class: "expenses-muted", "data-testid": "exp-ws-status", text: state.prefs.workspaceId ? "Пространство подключено." : "Пространство ещё не создано — данные пока только на этом устройстве." });
       joinBtn.addEventListener("click", () => {
-        const code = String(joinInput.value || "").trim();
-        if (!code) { notify("Введите код пространства."); joinInput.focus(); return; }
         joinBtn.disabled = true;
-        void (async () => {
-          try {
-            const handle = await cloudHandle();
-            if (!handle) { notify("Сначала подключите облако — вход в Google."); return; }
-            const joined = await joinWorkspace(handle, code);
-            wsStatus.textContent = "Вы присоединились к общему пространству.";
-            notify(joined ? "Пространство подключено." : "Пространство не найдено.");
-            await syncNow();
-          } catch {
-            notify("Этот код не найден. Проверьте его у партнёра.");
-          } finally {
-            joinBtn.disabled = false;
-            paint();
-          }
-        })();
+        void runJoin(joinInput.value).then(ok => { if (ok) wsStatus.textContent = "Вы присоединились к общему пространству."; }).finally(() => { joinBtn.disabled = false; });
       });
 
       if (emptyWsHint.textContent) wsStatus.before(emptyWsHint);
@@ -1858,16 +1955,7 @@ export async function mount(container, ctx = {}) {
       });
 
       const csvBtn = el("button", { type: "button", class: "expenses-secondary", text: "Экспорт CSV", "data-testid": "exp-csv" });
-      csvBtn.addEventListener("click", () => {
-        const csv = buildExpenseCsv(state.expenses, categories());
-        const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const link = el("a", { href: url, download: `expenses-${localDateISO()}.csv` });
-        root.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-      });
+      csvBtn.addEventListener("click", () => downloadExpensesCsv());
 
       const fxBtn = el("button", { type: "button", class: "expenses-secondary", text: "Курсы обмена", "data-testid": "exp-fx-open" });
       fxBtn.addEventListener("click", () => { dialog.close(); openFxDialog(); });
@@ -1897,7 +1985,7 @@ export async function mount(container, ctx = {}) {
     const title = el("div", { class: "expenses-top-title" });
     title.append(
       el("strong", { text: "Расходы" }),
-      el("small", { text: state.prefs.workspaceId ? "Общее пространство пары" : "Локальный кошелёк пары" })
+      el("small", { text: state.prefs.workspaceId ? "Общее пространство пары" : "Локальный кошелёк" })
     );
     const themeBtn = el("button", { type: "button", class: "expenses-btn ui-icon-btn", "aria-label": "Сменить тему расходов", "data-testid": "exp-theme-cycle" });
     const themeIcon = createUiIcon("moon", 20); if (themeIcon) themeBtn.append(themeIcon);
@@ -1906,7 +1994,7 @@ export async function mount(container, ctx = {}) {
     sync.append(svgIcon("refresh", { size: 18 }));
     sync.addEventListener("click", () => { void syncNow(sync); });
     const gear = el("button", { type: "button", class: "expenses-btn", "aria-label": "Настройки расходов", "data-testid": "exp-settings" });
-    gear.append(svgIcon("gear", { size: 18 }));
+    const gearIcon = createUiIcon("settings", 20); if (gearIcon) gear.append(gearIcon);
     gear.addEventListener("click", () => openSettings());
     bar.append(back, title, themeBtn, sync, gear);
     return bar;
@@ -1946,6 +2034,7 @@ export async function mount(container, ctx = {}) {
     search.append(searchInput);
 
     const periods = el("div", { class: "expenses-chips", role: "radiogroup", "aria-label": "Период" });
+    attachChipScroller(periods, ".expenses-chip[aria-checked=\"true\"]");
     for (const item of PERIODS) {
       const btn = el("button", {
         type: "button", class: "expenses-chip", role: "radio", text: item.label,
@@ -2021,6 +2110,33 @@ export async function mount(container, ctx = {}) {
     return wrap;
   }
 
+  /* v5.0.1: на пустом экране — код пространства или быстрый вход по коду партнёра. */
+  function workspaceQuickCard() {
+    const card = el("section", { class: "expenses-ws-card", "data-testid": "exp-ws-card" });
+    if (state.prefs.workspaceId) {
+      const copy = el("button", { type: "button", class: "expenses-mini-wide", text: "Скопировать" });
+      copy.addEventListener("click", () => copyText(state.prefs.workspaceId || "", copy));
+      card.append(
+        el("p", { class: "expenses-label", text: "Код пространства пары" }),
+        el("div", { class: "expenses-code-row" }, el("code", { class: "expenses-code", text: state.prefs.workspaceId, "data-testid": "exp-empty-ws-code" }), copy),
+        el("p", { class: "expenses-muted", text: "Передайте код партнёру — и общие траты появятся у обоих." })
+      );
+      return card;
+    }
+    const input = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра", "data-testid": "exp-quick-code" });
+    const join = el("button", { type: "button", class: "expenses-secondary expenses-nowrap", text: "Войти по коду", "data-testid": "exp-quick-join" });
+    join.addEventListener("click", () => {
+      join.disabled = true;
+      void runJoin(input.value).finally(() => { join.disabled = false; });
+    });
+    card.append(
+      el("p", { class: "expenses-label", text: "Общее пространство пары" }),
+      el("p", { class: "expenses-muted", text: cloudStatus().status === "signed" ? "Введите код партнёра или создайте пространство в настройках." : "Подключите облако в настройках, затем введите код партнёра." }),
+      el("div", { class: "expenses-code-row" }, input, join)
+    );
+    return card;
+  }
+
   function listView() {
     const body = el("div", { class: "expenses-list" });
     const items = visibleExpenses();
@@ -2031,6 +2147,7 @@ export async function mount(container, ctx = {}) {
         el("p", { text: state.expenses.length ? "За этот период трат нет." : "Пока пусто. Добавьте первую трату — это займёт полминуты." })
       );
       body.append(empty);
+      body.append(workspaceQuickCard());
       return body;
     }
     let lastDate = "";
@@ -2373,7 +2490,7 @@ export async function mount(container, ctx = {}) {
   /* v4.4 (P0-9): живые подписки на expenses/fxTrades/workspace — как в couple-expenses.html. */
   void pullSubsFromCloud();
   if (cloudStatus().status === "signed") void startLiveSync();
-  if (cloudStatus().status === "signed" && online()) void syncNow(null);
+  if (cloudStatus().status === "signed" && online()) void syncNow(null, { auto: true });
   return () => unmount();
 }
 
@@ -2382,4 +2499,56 @@ export function unmount() {
   try { mounted.cleanup?.(); } catch { /* очистка не критична */ }
   mounted.root.remove();
   mounted = null;
+}
+
+
+/* v5.3 (USR-24): запрет произвольного style-атрибута — только безопасный белый список CSS. */
+const SAFE_STYLE_PROPS = new Set(["width", "height", "min-height", "max-height", "min-width", "max-width", "left", "top", "right", "bottom", "transform", "opacity", "flex", "flex-basis", "flex-grow", "gap", "margin", "margin-top", "margin-bottom", "margin-left", "margin-right", "padding", "padding-left", "padding-right", "padding-top", "padding-bottom", "font-size", "color", "background", "background-color", "border-radius", "z-index", "text-align", "letter-spacing"]);
+function setSafeStyleProp(node, prop, raw) {
+  const name = String(prop || "").trim().toLowerCase();
+  const value = String(raw ?? "").trim();
+  if (!name || !SAFE_STYLE_PROPS.has(name) || /url\s*\(|expression|javascript:|@import/i.test(value)) return;
+  try { node.style.setProperty(name, value); } catch { /* некорректное значение игнорируем */ }
+}
+function applySafeStyle(node, value) {
+  if (value && typeof value === "object") { for (const [k, v] of Object.entries(value)) setSafeStyleProp(node, k, v); return; }
+  for (const part of String(value ?? "").split(";")) {
+    const idx = part.indexOf(":");
+    if (idx < 0) continue;
+    setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
+  }
+}
+/* 24 часа страховочного снимка локальных трат и очереди на случай сбоя облака. */
+export const JOIN_SNAPSHOT_LS = "ear_exp_join_snapshot_v1";
+export function saveJoinSafetySnapshot(state, { storage = globalThis.localStorage, now = Date.now() } = {}) {
+  const payload = { at: now, expenses: Array.isArray(state?.expenses) ? state.expenses.slice(0, 500) : [], fx: Array.isArray(state?.fx) ? state.fx.slice(0, 200) : [], queue: Array.isArray(state?.queue) ? state.queue.slice(0, 500) : [] };
+  try { storage?.setItem(JOIN_SNAPSHOT_LS, JSON.stringify(payload)); } catch { /* места нет */ }
+  return payload;
+}
+export function readJoinSafetySnapshot({ storage = globalThis.localStorage, now = Date.now(), ttlMs = 86400000 } = {}) {
+  try {
+    const raw = JSON.parse(storage?.getItem(JOIN_SNAPSHOT_LS) || "null");
+    if (!raw || !Number.isFinite(raw.at) || now - raw.at > ttlMs) return null;
+    return raw;
+  } catch { return null; }
+}
+
+
+/* v5.3 (USR-18/LUX-14): одна строка чипов, затухание только к доступному скроллу, активный чип в центре. */
+function attachChipScroller(box, activeSel) {
+  if (!box) return;
+  const paint = () => {
+    const max = Math.max(0, box.scrollWidth - box.clientWidth);
+    box.dataset.scrollStart = String(box.scrollLeft > 4);
+    box.dataset.scrollEnd = String(box.scrollLeft < max - 4);
+  };
+  const center = () => {
+    const active = box.querySelector(activeSel);
+    if (active && typeof active.scrollIntoView === "function") active.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+    paint();
+  };
+  box.addEventListener("scroll", paint, { passive: true });
+  box.addEventListener("click", () => requestAnimationFrame(center));
+  if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
+  requestAnimationFrame(() => { center(); paint(); });
 }

@@ -8,6 +8,14 @@
 import { registerBackupProvider } from "../backup_registry.js";
 import { playback } from "../playback_controller.js";
 import { createUiIcon } from "../ui_icons.js";
+import { PACK_FILES, loadPackJson, loadPackAudioUrl, resolvePronClip, findPronClipByText, findPronClipInSound } from "../packs.js";
+
+/* v5.1: студийные эталоны Kokoro (bf_emma / bm_george) из public/audio/pronunciation; чистые резолверы — для unit-тестов. */
+export { resolvePronClip, findPronClipByText, findPronClipInSound };
+/* Клип для воспроизведения или null (тогда вызывающий берёт системный TTS / Gemini audio). */
+export function pronClipFor(manifest, text, { soundId = "" } = {}) {
+  return (soundId ? findPronClipInSound(manifest, soundId, text) : null) || findPronClipByText(manifest, text);
+}
 
 export const PRON_PREFS_LS = "hub_pronunciation_prefs_v1";
 export const PRON_PROGRESS_LS = "hub_pronunciation_progress_v1";
@@ -394,11 +402,39 @@ export async function mount(container, ctx = {}) {
   let rafHandle = 0;
   let recording = false;
   let playbackAudio = null;
+  /* v5.1: манифест студийной озвучки грузится лениво при открытии модуля; один переиспользуемый <audio>. */
+  let pronManifest = null;
+  let clipAudio = null;
+  let clipButton = null;
+  let studioChecked = false;
+  /* v5.2: нет манифеста студийной озвучки — спокойная плашка вместо сообщений об ошибках; произношение озвучивает системный голос. */
+  void loadPackJson(PACK_FILES.pronManifest).then(data => { pronManifest = data && typeof data === "object" ? data : null; }).catch(() => {}).finally(() => { studioChecked = true; if (!pronManifest) { try { paint(); } catch { /* модуль закрыт */ } } });
+  const idleClip = () => { if (clipButton) { clipButton.classList.remove("is-playing"); clipButton.removeAttribute("aria-pressed"); clipButton = null; } };
+  const stopClip = () => { try { clipAudio?.pause(); } catch { /* ok */ } idleClip(); };
+  async function playClip(clip, button) {
+    try {
+      stopClip();
+      const url = await loadPackAudioUrl(clip.path);
+      if (!url) return false;
+      if (!clipAudio) {
+        clipAudio = new Audio();
+        clipAudio.preload = "auto";
+        clipAudio.addEventListener("ended", idleClip);
+        clipAudio.addEventListener("error", idleClip);
+      }
+      clipAudio.src = url;
+      clipAudio.currentTime = 0;
+      if (button) { clipButton = button; button.classList.add("is-playing"); button.setAttribute("aria-pressed", "true"); }
+      await clipAudio.play();
+      return true;
+    } catch { idleClip(); return false; }
+  }
 
   /* v4.7: эталон и прослушивание записи — один основной источник; не накладывается на книги. */
   const unregisterPlayback = playback.registerSource("pronunciation", {
     pause: () => {
       try { if (playbackAudio) playbackAudio.pause(); } catch { /* уже остановлен */ }
+      stopClip();
       try { window.speechSynthesis?.cancel?.(); } catch { /* синтез недоступен */ }
     },
     getTitle: () => "Произношение",
@@ -417,7 +453,8 @@ export async function mount(container, ctx = {}) {
     const theme = el("button", { type: "button", class: "pron-btn ui-icon-btn", "aria-label": "Сменить тему Произношение", "data-testid": "pron-theme-cycle" });
     const themeIcon = createUiIcon("moon", 20); if (themeIcon) theme.append(themeIcon);
     theme.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
-    const settings = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-settings", text: "⚙️", "aria-label": "Настройки тренажёра" });
+    const settings = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-settings", "aria-label": "Настройки тренажёра" });
+    const settingsIcon = createUiIcon("settings", 20); if (settingsIcon) settings.append(settingsIcon);
     settings.addEventListener("click", openSettings);
     bar.append(back, title, theme, settings);
     return bar;
@@ -503,13 +540,30 @@ export async function mount(container, ctx = {}) {
       for (const pair of activeGuide.pairs) {
         const item = el("div", { class: "pron-pair" });
         const a = el("button", { type: "button", class: "pron-pair-word", text: pair.a });
-        a.addEventListener("click", () => speak(pair.a));
+        a.addEventListener("click", () => speak(pair.a, { soundId: activeGuide.id, button: a }));
         const b = el("button", { type: "button", class: "pron-pair-word", text: pair.b });
-        b.addEventListener("click", () => speak(pair.b));
+        b.addEventListener("click", () => speak(pair.b, { soundId: activeGuide.id, button: b }));
         item.append(a, el("span", { class: "pron-pair-vs", text: "↔" }), b, el("span", { class: "pron-pair-note", text: pair.note }));
         pairs.append(item);
       }
-      detail.append(pairs, el("p", { class: "pron-twister", text: "«" + activeGuide.twister + "»" }));
+      const refRow = el("div", { class: "pron-ref-row" });
+      const exampleClip = resolvePronClip(pronManifest, activeGuide.id, "example");
+      const maleClip = resolvePronClip(pronManifest, activeGuide.id, "male");
+      const exampleText = exampleClip?.text || activeGuide.pairs[0]?.a || "";
+      const refFemale = el("button", { type: "button", class: "pron-btn pron-voice", "data-testid": "pron-voice-f", text: "🔊 " + (exampleText || "Эталон") + " · Emma", "aria-label": "Эталон, британский женский голос" });
+      refFemale.addEventListener("click", () => speak(exampleText, { soundId: activeGuide.id, clip: exampleClip, button: refFemale }));
+      refRow.append(refFemale);
+      if (maleClip) {
+        const refMale = el("button", { type: "button", class: "pron-btn pron-voice", "data-testid": "pron-voice-m", text: "🔊 " + (maleClip.text || exampleText) + " · George", "aria-label": "Эталон, британский мужской голос" });
+        refMale.addEventListener("click", () => speak(maleClip.text || exampleText, { clip: maleClip, button: refMale }));
+        refRow.append(refMale);
+      }
+      detail.append(refRow, pairs);
+      const twisterClip = resolvePronClip(pronManifest, activeGuide.id, "twister");
+      const twisterBtn = el("button", { type: "button", class: "pron-twister pron-twister-btn", "data-testid": "pron-twister", "aria-label": "Прослушать скороговорку" });
+      twisterBtn.textContent = (twisterClip ? "🔊 " : "") + "«" + activeGuide.twister + "»";
+      twisterBtn.addEventListener("click", () => speak(activeGuide.twister, { soundId: activeGuide.id, clip: twisterClip, button: twisterBtn }));
+      detail.append(twisterBtn);
       const drill = el("button", { type: "button", class: "pron-primary", "data-testid": "pron-drill", text: "▶ Отработать этот звук" });
       drill.addEventListener("click", () => { mode = "diag"; lastFeedback = null; paint(); notify("Открыта диагностика: прочитайте скороговорку вслух."); });
       detail.append(drill);
@@ -545,8 +599,15 @@ export async function mount(container, ctx = {}) {
     return wrap;
   }
 
-  function speak(text) {
+  /* v5.1: сначала студийный клип (если текст есть в манифесте), иначе прежний системный TTS / Gemini audio. */
+  function speak(text, { soundId = "", clip = null, button = null } = {}) {
     playback.claimFocus("pronunciation");
+    const found = clip || pronClipFor(pronManifest, text, { soundId });
+    if (found) { void playClip(found, button).then(ok => { if (!ok) speakFallback(text); }); return; }
+    speakFallback(text);
+  }
+
+  function speakFallback(text) {
     const api = ctx.app?.dictionary;
     if (api && typeof api.speak === "function") { try { void api.speak(String(text || "").slice(0, 300), { rate: 0.86 }); return; } catch { /* нет синтеза */ } }
     notify("Озвучка недоступна в этом браузере.");
@@ -853,12 +914,15 @@ export async function mount(container, ctx = {}) {
 
   function paint() {
     const body = mode === "sound" ? soundView() : mode === "srs" ? srsView() : diagView();
-    root.replaceChildren(header(), modeTabs(), body);
+    const studioNote = studioChecked && !pronManifest
+      ? el("p", { class: "pron-muted pron-studio-note", "data-testid": "pron-studio-note", role: "status", text: "Студийные эталоны пока не установлены — слова озвучивает системный голос устройства. Всё остальное работает как обычно." })
+      : null;
+    root.replaceChildren(...[header(), modeTabs(), studioNote, body].filter(Boolean));
   }
 
   paint();
   container.replaceChildren(root);
-  const cleanup = () => { stopRecording(); try { playbackAudio?.pause(); } catch { /* ok */ } unregisterPlayback(); };
+  const cleanup = () => { stopRecording(); stopClip(); try { playbackAudio?.pause(); } catch { /* ok */ } unregisterPlayback(); };
   mounted = { root, cleanup };
   return () => unmount();
 }
@@ -869,3 +933,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
+

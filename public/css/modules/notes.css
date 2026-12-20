@@ -255,3 +255,7 @@
 .notes-folder { display: inline-flex; align-items: center; gap: 6px; }
 .notes-folder svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .notes-secret-btn svg { width: 20px; height: 20px; flex: 0 0 auto; }
+
+
+/* v5.2 (DEV-26): чипы, табы и фильтры ≥ 42px без поломки сетки 360px */
+.notes-chip, .notes-mini { min-height: 42px; }

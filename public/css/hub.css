@@ -5,7 +5,7 @@
   width: 40px;
   min-width: 40px;
   height: 40px;
-  font: 600 18px/1 var(--font-ui, system-ui, sans-serif);
+  font: 600 18px/1 var(--font-ui);
   color: var(--text);
   background: color-mix(in srgb, var(--surface) 84%, transparent);
   border: 1px solid var(--border);
@@ -24,12 +24,17 @@ body.hub-open { overflow: hidden; }
   background: var(--bg);
   background-image:
     radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-    radial-gradient(90% 60% at 10% 110%, color-mix(in srgb, var(--accent-2, var(--accent)) 10%, transparent), transparent 72%);
+    radial-gradient(110% 55% at 50% 112%,
+      color-mix(in srgb, var(--accent-2, var(--accent)) 8%, transparent) 0%,
+      color-mix(in srgb, var(--accent-2, var(--accent)) 5.5%, transparent) 22%,
+      color-mix(in srgb, var(--accent-2, var(--accent)) 3%, transparent) 42%,
+      color-mix(in srgb, var(--accent-2, var(--accent)) 1.2%, transparent) 62%,
+      transparent 80%);
   padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  font: 16px/1.55 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 16px/1.55 var(--font-ui);
 }
 .hub-root[hidden] { display: none !important; }
 .hub-root *, .hub-quote-layer *, .hub-module-view * { box-sizing: border-box; }
@@ -60,7 +65,7 @@ body.hub-open { overflow: hidden; }
 }
 .hub-title {
   margin: 0;
-  font-family: var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-family: var(--font-ui);
   font-size: clamp(20px, 5.6vw, 26px);
   line-height: 1.15;
   font-weight: 650;
@@ -129,7 +134,7 @@ body.hub-open { overflow: hidden; }
 }
 .hub-cloud-chip {
   flex: 0 1 auto;
-  min-height: 42px;
+  min-height: 44px;
   max-height: 44px;
   padding: 8px 16px;
   font-size: 13px;
@@ -271,7 +276,7 @@ body.hub-open { overflow: hidden; }
     radial-gradient(70% 50% at 50% 100%, color-mix(in srgb, var(--accent-2, var(--accent)) 14%, transparent), transparent 74%);
   overflow-y: auto;
   overscroll-behavior: contain;
-  font: 16px/1.55 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 16px/1.55 var(--font-ui);
 }
 .hub-quote-layer[hidden] { display: none !important; }
 .hub-quote-card {
@@ -376,7 +381,7 @@ body.hub-open { overflow: hidden; }
   background: var(--surface);
   color: var(--text);
   overflow: hidden;
-  font: 15px/1.5 var(--font-ui, system-ui, sans-serif);
+  font: 15px/1.5 var(--font-ui);
 }
 .hub-settings-dialog::backdrop { background: rgb(0 0 0 / 62%); }
 .hub-settings-dialog[open] { display: flex; flex-direction: column; }
@@ -430,7 +435,7 @@ body.hub-open { overflow: hidden; }
 .hub-footer { display: grid; gap: 10px; justify-items: center; }
 .hub-legal { display: grid; gap: 2px; }
 .hub-legal-line { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text); }
-.hub-legal-sub { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.hub-legal-sub { margin: 0; font-size:12px; line-height: 1.4; color: var(--muted); }
 .hub-theme-dots { display: flex; gap: 0; }
 /* v4.6 (P2-4): зона нажатия 44×44, визуальный кружок остаётся 28×28 (псевдоэлемент). */
 .hub-root .hub-theme-dot,
@@ -597,7 +602,7 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 }
 .hub-sync-count {
   position: absolute; top: 4px; right: 4px;
-  font: 600 9.5px/1 var(--font-ui, system-ui, sans-serif);
+  font: 600 12px/1 var(--font-ui);
   color: var(--accent); font-variant-numeric: tabular-nums;
 }
 .hub-sync-popover {
@@ -637,7 +642,7 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 .hub-pulse[open] .hub-pulse-caret { transform: rotate(180deg); }
 .hub-pulse-body { padding-block: 2px 10px; }
 .hub-pulse-grid {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px;
   margin-block: 2px 10px;
 }
 .hub-pulse-cell {
@@ -694,7 +699,7 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
   background: var(--surface);
 }
 .hub-pulse-mode {
-  min-height: 34px;
+  min-height: 44px;
   padding: 0 14px;
   border: 0;
   border-radius: 999px;
@@ -733,3 +738,39 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
   grid-template-columns: minmax(76px, auto) minmax(0, 1fr) auto;
 }
 .hub-theme-row select { min-width: 0; width: 100%; }
+
+
+
+/* v5.2 (LUX-01): плитки Хаба — тонкая полупрозрачная обводка 1px, мягкий тематический градиент, чистый заголовок.
+   Акцент остаётся только на иконке и на активном состоянии; во всех темах, День и Ночь. */
+:root:root[data-mode] .hub-grid .hub-tile,
+:root:root[data-mode] .hub-grid .hub-tile:hover {
+  border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 4%, var(--surface-raised, var(--surface))) 0%, var(--surface) 100%);
+  box-shadow: none;
+}
+:root:root[data-mode] .hub-grid .hub-tile[data-state="active"] {
+  border-color: color-mix(in srgb, var(--text) 14%, transparent);
+  background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 6%, var(--surface-raised, var(--surface))) 0%, var(--surface) 100%);
+}
+:root:root[data-mode] .hub-grid .hub-tile[data-state="active"] .hub-tile-title,
+:root:root[data-mode] .hub-grid .hub-tile .hub-tile-title { color: var(--text); }
+:root:root[data-mode] .hub-grid .hub-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root:root[data-mode] .hub-grid .hub-tile:active { background: var(--active); }
+
+/* v5.2 (USR-10): компактная строка копии на флешку — внизу, для новых пользователей */
+.hub-usb-compact { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 2px 0; font-size: 12.5px; color: var(--muted); }
+.hub-usb-compact-btn { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* v5.2 (LUX-02): «Цитата дня» — спокойная карточка внутри Хаба вместо блокирующего оверлея */
+.hub-quote-card { position: relative; margin: 12px 0 0; padding: 14px 52px 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--text) 11%, transparent); background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 5%, var(--surface-raised, var(--surface))), var(--surface)); }
+.hub-quote-card-kicker { margin: 0 0 6px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.hub-quote-card-text { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text); font-family: var(--font-book, var(--font-ui)); overflow-wrap: anywhere; }
+.hub-quote-card-meta { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12.5px; color: var(--muted); }
+.hub-quote-card-author { color: var(--text); font-weight: 600; }
+.hub-quote-card-star { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); border-radius: 50%; cursor: pointer; }
+.hub-quote-card-star.is-saved { color: var(--accent); }
+.hub-quote-card-star:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* v5.3 (IDEA-31): единые тап-зоны математики. */
+.math-root button,.math-btn{min-height:44px}

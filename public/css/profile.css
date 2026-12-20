@@ -58,7 +58,7 @@
 .shelf-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; padding-bottom: 10px; border-bottom: 5px solid var(--border); }
 .relic-cell { display: grid; justify-items: center; gap: 4px; min-height: 104px; padding: 10px 8px; background: var(--cell-bg); border: 1px solid var(--border); border-radius: var(--radius-relic, 16px); overflow: hidden; min-width: 0; color: var(--text); }
 .relic-cell .relic-art { width: 56px; height: 56px; }
-.relic-name { max-width: 100%; min-width: 0; font-size: 10.5px; line-height: 1.2; text-align: center; word-break: break-word; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.relic-name { max-width: 100%; min-width: 0; font-size:12px; line-height: 1.2; text-align: center; word-break: break-word; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .relic-cell.is-closed { color: var(--muted); }
 .relic-cell.is-open { border-color: var(--accent); box-shadow: 0 0 14px var(--glow); }
 .tv-hidden-button { margin-top: 10px; min-height: 44px; border-style: dashed; background: transparent; color: var(--muted); font-size: 12px; opacity: .75; }
@@ -86,10 +86,10 @@
 .relic-hero .relic-art { width: 150px; height: 150px; }
 .relic-title { margin: 0; font: 700 21px/1.25 var(--font-heading); }
 .relic-branch, .relic-date { margin: 0; color: var(--muted); font-size: 13px; }
-.relic-quote { margin: 0; padding: 4px 14px; border-left: 3px solid var(--accent); text-align: left; font: italic 16px/1.6 var(--font-book); }
+.relic-quote { margin: 0; padding: 4px 14px; border-left: 3px solid var(--accent); text-align: left; font: italic 16px/1.6 var(--font-ui); }
 .relic-condition { margin: 0; font-size: 14px; }
 .relic-echo { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 48px; padding-inline: 20px; color: var(--cta-text); background: var(--cta-bg); border-color: transparent; border-radius: var(--radius-pill); font-weight: 700; }
-.relic-riddle { margin: 0; max-width: 28em; font: italic 17px/1.7 var(--font-book); }
+.relic-riddle { margin: 0; max-width: 28em; font: italic 17px/1.7 var(--font-ui); }
 .tv-wrap { display: grid; place-items: center; }
 .tv-channel { margin: 0; color: var(--muted); }
 .tv-switch { min-height: 48px; padding-inline: 20px; border-radius: var(--radius-pill); color: var(--cta-text); background: var(--cta-bg); border-color: transparent; font-weight: 700; }
@@ -163,7 +163,7 @@
 .case-slot { width: 48px; height: 48px; padding: 2px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--border); background: transparent; }
 .case-slot .relic-art { width: 40px; height: 40px; }
 .case-count { margin: 8px 0 4px; color: var(--muted); font-size: 13px; }
-.case-text { margin: 8px 0 4px; font: italic 15px/1.65 var(--font-book); }
+.case-text { margin: 8px 0 4px; font: italic 15px/1.65 var(--font-ui); }
 
 /* reveal scene */
 .reveal-dialog { max-height: 94dvh; background: color-mix(in srgb, var(--surface) 92%, #000); }
@@ -509,3 +509,12 @@ details.cab-fold[open] > .cab-fold-summary::after { transform: rotate(-135deg); 
 .profile-tab { border-radius: 999px; }
 .pocket-card .relic-echo { min-height: 48px; border-radius: 12px; }
 .path-track[aria-pressed="true"] { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); font-weight: 700; }
+
+/* v5.3 (PIN-01): уведомление об обновлении и обслуживание живут в Настройках. */
+.settings-update-notice{padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:var(--surface-raised);color:var(--text);font:13px/1.5 var(--font-ui)}
+.settings-update-notice p{margin:0 0 8px}
+.maintenance-tools{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.maintenance-btn{min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-raised);color:var(--text);font:600 13px var(--font-ui)}
+.maintenance-btn-secondary{background:transparent;color:var(--muted)}
+.maintenance-confirm{margin-top:8px}
+.maintenance-actions{display:flex;gap:8px;margin-top:8px}

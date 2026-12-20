@@ -9,7 +9,7 @@
   height: 100%;
   color: var(--text);
   background: var(--bg);
-  font: 15.5px/1.5 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 15.5px/1.5 var(--font-ui);
   --exp-ok: var(--ai-ok, #4fd18b);
   --exp-warn: var(--danger, #ff7468);
   --exp-radius: 14px;
@@ -34,7 +34,7 @@
 }
 .expenses-top-title { flex: 1 1 auto; min-width: 0; display: grid; gap: 1px; }
 .expenses-top-title strong { font-size: 15px; font-weight: 600; }
-.expenses-top-title small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.expenses-top-title small { font-size: 11.5px; line-height: 1.25; color: var(--muted); overflow-wrap: anywhere; white-space: normal; }
 .expenses-root .expenses-btn {
   display: inline-grid;
   place-items: center;
@@ -125,7 +125,7 @@
 .expenses-search input {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -134,7 +134,13 @@
   outline: none;
 }
 .expenses-search input::placeholder { color: var(--muted); }
-.expenses-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.expenses-chips {
+  display: flex; gap: 6px; overflow-x: auto; padding: 0 28px 2px 2px; scrollbar-width: none;
+  scroll-snap-type: x proximity; scroll-padding-inline: 2px 28px;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.expenses-chips > * { scroll-snap-align: start; }
 .expenses-chips::-webkit-scrollbar { display: none; }
 .expenses-root .expenses-chip {
   flex: 0 0 auto;
@@ -250,9 +256,9 @@
   background: var(--surface);
   border: 1px solid var(--border);
 }
-.expenses-kpi-label { font-size: 11px; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+.expenses-kpi-label { font-size:12px; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
 .expenses-kpi-value { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.expenses-kpi-hint { font-size: 11px; color: var(--muted); }
+.expenses-kpi-hint { font-size:12px; color: var(--muted); }
 .expenses-warn {
   display: grid;
   gap: 8px;
@@ -274,8 +280,8 @@
 .expenses-h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .expenses-chart-row { display: grid; gap: 12px; justify-items: center; }
 .expenses-donut { width: min(190px, 58vw); height: auto; }
-.expenses-donut-value { fill: var(--text); font-size: 15px; font-weight: 600; font-family: var(--font-ui, system-ui, sans-serif); }
-.expenses-donut-caption { fill: var(--muted); font-size: 9.5px; font-family: var(--font-ui, system-ui, sans-serif); }
+.expenses-donut-value { fill: var(--text); font-size: 15px; font-weight: 600; font-family: var(--font-ui); }
+.expenses-donut-caption { fill: var(--muted); font-size:12px; font-family: var(--font-ui); }
 .expenses-legend { display: grid; gap: 5px; width: 100%; }
 .expenses-legend-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 12.5px; }
 .expenses-legend-dot { width: 10px; height: 10px; border-radius: 3px; }
@@ -383,7 +389,7 @@
   background: var(--surface);
   color: var(--text);
   overflow: hidden;
-  font: 15px/1.5 var(--font-ui, system-ui, sans-serif);
+  font: 15px/1.5 var(--font-ui);
 }
 .expenses-dialog::backdrop { background: rgb(0 0 0 / 64%); }
 .expenses-dialog[open] {
@@ -626,3 +632,26 @@
   font-size: 12.5px;
   line-height: 1.45;
 }
+
+
+/* v5.0.1: карточка кода пространства на пустом экране */
+.expenses-ws-card { display: grid; gap: 8px; margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised, var(--surface)); color: var(--text); }
+/* v5.2 (USR-04): поле кода получает полную ширину, кнопка переносится на свою строку и остаётся внутри карточки */
+.expenses-ws-card .expenses-code-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.expenses-ws-card .expenses-code-row .expenses-nowrap { flex: 1 1 auto; min-height: 44px; }
+.expenses-ws-card input { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 8px 12px; box-sizing: border-box; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); color: var(--text); font: inherit; }
+.expenses-ws-card .expenses-code { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+
+/* v5.2: диалог подтверждения замены локальных данных при входе по коду */
+.expenses-dialog-title { margin: 0 0 8px; font-size: 16px; }
+.expenses-stack { display: grid; gap: 8px; margin-top: 12px; }
+.expenses-stack button { min-height: 44px; width: 100%; }
+
+/* v5.2 (DEV-26) */
+.expenses-root .expenses-toast-btn { min-height: 44px; }
+
+/* v5.3 (USR-18/LUX-14): одна строка + динамическое затухание краёв. */
+.expenses-chips{--fade-l:0px;--fade-r:0px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 var(--fade-l),#000 calc(100% - var(--fade-r)),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 var(--fade-l),#000 calc(100% - var(--fade-r)),transparent 100%)}
+.expenses-chips[data-scroll-start="true"]{--fade-l:16px}
+.expenses-chips[data-scroll-end="true"]{--fade-r:16px}

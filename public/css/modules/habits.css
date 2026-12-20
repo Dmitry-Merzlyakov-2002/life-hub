@@ -9,7 +9,7 @@
   height: 100%;
   color: var(--text);
   background: var(--bg);
-  font: 15.5px/1.5 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 15.5px/1.5 var(--font-ui);
   --habit-color: var(--accent);
 }
 .habits-root *,
@@ -91,7 +91,7 @@
   font-weight: 600;
 }
 .habits-dates { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; flex: 1 1 auto; min-width: 0; }
-.habits-dates span { font-size: 10px; color: var(--muted); text-align: center; }
+.habits-dates span { font-size: 11.5px; color: var(--muted); text-align: center; }
 
 .habits-card {
   display: grid;
@@ -153,12 +153,12 @@
   border: 1.5px solid var(--border);
   background: transparent;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11.5px;
   text-align: center;
   touch-action: manipulation;
 }
 .habits-root .habits-cell[data-off="true"] { border-style: dotted; opacity: .55; }
-.habits-cell-count { font-size: 10px; font-variant-numeric: tabular-nums; }
+.habits-cell-count { font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .habits-root .habits-cell[data-done="true"] { border-color: transparent; }
 
 /* ---------- Теплокарта ---------- */
@@ -258,10 +258,10 @@
 .habits-analytics-meta { font-size: 11px; color: var(--muted); }
 .habits-week-bars { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: end; }
 .habits-week-col { display: grid; justify-items: center; gap: 4px; }
-.habits-week-value { font-size: 9.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.habits-week-value { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .habits-week-bar { display: flex; align-items: flex-end; width: 100%; height: 74px; border-radius: 7px; background: var(--border); overflow: hidden; }
 .habits-week-fill { display: block; width: 100%; border-radius: 7px; background: var(--accent); }
-.habits-week-label { font-size: 10.5px; color: var(--muted); }
+.habits-week-label { font-size:12px; color: var(--muted); }
 
 /* ---------- Пустое состояние ---------- */
 .habits-empty {
@@ -339,7 +339,7 @@
   background: var(--surface);
   color: var(--text);
   overflow: hidden;
-  font: 15px/1.5 var(--font-ui, system-ui, sans-serif);
+  font: 15px/1.5 var(--font-ui);
 }
 .habits-dialog::backdrop { background: rgb(0 0 0 / 64%); }
 .habits-dialog[open] {
@@ -567,6 +567,18 @@
 .habits-root .habits-top .habits-btn svg { width: 20px; height: 20px; }
 .habits-weekdays { padding-inline: 0 16px; }
 @media (max-width: 380px) {
-  .habits-root .habits-view-btn { font-size: 10px; padding: 4px 1px; }
-  .habits-view-label { font-size: 10px; }
+  .habits-root .habits-view-btn { font-size: 11.5px; padding: 4px 1px; }
+  .habits-view-label { font-size: 11.5px; }
+}
+
+
+/* v5.2 (LUX-06): сегодняшний день выделен в шапке дат и в ряду ячеек */
+.habits-dates span.is-today { color: var(--accent); font-weight: 700; }
+.habits-root .habits-cell[data-today="true"] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.habits-root .habits-window-btn, .habits-root .habits-icon-chip, .habits-root .habits-color-btn { min-height: 44px; }
+
+/* v5.3 (LUX-22): высокий контраст без опоры на тени. */
+@media (forced-colors: active){
+.habits-dates .is-today,.habits-day.is-today,.habits-window-btn[aria-checked="true"]{outline:2px solid CanvasText;outline-offset:1px}
+.habits-error,.habits-list .error{outline:2px solid LinkText}
 }

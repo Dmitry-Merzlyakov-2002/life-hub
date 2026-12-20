@@ -1,5 +1,6 @@
 import { normalizeSettings } from "./storage.js";
 import { wordDiff } from "./ielts.js";
+import { attachSrsPackExtras } from "./packs.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
 export const AWL_SIZE = AWL_WORDS.size;
 export function isAcademicWord(lemma){return AWL_WORDS.has(keyText(lemma));}
@@ -805,6 +806,10 @@ export function ringOffset(done, target, circumference) {
   const ratio = target > 0 ? Math.min(1, Math.max(0, done / target)) : 0;
   return circumference * (1 - ratio);
 }
+/* v5.3 (PSY-03): при большом долге сначала «Мягкое возвращение», полная сессия — второй кнопкой. */
+export function softReturnPrimary({ overdue = 0, queueLength = 0 } = {}) {
+  return Number(overdue) >= 40 && Number(queueLength) > 0;
+}
 export function hubPlan({ queueLength = 0, overdue = 0, warmN = 0, idleDays = 0 } = {}) {
   return { state: queueLength > 0 ? "ready" : "done", showPortion: overdue > 30, showGentle: overdue > 15 || idleDays >= 5, showWarmup: warmN > 0 };
 }
@@ -965,12 +970,15 @@ export function mountSRS(container,app,service){
     info.append(node("h2",dayPartName(hour),"srs-hero-title"),node("p","🔥 "+activityStreak(o.history)+" дн.","srs-muted srs-streak"),
       node("p",dueToday?`Сегодняшняя сессия: ${queue.length} · Всего ждёт: ${waitingAll} · ${minutesLabel(estimateMinutes(queue.length,o))}`:"Очередь на сегодня пуста","srs-muted"));
     const top=node("div",undefined,"srs-hero-top");top.append(ring,info);
+    const softFirst=softReturnPrimary({overdue,queueLength:queue.length});
+    const fullLabel=`Начать тренировку (${minutesLabel(estimateMinutes(queue.length,o))})`;
     const cta=plan.state==="done"
       ?button("На сегодня всё · Ещё +5 новых",async()=>{const count=(o.bonusNew.date===date?o.bonusNew.count:0)+5;await service.setOptions({bonusNew:{date,count}});await startStudy(selectedDeck,"day");},"srs-cta srs-cta-done")
-      :button(`Начать тренировку (${minutesLabel(estimateMinutes(queue.length,o))})`,()=>startStudy(selectedDeck,sess),"srs-cta");
-    cta.dataset.state=plan.state;
+      :softFirst?button("Мягкое возвращение · 12 слов",()=>startStudy(selectedDeck,"return"),"srs-cta srs-cta-soft")
+      :button(fullLabel,()=>startStudy(selectedDeck,sess),"srs-cta");
+    cta.dataset.state=plan.state; if(softFirst)cta.dataset.priority="soft";
     const pills=node("div",undefined,"srs-pills");
-    if(plan.showGentle)pills.append(button("Мягкое возвращение · 12 слов",()=>startStudy(selectedDeck,"return"),"srs-pill srs-pill-gentle"));else if(plan.showPortion)pills.append(button("Порция 12",()=>startStudy(selectedDeck,"return"),"srs-pill"));
+    if(softFirst)pills.append(button(fullLabel+" · полностью",()=>startStudy(selectedDeck,sess),"srs-pill"));else if(plan.showGentle)pills.append(button("Мягкое возвращение · 12 слов",()=>startStudy(selectedDeck,"return"),"srs-pill srs-pill-gentle"));else if(plan.showPortion)pills.append(button("Порция 12",()=>startStudy(selectedDeck,"return"),"srs-pill"));
     if(plan.showWarmup)pills.append(button(`⚡ Быстрая разминка · ${Math.min(10,warmN)}`,()=>startStudy(selectedDeck,"warmup"),"srs-pill"));
     hero.append(top,cta);if(pills.children.length)hero.append(pills);
     const seg=node("div",undefined,"srs-segment");seg.setAttribute("role","radiogroup");seg.setAttribute("aria-label","Колода");
@@ -1313,7 +1321,7 @@ export function mountSRS(container,app,service){
     function reveal(){
       if(revealed||session?.queue[0]!==cardKey)return;revealed=true;try{activeDict?.stop?.();}catch{}answerMs=Date.now()-session.startedAt;
       wordEl.hidden=false;if(ipaEl.textContent)ipaEl.hidden=false;if(ctxText){ctxEl.hidden=false;if(clozeEl&&promptKind==="cloze")clozeEl.hidden=true;}
-      back.hidden=false;back.classList.add("srs-answer-in");showBtn.hidden=true;if(!swipeMode)classicRow.hidden=false;fxSound("flip");
+      back.hidden=false;back.classList.add("srs-answer-in");showBtn.hidden=true;void attachSrsPackExtras(back,c.lemma);if(!swipeMode)classicRow.hidden=false;fxSound("flip");
       if(typed){const diff=node("p",undefined,"srs-spelling-diff");for(const part of spellingDiff(typed,stage==="active"?activePrompt(ce).answer:c.lemma)){const x=node("span",part.text,part.ok?"srs-letter-ok":"srs-letter-error");if(!part.ok)x.title="Ожидалось: "+(part.expected||"без символа");diff.append(x);}back.prepend(diff);}
       {let r=null;if(L1&&typed.trim())r=checkMeaningAnswer(typed,c,{activeSense,direction:"en"});else if((stage==="passive"||stage==="audio")&&typedRu.trim())r=checkMeaningAnswer(typedRu,c,{activeSense,direction:"ru"});
         if(r){verdict.hidden=false;verdict.dataset.status=r.status;
@@ -1682,7 +1690,7 @@ export function mountSRS(container,app,service){
   function showBackup(){
     showPage("Бэкап и Anki");const status=node("p","JSON включает все настройки, карточки и прогресс; книги и .m4b храните отдельно.","srs-muted"),file=node("input");file.type="file";file.accept=".json,application/json";file.hidden=true;
     file.addEventListener("change",async()=>{const f=file.files?.[0];file.value="";if(!f)return;try{if(f.size>25*1048576)throw Error("Файл больше 25 МиБ");const data=JSON.parse(await f.text());validateBackup(data);if(!window.confirm("Объединить бэкап с текущими данными без удаления новых записей?"))return;const r=await service.importFullBackup(data);renderImportChecklist(status,r);}catch(e){status.textContent=e.message;report(e);}});
-    page.append(status,button("Сохранить полный JSON-бэкап",async()=>{const data=await service.exportFullBackup();downloadText(JSON.stringify(data,null,2),`ear_full_backup_${dayKey()}.json`,"application/json");status.textContent="Бэкап подготовлен. Убедитесь, что браузер сохранил файл вне PWA.";}),button("Импорт JSON",()=>file.click()),button("Экспорт CSV Anki",async()=>downloadText(await service.exportAnkiCSV(),`ear_srs_anki_${dayKey()}.csv`,"text/csv;charset=utf-8")),button("CSV для Excel (безопасный)",async()=>downloadText(await service.exportSafeSpreadsheetCSV(),`ear_srs_excel_safe_${dayKey()}.csv`,"text/csv;charset=utf-8")),file);
+    page.append(status,button("Сохранить полный JSON-бэкап",async()=>{const data=await service.exportFullBackup();downloadText(JSON.stringify(data,null,2),`ear_full_backup_${dayKey()}.json`,"application/json");status.textContent="Бэкап подготовлен. Убедитесь, что браузер сохранил файл вне PWA.";}),button("Импорт JSON",()=>file.click()),button("CSV для Anki (без экранирования, не для Excel)",async()=>downloadText(await service.exportAnkiCSV(),`ear_srs_anki_${dayKey()}.csv`,"text/csv;charset=utf-8")),button("CSV для Excel / Таблиц (защита формул)",async()=>downloadText(await service.exportSafeSpreadsheetCSV(),`ear_srs_excel_safe_${dayKey()}.csv`,"text/csv;charset=utf-8")),file);
   }
   async function showEnrichment(){showPage("Дополнение слов из v2");const generation=formToken,p=node("p","Подготавливаем…");page.append(p);const r=await service.enrichCardsFromDict(v=>{if(alive&&generation===formToken)p.textContent=`Обработано ${v.completed} / ${v.total} · дополнено ${v.updated} · ошибок ${v.failed}`;});if(alive&&generation===formToken)p.textContent=`Готово: дополнено ${r.updated}, ошибок ${r.failed}. Расписание, переводы и ваши примеры не менялись.`;}
   function showSettings(){
@@ -1920,6 +1928,3 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
-
-
-

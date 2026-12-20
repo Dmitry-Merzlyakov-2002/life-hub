@@ -54,12 +54,16 @@ export function bytesToText(bytes) {
 }
 
 /* PBKDF2 → AES-GCM 256. Соль обязательна: без неё одинаковые пароли давали бы один ключ. */
+export const PBKDF2_MIN_ITERATIONS = 1000;
+export const PBKDF2_MAX_ITERATIONS = 2000000;
 export async function deriveAesKey(password, saltBytes, iterations = PBKDF2_ITERATIONS) {
   const pass = String(password ?? "");
   if (!pass) throw new Error("Пароль не может быть пустым.");
   const salt = saltBytes instanceof Uint8Array ? saltBytes : new Uint8Array(saltBytes || []);
   if (!salt.length) throw new Error("Нужна соль для вывода ключа.");
-  const rounds = Math.max(1000, Math.trunc(Number(iterations)) || PBKDF2_ITERATIONS);
+  /* v5.2 (DEV-15): чужой/повреждённый контейнер не должен подвесить устройство огромным числом итераций. */
+  const rounds = Math.trunc(Number(iterations)) || PBKDF2_ITERATIONS;
+  if (!(rounds >= PBKDF2_MIN_ITERATIONS && rounds <= PBKDF2_MAX_ITERATIONS)) throw new Error("Недопустимое число итераций PBKDF2.");
   const material = await subtle().importKey("raw", encoder.encode(pass), "PBKDF2", false, ["deriveKey"]);
   return subtle().deriveKey(
     { name: "PBKDF2", salt, iterations: rounds, hash: "SHA-256" },
@@ -171,3 +175,4 @@ export async function openSealed(container, password) {
     return null;
   }
 }
+

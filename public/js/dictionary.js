@@ -1,4 +1,5 @@
 import { resolvePath, fetchJSON } from "./storage.js";
+import { pickIpa, peekPackJson, PACK_FILES, buildWordPackNode, loadPackGroup } from "./packs.js";
 
 const WORD_PATTERN = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
 const MAX_INPUT = 180;
@@ -1077,7 +1078,9 @@ export function installDictionary(app) {
   function isAwlEntry(e) { return e.awl === true || e.awl === 1 || ["sm","wn","wk"].some(f => rows(e,f).some(r => Array.isArray(r[3]) && r[3].some(t => /^awl$/i.test(String(t))))); }
   function metaBadges(result) {
     const e = mergeEN(result.enCore, result.enExt), out = [];
-    if (e.i) out.push(element("span", e.i, "dict-ipa"));
+    /* v5.1: британская RP-транскрипция Britfone в приоритете над общим/espeak IPA. */
+    const best = pickIpa(result.lemma || result.cleanWord, peekPackJson(PACK_FILES.britfone), e.i);
+    if (best.ipa) out.push(element("span", best.ipa, "dict-ipa" + (best.source === "britfone" ? " dict-ipa-rp" : "")));
     if (e.iu && e.iu !== e.i) out.push(element("span", "US " + e.iu, "dict-ipa"));
     if (Number.isFinite(e.z) && e.z > 0) {
       const tiers = e.z >= 5 ? ["Базовое",5] : e.z >= 4 ? ["Ядро B1–B2",4] : e.z >= 3 ? ["IELTS B2–C1",3] : e.z >= 2 ? ["Книжное C2",2] : ["Редкое",1];
@@ -1326,6 +1329,26 @@ export function installDictionary(app) {
     box.append(img, hide, element("figcaption", hit.title + " · Wikipedia", "dict-photo-cap")); img.src = src;
     s.visualSlot.replaceChildren(box);
   }
+  /* v5.1: офлайн-пакеты IELTS PRO — пилюли CEFR/AWL/регистр, миниатюра Dual Coding и «Глубже · C1». Любая ошибка — блок просто не показывается. */
+  async function enhancePacks(s, value, current) {
+    try {
+      if (!s.packSlot) return;
+      const lemma = String(value.lemma || value.cleanWord || "").trim().toLowerCase();
+      if (!lemma || s.packFor === lemma) return;
+      s.packFor = lemma;
+      const loaded = await loadPackGroup(["britfone"]);
+      if (!current()) return;
+      if (loaded.britfone && s.meta) s.meta.replaceChildren(...metaBadges(value));
+      const block = await buildWordPackNode(lemma, {
+        onAddWord: async word => {
+          try { await api.saveCard({ lemma: word, tags: ["IELTS C1"] }); app.notify("«" + word + "» добавлено в словарь"); }
+          catch (error) { app.notify("Не удалось добавить слово: " + error.message); }
+        }
+      });
+      if (!current()) return;
+      s.packSlot.replaceChildren(...(block ? [block] : []));
+    } catch { /* пакеты недоступны — карточка работает как раньше */ }
+  }
   function closeMini(s) {
     if (!s.mini) return;
     s.mini.remove(); s.mini = null;
@@ -1413,6 +1436,7 @@ export function installDictionary(app) {
             toggle.textContent = "Скрыть перевод на русский"; toggle.setAttribute("aria-expanded", "true"); loadRU();
           }
           void enhanceVisual(s, value, e, current);
+          void enhancePacks(s, value, current);
         } catch { /* украшения карточки не должны ломать словарь */ }
       };
       const drawEN = async (target, value, c2) => {
@@ -1554,7 +1578,8 @@ export function installDictionary(app) {
     title.append(word, s.meta, speak);
     s.valueSlot = element("div", undefined, "dict-value-row");
     s.visualSlot = element("div", undefined, "dict-visual-slot");
-    card.append(title, s.saveSlot, s.valueSlot, s.visualSlot);
+    s.packSlot = element("div", undefined, "dict-pack-slot");
+    card.append(title, s.saveSlot, s.valueSlot, s.visualSlot, s.packSlot);
 
     const option = element("label", undefined, "dict-autopause");
     const checkbox = element("input");
@@ -1636,3 +1661,4 @@ if (globalThis.window?.earApp) {
     catch (error) { (event.detail || window.earApp)?.notify(error.message); }
   }, { once: true });
 }
+

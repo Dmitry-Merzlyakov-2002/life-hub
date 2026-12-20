@@ -27,10 +27,10 @@
 }
 #reader-content .learning-injected p { white-space: normal; margin: 6px 0; }
 #reader-content .learning-injected h3 { font: 500 17px / 1.5 var(--font-ui); color: var(--accent); margin: 0 0 10px; }
-.learning-metric { color: var(--muted); font: 12px / 1.7 system-ui, sans-serif; }
+.learning-metric { color: var(--muted); font: 12px / 1.7 var(--font-ui); }
 .learning-chapter-vocab summary { color: var(--accent); }
 .learning-vocabulary-list { display: grid; gap: 10px; }
-.learning-vocab-unit { padding-block: 10px; border-bottom: 1px solid var(--border); font: 14px / 1.6 system-ui, sans-serif; }
+.learning-vocab-unit { padding-block: 10px; border-bottom: 1px solid var(--border); font: 14px / 1.6 var(--font-ui); }
 .learning-vocab-unit strong { display: block; font-size: 17px; font-weight: 500; color: var(--accent); }
 .learning-vocab-unit small { display: block; color: var(--muted); font-size: 11px; }
 .learning-vocab-unit button { margin: 4px 6px 0 0; min-height: 44px; font-size: 12px; }
@@ -45,7 +45,7 @@
 .learning-bookmark small, .learning-search-result small { display: block; color: var(--muted); font-size: 12px; }
 .learning-bookmark button, .learning-search-result button { margin: 5px 5px 0 0; }
 .learning-search-result mark { color: var(--text); background: var(--word-active); border-radius: 3px; }
-#bottom-sheet-toc input[type="search"] { min-height: 48px; width: 100%; padding: 10px; font: 16px / 1.5 system-ui; color: var(--text); background: var(--surface-raised); border: 1px solid var(--border); border-radius: 12px; }
+#bottom-sheet-toc input[type="search"] { min-height: 48px; width: 100%; padding: 10px; font: 16px / 1.5 var(--font-ui); color: var(--text); background: var(--surface-raised); border: 1px solid var(--border); border-radius: 12px; }
 .learning-srs-summary { padding: 12px; margin-bottom: 14px; border: 1px solid var(--border); border-radius: 14px; }
 .learning-backup-reminder { padding-top: 12px; border-top: 1px dashed var(--border); }
 .learning-backup-reminder button { margin: 4px 8px 0 0; }
@@ -56,7 +56,7 @@
 #reader-content.learning-blur > p:not(.learning-revealed) > .chunk { filter: blur(5.5px); user-select: none; }
 #reader-content.learning-blur > p.learning-current-paragraph { border-left: 2px solid var(--accent); padding-left: 10px; }
 .learning-hide-para { display: none; }
-#reader-content.learning-blur > p.learning-revealed > .learning-hide-para { display: inline-block; float: right; min-height: 44px; margin: 0 0 4px 8px; padding: 5px 8px; font: 12px / 1.5 system-ui; color: var(--muted); }
+#reader-content.learning-blur > p.learning-revealed > .learning-hide-para { display: inline-block; float: right; min-height: 44px; margin: 0 0 4px 8px; padding: 5px 8px; font: 12px / 1.5 var(--font-ui); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { #reader-content > p > .chunk { transition: none; } }
 
 .learning-header-button.tb-button { display: none; }

@@ -119,7 +119,6 @@ const UI_ICON_PATHS = Object.freeze({
   check: ["M4 12l5 5L20 6"],
   close: ["M6 6l12 12", "M18 6L6 18"],
   chart: ["M4 20V10", "M10 20V4", "M16 20v-7", "M2 20h20"],
-  gear: ["M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z", "M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"],
   pencil: ["M4 20h4L20 8l-4-4L4 16z", "M14 6l4 4"],
   arrowUp: ["M12 19V5", "M6 11l6-6 6 6"],
   arrowDown: ["M12 5v14", "M6 13l6 6 6-6"],
@@ -727,7 +726,7 @@ function el(tag, props = {}, ...children) {
     if (key === "class") node.className = value;
     else if (key === "text") node.textContent = String(value);
     else if (key === "dataset") Object.assign(node.dataset, value);
-    else if (key === "style") node.setAttribute("style", String(value));
+    else if (key === "style") applySafeStyle(node, value);
     else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
     else if (value === true) node.setAttribute(key, "");
     else node.setAttribute(key, String(value));
@@ -1212,6 +1211,7 @@ export async function mount(container, ctx = {}) {
         type: "button", class: "habits-cell", "data-testid": "habit-cell", "data-date": iso,
         "aria-label": `${habit.name}: ${iso}`, "aria-pressed": String(done)
       });
+      if (iso === today) cell.dataset.today = "true";
       cell.dataset.done = String(done);
       cell.dataset.scheduled = String(scheduled);
       if (!scheduled) cell.dataset.off = "true";
@@ -1240,13 +1240,15 @@ export async function mount(container, ctx = {}) {
       windowSwitch.append(btn);
     }
     const dates = el("div", { class: "habits-dates", "aria-hidden": "true" });
+    const todayFull = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${todayISO()}T00:00:00`));
+    const todayLabel = el("span", { class: "sr-only", "data-testid": "habits-today-label", text: "Сегодня: " + todayFull });
     for (let step = state.window - 1; step >= 0; step -= 1) {
       const iso = addDaysISO(todayISO(), -step);
       const date = new Date(`${iso}T00:00:00`);
       const label = new Intl.DateTimeFormat("ru-RU", { weekday: "short" }).format(date).replace(".", "");
-      dates.append(el("span", { text: label }));
+      dates.append(el("span", { text: label, class: step === 0 ? "is-today" : "" }));
     }
-    toolbar.append(windowSwitch, dates);
+    toolbar.append(windowSwitch, todayLabel, dates);
     wrap.append(toolbar);
     const habits = activeHabits();
     if (!habits.length) {
@@ -1522,4 +1524,22 @@ export function unmount() {
   try { mounted.cleanup?.(); } catch { /* очистка не критична */ }
   mounted.root.remove();
   mounted = null;
+}
+
+
+/* v5.3 (USR-24): стили только по белому списку, без url()/expression. */
+const SAFE_STYLE_PROPS = new Set(["width", "height", "min-height", "max-height", "left", "top", "right", "bottom", "transform", "opacity", "flex", "flex-basis", "gap", "margin", "margin-top", "margin-bottom", "margin-left", "margin-right", "padding", "padding-left", "padding-right", "font-size", "color", "background", "background-color", "border-radius", "z-index"]);
+function setSafeStyleProp(node, prop, raw) {
+  const name = String(prop || "").trim().toLowerCase();
+  const value = String(raw ?? "").trim();
+  if (!name || !SAFE_STYLE_PROPS.has(name) || /url\s*\(|expression|javascript:|@import/i.test(value)) return;
+  try { node.style.setProperty(name, value); } catch { /* игнорируем */ }
+}
+function applySafeStyle(node, value) {
+  if (value && typeof value === "object") { for (const [k, v] of Object.entries(value)) setSafeStyleProp(node, k, v); return; }
+  for (const part of String(value ?? "").split(";")) {
+    const idx = part.indexOf(":");
+    if (idx < 0) continue;
+    setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
+  }
 }

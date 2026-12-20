@@ -8,6 +8,10 @@ import { createUiIcon } from "../ui_icons.js";
 
 import { COLOR_SWATCHES } from "../dictionary.js";
 import { registerBackupProvider } from "../backup_registry.js";
+import { lookupRuEn, lookupRuEnLazy, groupRuEnSenses, splitRuWords, normalizeRuWord } from "../packs.js";
+
+/* v5.1: чистый поиск RU → EN по офлайн-пакету public/data/dict_ru_en (для unit-тестов). */
+export { lookupRuEn, groupRuEnSenses, splitRuWords };
 
 export const TRANSLATOR_HISTORY_LS = "hub_translator_history_v1";
 export const TRANSLATOR_PREFS_LS = "hub_translator_prefs_v1";
@@ -284,6 +288,7 @@ export async function mount(container, ctx = {}) {
   let onlineBusy = false;
   let debounceTimer = 0;
   let expanded = new Set();
+  let manualDirection = false; /* v5.1: после ручного переключения EN ↔ RU автоопределение языка отключается до очистки поля */
 
   const header = () => {
     const bar = el("header", { class: "tr-top" });
@@ -301,7 +306,7 @@ export async function mount(container, ctx = {}) {
   };
 
   const dirPill = el("span", { class: "tr-dir", "data-testid": "tr-direction", text: directionLabel(direction) });
-  const swapBtn = el("button", { type: "button", class: "tr-btn tr-swap", text: "⇄", "aria-label": "Поменять направление перевода", "data-testid": "tr-swap" });
+  const swapBtn = el("button", { type: "button", class: "tr-btn tr-swap", text: "EN ↔ RU", "aria-label": "Поменять направление перевода: EN ↔ RU", "data-testid": "tr-swap" });
   const clearBtn = el("button", { type: "button", class: "tr-btn tr-clear", text: "×", "aria-label": "Очистить поле", "data-testid": "tr-clear" });
   const input = el("textarea", {
     class: "tr-input", rows: "3", placeholder: "Введите слово или фразу…",
@@ -319,10 +324,12 @@ export async function mount(container, ctx = {}) {
   };
 
   swapBtn.addEventListener("click", () => {
+    manualDirection = true;
     setDirection(swapDirection(direction));
   });
   clearBtn.addEventListener("click", () => {
     input.value = "";
+    manualDirection = false;
     lastQuery = "";
     results.replaceChildren();
     status.textContent = "Поле очищено. Введите новое слово или фразу.";
@@ -461,6 +468,92 @@ export async function mount(container, ctx = {}) {
     return { lemma: result.lemma || sourceWord, ipa: result.ipa || "", senses };
   }
 
+  /* v5.1: офлайн RU → EN по пакету dict_ru_en: точный ключ → ё/е → словоформа (forms.json) → нужный шард. */
+  function renderRuEnEntry(found, query) {
+    const card = el("article", { class: "tr-entry tr-entry-ruen", "data-testid": "tr-entry" });
+    const head = el("div", { class: "tr-entry-head" });
+    const wordBlock = el("div", { class: "tr-word-block" });
+    wordBlock.append(el("strong", { class: "tr-word", text: found.lemma }));
+    if (found.via === "form" || (found.via === "yo" && found.lemma !== query)) wordBlock.append(el("span", { class: "tr-ipa", text: "форма: " + query }));
+    head.append(wordBlock);
+    if (Number.isFinite(found.zipf)) head.append(el("span", { class: "tr-zipf", text: "Zipf " + found.zipf.toFixed(1) }));
+    card.append(head);
+    const groupsHost = el("div", { class: "tr-ruen-groups" });
+    for (const group of groupRuEnSenses(found.senses)) {
+      const row = el("div", { class: "tr-ruen-group" });
+      row.append(el("span", { class: "tr-pos", text: group.label }));
+      const list = el("div", { class: "tr-ruen-items" });
+      for (const item of group.items) {
+        const chip = el("button", { type: "button", class: "tr-ruen-chip", "aria-label": "Озвучить " + item, title: "Озвучить", text: item });
+        chip.lang = "en";
+        chip.addEventListener("click", () => speakWord(item.replace(/^to\s+/i, "")));
+        list.append(chip);
+      }
+      row.append(list);
+      groupsHost.append(row);
+    }
+    card.append(groupsHost);
+    const first = groupRuEnSenses(found.senses)[0]?.items[0] || "";
+    const actions = el("div", { class: "tr-actions" });
+    const srsBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-srs", text: "★ В словарь (SRS)" });
+    srsBtn.addEventListener("click", () => { if (first) addToSrs(first.replace(/^to\s+/i, ""), found.lemma); });
+    const noteBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-note", text: "📝 В Заметку" });
+    noteBtn.addEventListener("click", () => saveToNote(found.lemma, groupRuEnSenses(found.senses).flatMap(g => g.items).slice(0, 4).join("; ")));
+    actions.append(srsBtn, noteBtn);
+    card.append(actions);
+    return card;
+  }
+
+  async function runRuEn(query, phrase) {
+    const words = splitRuWords(query, 8);
+    status.textContent = "Ищу в офлайн-словаре RU → EN…";
+    try {
+      if (!phrase && words.length <= 1) {
+        const found = await lookupRuEnLazy(query);
+        if (lastQuery !== query) return;
+        if (found) {
+          results.replaceChildren(renderRuEnEntry(found, normalizeRuWord(query)));
+          status.textContent = "Найдено в офлайн-словаре RU → EN · без сети";
+          return;
+        }
+        const legacy = reverseLookupCore(query);
+        if (legacy.length) {
+          results.replaceChildren(renderReverse(legacy, query));
+          status.textContent = "Обратный индекс RU → EN · без сети";
+          return;
+        }
+      } else if (words.length) {
+        const rows = await Promise.all(words.map(async w => ({ w, found: await lookupRuEnLazy(w).catch(() => null) })));
+        if (lastQuery !== query) return;
+        const card = el("article", { class: "tr-entry tr-entry-ruen", "data-testid": "tr-entry" });
+        card.append(el("p", { class: "tr-entry-label", text: "Пословный разбор · офлайн" }));
+        const list = el("ul", { class: "tr-ruen-words" });
+        let hits = 0;
+        for (const { w, found } of rows) {
+          const li = el("li", { class: "tr-ruen-word" });
+          li.append(el("strong", { class: "tr-word", text: w }));
+          if (found) {
+            hits++;
+            const text = groupRuEnSenses(found.senses).slice(0, 2).map(g => g.label + " " + g.items.slice(0, 3).join(", ")).join(" · ");
+            li.append(el("span", { class: "tr-ruen-gloss", text }));
+          } else li.append(el("span", { class: "tr-muted", text: "нет в офлайн-словаре" }));
+          list.append(li);
+        }
+        card.append(list, el("p", { class: "tr-muted", text: "Целиком фразу переводит кнопка «✦ Перевести фразу» (нужны сеть и ключ ИИ)." }));
+        if (hits) {
+          results.replaceChildren(card);
+          status.textContent = "Пословный офлайн-разбор · найдено слов: " + hits + " из " + rows.length;
+          return;
+        }
+      }
+    } catch { /* пакет недоступен — спокойно показываем стандартный фолбэк */ }
+    if (lastQuery !== query) return;
+    const fallback = !phrase ? reverseLookupCore(words[0] || query) : [];
+    if (fallback.length) { results.replaceChildren(renderReverse(fallback, query)); status.textContent = "Обратный индекс RU → EN · без сети"; return; }
+    results.replaceChildren(renderMiss(query));
+    status.textContent = phrase ? "Фраза целиком переводится онлайн-слоем." : "Слово не найдено в офлайн-словаре.";
+  }
+
   async function runSearch(immediate) {
     const query = normalizeQuery(input.value);
     if (!query) {
@@ -471,9 +564,11 @@ export async function mount(container, ctx = {}) {
     lastQuery = query;
     /* Направление подстраивается под ввод, пока пользователь не переключил его вручную. */
     const lang = detectTextLanguage(query);
-    if (lang === "ru" || lang === "mixed") {
-      if (direction !== "ru-en") { direction = "ru-en"; dirPill.textContent = directionLabel(direction); }
-    } else if (direction !== "en-ru") { direction = "en-ru"; dirPill.textContent = directionLabel(direction); }
+    if (!manualDirection) {
+      if (lang === "ru" || lang === "mixed") {
+        if (direction !== "ru-en") { direction = "ru-en"; dirPill.textContent = directionLabel(direction); }
+      } else if (direction !== "en-ru") { direction = "en-ru"; dirPill.textContent = directionLabel(direction); }
+    }
 
     const phrase = isPhrase(query);
     const word = query.split(" ")[0];
@@ -511,14 +606,7 @@ export async function mount(container, ctx = {}) {
         }
       }
     } else {
-      const words = reverseLookupCore(word);
-      if (words.length) {
-        results.replaceChildren(renderReverse(words, word));
-        status.textContent = "Обратный индекс RU → EN · без сети";
-      } else {
-        results.replaceChildren(renderMiss(query));
-        status.textContent = phrase ? "Фраза целиком переводится онлайн-слоем." : "Слово не найдено в офлайн-ядре.";
-      }
+      await runRuEn(query, phrase);
     }
     if (immediate) clearTimeout(debounceTimer);
   }
@@ -626,6 +714,7 @@ export async function mount(container, ctx = {}) {
       );
       btn.addEventListener("click", () => {
         input.value = item.query;
+        manualDirection = true;
         setDirection(item.direction);
         runSearch(true);
       });
@@ -652,3 +741,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

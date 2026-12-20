@@ -406,9 +406,12 @@ function setSleepTimer(minutes) {
   state.sleepMinutes = Number(minutes) || 0;
   if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; }
   state.sleepStartedAt = Date.now();
+  const markSleep = on => { try { if (on) document.documentElement.dataset.sleepTimer = "on"; else delete document.documentElement.dataset.sleepTimer; } catch { /* нет DOM */ } };
+  markSleep(Boolean(state.sleepMinutes));
   if (!state.sleepMinutes) return;
   state.sleepTimer = setTimeout(() => {
     state.sleepTimer = null;
+    markSleep(false);
     fadeAndClear(3);
     if (state.ui?.sleep) state.ui.sleep.value = "0";
   }, mixerSleepDelay(state.sleepMinutes));
@@ -604,3 +607,4 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+

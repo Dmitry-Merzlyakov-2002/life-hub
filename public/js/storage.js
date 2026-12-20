@@ -88,10 +88,11 @@ export const APP_ICON_IDS = Object.freeze(["default", "raven", "cube", "monolith
 
 /* v4.0: Life Hub — декларативный список модулей и независимая тема для каждого модуля.
    Карта хранится в settings.app.moduleThemes (бэкапится вместе с настройками) и в localStorage hub_module_themes_v1. */
-export const MODULE_IDS = Object.freeze(["hub", "reader_en", "roadmap", "expenses", "habits", "reader_ru", "translator", "pronunciation", "notes", "vault", "news", "inspiration", "math"]);
+export const MODULE_IDS = Object.freeze(["hub", "reader_en", "planner", "roadmap", "expenses", "habits", "reader_ru", "translator", "pronunciation", "notes", "vault", "news", "inspiration", "math"]);
 export const DEFAULT_MODULE_THEMES = Object.freeze({
   hub: "rammstein",
   reader_en: "rammstein",
+  planner: "rammstein",
   roadmap: "midnight-glow",
   expenses: "editorial-light",
   habits: "rusty-parchment",
@@ -157,6 +158,13 @@ export function setModuleMode(map, moduleId, mode) {
 export function toggleModuleMode(map, moduleId) {
   const current = getModuleMode(map, moduleId);
   return setModuleMode(map, moduleId, current === "dark" ? "light" : "dark");
+}
+
+/* v5.2 (DEV-01/02): при единой теме ВСЕ модули (включая planner и reader_en) наследуют тему и День/Ночь Хаба;
+   собственные значения действуют только при unifiedTheme === false. */
+export function resolveModuleLook({ unified = true, themes, modes, moduleId = "hub" } = {}) {
+  const id = unified !== false ? "hub" : moduleId;
+  return { theme: getModuleTheme(themes, id), mode: getModuleMode(modes, id) };
 }
 
 const SANS_FAMILIES = Object.freeze(["inter", "jetbrains"]);
@@ -986,4 +994,40 @@ export async function readStorageStatus() {
   try { const est = await navigator.storage?.estimate?.(); usage = est?.usage ?? null; quota = est?.quota ?? null; } catch { /* нет estimate */ }
   try { persisted = Boolean(await navigator.storage?.persisted?.()); } catch { persisted = false; }
   return { usage, quota, persisted, line: formatStorageLine(usage, quota, persisted) };
+}
+
+/* v5.3 (DEV-43): чистый расчёт chrome-цветов по активному режиму, а не по имени темы. */
+export function resolveChrome({ theme = "rammstein", mode = "light", bg = "" } = {}) {
+  const raw = String(mode || "").toLowerCase();
+  const colorScheme = raw === "dark" || raw === "night" ? "dark" : "light";
+  const background = String(bg || "").trim();
+  return {
+    theme: typeof theme === "string" && theme ? theme : "rammstein",
+    colorScheme,
+    themeColor: background || (colorScheme === "dark" ? "#0b0c0f" : "#f6f4ef")
+  };
+}
+
+
+/* v5.3 (USR-25): мягкая поддержка visualViewport для диалогов/шторок с полями ввода. */
+export function installVisualViewportSupport(doc = globalThis.document, win = globalThis.window) {
+  if (!doc || !win || doc.__earVvBound) return () => {};
+  doc.__earVvBound = true;
+  const root = doc.documentElement;
+  const vv = win.visualViewport;
+  const paint = () => {
+    const gap = vv ? Math.max(0, Math.round(win.innerHeight - vv.height - vv.offsetTop)) : 0;
+    if (root) root.style.setProperty("--vv-bottom", gap + "px");
+  };
+  const onFocus = event => {
+    const field = event.target;
+    if (!(field instanceof win.HTMLElement)) return;
+    const host = field.closest("dialog[open], [role=\"dialog\"], .bottom-sheet");
+    if (!host) return;
+    requestAnimationFrame(() => { try { field.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch { /* без прокрутки */ } });
+  };
+  vv?.addEventListener?.("resize", paint); vv?.addEventListener?.("scroll", paint);
+  doc.addEventListener("focusin", onFocus);
+  paint();
+  return () => { vv?.removeEventListener?.("resize", paint); vv?.removeEventListener?.("scroll", paint); doc.removeEventListener("focusin", onFocus); };
 }

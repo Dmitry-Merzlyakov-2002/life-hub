@@ -7,6 +7,39 @@
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/* v5.0.1: единый общий источник двух ключевых иконок — «Шестерёнка» и «Домик».
+   Их рисунок описан один раз и используется на каждом экране (icons.js импортирует отсюда же).
+   Шестерёнка: 8 ровных зубцов строго вокруг (12, 12) + круг cx=12 cy=12 r=3, stroke-width 1.7.
+   Домик: двускатная крыша, труба с дымком, лестница сбоку ровно с 3 ступеньками, stroke-width 1.6. */
+const GEAR_OUTLINE = "M10.19 4.72L10.63 2.80L13.37 2.80L13.81 4.72A7.5 7.5 0 0 1 15.86 5.57L17.53 4.52L19.48 6.47L18.43 8.14A7.5 7.5 0 0 1 19.28 10.19L21.20 10.63L21.20 13.37L19.28 13.81A7.5 7.5 0 0 1 18.43 15.86L19.48 17.53L17.53 19.48L15.86 18.43A7.5 7.5 0 0 1 13.81 19.28L13.37 21.20L10.63 21.20L10.19 19.28A7.5 7.5 0 0 1 8.14 18.43L6.47 19.48L4.52 17.53L5.57 15.86A7.5 7.5 0 0 1 4.72 13.81L2.80 13.37L2.80 10.63L4.72 10.19A7.5 7.5 0 0 1 5.57 8.14L4.52 6.47L6.47 4.52L8.14 5.57A7.5 7.5 0 0 1 10.19 4.72Z";
+const HOME_PATHS = Object.freeze([
+  "M3.25 12.2 9.75 6l6.5 6.2",
+  "M4.95 10.7V21h9.6V10.7",
+  "M8.55 21v-4.4h2.4V21",
+  "M5.95 9.6V5.6h1.8v2.1",
+  "M6.85 4.2c.9-.6-.9-1.2 0-2",
+  "M16.55 9.5V21",
+  "M20.55 9.5V21",
+  "M16.55 12.5h4",
+  "M16.55 15.75h4",
+  "M16.55 19h4"
+]);
+/* v5.2 (LUX-04): лестница придвинута к правой стене, дымок тоньше (stroke 1.2), иконка оптически центрирована в 24×24. */
+const HOME_SMOKE_INDEX = 4;
+/* Фигуры в порядке рисования: ["path", {d}] / ["circle", {cx, cy, r}]. */
+export const UI_SHARED_SHAPES = Object.freeze({
+  settings: Object.freeze([["path", Object.freeze({ d: GEAR_OUTLINE })], ["circle", Object.freeze({ cx: 12, cy: 12, r: 3 })]]),
+  home: Object.freeze(HOME_PATHS.map((d, i) => Object.freeze(["path", Object.freeze(i === HOME_SMOKE_INDEX ? { d, "stroke-width": "1.2" } : { d })])))
+});
+export const UI_ICON_STROKE = Object.freeze({ settings: "1.7", home: "1.6" });
+export const UI_DEFAULT_STROKE = "1.75";
+export function uiIconStrokeWidth(name) { return UI_ICON_STROKE[String(name)] || UI_DEFAULT_STROKE; }
+export function uiIconShapes(name) {
+  const shared = UI_SHARED_SHAPES[String(name)];
+  if (shared) return shared;
+  return uiIconPaths(name).map(d => ["path", { d }]);
+}
+
 /* d-пути для каждой иконки. Один и тот же набор координат 24×24. */
 export const UI_ICON_PATHS = Object.freeze({
   /* --- 12 модулей Хаба --- */
@@ -25,11 +58,11 @@ export const UI_ICON_PATHS = Object.freeze({
   planner: ["M12 5a2.6 2.6 0 1 0 0 5.2A2.6 2.6 0 0 0 12 5z", "M6.8 13.4a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z", "M17.2 14a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z", "M9.8 6.8l1.5 1.5 3.2-3.2"],
 
   /* --- системная навигация --- */
-  home: ["M4 10.5 12 4l8 6.5", "M6.5 9.5V20h11V9.5", "M10.5 20v-5.5h3V20"],
+  home: HOME_PATHS,
+  settings: [GEAR_OUTLINE],
   sun: ["M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z", "M12 3v2M12 19v2M3 12h2M19 12h2", "M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"],
   moon: ["M15.5 4.5a7.5 7.5 0 1 0 4 12.5A8.5 8.5 0 0 1 15.5 4.5z"],
   leaf_ambience: ["M5 19c0-8 5-13 14-13 0 9-5 14-13 14", "M5 19c3.5-4.5 7-7 11-9"],
-  settings: ["M12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6z", "M19.4 13.5a7.6 7.6 0 0 0 0-3l1.8-1.4-2-3.4-2.1.9a7.5 7.5 0 0 0-2.6-1.5L14.2 2h-4l-.3 2.1a7.5 7.5 0 0 0-2.6 1.5l-2.1-.9-2 3.4L5 9.5a7.6 7.6 0 0 0 0 3l-1.8 1.4 2 3.4 2.1-.9a7.5 7.5 0 0 0 2.6 1.5l.3 2.1h4l.3-2.1a7.5 7.5 0 0 0 2.6-1.5l2.1.9 2-3.4z"],
   search: ["M10.8 4.5a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6z", "M15.4 15.4 20 20"],
   bookmark: ["M7 4h10v16l-5-3.6L7 20z"],
   sparkle: ["M12 3.5 13.6 9 19 10.6 13.6 12.2 12 17.7 10.4 12.2 5 10.6 10.4 9z", "M18.5 16.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"],
@@ -118,12 +151,12 @@ export function uiIconPaths(name) {
 }
 
 /* Единая сигнатура иконки: тонкий контур, currentColor, без заливок. */
-export function uiIconSignature() {
+export function uiIconSignature(name) {
   return Object.freeze({
     viewBox: "0 0 24 24",
     fill: "none",
     stroke: "currentColor",
-    "stroke-width": "1.75",
+    "stroke-width": uiIconStrokeWidth(name),
     "stroke-linecap": "round",
     "stroke-linejoin": "round"
   });
@@ -140,17 +173,19 @@ export function createUiIcon(name, size = 20) {
   svg.setAttribute("height", String(px));
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.75");
+  svg.setAttribute("stroke-width", uiIconStrokeWidth(name));
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
   svg.setAttribute("class", "ui-icon");
   svg.dataset.icon = String(name);
-  for (const d of uiIconPaths(name)) {
-    const path = document.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", d);
-    svg.append(path);
+  for (const [tag, attrs] of uiIconShapes(name)) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    svg.append(node);
   }
   return svg;
 }
+
+

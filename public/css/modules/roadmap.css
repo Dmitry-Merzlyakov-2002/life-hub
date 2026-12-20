@@ -8,7 +8,7 @@
   height: 100%;
   color: var(--text);
   background: var(--bg);
-  font: 15.5px/1.5 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 15.5px/1.5 var(--font-ui);
   --rm-warn: var(--accent);
 }
 .roadmap-root *, .roadmap-root *::before, .roadmap-root *::after { box-sizing: border-box; }
@@ -257,7 +257,7 @@
   background: var(--surface);
   color: var(--text);
   overflow: hidden;
-  font: 15px/1.5 var(--font-ui, system-ui, sans-serif);
+  font: 15px/1.5 var(--font-ui);
 }
 .roadmap-dialog::backdrop { background: rgb(0 0 0 / 62%); }
 .roadmap-dialog[open] { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 18px; overflow-y: auto; }
@@ -336,7 +336,7 @@
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 3px;
 }
-.roadmap-cal-dow { text-align: center; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding-bottom: 2px; }
+.roadmap-cal-dow { text-align: center; font-size:12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding-bottom: 2px; }
 .roadmap-cal-empty { min-height: 36px; }
 .roadmap-cal-day {
   display: grid;
@@ -379,3 +379,13 @@
   background: var(--surface-raised, var(--surface)); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
 }
 .roadmap-habit-state { color: var(--ai-ok, var(--accent)); }
+
+
+/* v5.2 (DEV-26) */
+.roadmap-shift, .roadmap-cal-nav, .roadmap-start-input { min-height: 42px; }
+
+/* v5.3 (LUX-22): высокий контраст без опоры на тени. */
+@media (forced-colors: active){
+.roadmap-cal-day.is-today,.roadmap-cal-day[aria-selected="true"],.roadmap-tab[aria-selected="true"]{outline:2px solid CanvasText;outline-offset:1px}
+.roadmap-error,.roadmap-list .error{outline:2px solid LinkText}
+}

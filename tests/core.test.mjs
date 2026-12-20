@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.0");
+  assert.equal(release, version); assert.equal(release, "5.3");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.0"); assert.equal(profile30.PROFILE_META.version, "5.0");
+  assert.equal(profile30.APP_VERSION, "5.3"); assert.equal(profile30.PROFILE_META.version, "5.3");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v50-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v50-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.0"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.0"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v53-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v53-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.3"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.3"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -686,7 +686,7 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 103);
+  assert.equal(paths.length, 104);
   assert.equal(paths.filter(item => item === "./js/playback_controller.js").length, 1);
   for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js", "./js/modules/planner.js", "./css/modules/planner.css"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
@@ -1021,10 +1021,10 @@ test("v4.0: HUB_MODULES — 12 плиток, уникальные id, 5 акти
   }
 });
 
-test("v4.0: карта тем модулей — 13 ключей, темы из списка, фолбэк на дефолт", () => {
+test("v4.0: карта тем модулей — 14 ключей (v5.2: + planner), темы из списка, фолбэк на дефолт", () => {
   const map = storage40.normalizeModuleThemes({ roadmap: "stalker-pda", math: "не тема", hub: 42 });
   assert.deepEqual(Object.keys(map).sort(), [...storage40.MODULE_IDS].sort());
-  assert.equal(Object.keys(map).length, 13);
+  assert.equal(Object.keys(map).length, 14);
   assert.equal(map.roadmap, "stalker-pda");
   assert.equal(map.math, storage40.DEFAULT_MODULE_THEMES.math);
   assert.equal(map.hub, storage40.DEFAULT_MODULE_THEMES.hub);
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /MONOLITH v5\.0 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /MONOLITH v5\.3 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -1840,19 +1840,15 @@ test("v4.3: расходы — импорт CSV, TXT и JSON приводитс�
   assert.equal(json[0].key, "2026-12-01:1250:eur:food");
 });
 
-test("v4.3: ИИ — ключи из txt и выбор модели по скорости", () => {
+test("v4.3: ИИ — ключи из txt, актуальные модели без устаревших ID", () => {
   const keys = ai43.parseApiKeysText("GEMINI: AIza123456789012345678901234567890123\ngroq = gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ");
   assert.equal(keys.geminiKey, "AIza123456789012345678901234567890123");
   assert.equal(keys.groqKey, "gsk_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ");
-  assert.equal(ai43.selectAiModel("text", "fast", keys), "llama-3.3-70b-versatile");
-  assert.equal(ai43.selectAiModel("text", "fast", { geminiKey: "k" }), "gemini-2.5-flash-lite");
-  assert.equal(ai43.selectAiModel("text", "quality", { geminiKey: "k" }), "gemini-2.5-pro");
-  assert.equal(ai43.selectAiModel("vision", "fast", { geminiKey: "k" }), "gemini-2.5-flash");
-  assert.equal(ai43.selectAiModel("audio", "tts", { geminiKey: "k" }), "gemini-2.5-flash-preview-tts");
-  assert.equal(ai43.selectAiModel("search", "quality", { geminiKey: "k" }), "gemini-2.5-pro");
-  assert.equal(ai43.selectAiModel("text", "deep", { groqKey: "gsk_x" }), "llama-3.3-70b-versatile");
-  assert.equal(ai43.selectAiModel("text", "fast", {}), null);
-  assert.equal(ai43.selectAiModel("image", "fast", keys), null);
+  /* v5.2: AI_MODEL_ROUTES / selectAiModel удалены, устаревшие ID моделей больше не используются */
+  assert.equal(typeof ai43.selectAiModel, "undefined");
+  assert.equal(typeof ai43.AI_MODEL_ROUTES, "undefined");
+  const ids = JSON.stringify([ai43.GROUNDING_MODELS, ai43.TTS_MODELS]);
+  assert.equal(/gemini-2\.5-flash-preview-tts|playai-tts|gemini-2\.0/.test(ids), false);
 });
 
 test("v4.3: crypto_local — encryptJson/decryptJson круговой обход с ключом", async () => {
@@ -2066,7 +2062,7 @@ test("v4.4: разбор произношения отправляет реал�
 });
 
 test("v4.4: дневной счётчик ИИ показывает и запросы, и ошибки", () => {
-  assert.equal(ai43.usageLine(), "Сегодня: 0 запросов · 0 ошибок");
+  assert.match(ai43.usageLine(), /^Сегодня: 0 запросов · 0 ошибок/);
   const store = new Map();
   const fake = { getItem: key => (store.has(key) ? store.get(key) : null), setItem: (key, value) => store.set(key, String(value)) };
   ai43.bumpUsage("requests", fake);
@@ -2599,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.0");
+  assert.equal(usb.APP_VERSION, "5.3");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2862,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v50-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v53-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -2892,7 +2888,7 @@ test("v4.8: системные иконки home, sun, moon объявлены �
     assert.equal(signature.viewBox, "0 0 24 24");
     assert.equal(signature.fill, "none");
     assert.equal(signature.stroke, "currentColor");
-    assert.equal(signature["stroke-width"], "1.75");
+    assert.equal(signature["stroke-width"], name === "home" ? "1.6" : "1.75");
     assert.equal(signature["stroke-linecap"], "round");
     assert.equal(signature["stroke-linejoin"], "round");
     assert.ok(icons48.uiIconPaths(name).length >= 1);
@@ -3263,4 +3259,628 @@ test("v5.0: Расходы подсказывают, как присоедини
   assert.match(source, /Открыто новое пустое пространство/);
   assert.match(source, /без ws_/);
   assert.match(source, /arrayUnion\(uid\)/);
+});
+
+
+/* ===== v5.0.1: полировочный патч ===== */
+const fsv501 = await import("node:fs");
+const readV501 = (path) => fsv501.readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+
+test("v5.0.1: plannerAddMonths корректно обрезает конец месяца", () => {
+  assert.equal(planner50.plannerAddMonths("2026-01-31", 1), "2026-02-28");
+  assert.equal(planner50.plannerAddMonths("2028-01-31", 1), "2028-02-29");
+  assert.equal(planner50.plannerAddMonths("2026-12-19", 1), "2027-01-19");
+  assert.equal(planner50.plannerAddMonths("2026-03-31", -1), "2026-02-28");
+  assert.equal(planner50.plannerAddMonths("bad", 1), "");
+});
+
+test("v5.0.1: чипы даты Планнера идут в заданном порядке", () => {
+  assert.deepEqual([...planner50.PLANNER_DATE_CHIPS], ["Сегодня", "Завтра", "Через неделю", "Через месяц", "Своя дата", "Без даты"]);
+  assert.equal(planner50.plannerChipDate("Через неделю", "2026-12-28"), "2027-01-04");
+  assert.equal(planner50.plannerChipDate("Через месяц", "2026-01-31"), "2026-02-28");
+  assert.equal(planner50.plannerChipDate("Своя дата", "2026-01-31"), null);
+});
+
+test("v5.0.1: пузырёк без плашки категории, со звуком и разрывом", () => {
+  const js = readV501("js/modules/planner.js"), css = readV501("css/modules/planner.css");
+  assert.doesNotMatch(js, /planner-sphere-meta/);
+  assert.match(js, /oscillator|createOscillator/); assert.match(js, /1800/); assert.match(js, /navigator\?\.vibrate\?\.\(15\)/);
+  assert.match(css, /text-wrap:\s*balance/); assert.match(css, /prefers-reduced-motion/);
+  for (const cat of ["personal", "work", "study", "home", "shop"]) assert.match(css, new RegExp(`data-cat="${cat}"\\]\\s*\\{\\s*--pl-c:`));
+});
+
+test("v5.0.1: тосты имеют жёсткую пару токенов во всех 12 вариантах тем", () => {
+  const css = readV501("css/themes.css");
+  assert.equal((css.match(/--toast-bg:/g) || []).length, 12);
+  assert.ok((css.match(/--toast-bg:\s*#181A19;\s*--toast-fg:\s*#FFFFFF/g) || []).length >= 1);
+  assert.ok((css.match(/--toast-bg:\s*#F4F2EC;\s*--toast-fg:\s*#141514/g) || []).length >= 1);
+  assert.match(readV501("css/layout.css"), /\.exp-toast[^{]*\{[^}]*var\(--toast-bg,[^)]*\) !important/);
+});
+
+test("v5.0.1: домик и шестерёнка из одного SVG-источника, без ⊞ на Полке", async () => {
+  const shared = await import("../public/js/ui_icons.js");
+  assert.equal(shared.UI_ICON_STROKE.settings, "1.7"); assert.equal(shared.UI_ICON_STROKE.home, "1.6");
+  const gear = shared.UI_SHARED_SHAPES.settings;
+  assert.ok(gear.some((shape) => shape.tag === "circle" || shape.circle || JSON.stringify(shape).includes("circle")));
+  assert.doesNotMatch(readV501("index.html"), /⊞/); assert.doesNotMatch(readV501("js/app.js"), /⊞/);
+});
+
+test("v5.0.1: Пульс дня — 4 карточки без Математики, force-refresh в Настройках", () => {
+  const hub = readV501("js/hub.js");
+  assert.match(hub, /row\.id !== "math"/);
+  const offline = readV501("js/offline.js");
+  assert.match(offline, /settings-maintenance/);
+  assert.match(readV501("js/modules/expenses.js"), /Код пары не подключён/);
+});
+
+test("v5.0.1: Inter — единый локальный variable-шрифт, антиква только у ридера", () => {
+  const fonts = readV501("css/fonts.css");
+  assert.match(fonts, /font-weight:\s*100 900/);
+  assert.doesNotMatch(fonts, /https?:\/\//);
+  assert.match(readV501("css/themes.css"), /--font-heading:\s*var\(--font-ui\)/);
+});
+
+
+/* ================= v5.1: офлайн-пакеты данных ================= */
+const fsv51 = await import("node:fs");
+const readV51 = (path) => fsv51.readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+const packs51 = await import("../public/js/packs.js");
+
+const SHARDS51 = { "к": { "книга": { s: [["n", "book, volume"], ["v", "to book"]], z: 5.4 } }, "ё": { "ёлка": { s: [["n", "fir tree"]], z: 3.1 } }, "е": { "елка": { s: [["n", "fir"]] } } };
+const FORMS51 = { "книгой": "книга", "елка": "ёлка" };
+
+test("v5.1: lookupRuEn — прямое попадание", () => {
+  const r = packs51.lookupRuEn("  Книга ", SHARDS51, FORMS51);
+  assert.equal(r.lemma, "книга"); assert.equal(r.via, "direct"); assert.deepEqual(r.senses[0], ["n", "book, volume"]); assert.equal(r.zipf, 5.4);
+});
+test("v5.1: lookupRuEn — ё→е", () => {
+  const r = packs51.lookupRuEn("ёлка", { "е": SHARDS51["е"] }, null);
+  assert.equal(r.lemma, "елка"); assert.equal(r.via, "yo");
+});
+test("v5.1: lookupRuEn — падежная форма через forms.json", () => {
+  const r = packs51.lookupRuEn("книгой", SHARDS51, FORMS51);
+  assert.equal(r.lemma, "книга"); assert.equal(r.via, "form");
+});
+test("v5.1: lookupRuEn — отсутствие и мусор не бросают", () => {
+  assert.equal(packs51.lookupRuEn("зюзя", SHARDS51, FORMS51), null);
+  assert.equal(packs51.lookupRuEn("", SHARDS51, FORMS51), null);
+  assert.equal(packs51.lookupRuEn("книга", null, null), null);
+  assert.equal(packs51.lookupRuEn("__proto__", SHARDS51, FORMS51), null);
+});
+test("v5.1: RU→EN — группировка по частям речи и разбор фразы", () => {
+  const g = packs51.groupRuEnSenses([["n", "book, volume"], ["v", "to book"], ["n", "tome"]]);
+  assert.deepEqual(g.map(x => x.pos), ["n", "v"]); assert.deepEqual(g[0].items, ["book", "volume", "tome"]);
+  assert.deepEqual(packs51.splitRuWords("Я читаю книгу, книгу!"), ["я", "читаю", "книгу"]);
+  assert.equal(packs51.ruShardPath("к"), "./data/dict_ru_en/shards/" + encodeURIComponent("к") + ".json");
+  assert.equal(packs51.ruShardPath("../"), "");
+});
+test("v5.1: Britfone IPA в приоритете над запасным вариантом", () => {
+  assert.deepEqual(packs51.pickIpa("Mitigate", { mitigate: "/ˈmɪtɪɡeɪt/" }, "/x/"), { ipa: "/ˈmɪtɪɡeɪt/", source: "britfone" });
+  assert.deepEqual(packs51.pickIpa("zzz", {}, "/fb/"), { ipa: "/fb/", source: "fallback" });
+  assert.equal(packs51.pickIpa("zzz", null).source, "");
+});
+test("v5.1: теги CEFR/AWL и регистровые бейджи", () => {
+  assert.deepEqual(packs51.parseCefrTags(["C1", "AWL"]), { level: "C1", lists: ["AWL"] });
+  assert.equal(packs51.parseCefrTags([]), null);
+  assert.deepEqual(packs51.cefrBadges(["b2", "NAWL"]).map(b => b.text), ["B2", "NAWL"]);
+  assert.deepEqual(packs51.registerBadges({ r: ["uk", "formal", "bogus"] }).map(b => b.text), ["UK", "formal"]);
+});
+test("v5.1: безопасная сборка пути Dual Coding", () => {
+  const idx = { cat: { file: "cat_01.webp" }, evil: { file: "../../x.webp" }, bad: { file: "a.svg" } };
+  assert.equal(packs51.dualCodingUrl("Cat", idx), "./data/dual_coding/cat_01.webp");
+  assert.equal(packs51.dualCodingUrl("evil", idx), ""); assert.equal(packs51.dualCodingUrl("bad", idx), "");
+  assert.equal(packs51.dualCodingUrl("none", idx), ""); assert.equal(packs51.dualCodingUrl("constructor", idx), "");
+  assert.equal(packs51.safePackPath("./data/ielts/x.json"), true); assert.equal(packs51.safePackPath("https://e.com/a.json"), false); assert.equal(packs51.safePackPath("./data/../a.json"), false);
+});
+test("v5.1: коллокации (до 5), формулы и примеры Tatoeba", () => {
+  const data = { collocations: { mitigate: ["mitigate risk", "mitigate risk", "mitigate effects", "a", "b", "c", "d"] }, formulas: { core: [{ formula: "It is widely believed that", note: "opinion" }], written: [], spoken: [{ formula: "To be honest", note: "" }] } };
+  assert.equal(packs51.collocationsFor("Mitigate", data, 5).length, 5);
+  assert.equal(packs51.collocationsFor("nope", data).length, 0);
+  assert.equal(packs51.formulasFor(data, "core").length, 1); assert.equal(packs51.formulasFor(data, "all", "honest").length, 1);
+  assert.deepEqual(packs51.tatoebaFor("Cat", { cat: [["The cat sleeps.", "Кошка спит."], ["x"], ["A cat.", "Кот."]] }, 2).map(x => x.ru), ["Кошка спит.", "Кот."]);
+});
+test("v5.1: IELTS — проверка диктанта: регистр, пробелы, опечатки", () => {
+  assert.equal(ielts.checkSpellingAnswer("  ACCOMMODATION ", "accommodation").status, "exact");
+  assert.equal(ielts.checkSpellingAnswer("accomodation", "accommodation").status, "typo");
+  assert.equal(ielts.checkSpellingAnswer("hotel", "accommodation").status, "wrong");
+  assert.equal(ielts.checkSpellingAnswer("   ", "x").status, "empty");
+  const m = ielts.checkSpellingAnswer("cot", "cat").mask; assert.deepEqual(m.map(x => x.ok), [true, false, true]);
+});
+const BANK51 = { cards: [
+  { id: "a", category: "people", prompt: "Describe a teacher", bullets: ["who", "when", "why", "how"], c1_vocab: [["lasting impression", "неизгладимое впечатление"]], openers: ["I would like to talk about"] },
+  { id: "b", category: "Места", prompt: "Describe a city", bullets: ["1", "2", "3", "4"] },
+  { id: "c", category: "places", prompt: "Describe a park", bullets: ["1", "2", "3", "4"] }
+], discourse_markers: [{ marker: "Notwithstanding", function: "contrast", ru: "несмотря на" }] };
+test("v5.1: банк Part 2 — нормализация и выборка по категории", () => {
+  const bank = ielts.normalizePart2Bank(BANK51);
+  assert.equal(bank.cards.length, 3); assert.equal(bank.markers.length, 1);
+  assert.equal(bank.cards[0].c1_vocab[0].en, "lasting impression");
+  assert.deepEqual(ielts.pickPart2Topics(bank.cards, "Места").map(c => c.id), ["b", "c"]);
+  assert.equal(ielts.pickPart2Topics(bank.cards, "all").length, 3);
+  assert.deepEqual(ielts.normalizePart2Bank(null), { cards: [], markers: [] });
+});
+test("v5.1: Part 2 — случайная тема детерминирована и не повторяет текущую", () => {
+  const { cards } = ielts.normalizePart2Bank(BANK51);
+  assert.equal(ielts.randomPart2Topic(cards, "all", () => 0).id, "a");
+  assert.notEqual(ielts.randomPart2Topic(cards, "all", () => 0, "a").id, "a");
+  assert.equal(ielts.randomPart2Topic([], "all"), null);
+});
+const LEX51 = { register_upgrade: [
+  { base: "big", pos: "a", zipf_base: 5, upgrades: [{ word: "substantial", zipf: 4 }, { word: "considerable", zipf: 4.1 }] },
+  { base: "show", pos: "v", zipf_base: 5, upgrades: [{ word: "demonstrate", zipf: 4 }] },
+  { base: "get", pos: "v", zipf_base: 6, upgrades: [{ word: "obtain", zipf: 4 }, { word: "get", zipf: 6 }] }
+] };
+test("v5.1: Register Upgrade — пул, раунд и проверка ответа", () => {
+  const pool = ielts.registerUpgradePool(LEX51); assert.equal(pool.length, 3);
+  assert.deepEqual(pool.find(e => e.base === "get").upgrades.map(u => u.word), ["obtain"]);
+  const round = ielts.buildUpgradeRound(pool, () => 0);
+  assert.equal(round.base, "big"); assert.ok(round.options.includes(round.correct)); assert.equal(new Set(round.options).size, round.options.length);
+  assert.equal(ielts.checkUpgradeAnswer(round, " Considerable ").ok, true);
+  assert.equal(ielts.checkUpgradeAnswer(round, "demonstrate").ok, false);
+  assert.equal(ielts.buildUpgradeRound([]), null);
+});
+test("v5.1: Self-Correction — ответ, ловушка и ошибка", () => {
+  const item = { answer: "Thursday", distractor: "Wednesday" };
+  assert.equal(packs51.checkSelfCorrectionAnswer("thursday", item).status, "correct");
+  assert.equal(packs51.checkSelfCorrectionAnswer("Wednesday", item).status, "trap");
+  assert.equal(packs51.checkSelfCorrectionAnswer("friday", item).status, "wrong");
+  assert.equal(packs51.listeningAudioPath("a1.m4a"), "./audio/ielts_listening/a1.m4a"); assert.equal(packs51.listeningAudioPath("../a.m4a"), "");
+});
+const PRON51 = { sounds: { th_voiceless: {
+  example: { text: "think", file: "th_ex.m4a", ms: 800, voice: "bf_emma" }, male: { text: "think", file: "th_m.m4a" },
+  pairs: [{ note: "th/s", a: { text: "think", file: "p1a.m4a" }, b: { text: "sink", file: "p1b.m4a" } }],
+  twister: { text: "Thirty-three thieves", file: "tw.m4a" } } } };
+test("v5.1: произношение — резолв клипов example/male/pairs/twister", async () => {
+  const pr = await import("../public/js/modules/pronunciation.js");
+  assert.equal(pr.resolvePronClip(PRON51, "th_voiceless", "example").path, "./audio/pronunciation/th_ex.m4a");
+  assert.equal(pr.resolvePronClip(PRON51, "th_voiceless", "male").voice, "bm_george");
+  assert.equal(pr.resolvePronClip(PRON51, "th_voiceless", "pair", { index: 0, side: "b" }).file, "p1b.m4a");
+  assert.equal(pr.resolvePronClip(PRON51, "th_voiceless", "twister").file, "tw.m4a");
+});
+test("v5.1: произношение — фолбэк при отсутствии клипа", async () => {
+  const pr = await import("../public/js/modules/pronunciation.js");
+  assert.equal(pr.resolvePronClip(PRON51, "w", "example"), null); assert.equal(pr.resolvePronClip(null, "w", "example"), null);
+  assert.equal(pr.resolvePronClip(PRON51, "th_voiceless", "pair", { index: 5 }), null);
+  assert.equal(pr.findPronClipByText(PRON51, "SINK").file, "p1b.m4a"); assert.equal(pr.findPronClipByText(PRON51, "произвольный текст"), null);
+  assert.equal(packs51.resolvePronClip({ sounds: { w: { example: { file: "../evil.m4a" } } } }, "w", "example"), null);
+  assert.ok(packs51.pronunciationFiles(PRON51).length === 5);
+});
+const QUOTES51 = Array.from({ length: 40 }, (_, i) => ({ id: "q" + i, text: "Текст " + i, author: "Автор", source: i % 2 ? "Книга" : "", mood: ["stoic", "science", "classic", "atmospheric"][i % 4] }));
+test("v5.1: цитаты — нормализация и фильтр по настроению", async () => {
+  const list = packs51.normalizeQuotes({ quotes: [...QUOTES51, { id: "q1", text: "дубль", author: "A" }, { text: "", author: "x" }, { text: "Без автора" }] });
+  assert.equal(list.length, 40);
+  assert.equal(packs51.filterQuotesByMood(list, "stoic").length, 10); assert.equal(packs51.filterQuotesByMood(list, "all").length, 40);
+  const insp = await import("../public/js/modules/inspiration.js");
+  const card = insp.verifiedQuoteToCard(list[1]); assert.equal(card.favorite, true); assert.match(card.source, /Автор · Книга/);
+});
+test("v5.1: цитата дня детерминирована и не повторяется два дня подряд", () => {
+  const list = QUOTES51;
+  assert.equal(packs51.pickDailyQuote(list, 20000).id, packs51.pickDailyQuote(list, 20000).id);
+  const seen = new Set();
+  for (let d = 20000; d < 20000 + 80; d++) { const a = packs51.pickDailyQuote(list, d), b = packs51.pickDailyQuote(list, d + 1); assert.notEqual(a.id, b.id); seen.add(a.id); }
+  assert.equal(seen.size, 40);
+  assert.equal(packs51.pickDailyQuote([], 1), null);
+  const today = packs51.pickDailyQuote(list, 5);
+  assert.notEqual(packs51.pickDailyQuoteAvoiding(list, 5, today.id).id, today.id);
+  assert.equal(packs51.dayNumberFromKey("1970-01-02"), 1);
+  assert.equal(packs51.quoteCaption({ author: "A", source: "S" }), "A · S"); assert.equal(packs51.quoteCaption({ author: "A", source: "" }), "A");
+});
+test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
+  const sw = readV51("sw.js"), off = readV51("js/offline.js");
+  for (const text of [sw, off]) {
+    assert.match(text, /ear-shell-v53-1/);
+    const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
+    assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
+    assert.match(block, /"\.\/js\/packs\.js"/);
+  }
+  assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
+  assert.match(off, /APP_RELEASE = "5\.3"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.3"/);
+});
+test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
+  const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
+  for (const f of ["js/packs.js", "js/ielts.js", "js/offline.js", "js/hub.js", "js/dictionary.js", "js/srs.js", "js/modules/translator.js", "js/modules/pronunciation.js", "js/modules/inspiration.js"]) assert.doesNotMatch(readV51(f), bad, f);
+  assert.match(readV51("js/offline.js"), /Скачать учебные пакеты офлайн/);
+  assert.match(readV51("js/guide.js"), /CREDITS/);
+});
+
+
+
+/* ================= v5.2: полировочный релиз ================= */
+const fsv52 = await import("node:fs");
+const readV52 = (path) => fsv52.readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+const storage52 = await import("../public/js/storage.js");
+const exp52 = await import("../public/js/modules/expenses.js");
+const crypto52 = await import("../public/js/crypto_local.js");
+const news52 = await import("../public/js/modules/news.js");
+const packs52 = await import("../public/js/packs.js");
+const planner52 = await import("../public/js/modules/planner.js");
+const backup52 = await import("../public/js/backup_usb.js");
+
+test("v5.2: planner входит в MODULE_IDS и карты тем/режимов", () => {
+  assert.ok(storage52.MODULE_IDS.includes("planner"));
+  assert.ok(storage52.DEFAULT_MODULE_THEMES.planner);
+  assert.ok(["light", "dark"].includes(storage52.DEFAULT_MODULE_MODES.planner));
+  assert.equal(Object.keys(storage52.normalizeModuleThemes({})).includes("planner"), true);
+});
+
+test("v5.2: при unifiedTheme все модули (включая planner и reader_en) наследуют тему и День/Ночь Хаба", () => {
+  const themes = storage52.normalizeModuleThemes({ hub: "editorial-light", planner: "rammstein", reader_en: "stalker-pda" });
+  const modes = storage52.normalizeModuleModes({ hub: "light", planner: "dark", reader_en: "dark" });
+  for (const id of storage52.MODULE_IDS) {
+    const look = storage52.resolveModuleLook({ unified: true, themes, modes, moduleId: id });
+    assert.equal(look.theme, "editorial-light", id);
+    assert.equal(look.mode, "light", id);
+  }
+  const own = storage52.resolveModuleLook({ unified: false, themes, modes, moduleId: "planner" });
+  assert.equal(own.theme, "rammstein");
+  assert.equal(own.mode, "dark");
+  assert.match(readV52("js/hub.js"), /applyReaderAppearance/);
+});
+
+test("v5.2: CSV расходов защищён от инъекции формул", () => {
+  for (const bad of ["=1+1", "+cmd", "-1", "@SUM(A1)"]) {
+    assert.equal(exp52.csvCell(bad).startsWith("'"), true, bad);
+  }
+  assert.equal(exp52.csvCell("Обычный комментарий"), "Обычный комментарий");
+  const csv = exp52.buildExpenseCsv([{ date: "2026-12-19", catId: "food", amountCents: 100, currency: "EUR", comment: "=HYPERLINK(\"x\")" }], []);
+  assert.match(csv, /'=HYPERLINK/);
+});
+
+test("v5.2: вход по коду не стирает локальные траты и очередь молча", () => {
+  assert.deepEqual(exp52.localDataSummary([{}, {}], [], [{}]), { expenses: 2, fx: 0, queue: 1, total: 3 });
+  assert.equal(exp52.localDataSummary([], [], []).total, 0);
+  const src = readV52("js/modules/expenses.js");
+  const join = src.slice(src.indexOf("async function joinWorkspace"), src.indexOf("async function runJoin"));
+  assert.ok(join.indexOf("askJoinReplace") > -1 && join.indexOf("askJoinReplace") < join.indexOf("clearWorkspaceCache()"));
+  assert.match(src, /Сохранить CSV-копию и войти/);
+  assert.match(src, /Войти с заменой локальных данных/);
+  assert.equal(exp52.classifyJoinError({ code: "unavailable" }, true), "network");
+  assert.equal(exp52.classifyJoinError(new Error("x"), false), "network");
+  assert.equal(exp52.classifyJoinError({ joinCode: "notfound" }, true), "notfound");
+  assert.match(exp52.joinErrorMessage("network"), /Нет связи с облаком — попробуйте позже/);
+  assert.match(exp52.joinErrorMessage("notfound"), /не найдено/);
+});
+
+test("v5.2: crypto_local отклоняет недопустимое число итераций PBKDF2", async () => {
+  const salt = crypto52.randomBytes(16);
+  await assert.rejects(() => crypto52.deriveAesKey("pw", salt, 2000001));
+  await assert.rejects(() => crypto52.deriveAesKey("pw", salt, 999));
+  const key = await crypto52.deriveAesKey("pw", salt, 2000);
+  assert.ok(key);
+});
+
+test("v5.2: дата новости — локальная, без сдвига UTC", () => {
+  assert.equal(news52.newsLocalDateISO(new Date(2026, 11, 19, 0, 30)), "2026-12-19");
+  assert.equal(news52.newsLocalDateISO(new Date(2026, 0, 1, 23, 59)), "2026-01-01");
+  assert.equal(/toISOString\(\)\.slice\(0, 10\)/.test(readV52("js/modules/news.js")), false);
+});
+
+test("v5.2: precachePackFiles пробрасывает ошибку квоты и не считает файл скачанным", async () => {
+  const quota = Object.assign(new Error("full"), { name: "QuotaExceededError" });
+  const cache = { match: async () => undefined, put: async () => { throw quota; } };
+  const prevLoc = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { value: { href: "https://example.test/app/" }, configurable: true, writable: true });
+  let result;
+  try { result = await packs52.precachePackFiles(["./data/ielts/a.json", "./data/ielts/b.json"], {
+    cacheStorage: { open: async () => cache },
+    fetchImpl: async () => ({ ok: true, clone() { return this; } })
+  }); } finally { if (prevLoc) Object.defineProperty(globalThis, "location", prevLoc); else delete globalThis.location; }
+  assert.equal(result.failed, 2);
+  assert.equal(result.quotaFailed, 2);
+  assert.equal(result.partial, true);
+  assert.match(packs52.packResultMessage(result), /Скачано частично · не хватило памяти/);
+  assert.equal(packs52.isQuotaError(quota), true);
+  assert.equal(/cache\.put\([^)]*\)\.catch\(\(\) => \{\}\)/.test(readV52("js/packs.js")), false);
+});
+
+test("v5.2: sw.js — версионированный PACKS_CACHE, поэлементная установка, тяжёлых папок нет в SHELL_PATHS", () => {
+  const sw = readV52("sw.js");
+  assert.match(sw, /PACKS_VERSION = 2/);
+  assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/);
+  assert.match(sw, /Promise\.allSettled/);
+  assert.doesNotMatch(sw, /cache\.addAll\(SHELL_PATHS/);
+  assert.match(sw, /ear-packs-v\\d\+/);
+  const block = sw.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
+  assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
+  assert.match(sw, /staleWhileRevalidate\(request, PACKS_CACHE\)/);
+});
+
+test("v5.2: Планнер — заголовок дня без дубля «Сегодня/Сегодня», громкость уважает тихий режим и сон", () => {
+  assert.equal(planner52.plannerDayTitle("2026-12-19", "2026-12-19"), "Сегодня");
+  assert.equal(planner52.plannerDaySubtitle("2026-12-19", "2026-12-19"), "сб, 19 декабря");
+  assert.notEqual(planner52.plannerDaySubtitle("2026-12-19", "2026-12-19"), "Сегодня");
+  assert.equal(planner52.plannerPopGain({ quiet: true }), 0);
+  assert.ok(planner52.plannerPopGain({ sleeping: true }) < 1);
+  assert.equal(planner52.plannerPopGain({}), 1);
+});
+
+test("v5.2: баннер флешки не показывается новым пользователям над приветствием", () => {
+  const now = Date.now();
+  assert.equal(backup52.usbBannerPlacement({ lastAt: null, firstSeenAt: now - 86400000, now }), "compact");
+  assert.equal(backup52.usbBannerPlacement({ lastAt: null, firstSeenAt: now - 8 * 86400000, now }), "top");
+  assert.equal(backup52.usbBannerPlacement({ lastAt: now - 40 * 86400000, firstSeenAt: now, now }), "top");
+});
+
+test("v5.2: премиум-детали — домик, плитки, тап-цели, шрифты, цитата в Хабе", () => {
+  const icons = readV52("js/ui_icons.js");
+  assert.match(icons, /M16\.55 9\.5V21/);
+  assert.match(icons, /"stroke-width": "1\.2"/);
+  assert.match(readV52("css/layout.css"), /\.tb-button, \.tb-shelf \{ min-width: 44px; min-height: 44px; \}/);
+  assert.equal(/system-ui/.test(readV52("css/reader.css")), false);
+  assert.match(readV52("css/hub.css"), /hub-quote-card/);
+  const hub = readV52("js/hub.js");
+  assert.match(hub, /Полноэкранная цитата при первом входе дня/);
+  assert.match(hub, /Ошибка синка/);
+  assert.match(readV52("js/guide.js"), /Адаптивное повторение/);
+});
+
+test("v5.2: Zero-XSS в новых и изменённых файлах", () => {
+  for (const f of ["js/hub.js", "js/modules/expenses.js", "js/modules/planner.js", "js/packs.js", "js/offline.js", "js/ai_tutor.js", "js/modules/pronunciation.js", "js/modules/news.js", "js/crypto_local.js", "js/guide.js", "sw.js"]) {
+    const code = readV52(f).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|\beval\(|new Function/.test(code), false, f);
+  }
+});
+
+/* ================= v5.3: финальная полировка аудита 130 ================= */
+const v53fs = await import("node:fs");
+const v53path = await import("node:path");
+const v53packs = await import("../public/js/packs.js");
+const v53planner = await import("../public/js/modules/planner.js");
+const v53math = await import("../public/js/modules/math_embed.js");
+const v53storage = await import("../public/js/storage.js");
+
+test("v5.3 PIN-01: обновления и обслуживание только в Настройках, «Полка» без служебного UI", () => {
+  const offline = readV52("js/offline.js"), library = readV52("js/library.js"), layout = readV52("css/layout.css");
+  assert.ok(!/getElementById\("view-library"\)/.test(offline), "offline.js не пишет в #view-library");
+  assert.match(offline, /settings-update-notice/);
+  assert.match(offline, /getElementById\("settings-maintenance"\)/);
+  assert.match(offline, /placeMaintenanceLast\(section\)/);
+  assert.match(offline, /maintenance-btn/);
+  assert.ok(!/shelf-tool-btn|shelf-update-tools|shelf-force-confirm/.test(offline), "легаси-классы переименованы");
+  assert.match(library, /Применить заменённую книгу/);
+  assert.match(library, /is-empty/);
+  assert.match(layout, /\.book-import-tools\.is-empty\s*\{\s*display:\s*none/);
+});
+
+test("v5.3 DEV-34: CRITICAL_PATHS покрывает все shell-.js/.css, index и манифест", () => {
+  const sw = readV52("sw.js");
+  const shellBlock = sw.match(/const SHELL_PATHS = \[([\s\S]*?)\n\];/);
+  const critBlock = sw.match(/const CRITICAL_PATHS = \[([\s\S]*?)\n\];/);
+  assert.ok(shellBlock && critBlock, "оба списка объявлены литералами");
+  const paths = block => [...block[1].matchAll(/"(\.[^"]+)"/g)].map(m => m[1]);
+  const shell = paths(shellBlock), crit = paths(critBlock);
+  for (const p of shell.filter(item => /\.(?:js|css)$/.test(item))) assert.ok(crit.includes(p), "нет в CRITICAL_PATHS: " + p);
+  assert.ok(crit.includes("./index.html") && crit.includes("./manifest.webmanifest"));
+  assert.match(sw, /failedCritical\.length\) throw/);
+});
+
+test("v5.3 DEV-43: color-scheme/theme-color считаются от активного режима", () => {
+  const dark = v53storage.resolveChrome({ theme: "rammstein", mode: "dark", bg: "rgb(10 12 16 / 92%)" });
+  assert.equal(dark.colorScheme, "dark");
+  assert.equal(dark.themeColor, "rgb(10 12 16 / 92%)");
+  const light = v53storage.resolveChrome({ theme: "editorial-light", mode: "day", bg: "" });
+  assert.equal(light.colorScheme, "light");
+  assert.notEqual(light.themeColor, "");
+  const app = readV52("js/app.js");
+  assert.match(app, /dataset\.mode === "dark"/);
+  assert.match(app, /style\.colorScheme = activeMode/);
+});
+
+test("v5.3 DEV-31/47: «лопанье» и вибрация Планнера уважают тихий режим и настройки звука", () => {
+  const gain = v53planner.plannerPopGain, vibrate = v53planner.plannerPopVibrate;
+  assert.equal(gain(), 1);
+  assert.equal(gain({ quietMode: true }), 0);
+  assert.equal(gain({ quiet: true }), 0);
+  assert.equal(gain({ uiEnabled: false }), 0);
+  assert.equal(gain({ uiVolume: 0.5 }), 0.5);
+  assert.ok(gain({ sleeping: true }) < 1);
+  assert.equal(vibrate(), true);
+  assert.equal(vibrate({ quietMode: true }), false);
+  assert.equal(vibrate({ hapticsEnabled: false }), false);
+  assert.equal(vibrate({ sleeping: true }), false);
+  const sound = readV52("js/sound.js");
+  assert.match(sound, /export function isQuietMode/);
+  assert.match(sound, /isQuietMode\(this\.options\)/);
+  assert.match(sound, /quietMode: false/);
+});
+
+test("v5.3 EDU-04: строгие уровни short-answer, ловушка раньше мягких совпадений", () => {
+  const check = v53packs.checkSelfCorrectionAnswer;
+  const item = { answer: "thirteen", distractor: "thirty" };
+  assert.equal(check("thirteen", item).level, "exact");
+  assert.equal(check("  THIRTEEN ", item).level, "normalized");
+  assert.equal(check("thirteen", item).ok, true);
+  assert.equal(check("thirten", { answer: "thirteen" }).level, "typo");
+  assert.equal(check("thirteen", { answer: "thirteen", distractor: "THIRTEEN" }).level, "trap");
+  const partial = check("thir", { answer: "thirteen" });
+  assert.equal(partial.ok, false); assert.equal(partial.level, "partial");
+  assert.equal(check("govern", { answer: "government" }).ok, false);
+  assert.equal(check("13", { answer: "30" }).ok, false);
+  assert.equal(check("fifteen", { answer: "fifty" }).ok, false);
+  assert.equal(check("13", { answer: "thirteen" }).ok, true);
+  assert.equal(check("", { answer: "thirteen" }).status, "empty");
+  assert.equal(check("thirty", item).status, "trap");
+});
+
+test("v5.3 PSY-03: при долге ≥40 «Мягкое возвращение» становится главным действием", () => {
+  assert.equal(srs.softReturnPrimary({ overdue: 40, queueLength: 8 }), true);
+  assert.equal(srs.softReturnPrimary({ overdue: 39, queueLength: 8 }), false);
+  assert.equal(srs.softReturnPrimary({ overdue: 90, queueLength: 0 }), false);
+  const src = readV52("js/srs.js");
+  assert.match(src, /dataset\.priority="soft"/);
+  assert.match(src, /CSV для Anki \(без экранирования, не для Excel\)/);
+  assert.match(src, /CSV для Excel \/ Таблиц \(защита формул\)/);
+});
+
+test("v5.3 DEV-42: iframe математики получает алиасы темы и слушает data-mode", () => {
+  const css = v53math.buildMathThemeCss({ "--bg": "#101014", "--text": "#f4f4f5", "--border": "#222", "--surface-raised": "#18181c", "--font-book": "Georgia" });
+  assert.match(css, /--paper:\s*var\(--bg\)/);
+  assert.match(css, /--ink:\s*var\(--text\)/);
+  assert.match(css, /--line:\s*var\(--border\)/);
+  assert.match(css, /--plate:\s*var\(--surface-raised\)/);
+  assert.match(css, /--font-serif:\s*var\(--font-book/);
+  assert.match(css, /:root\[data-mode\]/);
+  const src = readV52("js/modules/math_embed.js");
+  assert.match(src, /attributeFilter:\s*\[[^\]]*"data-mode"/);
+  assert.match(src, /doc\.documentElement\.dataset\.mode/);
+  assert.match(src, /"--font-ui"/);
+});
+
+test("v5.3 LUX-18: нет жёсткого system-ui мимо --font-ui и нет самоссылки --font-ui", () => {
+  const root = new URL("../public/", import.meta.url);
+  const files = [];
+  const walk = dir => {
+    for (const entry of v53fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = v53path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".css")) files.push(full);
+    }
+  };
+  walk(new URL("css/", root).pathname);
+  walk(new URL("apps/math/css/", root).pathname);
+  for (const file of files) {
+    const text = v53fs.readFileSync(file, "utf8");
+    assert.ok(!/--font-ui:\s*[^;{}]*var\(--font-ui\)/.test(text), "самоссылка --font-ui в " + file);
+    for (const line of text.split("\n")) {
+      if (!/system-ui/.test(line)) continue;
+      assert.match(line, /--font-ui:/, "жёсткий system-ui в " + file + ": " + line.trim());
+    }
+  }
+});
+
+test("v5.3 DEV-33: кеш трат чистится только после успеха облака, есть снимок на 24 ч", () => {
+  const src = readV52("js/modules/expenses.js");
+  const snapshot = src.indexOf("saveJoinSafetySnapshot(state)");
+  const clear = src.indexOf("await clearWorkspaceCache()");
+  const cloudSet = src.indexOf('await db.collection("workspaces").doc(code).set(');
+  const firstRead = src.indexOf("const joinedSnap = await db.collection");
+  assert.ok(snapshot >= 0 && clear >= 0 && cloudSet >= 0 && firstRead >= 0);
+  assert.ok(snapshot < clear, "снимок до очистки кеша");
+  assert.ok(clear > cloudSet, "clearWorkspaceCache после облачной записи");
+  assert.ok(clear > firstRead, "clearWorkspaceCache после первичного чтения");
+  assert.match(src, /export const JOIN_SNAPSHOT_LS/);
+  assert.match(src, /ttlMs = 86400000/);
+  assert.match(src, /export function readJoinSafetySnapshot/);
+});
+
+test("v5.3 DEV-35/44/32/36/37: модели Groq, TTS и лимиты провайдеров", () => {
+  const src = readV52("js/ai_tutor.js");
+  assert.ok(!/minimaxai\/minimax-m2\.7/.test(src));
+  assert.ok(!/meta-models\/muse-spark-open/.test(src));
+  assert.ok(!/orpheus-v1-english/.test(src), "Groq Orpheus убран из основного резерва TTS");
+  assert.match(src, /groq: null/);
+  assert.match(src, /TTS_GROQ_NOTE/);
+  assert.match(src, /GROUNDING_FREE_NOTE = "Без веб-поиска на бесплатном ключе/);
+  assert.match(src, /export const PROVIDER_LIMITS/);
+  assert.match(src, /resetTz: "America\/Los_Angeles"/);
+  assert.match(src, /export function providerDayKey/);
+  assert.match(src, /export function providerGapMs/);
+  assert.match(src, /export const AI_PROVIDER_USAGE_LS/);
+  assert.match(src, /export const MODEL_TIERS/);
+  assert.match(src, /export function modelTier/);
+  assert.match(src, /"gemini-3.5-flash": "gemini-3.8-flash"/);
+});
+
+test("v5.3 USR-24/IDEA-31/LUX-21: безопасные стили, лимиты IELTS и тап-зоны математики", () => {
+  for (const file of ["js/modules/expenses.js", "js/modules/habits.js"]) {
+    const src = readV52(file);
+    assert.ok(!/setAttribute\("style"/.test(src), "произвольный style-атрибут в " + file);
+    assert.match(src, /applySafeStyle/);
+    assert.match(src, /url\\s\*\\\(\|expression/);
+  }
+  const ielts = readV52("js/ielts.js");
+  assert.match(ielts, /collocationsFor\(target, coll, 5\)/);
+  assert.match(ielts, /tatoebaFor\(target, tat \|\| \{\}, 2\)/);
+  const hub = readV52("css/hub.css");
+  assert.match(hub, /\.math-root button,\.math-btn\{min-height:44px\}/);
+});
+
+const v53ai = await import("../public/js/ai_tutor.js");
+
+test("v5.3 DEV-45/46: док-токены 6 тем × День/Ночь проходят альфа-композит ≥4.5", () => {
+  const css = readV52("css/themes.css");
+  const themes = ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"];
+  const modes = ["light", "dark"];
+  const blocks = new Map();
+  const re = /:root\[data-theme="([^"]+)"\]\[data-mode="([^"]+)"\]\s*\{([^}]*)\}/g;
+  let m;
+  while ((m = re.exec(css))) {
+    const body = m[3];
+    if (!/--dock-bg\s*:/.test(body)) continue;
+    const vars = {};
+    for (const [, k, v] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) vars[k] = v.trim();
+    blocks.set(m[1] + ":" + m[2], vars);
+  }
+  const color = raw => {
+    const v = String(raw || "").trim();
+    const h = /^#([0-9a-f]{3,6})$/i.exec(v);
+    if (h) {
+      let x = h[1]; if (x.length === 3) x = x.split("").map(c => c + c).join("");
+      return [parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4, 6), 16), 1];
+    }
+    const r = /^rgba?\(\s*([\d.]+)[\s,/]+([\d.]+)[\s,/]+([\d.]+)(?:[\s,/]+([\d.]+)(%?))?\s*\)$/.exec(v);
+    if (!r) return null;
+    const a = r[4] === undefined ? 1 : (r[5] === "%" ? Number(r[4]) / 100 : Number(r[4]));
+    return [Number(r[1]), Number(r[2]), Number(r[3]), Math.max(0, Math.min(1, a))];
+  };
+  const over = (fg, bg) => fg && bg ? [fg[0] * fg[3] + bg[0] * (1 - fg[3]), fg[1] * fg[3] + bg[1] * (1 - fg[3]), fg[2] * fg[3] + bg[2] * (1 - fg[3]), 1] : null;
+  const lum = c => {
+    const f = x => { const y = x / 255; return y <= 0.03928 ? y / 12.92 : ((y + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  const ratio = (a, b) => { const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+  for (const theme of themes) for (const mode of modes) {
+    const key = theme + ":" + mode, t = blocks.get(key);
+    assert.ok(t, "нет блока [data-mode] с --dock-bg: " + key);
+    const bg = color(t["--bg"]);
+    const dockBg = over(color(t["--dock-bg"]), bg);
+    assert.ok(dockBg, "dock-bg не разобран: " + key);
+    const activeBg = over(color(t["--dock-active-bg"]), bg);
+    const activeFg = over(color(t["--dock-active-fg"]), activeBg);
+    const muted = over(color(t["--dock-muted"] || t["--muted"]), dockBg);
+    assert.ok(activeBg && activeFg && muted, "док-цвета не разобраны: " + key);
+    assert.ok(ratio(activeFg, activeBg) >= 4.5, "active dock < 4.5: " + key + " = " + ratio(activeFg, activeBg).toFixed(2));
+    assert.ok(ratio(muted, dockBg) >= 4.5, "inactive dock < 4.5: " + key + " = " + ratio(muted, dockBg).toFixed(2));
+  }
+});
+
+test("v5.3 DEV-35/37: провайдерный интервал и суточные счётчики ИИ", () => {
+  const store = new Map();
+  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const now = new Date("2026-12-20T12:00:00Z");
+  assert.equal(v53ai.providerGapMs("gemini"), 4200);
+  assert.equal(v53ai.providerGapMs("groq"), 6500);
+  assert.equal(v53ai.providerQueueWait("gemini", 1000000, 1001000), 3200);
+  assert.equal(v53ai.providerQueueWait("groq", 0, 1000), 0);
+  assert.equal(v53ai.bumpProviderUsage("gemini", "requests", { storage, now }).requests, 1);
+  assert.equal(v53ai.bumpProviderUsage("gemini", "errors", { storage, now }).requests, 2);
+  assert.equal(v53ai.readProviderUsage("gemini", { storage, now }).errors, 1);
+  assert.equal(v53ai.bumpProviderUsage("groq", "requests", { storage, now }).requests, 1);
+  assert.equal(v53ai.readProviderUsage("gemini", { storage, now }).requests, 2);
+  assert.equal(v53ai.readProviderUsage("gemini", { storage, now: new Date("2026-12-22T12:00:00Z") }).requests, 0);
+  assert.match(v53ai.providerUsageLabel({ storage, now }), /Gemini \d+\/500/);
+  const src = readV52("js/ai_tutor.js");
+  assert.match(src, /lastRequestAt/);
+  assert.match(src, /providerQueueWait\(provider, last\)/);
+  assert.match(src, /bumpProviderUsage\(link\.provider/);
+});
+
+test("v5.3: шесть свотчей тем — двухцветные и без повторов", () => {
+  const css = readV52("css/layout.css");
+  const pairs = [["rammstein", "#141518", "#FF5A1F"], ["rusty-parchment", "#EBD9B7", "#8B2635"], ["rusty-lake", "#0E6B5E", "#E0B85A"], ["midnight-glow", "#1E1B4B", "#7C6CF6"], ["editorial-light", "#FFFFFF", "#18181B"], ["stalker-pda", "#28321F", "#9AE62E"]];
+  for (const [id, a, b] of pairs) {
+    assert.match(css, new RegExp("\\.swatch-" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{--swatch:linear-gradient\\(135deg," + a + " 0 50%," + b + " 50% 100%\\)"));
+  }
+});
+
+test("v5.3 USR-21: сводный тост наград агрегируется и не блокирует нажатия", () => {
+  const src = readV52("js/app.js");
+  assert.match(src, /function notifyReward\(/);
+  assert.match(src, /Открыто наград: \$\{count\}/);
+  assert.match(src, /kind: "reward"/);
+  assert.match(src, /dataset\.kind = "reward"/);
+  assert.match(src, /notifyReward,/);
+  const css = readV52("css/layout.css");
+  assert.match(css, /#toast\[data-kind="reward"\]\{pointer-events:none/);
+  assert.match(css, /\.toast-reward-close\{pointer-events:auto/);
 });

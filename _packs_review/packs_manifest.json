@@ -1,0 +1,222 @@
+{
+  "schema_version": "1.0",
+  "packs": {
+    "ru_en": {
+      "status": "ready",
+      "title": "Обратный словарь RU → EN",
+      "validated_at": "2026-12-19T17:23:29+00:00",
+      "bytes": 1838560,
+      "files": 32,
+      "sha256": "",
+      "stats": {
+        "lemmas": 18844,
+        "forms": 19047,
+        "bytes": 1838560,
+        "scanned": 251796,
+        "wikdict": true,
+        "shards": 30
+      },
+      "validator": {
+        "lemmas": 18844,
+        "forms": 19047,
+        "shards": 30,
+        "bytes": 1838560,
+        "control_coverage": 0.8
+      }
+    },
+    "ielts": {
+      "status": "ready",
+      "title": "IELTS B2→C1 / Part 2",
+      "validated_at": "2026-12-19T17:04:21+00:00",
+      "bytes": 540094,
+      "files": 2,
+      "sha256": "",
+      "stats": {
+        "awl": 566,
+        "phave": 193,
+        "families": 2991,
+        "register": 500,
+        "cards": 60,
+        "markers": 60,
+        "lexicon_bytes": 485747,
+        "part2_bytes": 54347,
+        "en_ru_pairs": 0
+      },
+      "validator": {
+        "awl": 566,
+        "phave": 193,
+        "families": 2991,
+        "register": 500,
+        "cards": 60,
+        "markers": 60,
+        "lexicon_bytes": 485747,
+        "part2_bytes": 54347
+      }
+    },
+    "ambience": {
+      "status": "ready",
+      "title": "Атмосфера 18 петель",
+      "validated_at": "2026-12-19T18:23:48+00:00",
+      "bytes": 13409161,
+      "files": 20,
+      "sha256": "",
+      "stats": {
+        "ready": 18,
+        "skipped": 0,
+        "bytes": 13409161,
+        "ready_ids": [
+          "rain",
+          "heavy_rain",
+          "thunder",
+          "tent_rain",
+          "waves",
+          "seagulls",
+          "stream",
+          "waterfall",
+          "forest_wind",
+          "birds",
+          "crickets",
+          "leaves",
+          "campfire",
+          "fireplace",
+          "coffee_shop",
+          "vinyl",
+          "train",
+          "zone_drone"
+        ]
+      },
+      "validator": {
+        "ready": 18,
+        "skipped": 0,
+        "bytes": 13409161
+      }
+    },
+    "pronunciation": {
+      "status": "ready",
+      "title": "Произношение Kokoro RP",
+      "validated_at": "2026-12-19T17:58:39+00:00",
+      "bytes": 741038,
+      "files": 99,
+      "sha256": "",
+      "stats": {
+        "clips": 98,
+        "sounds": 14,
+        "bytes": 704874
+      },
+      "validator": {
+        "sounds": 14,
+        "clips": 98,
+        "bytes": 704874,
+        "files": 98
+      }
+    },
+    "ielts_pro": {
+      "status": "ready",
+      "title": "IELTS PRO / CEFR, IPA, корпус",
+      "validated_at": "2026-12-19T18:13:43+00:00",
+      "bytes": 4442596,
+      "files": 221,
+      "sha256": "",
+      "stats": {
+        "counts": {
+          "cefr_words": 8723,
+          "cefr_levels": {
+            "A1": 1024,
+            "B1": 2251,
+            "AWL": 566,
+            "B2": 2564,
+            "A2": 1279,
+            "SPOKEN": 719,
+            "C1": 984,
+            "C2": 933,
+            "NAWL": 963
+          },
+          "britfone_words": 14255,
+          "collocations": 2457,
+          "formulas": 40,
+          "tatoeba_words": 3326,
+          "tatoeba_examples": 5834,
+          "nuance_words": 5900,
+          "listening_clips": 214,
+          "listening_bytes": 2258038,
+          "listening_bitrate": "64k"
+        },
+        "bytes": 4442596,
+        "sources": 9
+      },
+      "validator": {
+        "cefr_levels": {
+          "words": 8723
+        },
+        "britfone_ipa": {
+          "words": 14255
+        },
+        "collocations_formulas": {
+          "collocations": 2457,
+          "formulas": 40
+        },
+        "tatoeba_examples": {
+          "words": 3326,
+          "examples": 5834,
+          "checked": 5834
+        },
+        "en_nuance": {
+          "words": 5900
+        },
+        "ielts_listening": {
+          "spelling": 120,
+          "homophones": 40,
+          "self_correction": 30,
+          "bytes": 2304220
+        },
+        "total_bytes": 4442596,
+        "status": "READY_WITH_WARNINGS"
+      }
+    },
+    "thumbs": {
+      "status": "ready",
+      "title": "Dual Coding миниатюры",
+      "validated_at": "2026-12-19T18:22:23+00:00",
+      "bytes": 3085091,
+      "files": 603,
+      "sha256": "",
+      "stats": {
+        "words": 600,
+        "bytes": 3085091,
+        "avg_bytes": 5141,
+        "contact_sheet": true,
+        "concreteness": false,
+        "webp_quality": 68
+      },
+      "validator": {
+        "words": 600,
+        "bytes": 3085091,
+        "credits": 600
+      }
+    },
+    "quotes": {
+      "status": "ready",
+      "title": "Цитаты дня (Wikiquote)",
+      "validated_at": "2026-12-19T18:29:22+00:00",
+      "bytes": 105520,
+      "files": 1,
+      "sha256": "3bc1eb0e8b303d92e24cb9be1eec5e5d48cd4aca9eee4979b1e74422518cc3e0",
+      "stats": {
+        "quotes": 300,
+        "authors": 51,
+        "bytes": 105520,
+        "moods": {
+          "stoic": 46,
+          "science": 33,
+          "classic": 118,
+          "atmospheric": 103
+        }
+      },
+      "validator": {
+        "quotes": 300,
+        "bytes": 105520
+      }
+    }
+  },
+  "updated_at": "2026-12-19T18:29:22+00:00"
+}

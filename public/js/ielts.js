@@ -1,6 +1,9 @@
 // Release v2.4: IELTS Lab — Academic Collocation Cloze & Paraphrase Match.
 // Весь DOM строится через createElement / textContent / createTextNode. Без небезопасной HTML-вставки.
 
+import { PACK_FILES, loadPackJson, loadPackAudioUrl, normalizePart2Bank, part2Categories, pickPart2Topics, randomPart2Topic, filterMarkers, markerFunctions, formulasFor, FORMULA_SECTIONS, collocationsFor, tatoebaFor, checkSpellingAnswer, listeningClips, listeningAudioPath, checkSelfCorrectionAnswer, registerUpgradePool, upgradePosLabel, buildUpgradeRound, checkUpgradeAnswer } from "./packs.js";
+export { checkSpellingAnswer, pickPart2Topics, randomPart2Topic, normalizePart2Bank, registerUpgradePool, buildUpgradeRound, checkUpgradeAnswer, checkSelfCorrectionAnswer, filterMarkers };
+
 /* v2.6: бюджеты запросов — скрытые токены рассуждений не должны обрезать JSON. */
 export const GEN_MAX_TOKENS = 8192, GEN_TIMEOUT_MS = 105000, GEN_TEMPERATURE = 0.25;
 export const JUDGE_MAX_TOKENS = 6144, JUDGE_TIMEOUT_MS = 95000;
@@ -695,7 +698,7 @@ export function installIelts(app) {
   const dlg = h("dialog", "bottom-sheet ielts-dialog"); dlg.id = "dialog-ielts-lab"; dlg.setAttribute("aria-label", "IELTS Lab");
   document.body.append(dlg);
   let session = null, out = null, dict = null, countdown = null, genCtl = null, running = false, genText = "", lastResult = "";
-  const disposeOutput = () => { try { dict?.dispose?.(); } catch { /* ok */ } dict = null; countdown?.destroy(); countdown = null; };
+  const disposeOutput = () => { try { dict?.dispose?.(); } catch { /* ok */ } dict = null; countdown?.destroy(); countdown = null; stopTrapAudio(); };
 
   let checkCtl = null, checkSeq = 0;
   const cancelChecks = () => { checkCtl?.abort(); checkSeq++; checkCtl = null; };
@@ -725,6 +728,17 @@ export function installIelts(app) {
     part2.dataset.testid = "ielts-part2-tile"; part2.setAttribute("data-testid", "ielts-part2-tile");
     part2.append(h("strong", "", "Speaking Part 2 (2 мин)"), h("span", "ielts-sub", "Cue card · 60 с подготовки · разбор по 4 критериям"), h("span", "ielts-count", `Карточек: ${PART2_CUE_CARDS.length} · без Band score`));
     tiles.append(part2);
+    for (const [id, title, sub, fn] of [
+      ["bank", "Part 2 · банк 60 тем", "8 категорий · шпаргалка C1 · случайная тема", () => startBank()],
+      ["ref", "Связки и формулы", "60 discourse markers · академические формулы", () => startRef()],
+      ["upgrade", "Register Upgrade B1 → C1", "Офлайн: выбери академичный эквивалент", () => startUpgrade()],
+      ["traps", "Listening Traps", "Диктант · омофоны и UK · Self-Correction", () => startTraps()]
+    ]) {
+      const t = btn("", "ielts-tile", () => { Promise.resolve(fn()).catch(e => app.notify(e?.message || "Раздел недоступен")); });
+      t.setAttribute("data-testid", "ielts-pack-" + id);
+      t.append(h("strong", "", title), h("span", "ielts-sub", sub));
+      tiles.append(t);
+    }
     body.append(tiles);
     const prep = h("section", "ielts-prep");
     prep.append(h("h3", "", "Офлайн-запас"));
@@ -744,6 +758,7 @@ export function installIelts(app) {
     const row = h("div", "ielts-row"); row.append(sel, go, cancel);
     prep.append(row, st);
     if (!app.aiTutor?.hasKeys?.()) prep.append(h("p", "ielts-note", "Для генерации нужен API-ключ ИИ (Настройки → Система и ИИ)."));
+    else if (typeof app.aiTutor?.usageLine === "function") prep.append(h("p", "ielts-note ielts-quota", app.aiTutor.usageLine()));
     body.append(prep);
     const drafts = readDrafts(localStorage);
     if (drafts.length) body.append(draftsPanel(drafts));
@@ -828,6 +843,7 @@ export function installIelts(app) {
     body.append(h("span", "ielts-badge", "Speaking Part 2"), h("p", "ielts-stem", card.topic));
     body.append(h("p", "ielts-muted", "You should say:"));
     const ul = h("ul", "ielts-why"); for (const point of card.points) ul.append(h("li", "", point)); body.append(ul);
+    appendCheatSheet(body, card);
     const clock = h("span", "ielts-clock", fmt(PART2_PREP_SECONDS)), phase = h("p", "ielts-status", "Подготовка: 60 секунд на заметки. Можно начать сразу."); phase.setAttribute("aria-live", "polite");
     const trow = h("div", "ielts-row ielts-timer");
     const ta = h("textarea", "ielts-input ielts-textarea"); ta.rows = 7; ta.maxLength = 3000; ta.placeholder = "Говорите или печатайте ответ (EN)"; ta.setAttribute("autocapitalize", "none"); ta.spellcheck = false; ta.hidden = true;
@@ -881,7 +897,7 @@ export function installIelts(app) {
       note.textContent = online() ? "Нет API-ключа ИИ — можно потренироваться с таймером без разбора." : "Офлайн: разбор ИИ появится, когда будет сеть и ключ.";
       actions.append(mic);
     }
-    actions.append(btn("Другая карточка", "ielts-secondary", () => { out.items = [pickPart2Card(Math.random, card.id)]; out.index = 0; render(); }), btn("Закрыть", "ielts-secondary", close));
+    actions.append(btn(card.fromBank ? "К банку тем" : "Другая карточка", "ielts-secondary", () => { if (card.fromBank) { void startBank(out.category || "all").catch(() => { out = null; render(); }); return; } out.items = [pickPart2Card(Math.random, card.id)]; out.index = 0; render(); }), btn("Закрыть", "ielts-secondary", close));
     body.append(phase, trow, ta, actions, note, result);
     return body;
   }
@@ -1148,11 +1164,212 @@ export function installIelts(app) {
     row.append(btn("К словам", "ielts-secondary", close)); body.append(row);
     dlg.replaceChildren(header(""), body);
   }
+  /* ---------- v5.1: офлайн-пакеты IELTS (банк Part 2, связки/формулы, Register Upgrade B1→C1, Listening Traps) ---------- */
+  const packMemo = {};
+  const packData = async (key, file, normalize) => {
+    if (packMemo[key] !== undefined) return packMemo[key];
+    let raw = null; try { raw = await loadPackJson(file); } catch { raw = null; }
+    packMemo[key] = raw ? (normalize ? normalize(raw) : raw) : null;
+    return packMemo[key];
+  };
+  const getBank = () => packData("bank", PACK_FILES.part2, normalizePart2Bank);
+  const getLexicon = () => packData("lex", PACK_FILES.lexicon);
+  const getFormulas = () => packData("coll", PACK_FILES.collocations);
+  const getListening = () => packData("listen", PACK_FILES.listeningManifest);
+  const packUnavailable = (what) => {
+    const body = h("div", "ielts-body");
+    body.append(h("p", "ielts-note", `${what} пока недоступен. Откройте раздел один раз с сетью или скачайте пакеты в Настройках → офлайн.`), btn("К режимам", "ielts-secondary", () => { out = null; render(); }));
+    return body;
+  };
+  const showPack = (node) => { dlg.replaceChildren(header(""), node); dlg.querySelector(".ielts-body")?.scrollTo?.(0, 0); };
+  async function toSrs(word, context = "") {
+    if (!app.dictionary?.saveCard) { app.notify("Колода ещё загружается."); return false; }
+    try { await app.dictionary.saveCard({ lemma: word, translation: "", tags: ["IELTS C1"], context }); app.notify("«" + word + "» добавлено в SRS"); return true; }
+    catch (e) { app.notify("Не удалось добавить: " + (e?.message || e)); return false; }
+  }
+  const srsBtn = (word, context) => { const b = btn("+ В SRS", "ielts-secondary", async () => { b.disabled = true; const ok = await toSrs(word, context); b.disabled = ok; if (ok) b.textContent = "В SRS"; }); return b; };
+  const chipRow = (items, current, onPick, label) => {
+    const row = h("div", "ielts-row ielts-chips"); row.setAttribute("role", "group"); row.setAttribute("aria-label", label);
+    for (const [id, title] of items) { const c = btn(title, "ielts-chip", () => onPick(id)); c.setAttribute("aria-pressed", String(current === id)); row.append(c); }
+    return row;
+  };
+
+  /* Банк Speaking Part 2 */
+  const bankToCard = c => ({ id: c.id, topic: c.prompt, points: c.bullets, vocab: c.c1_vocab, openers: c.openers, category: c.category, fromBank: true });
+  function appendCheatSheet(body, card) {
+    if (!card.vocab?.length && !card.openers?.length) return;
+    const det = h("details", "ielts-cheat"); det.append(h("summary", "", "Шпаргалка C1"));
+    if (card.vocab?.length) { const ul = h("ul", "ielts-why"); for (const v of card.vocab) ul.append(h("li", "", v.ru ? `${v.en} — ${v.ru}` : v.en)); det.append(h("p", "ielts-muted", "Коллокации:"), ul); }
+    if (card.openers?.length) { const ul = h("ul", "ielts-why"); for (const o of card.openers) ul.append(h("li", "", o)); det.append(h("p", "ielts-muted", "Начала ответа:"), ul); }
+    body.append(det);
+  }
+  async function startBank(category = "all", cardId = "") {
+    const bank = await getBank();
+    if (!bank?.cards?.length) { out = { kind: "pack", items: [1], index: 0, view: () => packUnavailable("Банк тем Part 2") }; render(); return; }
+    out = { kind: "pack", items: [1], index: 0, view: () => {
+      const cats = part2Categories(bank.cards);
+      const cur = bank.cards.find(c => c.id === (out.cardId || cardId)) || randomPart2Topic(bank.cards, out.category || category);
+      out.cardId = cur?.id || "";
+      const body = h("div", "ielts-body");
+      body.append(h("span", "ielts-badge", "Speaking Part 2 · банк тем"), h("p", "ielts-muted", `Тем: ${bank.cards.length}`));
+      body.append(chipRow([["all", "Все"], ...cats.map(c => [c.id, c.label])], out.category || category, id => { out.category = id; out.cardId = ""; showPack(out.view()); }, "Категория"));
+      const rnd = btn("Случайная тема", "ielts-primary", () => { const n = randomPart2Topic(bank.cards, out.category || category, Math.random, out.cardId); out.cardId = n?.id || ""; showPack(out.view()); });
+      body.append(rnd);
+      if (cur) {
+        body.append(h("p", "ielts-stem", cur.prompt), h("p", "ielts-muted", "You should say:"));
+        const ul = h("ul", "ielts-why"); for (const b of cur.bullets) ul.append(h("li", "", b)); body.append(ul);
+        appendCheatSheet(body, bankToCard(cur));
+        body.append(btn("Начать с таймером (1 мин + 2 мин)", "ielts-primary", () => { out = { kind: "part2", items: [bankToCard(cur)], index: 0, used: new Set(), keys: new Map(), category: out.category || category }; render(); }));
+        const list = pickPart2Topics(bank.cards, out.category || category);
+        const sel = h("select", "ielts-select"); sel.setAttribute("aria-label", "Выбрать тему");
+        for (const c of list) { const o = h("option", "", c.prompt.slice(0, 80)); o.value = c.id; if (c.id === cur.id) o.selected = true; sel.append(o); }
+        sel.addEventListener("change", () => { out.cardId = sel.value; showPack(out.view()); });
+        body.append(sel);
+      }
+      body.append(btn("К режимам", "ielts-secondary", () => { out = null; render(); }));
+      return body;
+    } };
+    render();
+  }
+
+  /* Связки и формулы */
+  async function startRef() {
+    const [bank, coll] = await Promise.all([getBank(), getFormulas()]);
+    const markers = bank?.markers || [], hasFormulas = formulasFor(coll, "all").length > 0;
+    if (!markers.length && !hasFormulas) { out = { kind: "pack", items: [1], index: 0, view: () => packUnavailable("Справочник связок и формул") }; render(); return; }
+    const st = { tab: markers.length ? "markers" : "formulas", fn: "all", sec: "all", q: "" };
+    out = { kind: "pack", items: [1], index: 0, view: () => {
+      const body = h("div", "ielts-body");
+      body.append(h("span", "ielts-badge", "Связки и формулы"));
+      body.append(chipRow([...(markers.length ? [["markers", "Связки"]] : []), ...(hasFormulas ? [["formulas", "Формулы"]] : [])], st.tab, id => { st.tab = id; showPack(out.view()); }, "Раздел"));
+      const search = h("input", "ielts-input"); search.type = "search"; search.placeholder = "Поиск"; search.setAttribute("aria-label", "Поиск"); search.value = st.q;
+      const list = h("div", "ielts-ref-list");
+      const fill = () => {
+        list.replaceChildren();
+        if (st.tab === "markers") for (const m of filterMarkers(markers, st.fn, st.q)) { const r = h("p", "ielts-anchor"); r.append(h("strong", "", m.marker), document.createTextNode((m.ru ? " — " + m.ru : "") + (m.example ? " · " + m.example : ""))); list.append(r); }
+        else for (const f of formulasFor(coll, st.sec, st.q)) { const r = h("p", "ielts-anchor"); r.append(h("strong", "", f.formula), document.createTextNode(f.note ? " — " + f.note : "")); list.append(r); }
+        if (!list.childNodes.length) list.append(h("p", "ielts-muted", "Ничего не найдено."));
+      };
+      search.addEventListener("input", () => { st.q = search.value; fill(); });
+      body.append(st.tab === "markers"
+        ? chipRow([["all", "Все"], ...markerFunctions(markers).map(f => [f, f])], st.fn, id => { st.fn = id; showPack(out.view()); }, "Функция")
+        : chipRow([["all", "Все"], ...FORMULA_SECTIONS], st.sec, id => { st.sec = id; showPack(out.view()); }, "Секция"), search, list);
+      fill();
+      body.append(btn("К режимам", "ielts-secondary", () => { out = null; render(); }));
+      return body;
+    } };
+    render();
+  }
+
+  /* Register Upgrade B1 → C1 */
+  async function startUpgrade() {
+    const lex = await getLexicon(), pool = registerUpgradePool(lex);
+    if (!pool.length) { out = { kind: "pack", items: [1], index: 0, view: () => packUnavailable("Тренажёр Register Upgrade") }; render(); return; }
+    const st = { round: null, answered: false, score: 0, total: 0 };
+    out = { kind: "pack", items: [1], index: 0, view: () => {
+      if (!st.round) st.round = buildUpgradeRound(pool, Math.random, { excludeBase: out.last || "" });
+      const r = st.round; out.last = r.base;
+      const body = h("div", "ielts-body");
+      body.append(h("span", "ielts-badge", "Register Upgrade · B1 → C1"), h("p", "ielts-muted", `Счёт: ${st.score} / ${st.total}`));
+      body.append(h("p", "ielts-stem", r.base), h("p", "ielts-muted", `${upgradePosLabel(r.pos)} · выберите более академичный вариант`));
+      const fb = h("div", "ielts-feedback"); fb.setAttribute("aria-live", "polite"); fb.hidden = true;
+      const opts = h("div", "ielts-options");
+      const answer = async (word, btnEl) => {
+        if (st.answered) return; st.answered = true; st.total++;
+        const res = checkUpgradeAnswer(r, word); if (res.ok) st.score++;
+        for (const b of opts.children) { b.disabled = true; if (r.accepted.some(w => w.toLowerCase() === b.textContent.toLowerCase())) b.classList.add("is-correct"); }
+        if (btnEl && !res.ok) btnEl.classList.add("is-wrong");
+        fb.hidden = false;
+        fb.replaceChildren(h("p", "ielts-verdict", res.ok ? "Верно." : "Нужно: " + r.accepted.join(", ")));
+        const target = res.ok ? word : r.correct;
+        const [coll, tat] = await Promise.all([getFormulas(), packData("tat", PACK_FILES.tatoeba)]);
+        const cols = collocationsFor(target, coll, 5), ex = tatoebaFor(target, tat || {}, 2);
+        if (cols.length) fb.append(h("p", "ielts-anchor", "Коллокации: " + cols.join(" · ")));
+        if (ex.length) fb.append(h("p", "ielts-anchor", ex[0].en + " — " + ex[0].ru));
+        const row = h("div", "ielts-row"); row.append(srsBtn(target, ex[0]?.en || cols[0] || r.base), btn("Дальше", "ielts-primary", () => { st.round = null; st.answered = false; showPack(out.view()); }));
+        fb.append(row);
+      };
+      for (const o of r.options) { const b = btn(o, "ielts-option", () => answer(o, b)); opts.append(b); }
+      body.append(opts, btn("Не знаю", "ielts-secondary", () => answer("", null)), fb, btn("К режимам", "ielts-secondary", () => { out = null; render(); }));
+      return body;
+    } };
+    render();
+  }
+
+  /* Listening Traps */
+  let trapAudio = null;
+  const stopTrapAudio = () => { try { trapAudio?.pause(); } catch { /* ok */ } trapAudio = null; };
+  async function playClip(file, rate, note) {
+    const path = listeningAudioPath(file); const url = path ? await loadPackAudioUrl(path) : "";
+    if (!url) { if (note) note.textContent = "Аудиофайл недоступен офлайн."; return false; }
+    stopTrapAudio(); trapAudio = new Audio(url); trapAudio.playbackRate = rate; try { trapAudio.preservesPitch = true; } catch { /* ok */ }
+    try { await trapAudio.play(); if (note) note.textContent = ""; return true; } catch { if (note) note.textContent = "Не удалось воспроизвести."; return false; }
+  }
+  function clipControls(getFile, st, note) {
+    const row = h("div", "ielts-row");
+    const play = btn("Слушать", "ielts-primary", () => playClip(getFile(), st.rate, note));
+    const rep = btn("Повтор", "ielts-secondary", () => playClip(getFile(), st.rate, note));
+    const sp = btn(st.rate === 1 ? "Скорость 1.0×" : "Скорость 0.85×", "ielts-chip", () => { st.rate = st.rate === 1 ? 0.85 : 1; sp.textContent = st.rate === 1 ? "Скорость 1.0×" : "Скорость 0.85×"; if (trapAudio) trapAudio.playbackRate = st.rate; });
+    row.append(play, rep, sp); return row;
+  }
+  async function startTraps(mode = "spelling") {
+    const man = await getListening();
+    const lists = { spelling: listeningClips(man, "spelling"), homophones: listeningClips(man, "homophones"), self: listeningClips(man, "self_correction") };
+    if (!lists.spelling.length && !lists.homophones.length && !lists.self.length) { out = { kind: "pack", items: [1], index: 0, view: () => packUnavailable("Пакет Listening Traps") }; render(); return; }
+    const st = { mode, rate: 1, i: 0, order: {} };
+    for (const k of Object.keys(lists)) st.order[k] = shuffle(lists[k]);
+    out = { kind: "pack", items: [1], index: 0, view: () => {
+      const body = h("div", "ielts-body"); body.append(h("span", "ielts-badge", "Listening Traps"));
+      const modes = [["spelling", `Орфография (${lists.spelling.length})`], ["homophones", `Омофоны и UK (${lists.homophones.length})`], ["self", `Self-Correction (${lists.self.length})`]].filter(([id]) => lists[id].length);
+      body.append(chipRow(modes, st.mode, id => { st.mode = id; st.i = 0; stopTrapAudio(); showPack(out.view()); }, "Режим"));
+      const list = st.order[st.mode], item = list[st.i % list.length];
+      const note = h("p", "ielts-status", ""); note.setAttribute("aria-live", "polite");
+      const next = btn("Дальше", "ielts-secondary", () => { st.i++; stopTrapAudio(); showPack(out.view()); });
+      const fb = h("div", "ielts-feedback"); fb.setAttribute("aria-live", "polite"); fb.hidden = true;
+      if (st.mode === "spelling") {
+        body.append(h("p", "ielts-muted", "Прослушайте слово и впишите его."), clipControls(() => item.file, st, note));
+        const inp = h("input", "ielts-input"); inp.type = "text"; inp.autocomplete = "off"; inp.spellcheck = false; inp.setAttribute("autocapitalize", "none"); inp.setAttribute("aria-label", "Слово");
+        const check = btn("Проверить", "ielts-primary", () => {
+          const r = checkSpellingAnswer(inp.value, item.word); fb.hidden = false;
+          if (r.status === "empty") { fb.replaceChildren(h("p", "ielts-muted", "Введите слово.")); return; }
+          const word = h("p", "ielts-stem ielts-mask");
+          for (const m of r.mask) word.append(h("span", m.ok ? "ielts-letter-ok" : "ielts-letter-bad", m.ch));
+          const row = h("div", "ielts-row"); row.append(srsBtn(item.word, ""), next);
+          fb.replaceChildren(h("p", "ielts-verdict", r.ok ? "Верно." : r.status === "typo" ? "Почти: опечатка." : "Неверно."), word, row);
+        });
+        inp.addEventListener("keydown", e => { if (e.key === "Enter") check.click(); });
+        body.append(inp, check, note, fb);
+      } else if (st.mode === "homophones") {
+        body.append(h("p", "ielts-muted", item.type === "british" ? "Британская ловушка: слушайте произношение." : "Пара омофонов или близких звуков."));
+        for (const w of item.words || []) { const row = h("div", "ielts-row"); row.append(btn("▶ " + w.word, "ielts-secondary", () => playClip(w.file, st.rate, note)), srsBtn(w.word, "")); body.append(row); }
+        const sp = btn(st.rate === 1 ? "Скорость 1.0×" : "Скорость 0.85×", "ielts-chip", () => { st.rate = st.rate === 1 ? 0.85 : 1; sp.textContent = st.rate === 1 ? "Скорость 1.0×" : "Скорость 0.85×"; });
+        body.append(sp, note);
+        if (item.note) body.append(h("p", "ielts-anchor", item.note));
+        body.append(next);
+      } else {
+        body.append(h("p", "ielts-muted", "Слушайте внимательно: говорящий может поправить себя."), clipControls(() => item.file, st, note), h("p", "ielts-stem", item.question || ""));
+        const inp = h("input", "ielts-input"); inp.type = "text"; inp.autocomplete = "off"; inp.spellcheck = false; inp.setAttribute("aria-label", "Ответ");
+        const check = btn("Проверить", "ielts-primary", () => {
+          const r = checkSelfCorrectionAnswer(inp.value, item); fb.hidden = false;
+          const row = h("div", "ielts-row"); row.append(next);
+          fb.replaceChildren(h("p", "ielts-verdict", r.ok ? "Верно." : r.status === "trap" ? "Это ловушка: слово уже исправлено." : r.status === "empty" ? "Введите ответ." : r.level === "partial" ? "Похоже, но форма не точная — сравните с ответом." : "Неверно."),
+            h("p", "ielts-anchor", "Ответ: " + item.answer), h("p", "ielts-anchor", "Ловушка: " + item.distractor), h("p", "ielts-muted", item.text || ""), row);
+        });
+        inp.addEventListener("keydown", e => { if (e.key === "Enter") check.click(); });
+        body.append(inp, check, note, fb);
+      }
+      body.append(btn("К режимам", "ielts-secondary", () => { stopTrapAudio(); out = null; render(); }));
+      return body;
+    } };
+    render();
+  }
+
   function render() {
     cancelChecks();
     disposeOutput();
     if (out) {
       if (out.index >= out.items.length) { void finishOutput(); return; }
+      if (out.kind === "pack") { showPack(out.view()); return; }
       dlg.replaceChildren(header(`${out.index + 1} / ${out.items.length}`), out.kind === "speaking" ? renderSpeaking() : out.kind === "part2" ? renderPart2() : renderRegister()); return;
     }
     if (!session) return hub();
@@ -1181,4 +1398,3 @@ export function installIelts(app) {
 function boot(app) { try { installIelts(app); } catch (error) { app?.notify?.("IELTS Lab: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e.detail || window.earApp), { once: true });
-

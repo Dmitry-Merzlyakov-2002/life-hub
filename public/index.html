@@ -55,12 +55,12 @@
   <div id="app" data-screen="library">
     <div id="ambient-fog" aria-hidden="true"><span class="ambient-fog-layer ambient-fog-a"></span><span class="ambient-fog-layer ambient-fog-b"></span><span class="ambient-fog-layer ambient-fog-top"></span><span class="ambient-fog-layer ambient-fog-bottom"></span></div>
     <header class="topbar" id="topbar">
-      <button id="btn-open-hub" class="tb-button tb-hub" type="button" aria-label="Открыть Хаб" title="Life Hub">⊞</button>
+      <button id="btn-open-hub" class="tb-button tb-hub" type="button" aria-label="Открыть Хаб" title="Life Hub" data-icon="home" data-icon-size="22"></button>
       <button id="library-open" data-tb-role="shelf" class="tb-button tb-shelf" type="button" aria-label="Полка">
-        <span class="tb-shelf-icon" data-icon="shelf"></span><span class="tb-shelf-label">Полка</span><span class="tb-dot" hidden aria-hidden="true"></span>
+        <span class="tb-shelf-icon" data-icon="shelf"></span><span class="tb-shelf-label">Полка</span>
       </button>
       <button id="chapter-title" data-tb-role="title" class="topbar-title" type="button" aria-label="Оглавление: название главы">Аудиоридер</button>
-      <div id="topbar-screen-title" class="topbar-screen" aria-live="polite">Полка</div>
+      <div id="topbar-screen-title" class="topbar-screen" aria-live="polite"></div>
       <button id="mode-pill" data-tb-role="mode" class="mode-pill" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="mode-menu" aria-label="Режим чтения"><span class="mode-pill-label">Вместе</span><span class="mode-pill-caret" aria-hidden="true">▾</span></button>
       <div class="topbar-actions" id="topbar-actions">
         <button id="toc-open" data-tb-role="toc" class="tb-button tb-reader" type="button"

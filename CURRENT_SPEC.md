@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.0
+# CURRENT_SPEC — earApp v5.2
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v50-1` (103 пути, `library.json` последним), `APP_RELEASE=5.0`, `APP_VERSION=5.0`, `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v52-1` (104 пути, `library.json` последним), `APP_RELEASE=5.2`, `APP_VERSION=5.2`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -277,7 +277,7 @@
 - Токены `:root` (`themes.css`): `--border-strong`, `--focus`, `--font-mono`, `--surface-strong`.
 
 ## v4.8 «Премиальный визуальный редизайн»
-- Оболочка: `SHELL_CACHE=ear-shell-v50-1` в `public/sw.js` и `public/js/offline.js`, ровно **101 путь** — новый `./js/ui_icons.js` стоит сразу перед `./data/library.json` (он остаётся последним). `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1` и `AMBIENCE_CACHE=ear-ambience-v1` не менялись. `APP_VERSION=5.0` (`profile.js`), `APP_RELEASE=5.0` (`offline.js`), `app.js` `version/appVersion = 4.8`.
+- Оболочка: `SHELL_CACHE=ear-shell-v50-2` в `public/sw.js` и `public/js/offline.js`, ровно **101 путь** — новый `./js/ui_icons.js` стоит сразу перед `./data/library.json` (он остаётся последним). `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1` и `AMBIENCE_CACHE=ear-ambience-v1` не менялись. `APP_VERSION=5.0` (`profile.js`), `APP_RELEASE=5.0` (`offline.js`), `app.js` `version/appVersion = 4.8`.
 - Иконки: `public/js/ui_icons.js` — единый каталог тонких монохромных SVG (`viewBox 0 0 24 24`, `stroke-width 1.75`, `currentColor`), собранных только через `document.createElementNS`; `createUiIcon(name, size = 20)`. 12 иконок модулей Хаба, 26 системных, 7 папок Заметок, 4 вида Привычек и 18 разных иконок слоёв Атмосферы.
 - Хаб: холодный старт сразу в Хабе (`decideStartView` по умолчанию `hub`, настройка `startView`: `hub` / `reader_en` в `storage.js`), одна строка шапки (`Life Hub` + тихое приветствие, точка синхронизации 44×44, Атмосфера, День/Ночь, Настройки), без кнопки закрытия и зелёных пилюль; «Пульс недели» по умолчанию свёрнут в одну строку, состояние помнится в `hub_pulse_open_v1`, раскрытие — сетка 2×2 плюс строка Расходов с `eye`/`eye_off`.
 - Ридер RU: компактная шапка (44×44 `home`, `Гл. N ▾`, сегмент `book_open`/`headphones`, поиск и настройки), панель инструментов вместо тяжёлой строки над текстом; удаление книги `planRuBookDeletion` + `deleteRuBookFiles` чистит `hub_ru_reader_db`, OPFS `ru_books/<bookId>`, прогресс, закладки и цитаты, мягко переключая на следующую книгу или пустое состояние с импортом.
@@ -290,3 +290,35 @@
 Видимое имя продукта — `MONOLITH` (`<title>`, все 7 манифестов: `name`/`short_name`, подвал и настройки Хаба). Внутренние имена IndexedDB, ключи `localStorage`, `BroadcastChannel("life_hub_sync_v1")`, кэши `ear-data-v7b-1`/`ear-dict-ext-v7b-1`/`ear-ambience-v1` и ID 6 тем не менялись.
 Планнер: `hub_planner_db` (store `tasks`), облако `users/{uid}/hub_sync/planner`, бэкап `hub_planner.json`, три вида (`Сферы`, `Список`, `Календарь`), главное дело дня, завершение/отмена, `hub:activity {type:"planner"}`. Чистые функции: `getPlannerTasksForDate`, `buildPlannerMonthMatrix`, `summarizePlannerPulse`.
 Единая тема `unifiedTheme: true` по умолчанию: клик по точке темы или День/Ночь применяет тему ко всем модулям; переключатель «Своя тема для каждого модуля» отключает её. Цитата дня — ровно одна кнопка «Войти в MONOLITH» и звёздочка сохранения. Атмосфера — 10 готовых миксов и полоса «Сейчас звучит». RU-полка — обложки 2:3, режимы «Тексты | Аудио». Обложки извлекаются из FB2/EPUB/ZIP/M4B; для M4B используется потоковый разбор MP4-атомов без чтения всего файла.
+
+
+
+## v5.1 Офлайн-пакеты данных
+- Версии: `APP_VERSION=APP_RELEASE=5.1`, `SHELL_CACHE=ear-shell-v51-1`; в оболочку добавлен один лёгкий файл `./js/packs.js` (104 пути). Данные и аудио (`data/dict_ru_en`, `data/ielts`, `data/ielts_pro`, `data/dual_coding`, `data/quotes_verified.json`, `audio/pronunciation`, `audio/ielts_listening`) в `SHELL_PATHS` не входят и грузятся лениво.
+- `PACKS_CACHE=ear-packs-v1`: cacheFirst-маршруты sw.js для перечисленных путей; `activate` и «Обновить принудительно» его не удаляют. В Настройках → «Память, офлайн и бэкапы» блок «Учебные пакеты офлайн»: выбор групп, прогресс, отмена, счётчик файлов, очистка.
+- `packs.js`: безопасные пути (`safePackPath`), мемоизированная ленивая загрузка (404 запоминается), аудио играет из blob-URL (SW не обслуживает Range). Любая ошибка пакета скрывает блок или включает прежний фолбэк.
+- RU→EN: `lookupRuEn(word, shardMap, formsMap)` — точный ключ, `ё→е`, лемма через `forms.json`, шард по первой букве; автоопределение направления и переключатель EN ↔ RU в Переводчике.
+- Словарь/SRS: Britfone IPA в приоритете, бейджи CEFR/AWL/NAWL/UK/formal/informal/literary, миниатюра Dual Coding (в SRS — только после раскрытия ответа), блок «Глубже · C1».
+- IELTS Lab: банк Part 2 (категории, случайная тема, шпаргалка, таймер), связки и формулы, Register Upgrade B1→C1, Listening Traps (орфография, омофоны/UK, Self-Correction; скорость 0.85×/1.0×).
+- Произношение: студийные клипы Kokoro (bf_emma / bm_george) с фолбэком на TTS. Цитаты: 300 проверенных, фильтр настроений, «★ Мои», цитата дня не повторяется два дня подряд.
+- Атмосфера: локальные m4a играют через `loop = true` с плавным входом и выходом (sound.js); атрибуция CC0 — CREDITS.md / CREDITS_THUMBS.json.
+
+
+
+## v5.2 Полировочный релиз
+- Версии: `APP_VERSION=APP_RELEASE=5.2`, `SHELL_CACHE=ear-shell-v52-1`, `PACKS_VERSION=2`, `PACKS_CACHE=ear-packs-v2`; `SHELL_PATHS` — прежние 104 пути, тяжёлые `public/data/**` и `public/audio/**` в оболочку не входят.
+- Модули: **12 плиток + Планнер = 13 модулей** (`MODULE_IDS` содержит `planner`); `DEFAULT_MODULE_THEMES` — 14 ключей (`hub` + 13 модулей). При `unifiedTheme === true` все модули наследуют тему и День/Ночь Хаба, включая `planner` и `reader_en`.
+- ИИ: актуальные ID моделей (`GROUNDING_MODELS`, `TTS_MODELS` — Gemini 3.8 TTS и Groq Orpheus); `AI_MODEL_ROUTES` и `selectAiModel` удалены; при недоступном облачном голосе — фолбэк на системный синтез с уведомлением; в ИИ-тьюторе и IELTS Lab виден дневной остаток тяжёлой модели (ориентир 20 запросов).
+- Расходы: перед сменой пространства проверяются локальные траты и очередь (CSV-копия / замена / отмена); ошибки сети отличаются от «код не найден»; CSV защищён от инъекции формул; вёрстка 360 px поправлена.
+- PWA: установка оболочки поэлементная (`Promise.allSettled`, критичные файлы обязательны); при активации удаляются только устаревшие `ear-packs-v*`; лёгкие манифесты пакетов — stale-while-revalidate; ошибка записи в кэш пакетов (квота/сеть) отображается как «Скачано частично».
+- Хаб: плитки без кричащих рамок, иконка «Домик» с придвинутой лестницей, симметричный ночной градиент, баннер флешки для новых пользователей — компактной строкой внизу, статус точки синхронизации, «Цитата дня» — карточка в Хабе (полноэкранный режим — тумблер, по умолчанию выкл.).
+- Гигиена: PBKDF2 `1000 ≤ итераций ≤ 2 000 000`; дата новости — локальная; SRS в интерфейсе называется «Адаптивное повторение».
+
+## v5.3 (MONOLITH, аудит 130)
+- PIN-01: все обновления и обслуживание — только в Настройках, «Полка» без служебного UI.
+- DEV-45/46: полный набор dock-токенов во всех темах и режимах, контраст ≥4.5:1.
+- DEV-33/34: безопасное присоединение к пространству и критический список shell-файлов.
+- DEV-35/44/36/37, EDU-03/04: модели, лимиты провайдеров и строгая проверка short-answer.
+- DEV-42/41, LUX-20, IDEA-31/41: единый стиль «Живой математики».
+- DEV-31/47: «Тихий режим» глушит звук и вибрацию.
+- LUX-18/19/22: единый --font-ui, читаемые подписи и тап-зоны.

@@ -9,7 +9,7 @@ import { localDayKey } from "./time.js";
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.0";
+export const APP_VERSION = "5.3";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -216,6 +216,15 @@ export function writeUsbBackupState(patch = {}) {
   } catch { return false; }
 }
 
+/* v5.2 (USR-10): новый пользователь не видит баннер флешки над приветствием — компактная строка внизу,
+   пока не прошло 7 дней использования; полный баннер вверху — когда данные накоплены. */
+export const USB_NEW_USER_DAYS = 7;
+export function usbBannerPlacement({ lastAt = null, firstSeenAt = null, now = Date.now() } = {}) {
+  if (lastAt) return "top";
+  const seen = Number(firstSeenAt);
+  if (!Number.isFinite(seen) || seen <= 0) return "compact";
+  return now - seen >= USB_NEW_USER_DAYS * 86400000 ? "top" : "compact";
+}
 export function usbBackupDue(state, nowTs = Date.now()) {
   const { lastAt, intervalDays, snoozeUntil } = state || {};
   if (snoozeUntil && Number(snoozeUntil) > nowTs) return false;

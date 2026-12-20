@@ -6,7 +6,9 @@ export const SOUND_THEMES = Object.freeze(["rammstein", "rusty-parchment", "rust
 export const UI_TYPES = Object.freeze(["tap", "flip", "good", "easy", "again", "bookmark", "complete", "relic", "tv", "stash", "expedition"]);
 export const WEATHERS = Object.freeze(["theme", "rain", "fireplace", "train", "station", "zone"]);
 export const HAPTICS = Object.freeze({ relic: [15, 45, 20], dossier: [18, 40, 28], pocket: [10] });
-export const DEFAULT_SOUND = Object.freeze({ uiEnabled: true, uiVolume: 0.35, ambientEnabled: false, ambientVolume: 0.28, duckDuringBook: true, hapticsEnabled: true, weather: "theme" });
+export const DEFAULT_SOUND = Object.freeze({ uiEnabled: true, uiVolume: 0.35, quietMode: false, ambientEnabled: false, ambientVolume: 0.28, duckDuringBook: true, hapticsEnabled: true, weather: "theme" });
+/* v5.3 (DEV-31): единая проверка «Тихого режима» для всех звуков и вибрации. */
+export function isQuietMode(options) { return Boolean(options && options.quietMode === true); }
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const AMBIENT_SCALE = 0.55, WHISPER = 0.12, FADE_IN = 1.5, FADE_OUT = 0.8, WEATHER_FADE = 1.2, EPS = 0.0001;
 export const hz = midi => 440 * 2 ** ((midi - 69) / 12);
@@ -17,7 +19,7 @@ export function normalizeSound(value = {}) {
   const v = value && typeof value === "object" ? value : {};
   const bool = (x, d) => typeof x === "boolean" ? x : d;
   const vol = (x, d) => Number.isFinite(Number(x)) && x !== null && x !== "" ? clamp(Number(x), 0, 1) : d;
-  return { uiEnabled: bool(v.uiEnabled, DEFAULT_SOUND.uiEnabled), uiVolume: vol(v.uiVolume, DEFAULT_SOUND.uiVolume), ambientEnabled: bool(v.ambientEnabled, DEFAULT_SOUND.ambientEnabled), ambientVolume: vol(v.ambientVolume, DEFAULT_SOUND.ambientVolume), duckDuringBook: bool(v.duckDuringBook, DEFAULT_SOUND.duckDuringBook), hapticsEnabled: bool(v.hapticsEnabled, DEFAULT_SOUND.hapticsEnabled), weather: WEATHERS.includes(v.weather) ? v.weather : DEFAULT_SOUND.weather };
+  return { quietMode: bool(v.quietMode, DEFAULT_SOUND.quietMode), uiEnabled: bool(v.uiEnabled, DEFAULT_SOUND.uiEnabled), uiVolume: vol(v.uiVolume, DEFAULT_SOUND.uiVolume), ambientEnabled: bool(v.ambientEnabled, DEFAULT_SOUND.ambientEnabled), ambientVolume: vol(v.ambientVolume, DEFAULT_SOUND.ambientVolume), duckDuringBook: bool(v.duckDuringBook, DEFAULT_SOUND.duckDuringBook), hapticsEnabled: bool(v.hapticsEnabled, DEFAULT_SOUND.hapticsEnabled), weather: WEATHERS.includes(v.weather) ? v.weather : DEFAULT_SOUND.weather };
 }
 
 /* ---------- UI sound plans (pure data, unit-testable) ---------- */
@@ -200,7 +202,7 @@ export class SoundEngine {
   /* Plays a UI sound plan; returns false when silenced (disabled, book/TTS active, no AudioContext). */
   playUi(type) {
     if (this.disposed || !UI_TYPES.includes(type)) return false;
-    if (!this.options.uiEnabled || this.blocked()) return false;
+    if (!this.options.uiEnabled || isQuietMode(this.options) || this.blocked()) return false;
     if (!this.unlock() || !this.ctx) return false;
     const plan = uiPlan(type, this.getTheme()), t0 = this.ctx.currentTime + 0.01;
     for (const event of plan) this.voice({ ...event }, t0, this.uiBus, this.uiSend);
@@ -209,7 +211,7 @@ export class SoundEngine {
   /* Haptics: safe on desktop, iOS and in Node; honours options.hapticsEnabled. */
   vibrate(kind) {
     try {
-      if (!this.options.hapticsEnabled) return false;
+      if (!this.options.hapticsEnabled || isQuietMode(this.options)) return false;
       const pattern = HAPTICS[kind], nav = this.win?.navigator;
       if (!pattern || !nav || typeof nav.vibrate !== "function") return false;
       return Boolean(nav.vibrate([...pattern]));

@@ -438,7 +438,7 @@ html[data-theme="stalker-pda"] .zone-svg-line { stroke: #d7b56d; }
   border-radius: 12px;
   background: var(--surface-raised, var(--surface));
   color: var(--text);
-  font-family: var(--font-ui, system-ui, sans-serif);
+  font-family: var(--font-ui);
   font-size: .88rem;
   font-weight: 650;
   cursor: pointer;

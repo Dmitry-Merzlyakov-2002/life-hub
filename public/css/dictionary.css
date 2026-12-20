@@ -1,7 +1,7 @@
 /* Стили Блока 4: палитра полностью наследуется от themes.css. */
 .dictionary-card {
   color: var(--text);
-  font: 16px / 1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 16px / 1.6 var(--font-ui);
   overflow-wrap: anywhere;
 }
 .dictionary-card *,
@@ -29,7 +29,7 @@
   font-weight: 500;
   font-size: 1.65rem;
   line-height: 1.3;
-  font-family: var(--font-book, Georgia, serif);
+  font-family: var(--font-ui);
 }
 .dict-title-row > button {
   flex-shrink: 0;
@@ -92,7 +92,7 @@
   border-left: 2px solid var(--border);
   color: var(--muted);
   white-space: pre-wrap;
-  font-family: var(--font-book, Georgia, serif);
+  font-family: var(--font-ui);
   font-size: 1.05em;
   line-height: 1.7;
 }
@@ -164,7 +164,7 @@
 .dict-ipa {
   margin-block: 5px 8px;
   color: var(--muted);
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 15px;
 }
 .dict-senses {
@@ -338,3 +338,39 @@
 .dictionary-card button.dict-photo-hide { position: absolute; top: 6px; right: 6px; min-height: 36px; padding: 4px 10px; border-radius: var(--radius-pill); background: rgb(0 0 0 / 62%); color: #fff; border: 0; font-size: 12.5px; }
 .dict-photo-cap { margin-top: 3px; color: var(--muted); font: 400 11.5px/1.3 var(--font-ui); }
 .dict-quick-ru { margin: 4px 0; font: 600 15px/1.4 var(--font-ui); }
+
+
+
+/* ===== v5.1: офлайн-пакеты IELTS PRO в карточке слова (общие стили .pk-* также для обратной стороны SRS) ===== */
+.dict-ipa-rp { font-weight: 600; }
+.pk-block { margin: 10px 0; display: grid; gap: 8px; font-family: var(--font-ui); color: var(--text); }
+.pk-top { display: flex; align-items: center; gap: 12px; }
+.pk-thumb { margin: 0; flex: none; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--surface-raised); }
+.pk-thumb-img { display: block; width: 72px; height: 72px; object-fit: cover; border-radius: 10px; }
+.pk-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pk-pill {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 2px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font-size: 12px; font-weight: 600; letter-spacing: .02em; line-height: 1.2;
+}
+.pk-pill-level { border-color: var(--accent); }
+.pk-pill-list { border-style: dashed; }
+.pk-pill-register { font-weight: 500; text-transform: none; }
+.pk-deep { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.pk-deep-sum { cursor: pointer; padding: 10px 14px; min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; list-style: none; }
+.pk-deep-sum::-webkit-details-marker { display: none; }
+.pk-deep-sum::after { content: "▾"; margin-left: auto; color: var(--muted); }
+.pk-deep[open] .pk-deep-sum::after { content: "▴"; }
+.pk-deep-body { display: grid; gap: 12px; padding: 0 14px 14px; }
+.pk-sec-title { margin: 0 0 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.pk-chips { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.pk-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); font-size: 13.5px; }
+.pk-mini { min-width: 32px; min-height: 32px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font: inherit; cursor: pointer; touch-action: manipulation; }
+.pk-examples { display: grid; gap: 8px; }
+.pk-ex { margin: 0; display: grid; gap: 2px; }
+.pk-ex-en { font-size: 14px; }
+.pk-ex-ru { font-size: 13px; color: var(--muted); }
+.pk-line { margin: 0; font-size: 14px; line-height: 1.5; }
+.pk-muted { margin: 0; font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .pk-block { animation: pk-in .18s ease-out; } }
+@keyframes pk-in { from { opacity: 0; } to { opacity: 1; } }

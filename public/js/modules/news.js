@@ -152,6 +152,12 @@ export function filterNews(items, { sphereIds = null, query = "" } = {}) {
 }
 
 /* ---------- DOM ---------- */
+/* v5.2 (USR-12): дата новости — по локальному времени, а не UTC (после полуночи не «вчера»). */
+export function newsLocalDateISO(now = new Date()) {
+  const pad = n => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [key, value] of Object.entries(props || {})) {
@@ -389,7 +395,7 @@ export async function mount(container, ctx = {}) {
     save.addEventListener("click", () => {
       const draft = normalizeNewsItem({
         sphereId: sphere.value, title: title.value, summary: summary.value,
-        source: source.value, url: url.value, date: new Date().toISOString().slice(0, 10)
+        source: source.value, url: url.value, date: newsLocalDateISO()
       });
       if (!draft) { error.textContent = "Нужен хотя бы заголовок."; error.hidden = false; return; }
       saveItems([draft, ...state.items]);
@@ -435,3 +441,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

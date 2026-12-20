@@ -1,9 +1,9 @@
 /* Block 9A design system: five author themes + font style switch.
    Legacy variable names are retained so Blocks 3-8 keep their palettes. */
 :root {
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-ui: "Inter", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-book: "Literata", Georgia, "Times New Roman", serif;
-  --font-heading: var(--font-book);
+  --font-heading: var(--font-ui); /* v5.0.1: весь UI — один гротеск; антиква только в тексте книги */
   --font-size: 20px;
   --line-height: 1.8;
   --topbar-h: 56px;
@@ -17,15 +17,16 @@
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --surface-strong: var(--surface-raised, var(--surface, #15181e));
 }
-:root[data-font="literata"] { --font-book: "Literata", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }
-:root[data-font="lora"] { --font-book: "Lora", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }
-:root[data-font="merriweather"] { --font-book: "Merriweather", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }
-:root[data-font="inter"] { --font-book: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; --font-heading: var(--font-book); }
-:root[data-font="jetbrains"] { --font-book: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace; --font-heading: var(--font-book); }
-:root[data-font="sans"] { --font-book: var(--font-ui); --font-heading: var(--font-ui); }
+:root[data-font="literata"] { --font-book: "Literata", Georgia, "Times New Roman", serif; }
+:root[data-font="lora"] { --font-book: "Lora", Georgia, "Times New Roman", serif; }
+:root[data-font="merriweather"] { --font-book: "Merriweather", Georgia, "Times New Roman", serif; }
+:root[data-font="inter"] { --font-book: "Inter", var(--font-ui); }
+:root[data-font="jetbrains"] { --font-book: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace; }
+:root[data-font="sans"] { --font-book: var(--font-ui); }
 :root, :root[data-theme="rammstein"] { color-scheme: dark; --ai-ok: #4fd18b; }
 :root[data-theme="rammstein"] {
   color-scheme: dark; --ai-ok: #4fd18b;
+  --toast-bg: #F4F2EC; --toast-fg: #141514;
   --bg: #000000;
   --surface: #0d0f12;
   --surface-raised: #15181e;
@@ -59,6 +60,7 @@
 
 :root[data-theme="rusty-parchment"] {
   color-scheme: light; --ai-ok: #166534;
+  --toast-bg: #181A19; --toast-fg: #FFFFFF; /* v5.0.1: тост ≥ 7:1 */
   --bg: #f2e8d5;
   --surface: #e8dcc4;
   --surface-raised: #f8f1e2;
@@ -92,6 +94,7 @@
 
 :root[data-theme="rusty-lake"] {
   color-scheme: dark; --ai-ok: #4fd18b;
+  --toast-bg: #F4F2EC; --toast-fg: #141514;
   --bg: #0f1715;
   --surface: #16221f;
   --surface-raised: #1d2b27;
@@ -125,6 +128,7 @@
 
 :root[data-theme="midnight-glow"] {
   color-scheme: dark; --ai-ok: #4fd18b;
+  --toast-bg: #F4F2EC; --toast-fg: #141514;
   --bg: #0b0c10;
   --surface: #14161d;
   --surface-raised: #1c1f29;
@@ -158,6 +162,7 @@
 
 :root[data-theme="editorial-light"] {
   color-scheme: light; --ai-ok: #166534;
+  --toast-bg: #181A19; --toast-fg: #FFFFFF; /* v5.0.1: тост ≥ 7:1 */
   --bg: #f6f2ea;
   --surface: #efe9df;
   --surface-raised: #fffdf8;
@@ -192,7 +197,6 @@
 :root:not([data-theme]) { --bg:#000; --surface:#0d0f12; --surface-raised:#15181e; --text:#e6e8ec; --muted:#9aa1ac; --accent:#ff6a2e; --accent-2:#e03a3a; --accent-fill:#ff5a1f; --on-accent:#0a0a0a; --cta-bg:#ff5a1f; --cta-text:#0a0a0a; --border:#2a2e36; --active:#1a1410; --word-active:#5a2a14; --translation:#f0c0a8; --danger:#ff7468; --glow:rgb(255 90 31 / 45%); --radius-control:6px; --radius-card:8px; --radius-pill:6px; --card-shadow:none; --ambient-1:#ff5a1f; --ambient-2:#d92b2b; --scrim:rgb(0 0 0 / 72%); }
 
 /* Theme-specific character */
-:root[data-theme="rammstein"] { --font-heading: var(--font-ui); }
 :root[data-theme="rammstein"] #app,
 :root[data-theme="rammstein"] .bottom-sheet,
 :root[data-theme="rammstein"] .ielts-dialog,
@@ -238,46 +242,50 @@
 }
 :root[data-theme="rammstein"] {
   --card-radius: 8px; --card-bg: linear-gradient(180deg, #11141a, #0b0d11); --card-border: 1px solid #2a2e36;
-  --dock-radius: 14px; --dock-bg: rgb(10 12 15 / 84%); --dock-border: 1px solid #2f343d;
+  --dock-radius: 14px; --dock-bg: rgb(15 17 21 / 92%); --dock-border: 1px solid #2a2e36;
   --dock-shadow: 0 12px 34px rgb(0 0 0 / 70%), inset 0 1px 0 rgb(255 255 255 / 5%);
-  --dock-active-bg: rgb(255 90 31 / 16%); --dock-active-fg: #ff7a3d; --chapter-divider-color: #ff5a1f;
+  --dock-active-bg: #ff5a1f; --dock-active-fg: #0a0a0a; --chapter-divider-color: #ff5a1f;
   --fw-screen: 800; --ls-screen: .01em;
+  --dock-muted: #9aa1ac;
 }
 :root[data-theme="rusty-parchment"] {
   --card-radius: 12px; --card-bg: #f8f1e2; --card-border: 1px solid #bfae8c;
   --card-shadow: inset 0 0 0 3px #f8f1e2, inset 0 0 0 4px #bfae8c;
-  --dock-radius: 18px; --dock-bg: rgb(240 228 203 / 90%); --dock-border: 1px solid #a8956f;
+  --dock-radius: 18px; --dock-bg: rgb(246 238 222 / 92%); --dock-border: 1px solid #bfae8c;
   --dock-shadow: 0 8px 24px rgb(60 40 20 / 28%), inset 0 0 0 2px rgb(248 241 226 / 90%), inset 0 0 0 3px #bfae8c;
-  --dock-active-bg: #7c2d2d; --dock-active-fg: #f8f1e2; --chapter-divider-color: #8a6a2a;
+  --dock-active-bg: #7c2d2d; --dock-active-fg: #ffffff; --chapter-divider-color: #8a6a2a;
   --fw-screen: 600;
+  --dock-muted: #5b5143;
 }
 :root[data-theme="rusty-lake"] {
   --card-radius: 12px; --card-bg: color-mix(in srgb, #16221f 92%, transparent); --card-border: 1px solid #2f403a;
-  --dock-radius: 22px; --dock-bg: rgb(18 28 25 / 70%); --dock-border: 1px solid rgb(200 157 84 / 55%);
+  --dock-radius: 22px; --dock-bg: rgb(25 37 34 / 92%); --dock-border: 1px solid #2f403a;
   --dock-shadow: 0 12px 34px rgb(0 0 0 / 55%), inset 0 0 0 1px rgb(200 157 84 / 12%); --dock-blur: 18px;
-  --dock-active-bg: rgb(200 157 84 / 18%); --dock-active-fg: #e0b86a; --chapter-divider-color: #c89d54;
+  --dock-active-bg: #c89d54; --dock-active-fg: #111111; --chapter-divider-color: #c89d54;
+  --dock-muted: #a2a898;
 }
 :root[data-theme="midnight-glow"] {
   --card-radius: 20px; --card-bg: color-mix(in srgb, #14161d 88%, transparent); --card-border: 1px solid #2a2e3b;
-  --dock-radius: 999px; --dock-bg: rgb(28 31 41 / 58%); --dock-border: 1px solid rgb(255 255 255 / 12%); --dock-blur: 20px;
+  --dock-radius: 999px; --dock-bg: rgb(23 25 34 / 92%); --dock-border: 1px solid #2a2e3b; --dock-blur: 20px;
   --dock-shadow: 0 10px 34px rgb(0 0 0 / 45%), 0 0 34px color-mix(in srgb, var(--ambient-1) 40%, transparent);
-  --dock-active-bg: color-mix(in srgb, var(--accent) 24%, transparent); --dock-active-fg: #eafffb; --chapter-divider-color: var(--accent);
+  --dock-active-bg: #6ee7d8; --dock-active-fg: #06100e; --chapter-divider-color: var(--accent);
   --fw-screen: 700;
+  --dock-muted: #9fa4b4;
 }
 :root[data-theme="editorial-light"] {
   --card-radius: 20px; --card-bg: #ffffff; --card-border: 1px solid #e4e4e8;
-  --dock-radius: 999px; --dock-bg: rgb(255 255 255 / 92%); --dock-border: 1px solid #e7e7ea;
+  --dock-radius: 999px; --dock-bg: rgb(252 250 244 / 92%); --dock-border: 1px solid #ddd6c8;
   --dock-shadow: 0 10px 30px rgb(17 17 17 / 14%); --dock-blur: 14px;
-  --dock-active-bg: #d4ff00; --dock-active-fg: #111111; --chapter-divider-color: #111111;
+  --dock-active-bg: #1b4a8f; --dock-active-fg: #ffffff; --chapter-divider-color: #111111;
   --fw-screen: 800; --ls-screen: -0.03em;
+  --dock-muted: #5a5e66;
 }
 
 /* ===== Release v1.6: 9 fonts (3x3 grid). --font-ui stays system; book/heading follow the chosen font ===== */
-:root[data-font="eb-garamond"] { --font-book: "EB Garamond", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }
-:root[data-font="pt-serif"] { --font-book: "PT Serif", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }
-:root[data-font="source-serif"] { --font-book: "Source Serif 4", Georgia, "Times New Roman", serif; --font-heading: var(--font-book); }
-:root[data-font="fira-code"] { --font-book: "Fira Code", ui-monospace, "SFMono-Regular", Menlo, monospace; --font-heading: var(--font-book); }
-:root[data-theme="rammstein"][data-font] { --font-heading: var(--font-ui); }
+:root[data-font="eb-garamond"] { --font-book: "EB Garamond", Georgia, "Times New Roman", serif; }
+:root[data-font="pt-serif"] { --font-book: "PT Serif", Georgia, "Times New Roman", serif; }
+:root[data-font="source-serif"] { --font-book: "Source Serif 4", Georgia, "Times New Roman", serif; }
+:root[data-font="fira-code"] { --font-book: "Fira Code", ui-monospace, "SFMono-Regular", Menlo, monospace; }
 
 /* ===== Release v1.8: раздельные токены радиусов. --radius-pill — только однострочные кнопки/чипы/табы; многострочные плашки и карточки — --radius-card / --radius-box. ===== */
 :root[data-theme="rammstein"] { --radius-pill: 6px; --radius-card: 14px; --card-radius: 14px; --radius-box: 12px; --radius-relic: 12px; }
@@ -291,6 +299,7 @@
 /* ===== Release v3.0: sixth ZONE PDA theme and artifact tokens ===== */
 :root[data-theme="stalker-pda"] {
   color-scheme: dark; --ai-ok: #7bd693;
+  --toast-bg: #F4F2EC; --toast-fg: #141514;
   --bg: #0b0f0c;
   --surface: #121711;
   --surface-raised: #171c16;
@@ -321,10 +330,10 @@
   --speaker-bobby: #bfa5ae; --speaker-john: #9bb29c; --speaker-karen: #bea881; --speaker-female-minor-1: #b2a8b8;
   --speaker-female-minor-2: #afa68f; --speaker-male-minor-1: #99a9b8; --speaker-male-minor-2: #a8a98e;
   --radius-pill: 4px; --radius-card: 8px; --card-radius: 8px; --radius-box: 8px; --radius-relic: 8px;
-  --dock-radius: 8px; --dock-bg: rgb(15 21 15 / 92%); --dock-border: 1px solid #3a4535;
+  --dock-radius: 8px; --dock-bg: rgb(19 24 19 / 92%); --dock-border: 1px solid #3a4535;
   --dock-shadow: 0 10px 28px rgb(0 0 0 / 60%), inset 0 1px 0 rgb(201 167 95 / 10%);
-  --dock-active-bg: rgb(201 167 95 / 18%); --dock-active-fg: #e0c27c; --chapter-divider-color: #c9a75f;
-  --fw-screen: 700; --ls-screen: .01em;
+  --dock-active-bg: #c9a75f; --dock-active-fg: #0b0f0c; --chapter-divider-color: #c9a75f;
+  --fw-screen: 700; --ls-screen: .01em;  --dock-muted: #a9ad9d;
 }
 :root[data-theme="rammstein"], :root[data-theme="rusty-parchment"], :root[data-theme="rusty-lake"],
 :root[data-theme="midnight-glow"], :root[data-theme="editorial-light"], :root[data-theme="stalker-pda"] {
@@ -411,6 +420,7 @@
 /* v4.3: премиальное сияние из-под акцентных кнопок и активных вкладок (6 тем × День/Ночь). */:root[data-theme="rammstein"] { --btn-glow: rgb(255 90 31 / 42%); --tab-glow: rgb(255 90 31 / 26%); }:root[data-theme="rusty-parchment"] { --btn-glow: rgb(124 45 45 / 24%); --tab-glow: rgb(124 45 45 / 16%); }:root[data-theme="rusty-lake"] { --btn-glow: rgb(200 157 84 / 32%); --tab-glow: rgb(200 157 84 / 20%); }:root[data-theme="midnight-glow"] { --btn-glow: rgb(110 231 216 / 34%); --tab-glow: rgb(110 231 216 / 22%); }:root[data-theme="editorial-light"] { --btn-glow: rgb(27 74 143 / 20%); --tab-glow: rgb(27 74 143 / 12%); }:root[data-theme="stalker-pda"] { --btn-glow: rgb(201 167 95 / 30%); --tab-glow: rgb(201 167 95 / 18%); }
 :root[data-theme="rammstein"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
+  --toast-bg: #181A19; --toast-fg: #FFFFFF; /* v5.0.1: тост ≥ 7:1 */
   --bg: #ece7e1;
   --surface: #f4f0eb;
   --surface-raised: #ffffff;
@@ -433,9 +443,11 @@
   --scrim: rgb(23 24 27 / 45%);
   --btn-glow: rgb(194 65 12 / 26%);
   --tab-glow: rgb(194 65 12 / 18%);
+  --dock-bg: rgb(249 248 246 / 92%); --dock-border: 1px solid #d6cfc5; --dock-shadow: 0 8px 24px rgb(28 24 20 / 20%); --dock-muted: #5c5f66; --dock-active-bg: #c2410c; --dock-active-fg: #ffffff;
 }
 :root[data-theme="rusty-parchment"][data-mode="dark"] {
   color-scheme: dark; --ai-ok: #4fd18b;
+  --toast-bg: #F4F2EC; --toast-fg: #141514;
   --bg: #1a1510;
   --surface: #241d16;
   --surface-raised: #2e251c;
@@ -458,9 +470,11 @@
   --scrim: rgb(0 0 0 / 68%);
   --btn-glow: rgb(217 154 84 / 32%);
   --tab-glow: rgb(217 154 84 / 22%);
+  --dock-bg: rgb(40 32 24 / 92%); --dock-border: 1px solid #4a3d2e; --dock-shadow: 0 12px 34px rgb(0 0 0 / 55%); --dock-muted: #c3b7a2; --dock-active-bg: #d99a54; --dock-active-fg: #111111;
 }
 :root[data-theme="rusty-lake"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
+  --toast-bg: #181A19; --toast-fg: #FFFFFF; /* v5.0.1: тост ≥ 7:1 */
   --bg: #e6efe9;
   --surface: #dde8e0;
   --surface-raised: #f8faf6;
@@ -483,9 +497,11 @@
   --scrim: rgb(18 32 27 / 45%);
   --btn-glow: rgb(47 107 86 / 26%);
   --tab-glow: rgb(47 107 86 / 18%);
+  --dock-bg: rgb(243 247 242 / 92%); --dock-border: 1px solid #c2d0c4; --dock-shadow: 0 8px 24px rgb(28 24 20 / 20%); --dock-muted: #4c5c53; --dock-active-bg: #2f6b56; --dock-active-fg: #ffffff;
 }
 :root[data-theme="midnight-glow"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
+  --toast-bg: #181A19; --toast-fg: #FFFFFF; /* v5.0.1: тост ≥ 7:1 */
   --bg: #e8f1f6;
   --surface: #dde9f2;
   --surface-raised: #ffffff;
@@ -508,9 +524,11 @@
   --scrim: rgb(16 26 42 / 42%);
   --btn-glow: rgb(43 95 168 / 28%);
   --tab-glow: rgb(43 95 168 / 18%);
+  --dock-bg: rgb(248 251 252 / 92%); --dock-border: 1px solid #c3d2e6; --dock-shadow: 0 8px 24px rgb(28 24 20 / 20%); --dock-muted: #4a5a72; --dock-active-bg: #2b5fa8; --dock-active-fg: #ffffff;
 }
 :root[data-theme="editorial-light"][data-mode="dark"] {
   color-scheme: dark; --ai-ok: #4fd18b;
+  --toast-bg: #F4F2EC; --toast-fg: #141514;
   --bg: #14130f;
   --surface: #1c1b16;
   --surface-raised: #24221c;
@@ -533,9 +551,11 @@
   --scrim: rgb(0 0 0 / 70%);
   --btn-glow: rgb(217 165 94 / 30%);
   --tab-glow: rgb(217 165 94 / 20%);
+  --dock-bg: rgb(31 29 24 / 92%); --dock-border: 1px solid #3b372d; --dock-shadow: 0 12px 34px rgb(0 0 0 / 55%); --dock-muted: #b8b1a1; --dock-active-bg: #d9a55e; --dock-active-fg: #111111;
 }
 :root[data-theme="stalker-pda"][data-mode="light"] {
   color-scheme: light; --ai-ok: #166534;
+  --toast-bg: #181A19; --toast-fg: #FFFFFF; /* v5.0.1: тост ≥ 7:1 */
   --bg: #e7eadc;
   --surface: #dde2cf;
   --surface-raised: #f7f9f2;
@@ -558,6 +578,7 @@
   --scrim: rgb(20 27 21 / 45%);
   --btn-glow: rgb(47 107 58 / 26%);
   --tab-glow: rgb(47 107 58 / 18%);
+  --dock-bg: rgb(242 244 235 / 92%); --dock-border: 1px solid #c0cbb4; --dock-shadow: 0 8px 24px rgb(28 24 20 / 20%); --dock-muted: #4b5a4d; --dock-active-bg: #2f6b3a; --dock-active-fg: #ffffff;
 }
 
 /* ===== v4.5 «Живой туман»: два полупрозрачных слоя с GPU-дрейфом =====
@@ -732,3 +753,17 @@
   animation: hub-fog-drift-top 24s ease-in-out infinite;
   will-change: transform, opacity;
 }
+
+/* v5.3 (DEV-45/46): явные док-токены для 6 тем x День/Ночь; контраст проверяется в CI и тестах. */
+:root[data-theme="rammstein"][data-mode="dark"]{--bg:#000000;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#ff5a1f;--dock-active-fg:#0a0a0a;--dock-muted:#d7dbe2;}
+:root[data-theme="rammstein"][data-mode="light"]{--bg:#ece7e1;--dock-bg:rgb(250 248 244 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#ff5a1f;--dock-active-fg:#0a0a0a;--dock-muted:#2b2f36;}
+:root[data-theme="rusty-parchment"][data-mode="light"]{--bg:#f2e8d5;--dock-bg:rgb(250 248 244 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#7c2d2d;--dock-active-fg:#ffffff;--dock-muted:#2b2f36;}
+:root[data-theme="rusty-parchment"][data-mode="dark"]{--bg:#1a1510;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#7c2d2d;--dock-active-fg:#ffffff;--dock-muted:#d7dbe2;}
+:root[data-theme="rusty-lake"][data-mode="dark"]{--bg:#0f1715;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2f6b56;--dock-active-fg:#ffffff;--dock-muted:#d7dbe2;}
+:root[data-theme="rusty-lake"][data-mode="light"]{--bg:#e6efe9;--dock-bg:rgb(250 248 244 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2f6b56;--dock-active-fg:#ffffff;--dock-muted:#2b2f36;}
+:root[data-theme="midnight-glow"][data-mode="dark"]{--bg:#0b0c10;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2b5fa8;--dock-active-fg:#ffffff;--dock-muted:#d7dbe2;}
+:root[data-theme="midnight-glow"][data-mode="light"]{--bg:#e8f1f6;--dock-bg:rgb(250 248 244 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2b5fa8;--dock-active-fg:#ffffff;--dock-muted:#2b2f36;}
+:root[data-theme="editorial-light"][data-mode="light"]{--bg:#f6f2ea;--dock-bg:rgb(250 248 244 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#c2410c;--dock-active-fg:#ffffff;--dock-muted:#2b2f36;}
+:root[data-theme="editorial-light"][data-mode="dark"]{--bg:#14130f;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#c2410c;--dock-active-fg:#ffffff;--dock-muted:#d7dbe2;}
+:root[data-theme="stalker-pda"][data-mode="dark"]{--bg:#0b0f0c;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2f6b3a;--dock-active-fg:#ffffff;--dock-muted:#d7dbe2;}
+:root[data-theme="stalker-pda"][data-mode="light"]{--bg:#e7eadc;--dock-bg:rgb(250 248 244 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2f6b3a;--dock-active-fg:#ffffff;--dock-muted:#2b2f36;}

@@ -16,8 +16,13 @@ export const MATH_SYNC_DOC = uid => `users/${String(uid || "").trim()}/hub_sync/
 const MATH_THEME_VARS = Object.freeze([
   "--bg", "--surface", "--surface-raised", "--text", "--muted",
   "--accent", "--accent-fill", "--on-accent", "--border", "--ai-ok",
-  "--btn-glow", "--tab-glow", "--glow", "--glow-intensity"
+  "--btn-glow", "--tab-glow", "--glow", "--glow-intensity",
+  "--font-ui", "--font-book"
 ]);
+const MATH_ALIASES = Object.freeze({
+  "--paper": "var(--bg)", "--ink": "var(--text)", "--line": "var(--border)", "--plate": "var(--surface-raised)",
+  "--font-serif": "var(--font-book, Georgia, serif)", "--font-text": "var(--font-book, Georgia, serif)"
+});
 
 /* Собираем реальные значения CSS-переменных активной темы Хаба. */
 export function collectThemeVars(style) {
@@ -38,7 +43,8 @@ export function buildMathThemeCss(vars = {}) {
     const safe = String(value).replace(/[;{}<>]/g, "").trim();
     if (safe) lines.push(`  ${name}: ${safe};`);
   }
-  const body = lines.length ? `:root {\n${lines.join("\n")}\n}` : "";
+  for (const [name, value] of Object.entries(MATH_ALIASES)) lines.push(`  ${name}: ${value};`);
+  const body = lines.length ? `:root, :root[data-theme], :root[data-mode] {\n${lines.join("\n")}\n}` : "";
   return [
     body,
     "html, body { background: var(--bg, #121214); color: var(--text, #f2f2f3); }",
@@ -241,9 +247,9 @@ export async function mount(container, ctx = {}) {
 
   const showHint = () => {
     stage.replaceChildren(el("div", { class: "math-hint" },
-      el("p", { class: "math-hint-title", text: "Приложение математики ещё не собрано" }),
-      el("p", { text: "Ожидается офлайн-книга «Живой математики» по пути ./apps/math/index.html." }),
-      el("p", { class: "math-hint-meta", text: "Положите сборку в public/apps/math/ — модуль подхватит её без изменений кода." })
+      el("p", { class: "math-hint-title", text: "«Живая математика» пока недоступна" }),
+      el("p", { text: "Эта книга ещё не установлена на устройстве. Остальные разделы работают как обычно, а прогресс математики сохранится, когда книга появится." }),
+      el("p", { class: "math-hint-meta", text: "Администратору: сборку нужно положить в public/apps/math/." })
     ));
   };
 
@@ -261,6 +267,14 @@ export async function mount(container, ctx = {}) {
         doc.head.append(node);
       }
       node.textContent = css;
+      /* v5.3 (DEV-42): переносим активную тему/режим Хаба внутрь iframe. */
+      try {
+        const host = document.documentElement;
+        const theme = host.dataset.theme || "rammstein";
+        const mode = host.dataset.mode === "dark" ? "dark" : "light";
+        if (doc.documentElement.dataset.theme !== theme) doc.documentElement.dataset.theme = theme;
+        if (doc.documentElement.dataset.mode !== mode) doc.documentElement.dataset.mode = mode;
+      } catch { /* доступ к iframe может быть закрыт */ }
       return true;
     } catch { return false; }
   };
@@ -270,7 +284,7 @@ export async function mount(container, ctx = {}) {
     try { themeObserver?.disconnect(); } catch { /* нет наблюдателя */ }
     try {
       themeObserver = new MutationObserver(() => { paintThemeInto(frame); });
-      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
+      themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-mode"] });
     } catch { themeObserver = null; }
   };
 

@@ -1,0 +1,1654 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-19T17:58:37+00:00",
+  "sample_rate": 48000,
+  "codec": "aac",
+  "bitrate": "64k",
+  "total_bytes": 704874,
+  "voices": [
+    "bf_emma",
+    "bm_george"
+  ],
+  "sounds": {
+    "th_voiceless": {
+      "pairs": [
+        {
+          "note": "θ против s",
+          "a": {
+            "text": "think",
+            "file": "th_voiceless_pair1_a.m4a",
+            "ms": 530,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "sink",
+            "file": "th_voiceless_pair1_b.m4a",
+            "ms": 510,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "θ против t",
+          "a": {
+            "text": "three",
+            "file": "th_voiceless_pair2_a.m4a",
+            "ms": 560,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "tree",
+            "file": "th_voiceless_pair2_b.m4a",
+            "ms": 490,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "think",
+        "file": "th_voiceless_example.m4a",
+        "ms": 530,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "think",
+        "file": "th_voiceless_example_male.m4a",
+        "ms": 560,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Three thin thinkers thought a thousand thoughts.",
+        "file": "th_voiceless_twister.m4a",
+        "ms": 2400,
+        "voice": "bf_emma"
+      },
+      "ipa": "/θ/",
+      "title": "Глухой th — think"
+    },
+    "th_voiced": {
+      "pairs": [
+        {
+          "note": "ð против d",
+          "a": {
+            "text": "this",
+            "file": "th_voiced_pair1_a.m4a",
+            "ms": 520,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "dis",
+            "file": "th_voiced_pair1_b.m4a",
+            "ms": 510,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ð против d",
+          "a": {
+            "text": "breathe",
+            "file": "th_voiced_pair2_a.m4a",
+            "ms": 590,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "breed",
+            "file": "th_voiced_pair2_b.m4a",
+            "ms": 530,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "this",
+        "file": "th_voiced_example.m4a",
+        "ms": 520,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "this",
+        "file": "th_voiced_example_male.m4a",
+        "ms": 610,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Those three brothers gather together.",
+        "file": "th_voiced_twister.m4a",
+        "ms": 1970,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ð/",
+      "title": "Звонкий th — this"
+    },
+    "w": {
+      "pairs": [
+        {
+          "note": "w против v",
+          "a": {
+            "text": "wine",
+            "file": "w_pair1_a.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "vine",
+            "file": "w_pair1_b.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "w против v",
+          "a": {
+            "text": "west",
+            "file": "w_pair2_a.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "vest",
+            "file": "w_pair2_b.m4a",
+            "ms": 600,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "wine",
+        "file": "w_example.m4a",
+        "ms": 500,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "wine",
+        "file": "w_example_male.m4a",
+        "ms": 730,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Which witch wished which wicked wish?",
+        "file": "w_twister.m4a",
+        "ms": 1870,
+        "voice": "bf_emma"
+      },
+      "ipa": "/w/",
+      "title": "w — wine"
+    },
+    "v": {
+      "pairs": [
+        {
+          "note": "v против w",
+          "a": {
+            "text": "vine",
+            "file": "v_pair1_a.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "wine",
+            "file": "v_pair1_b.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "v против w",
+          "a": {
+            "text": "very",
+            "file": "v_pair2_a.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "wery",
+            "file": "v_pair2_b.m4a",
+            "ms": 580,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "vine",
+        "file": "v_example.m4a",
+        "ms": 550,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "vine",
+        "file": "v_example_male.m4a",
+        "ms": 740,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Vera values very vivid violets.",
+        "file": "v_twister.m4a",
+        "ms": 2150,
+        "voice": "bf_emma"
+      },
+      "ipa": "/v/",
+      "title": "v — vine"
+    },
+    "r": {
+      "pairs": [
+        {
+          "note": "r против l",
+          "a": {
+            "text": "red",
+            "file": "r_pair1_a.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "led",
+            "file": "r_pair1_b.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "r против l",
+          "a": {
+            "text": "road",
+            "file": "r_pair2_a.m4a",
+            "ms": 560,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "load",
+            "file": "r_pair2_b.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "red",
+        "file": "r_example.m4a",
+        "ms": 490,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "red",
+        "file": "r_example_male.m4a",
+        "ms": 600,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Really rare red roses grow around here.",
+        "file": "r_twister.m4a",
+        "ms": 2290,
+        "voice": "bf_emma"
+      },
+      "ipa": "/r/",
+      "title": "r — red"
+    },
+    "ng": {
+      "pairs": [
+        {
+          "note": "ŋ против n",
+          "a": {
+            "text": "sing",
+            "file": "ng_pair1_a.m4a",
+            "ms": 530,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "sin",
+            "file": "ng_pair1_b.m4a",
+            "ms": 450,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ŋ против n",
+          "a": {
+            "text": "thing",
+            "file": "ng_pair2_a.m4a",
+            "ms": 480,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "thin",
+            "file": "ng_pair2_b.m4a",
+            "ms": 490,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "sing",
+        "file": "ng_example.m4a",
+        "ms": 530,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "sing",
+        "file": "ng_example_male.m4a",
+        "ms": 680,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Singing songs brings strong feelings.",
+        "file": "ng_twister.m4a",
+        "ms": 2080,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ŋ/",
+      "title": "ng — sing"
+    },
+    "ae": {
+      "pairs": [
+        {
+          "note": "æ против e",
+          "a": {
+            "text": "cat",
+            "file": "ae_pair1_a.m4a",
+            "ms": 445,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "ket",
+            "file": "ae_pair1_b.m4a",
+            "ms": 505,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "æ против e",
+          "a": {
+            "text": "bad",
+            "file": "ae_pair2_a.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "bed",
+            "file": "ae_pair2_b.m4a",
+            "ms": 450,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "cat",
+        "file": "ae_example.m4a",
+        "ms": 445,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "cat",
+        "file": "ae_example_male.m4a",
+        "ms": 630,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "A fat cat sat on a flat mat.",
+        "file": "ae_twister.m4a",
+        "ms": 1900,
+        "voice": "bf_emma"
+      },
+      "ipa": "/æ/",
+      "title": "æ — cat"
+    },
+    "e": {
+      "pairs": [
+        {
+          "note": "e против æ",
+          "a": {
+            "text": "bed",
+            "file": "e_pair1_a.m4a",
+            "ms": 450,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "bad",
+            "file": "e_pair1_b.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "e против æ",
+          "a": {
+            "text": "pen",
+            "file": "e_pair2_a.m4a",
+            "ms": 455,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "pan",
+            "file": "e_pair2_b.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "bed",
+        "file": "e_example.m4a",
+        "ms": 450,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "bed",
+        "file": "e_example_male.m4a",
+        "ms": 490,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Ten red hens rested in the shed.",
+        "file": "e_twister.m4a",
+        "ms": 1910,
+        "voice": "bf_emma"
+      },
+      "ipa": "/e/",
+      "title": "e — bed"
+    },
+    "ih": {
+      "pairs": [
+        {
+          "note": "ɪ против iː",
+          "a": {
+            "text": "ship",
+            "file": "ih_pair1_a.m4a",
+            "ms": 450,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "sheep",
+            "file": "ih_pair1_b.m4a",
+            "ms": 490,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ɪ против iː",
+          "a": {
+            "text": "sit",
+            "file": "ih_pair2_a.m4a",
+            "ms": 465,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "seat",
+            "file": "ih_pair2_b.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "ship",
+        "file": "ih_example.m4a",
+        "ms": 450,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "ship",
+        "file": "ih_example_male.m4a",
+        "ms": 490,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Six slim ships sit in the big bay.",
+        "file": "ih_twister.m4a",
+        "ms": 2060,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɪ/",
+      "title": "ɪ — ship"
+    },
+    "ii": {
+      "pairs": [
+        {
+          "note": "iː против ɪ",
+          "a": {
+            "text": "sheep",
+            "file": "ii_pair1_a.m4a",
+            "ms": 490,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "ship",
+            "file": "ii_pair1_b.m4a",
+            "ms": 440,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "iː против ɪ",
+          "a": {
+            "text": "seat",
+            "file": "ii_pair2_a.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "sit",
+            "file": "ii_pair2_b.m4a",
+            "ms": 465,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "sheep",
+        "file": "ii_example.m4a",
+        "ms": 490,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "sheep",
+        "file": "ii_example_male.m4a",
+        "ms": 520,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "She sees three green trees.",
+        "file": "ii_twister.m4a",
+        "ms": 1670,
+        "voice": "bf_emma"
+      },
+      "ipa": "/iː/",
+      "title": "iː — sheep"
+    },
+    "er": {
+      "pairs": [
+        {
+          "note": "ɜː против e",
+          "a": {
+            "text": "bird",
+            "file": "er_pair1_a.m4a",
+            "ms": 560,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "bed",
+            "file": "er_pair1_b.m4a",
+            "ms": 450,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ɜː против ɔː",
+          "a": {
+            "text": "work",
+            "file": "er_pair2_a.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "walk",
+            "file": "er_pair2_b.m4a",
+            "ms": 525,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "bird",
+        "file": "er_example.m4a",
+        "ms": 560,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "bird",
+        "file": "er_example_male.m4a",
+        "ms": 670,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The early bird heard the first word.",
+        "file": "er_twister.m4a",
+        "ms": 1930,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɜː/",
+      "title": "ɜː — bird"
+    },
+    "h": {
+      "pairs": [
+        {
+          "note": "h против нуля",
+          "a": {
+            "text": "hat",
+            "file": "h_pair1_a.m4a",
+            "ms": 500,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "at",
+            "file": "h_pair1_b.m4a",
+            "ms": 350,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "h против нуля",
+          "a": {
+            "text": "high",
+            "file": "h_pair2_a.m4a",
+            "ms": 420,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "eye",
+            "file": "h_pair2_b.m4a",
+            "ms": 325,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "hat",
+        "file": "h_example.m4a",
+        "ms": 500,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "hat",
+        "file": "h_example_male.m4a",
+        "ms": 580,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Harry hurried home happily.",
+        "file": "h_twister.m4a",
+        "ms": 1570,
+        "voice": "bf_emma"
+      },
+      "ipa": "/h/",
+      "title": "h — hat"
+    },
+    "dark_l": {
+      "pairs": [
+        {
+          "note": "ɫ против нуля",
+          "a": {
+            "text": "milk",
+            "file": "dark_l_pair1_a.m4a",
+            "ms": 550,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "mick",
+            "file": "dark_l_pair1_b.m4a",
+            "ms": 465,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ɫ против нуля",
+          "a": {
+            "text": "full",
+            "file": "dark_l_pair2_a.m4a",
+            "ms": 510,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "foo",
+            "file": "dark_l_pair2_b.m4a",
+            "ms": 480,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "milk",
+        "file": "dark_l_example.m4a",
+        "ms": 550,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "milk",
+        "file": "dark_l_example_male.m4a",
+        "ms": 540,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Little Lily filled a small bottle.",
+        "file": "dark_l_twister.m4a",
+        "ms": 1870,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɫ/",
+      "title": "Тёмный l — milk"
+    },
+    "schwa": {
+      "pairs": [
+        {
+          "note": "первый слог редуцирован",
+          "a": {
+            "text": "about",
+            "file": "schwa_pair1_a.m4a",
+            "ms": 570,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "a-bout",
+            "file": "schwa_pair1_b.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "конец слова",
+          "a": {
+            "text": "sofa",
+            "file": "schwa_pair2_a.m4a",
+            "ms": 610,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "so-fa",
+            "file": "schwa_pair2_b.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "about",
+        "file": "schwa_example.m4a",
+        "ms": 580,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "about",
+        "file": "schwa_example_male.m4a",
+        "ms": 760,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "A cup of tea and a piece of cake.",
+        "file": "schwa_twister.m4a",
+        "ms": 1820,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ə/",
+      "title": "Редукция — about"
+    }
+  },
+  "files": [
+    {
+      "file": "th_voiceless_example.m4a",
+      "text": "think",
+      "voice": "bf_emma",
+      "ms": 530,
+      "bytes": 5417,
+      "kind": "example",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "th_voiceless_example_male.m4a",
+      "text": "think",
+      "voice": "bm_george",
+      "ms": 560,
+      "bytes": 5743,
+      "kind": "male",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "th_voiceless_pair1_a.m4a",
+      "text": "think",
+      "voice": "bf_emma",
+      "ms": 530,
+      "bytes": 5426,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "th_voiceless_pair1_b.m4a",
+      "text": "sink",
+      "voice": "bf_emma",
+      "ms": 510,
+      "bytes": 5331,
+      "kind": "pair_b",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "th_voiceless_pair2_a.m4a",
+      "text": "three",
+      "voice": "bf_emma",
+      "ms": 560,
+      "bytes": 5826,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "th_voiceless_pair2_b.m4a",
+      "text": "tree",
+      "voice": "bf_emma",
+      "ms": 490,
+      "bytes": 5117,
+      "kind": "pair_b",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "th_voiceless_twister.m4a",
+      "text": "Three thin thinkers thought a thousand thoughts.",
+      "voice": "bf_emma",
+      "ms": 2400,
+      "bytes": 20990,
+      "kind": "twister",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "th_voiced_example.m4a",
+      "text": "this",
+      "voice": "bf_emma",
+      "ms": 520,
+      "bytes": 5442,
+      "kind": "example",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "th_voiced_example_male.m4a",
+      "text": "this",
+      "voice": "bm_george",
+      "ms": 610,
+      "bytes": 6226,
+      "kind": "male",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "th_voiced_pair1_a.m4a",
+      "text": "this",
+      "voice": "bf_emma",
+      "ms": 520,
+      "bytes": 5390,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "th_voiced_pair1_b.m4a",
+      "text": "dis",
+      "voice": "bf_emma",
+      "ms": 510,
+      "bytes": 5374,
+      "kind": "pair_b",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "th_voiced_pair2_a.m4a",
+      "text": "breathe",
+      "voice": "bf_emma",
+      "ms": 590,
+      "bytes": 6099,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "th_voiced_pair2_b.m4a",
+      "text": "breed",
+      "voice": "bf_emma",
+      "ms": 530,
+      "bytes": 5567,
+      "kind": "pair_b",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "th_voiced_twister.m4a",
+      "text": "Those three brothers gather together.",
+      "voice": "bf_emma",
+      "ms": 1970,
+      "bytes": 17569,
+      "kind": "twister",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_example.m4a",
+      "text": "wine",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5151,
+      "kind": "example",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_example_male.m4a",
+      "text": "wine",
+      "voice": "bm_george",
+      "ms": 730,
+      "bytes": 7166,
+      "kind": "male",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_pair1_a.m4a",
+      "text": "wine",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5192,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_pair1_b.m4a",
+      "text": "vine",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5666,
+      "kind": "pair_b",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_pair2_a.m4a",
+      "text": "west",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5736,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_pair2_b.m4a",
+      "text": "vest",
+      "voice": "bf_emma",
+      "ms": 600,
+      "bytes": 6037,
+      "kind": "pair_b",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_twister.m4a",
+      "text": "Which witch wished which wicked wish?",
+      "voice": "bf_emma",
+      "ms": 1870,
+      "bytes": 16502,
+      "kind": "twister",
+      "sound_id": "w"
+    },
+    {
+      "file": "v_example.m4a",
+      "text": "vine",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5699,
+      "kind": "example",
+      "sound_id": "v"
+    },
+    {
+      "file": "v_example_male.m4a",
+      "text": "vine",
+      "voice": "bm_george",
+      "ms": 740,
+      "bytes": 7264,
+      "kind": "male",
+      "sound_id": "v"
+    },
+    {
+      "file": "v_pair1_a.m4a",
+      "text": "vine",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5730,
+      "kind": "pair_a",
+      "sound_id": "v"
+    },
+    {
+      "file": "v_pair1_b.m4a",
+      "text": "wine",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5141,
+      "kind": "pair_b",
+      "sound_id": "v"
+    },
+    {
+      "file": "v_pair2_a.m4a",
+      "text": "very",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5331,
+      "kind": "pair_a",
+      "sound_id": "v"
+    },
+    {
+      "file": "v_pair2_b.m4a",
+      "text": "wery",
+      "voice": "bf_emma",
+      "ms": 580,
+      "bytes": 5978,
+      "kind": "pair_b",
+      "sound_id": "v"
+    },
+    {
+      "file": "v_twister.m4a",
+      "text": "Vera values very vivid violets.",
+      "voice": "bf_emma",
+      "ms": 2150,
+      "bytes": 18916,
+      "kind": "twister",
+      "sound_id": "v"
+    },
+    {
+      "file": "r_example.m4a",
+      "text": "red",
+      "voice": "bf_emma",
+      "ms": 490,
+      "bytes": 5155,
+      "kind": "example",
+      "sound_id": "r"
+    },
+    {
+      "file": "r_example_male.m4a",
+      "text": "red",
+      "voice": "bm_george",
+      "ms": 600,
+      "bytes": 6078,
+      "kind": "male",
+      "sound_id": "r"
+    },
+    {
+      "file": "r_pair1_a.m4a",
+      "text": "red",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5754,
+      "kind": "pair_a",
+      "sound_id": "r"
+    },
+    {
+      "file": "r_pair1_b.m4a",
+      "text": "led",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5372,
+      "kind": "pair_b",
+      "sound_id": "r"
+    },
+    {
+      "file": "r_pair2_a.m4a",
+      "text": "road",
+      "voice": "bf_emma",
+      "ms": 560,
+      "bytes": 5829,
+      "kind": "pair_a",
+      "sound_id": "r"
+    },
+    {
+      "file": "r_pair2_b.m4a",
+      "text": "load",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5649,
+      "kind": "pair_b",
+      "sound_id": "r"
+    },
+    {
+      "file": "r_twister.m4a",
+      "text": "Really rare red roses grow around here.",
+      "voice": "bf_emma",
+      "ms": 2290,
+      "bytes": 20150,
+      "kind": "twister",
+      "sound_id": "r"
+    },
+    {
+      "file": "ng_example.m4a",
+      "text": "sing",
+      "voice": "bf_emma",
+      "ms": 530,
+      "bytes": 5472,
+      "kind": "example",
+      "sound_id": "ng"
+    },
+    {
+      "file": "ng_example_male.m4a",
+      "text": "sing",
+      "voice": "bm_george",
+      "ms": 680,
+      "bytes": 6740,
+      "kind": "male",
+      "sound_id": "ng"
+    },
+    {
+      "file": "ng_pair1_a.m4a",
+      "text": "sing",
+      "voice": "bf_emma",
+      "ms": 530,
+      "bytes": 5535,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "ng_pair1_b.m4a",
+      "text": "sin",
+      "voice": "bf_emma",
+      "ms": 450,
+      "bytes": 4743,
+      "kind": "pair_b",
+      "sound_id": "ng"
+    },
+    {
+      "file": "ng_pair2_a.m4a",
+      "text": "thing",
+      "voice": "bf_emma",
+      "ms": 480,
+      "bytes": 5224,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "ng_pair2_b.m4a",
+      "text": "thin",
+      "voice": "bf_emma",
+      "ms": 490,
+      "bytes": 5170,
+      "kind": "pair_b",
+      "sound_id": "ng"
+    },
+    {
+      "file": "ng_twister.m4a",
+      "text": "Singing songs brings strong feelings.",
+      "voice": "bf_emma",
+      "ms": 2080,
+      "bytes": 18338,
+      "kind": "twister",
+      "sound_id": "ng"
+    },
+    {
+      "file": "ae_example.m4a",
+      "text": "cat",
+      "voice": "bf_emma",
+      "ms": 445,
+      "bytes": 4784,
+      "kind": "example",
+      "sound_id": "ae"
+    },
+    {
+      "file": "ae_example_male.m4a",
+      "text": "cat",
+      "voice": "bm_george",
+      "ms": 630,
+      "bytes": 6384,
+      "kind": "male",
+      "sound_id": "ae"
+    },
+    {
+      "file": "ae_pair1_a.m4a",
+      "text": "cat",
+      "voice": "bf_emma",
+      "ms": 445,
+      "bytes": 4736,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "ae_pair1_b.m4a",
+      "text": "ket",
+      "voice": "bf_emma",
+      "ms": 505,
+      "bytes": 5286,
+      "kind": "pair_b",
+      "sound_id": "ae"
+    },
+    {
+      "file": "ae_pair2_a.m4a",
+      "text": "bad",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5255,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "ae_pair2_b.m4a",
+      "text": "bed",
+      "voice": "bf_emma",
+      "ms": 450,
+      "bytes": 4885,
+      "kind": "pair_b",
+      "sound_id": "ae"
+    },
+    {
+      "file": "ae_twister.m4a",
+      "text": "A fat cat sat on a flat mat.",
+      "voice": "bf_emma",
+      "ms": 1900,
+      "bytes": 16742,
+      "kind": "twister",
+      "sound_id": "ae"
+    },
+    {
+      "file": "e_example.m4a",
+      "text": "bed",
+      "voice": "bf_emma",
+      "ms": 450,
+      "bytes": 4901,
+      "kind": "example",
+      "sound_id": "e"
+    },
+    {
+      "file": "e_example_male.m4a",
+      "text": "bed",
+      "voice": "bm_george",
+      "ms": 490,
+      "bytes": 5180,
+      "kind": "male",
+      "sound_id": "e"
+    },
+    {
+      "file": "e_pair1_a.m4a",
+      "text": "bed",
+      "voice": "bf_emma",
+      "ms": 450,
+      "bytes": 4894,
+      "kind": "pair_a",
+      "sound_id": "e"
+    },
+    {
+      "file": "e_pair1_b.m4a",
+      "text": "bad",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5315,
+      "kind": "pair_b",
+      "sound_id": "e"
+    },
+    {
+      "file": "e_pair2_a.m4a",
+      "text": "pen",
+      "voice": "bf_emma",
+      "ms": 455,
+      "bytes": 4857,
+      "kind": "pair_a",
+      "sound_id": "e"
+    },
+    {
+      "file": "e_pair2_b.m4a",
+      "text": "pan",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5217,
+      "kind": "pair_b",
+      "sound_id": "e"
+    },
+    {
+      "file": "e_twister.m4a",
+      "text": "Ten red hens rested in the shed.",
+      "voice": "bf_emma",
+      "ms": 1910,
+      "bytes": 16961,
+      "kind": "twister",
+      "sound_id": "e"
+    },
+    {
+      "file": "ih_example.m4a",
+      "text": "ship",
+      "voice": "bf_emma",
+      "ms": 450,
+      "bytes": 4816,
+      "kind": "example",
+      "sound_id": "ih"
+    },
+    {
+      "file": "ih_example_male.m4a",
+      "text": "ship",
+      "voice": "bm_george",
+      "ms": 490,
+      "bytes": 5184,
+      "kind": "male",
+      "sound_id": "ih"
+    },
+    {
+      "file": "ih_pair1_a.m4a",
+      "text": "ship",
+      "voice": "bf_emma",
+      "ms": 450,
+      "bytes": 4821,
+      "kind": "pair_a",
+      "sound_id": "ih"
+    },
+    {
+      "file": "ih_pair1_b.m4a",
+      "text": "sheep",
+      "voice": "bf_emma",
+      "ms": 490,
+      "bytes": 5159,
+      "kind": "pair_b",
+      "sound_id": "ih"
+    },
+    {
+      "file": "ih_pair2_a.m4a",
+      "text": "sit",
+      "voice": "bf_emma",
+      "ms": 465,
+      "bytes": 4864,
+      "kind": "pair_a",
+      "sound_id": "ih"
+    },
+    {
+      "file": "ih_pair2_b.m4a",
+      "text": "seat",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5748,
+      "kind": "pair_b",
+      "sound_id": "ih"
+    },
+    {
+      "file": "ih_twister.m4a",
+      "text": "Six slim ships sit in the big bay.",
+      "voice": "bf_emma",
+      "ms": 2060,
+      "bytes": 18097,
+      "kind": "twister",
+      "sound_id": "ih"
+    },
+    {
+      "file": "ii_example.m4a",
+      "text": "sheep",
+      "voice": "bf_emma",
+      "ms": 490,
+      "bytes": 5155,
+      "kind": "example",
+      "sound_id": "ii"
+    },
+    {
+      "file": "ii_example_male.m4a",
+      "text": "sheep",
+      "voice": "bm_george",
+      "ms": 520,
+      "bytes": 5524,
+      "kind": "male",
+      "sound_id": "ii"
+    },
+    {
+      "file": "ii_pair1_a.m4a",
+      "text": "sheep",
+      "voice": "bf_emma",
+      "ms": 490,
+      "bytes": 5105,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "ii_pair1_b.m4a",
+      "text": "ship",
+      "voice": "bf_emma",
+      "ms": 440,
+      "bytes": 4799,
+      "kind": "pair_b",
+      "sound_id": "ii"
+    },
+    {
+      "file": "ii_pair2_a.m4a",
+      "text": "seat",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5633,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "ii_pair2_b.m4a",
+      "text": "sit",
+      "voice": "bf_emma",
+      "ms": 465,
+      "bytes": 4951,
+      "kind": "pair_b",
+      "sound_id": "ii"
+    },
+    {
+      "file": "ii_twister.m4a",
+      "text": "She sees three green trees.",
+      "voice": "bf_emma",
+      "ms": 1670,
+      "bytes": 15125,
+      "kind": "twister",
+      "sound_id": "ii"
+    },
+    {
+      "file": "er_example.m4a",
+      "text": "bird",
+      "voice": "bf_emma",
+      "ms": 560,
+      "bytes": 5646,
+      "kind": "example",
+      "sound_id": "er"
+    },
+    {
+      "file": "er_example_male.m4a",
+      "text": "bird",
+      "voice": "bm_george",
+      "ms": 670,
+      "bytes": 6732,
+      "kind": "male",
+      "sound_id": "er"
+    },
+    {
+      "file": "er_pair1_a.m4a",
+      "text": "bird",
+      "voice": "bf_emma",
+      "ms": 560,
+      "bytes": 5768,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "er_pair1_b.m4a",
+      "text": "bed",
+      "voice": "bf_emma",
+      "ms": 450,
+      "bytes": 4926,
+      "kind": "pair_b",
+      "sound_id": "er"
+    },
+    {
+      "file": "er_pair2_a.m4a",
+      "text": "work",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5329,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "er_pair2_b.m4a",
+      "text": "walk",
+      "voice": "bf_emma",
+      "ms": 525,
+      "bytes": 5565,
+      "kind": "pair_b",
+      "sound_id": "er"
+    },
+    {
+      "file": "er_twister.m4a",
+      "text": "The early bird heard the first word.",
+      "voice": "bf_emma",
+      "ms": 1930,
+      "bytes": 17043,
+      "kind": "twister",
+      "sound_id": "er"
+    },
+    {
+      "file": "h_example.m4a",
+      "text": "hat",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5189,
+      "kind": "example",
+      "sound_id": "h"
+    },
+    {
+      "file": "h_example_male.m4a",
+      "text": "hat",
+      "voice": "bm_george",
+      "ms": 580,
+      "bytes": 5837,
+      "kind": "male",
+      "sound_id": "h"
+    },
+    {
+      "file": "h_pair1_a.m4a",
+      "text": "hat",
+      "voice": "bf_emma",
+      "ms": 500,
+      "bytes": 5249,
+      "kind": "pair_a",
+      "sound_id": "h"
+    },
+    {
+      "file": "h_pair1_b.m4a",
+      "text": "at",
+      "voice": "bf_emma",
+      "ms": 350,
+      "bytes": 4143,
+      "kind": "pair_b",
+      "sound_id": "h"
+    },
+    {
+      "file": "h_pair2_a.m4a",
+      "text": "high",
+      "voice": "bf_emma",
+      "ms": 420,
+      "bytes": 4663,
+      "kind": "pair_a",
+      "sound_id": "h"
+    },
+    {
+      "file": "h_pair2_b.m4a",
+      "text": "eye",
+      "voice": "bf_emma",
+      "ms": 325,
+      "bytes": 3885,
+      "kind": "pair_b",
+      "sound_id": "h"
+    },
+    {
+      "file": "h_twister.m4a",
+      "text": "Harry hurried home happily.",
+      "voice": "bf_emma",
+      "ms": 1570,
+      "bytes": 14191,
+      "kind": "twister",
+      "sound_id": "h"
+    },
+    {
+      "file": "dark_l_example.m4a",
+      "text": "milk",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5694,
+      "kind": "example",
+      "sound_id": "dark_l"
+    },
+    {
+      "file": "dark_l_example_male.m4a",
+      "text": "milk",
+      "voice": "bm_george",
+      "ms": 540,
+      "bytes": 5649,
+      "kind": "male",
+      "sound_id": "dark_l"
+    },
+    {
+      "file": "dark_l_pair1_a.m4a",
+      "text": "milk",
+      "voice": "bf_emma",
+      "ms": 550,
+      "bytes": 5713,
+      "kind": "pair_a",
+      "sound_id": "dark_l"
+    },
+    {
+      "file": "dark_l_pair1_b.m4a",
+      "text": "mick",
+      "voice": "bf_emma",
+      "ms": 465,
+      "bytes": 5133,
+      "kind": "pair_b",
+      "sound_id": "dark_l"
+    },
+    {
+      "file": "dark_l_pair2_a.m4a",
+      "text": "full",
+      "voice": "bf_emma",
+      "ms": 510,
+      "bytes": 5332,
+      "kind": "pair_a",
+      "sound_id": "dark_l"
+    },
+    {
+      "file": "dark_l_pair2_b.m4a",
+      "text": "foo",
+      "voice": "bf_emma",
+      "ms": 480,
+      "bytes": 5211,
+      "kind": "pair_b",
+      "sound_id": "dark_l"
+    },
+    {
+      "file": "dark_l_twister.m4a",
+      "text": "Little Lily filled a small bottle.",
+      "voice": "bf_emma",
+      "ms": 1870,
+      "bytes": 16652,
+      "kind": "twister",
+      "sound_id": "dark_l"
+    },
+    {
+      "file": "schwa_example.m4a",
+      "text": "about",
+      "voice": "bf_emma",
+      "ms": 580,
+      "bytes": 5915,
+      "kind": "example",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "schwa_example_male.m4a",
+      "text": "about",
+      "voice": "bm_george",
+      "ms": 760,
+      "bytes": 7478,
+      "kind": "male",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "schwa_pair1_a.m4a",
+      "text": "about",
+      "voice": "bf_emma",
+      "ms": 570,
+      "bytes": 5762,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "schwa_pair1_b.m4a",
+      "text": "a-bout",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6466,
+      "kind": "pair_b",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "schwa_pair2_a.m4a",
+      "text": "sofa",
+      "voice": "bf_emma",
+      "ms": 610,
+      "bytes": 6193,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "schwa_pair2_b.m4a",
+      "text": "so-fa",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6768,
+      "kind": "pair_b",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "schwa_twister.m4a",
+      "text": "A cup of tea and a piece of cake.",
+      "voice": "bf_emma",
+      "ms": 1820,
+      "bytes": 16129,
+      "kind": "twister",
+      "sound_id": "schwa"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-19T18:13:42+00:00",
+  "counts": {
+    "cefr_words": 8723,
+    "cefr_levels": {
+      "A1": 1024,
+      "B1": 2251,
+      "AWL": 566,
+      "B2": 2564,
+      "A2": 1279,
+      "SPOKEN": 719,
+      "C1": 984,
+      "C2": 933,
+      "NAWL": 963
+    },
+    "britfone_words": 14255,
+    "collocations": 2457,
+    "formulas": 40,
+    "tatoeba_words": 3326,
+    "tatoeba_examples": 5834,
+    "nuance_words": 5900,
+    "listening_clips": 214,
+    "listening_bytes": 2258038,
+    "listening_bitrate": "64k"
+  },
+  "sources": [
+    {
+      "id": "cefrj",
+      "label": "CEFR-J Vocabulary Profile A1–B2",
+      "status": "OK",
+      "detail": "6522 слов"
+    },
+    {
+      "id": "octanove",
+      "label": "Octanove Vocabulary Profile C1/C2",
+      "status": "OK",
+      "detail": "1892 слов"
+    },
+    {
+      "id": "nawl",
+      "label": "New Academic Word List",
+      "status": "OK",
+      "detail": "963 слов"
+    },
+    {
+      "id": "ngsl_spoken",
+      "label": "NGSL-Spoken",
+      "status": "OK",
+      "detail": "719 слов"
+    },
+    {
+      "id": "britfone",
+      "label": "Britfone RP IPA",
+      "status": "OK",
+      "detail": "14255 слов"
+    },
+    {
+      "id": "tatoeba",
+      "label": "Tatoeba EN↔RU",
+      "status": "OK",
+      "detail": "536124 пар предложений"
+    },
+    {
+      "id": "tatoeba_coverage",
+      "label": "Покрытие примеров",
+      "status": "OK",
+      "detail": "3326 слов, 67% целей"
+    },
+    {
+      "id": "acl",
+      "label": "Academic Collocation List",
+      "status": "OK",
+      "detail": "997 ключевых слов"
+    },
+    {
+      "id": "afl",
+      "label": "Academic Formulas List",
+      "status": "FALLBACK",
+      "detail": "встроенное проверенное ядро"
+    }
+  ]
+}

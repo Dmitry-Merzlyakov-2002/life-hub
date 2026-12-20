@@ -6,6 +6,21 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { createUiIcon } from "../ui_icons.js";
+import { PACK_FILES, QUOTE_MOODS, loadPackJson, normalizeQuotes, filterQuotesByMood, quoteCaption } from "../packs.js";
+
+/* v5.1: 300 проверенных цитат (public/data/quotes_verified.json) — фильтр по настроению и перенос в «★ Мои». */
+export { QUOTE_MOODS, filterQuotesByMood };
+const MOOD_TO_TAG = Object.freeze({ stoic: "rammstein", science: "zone", classic: "rusty-lake", atmospheric: "rusty-lake" });
+export function verifiedQuoteToCard(quote) {
+  if (!quote || typeof quote !== "object" || !quote.text) return null;
+  return normalizeInspirationCard({
+    id: "vq:" + String(quote.id || quote.text.slice(0, 24)),
+    tag: MOOD_TO_TAG[quote.mood] || "rusty-lake",
+    text: quote.text,
+    source: quoteCaption(quote),
+    favorite: true
+  });
+}
 
 export const INSPIRATION_BOARD_LS = "hub_inspiration_board_v1";
 /* v4.4 (P0-2.4): старое хранилище цитат из Хаба. Данные не теряются — они
@@ -177,7 +192,7 @@ let mounted = null;
 export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
-  const state = { tag: "", query: "", favoriteOnly: false, spotlight: null };
+  const state = { tag: "", query: "", favoriteOnly: false, spotlight: null, view: "board", mood: "all", shown: 24, quotes: null, quotesLoading: false };
 
   const root = el("div", { class: "insp-root", "data-testid": "inspiration-root" });
   const head = el("header", { class: "insp-top" });
@@ -197,7 +212,58 @@ export async function mount(container, ctx = {}) {
     return ok;
   }
 
+  /* v5.1: лента проверенных цитат с фильтром по настроению. */
+  function ensureQuotes() {
+    if (state.quotes || state.quotesLoading) return;
+    state.quotesLoading = true;
+    loadPackJson(PACK_FILES.quotes).then(raw => { state.quotes = normalizeQuotes(raw); }).catch(() => { state.quotes = []; })
+      .finally(() => { state.quotesLoading = false; if (state.view === "quotes" && mounted?.root === root) paintQuotes(); });
+  }
+  function paintQuotes() {
+    ensureQuotes();
+    const row = el("div", { class: "insp-tags", role: "group", "aria-label": "Настроение цитат" });
+    const backBoard = el("button", { type: "button", class: "insp-chip", text: "← Доска", "data-testid": "insp-board" });
+    backBoard.addEventListener("click", () => { state.view = "board"; paint(); });
+    row.append(backBoard);
+    const moods = [["all", "Все"], ...QUOTE_MOODS];
+    for (const [id, title] of moods) {
+      const chip = el("button", { type: "button", class: "insp-chip", text: title, "aria-pressed": String(state.mood === id), "data-testid": "insp-mood-" + id });
+      chip.addEventListener("click", () => { state.mood = id; state.shown = 24; paintQuotes(); });
+      row.append(chip);
+    }
+    const list = el("div", { class: "insp-list", "data-testid": "insp-quotes" });
+    if (!state.quotes) list.append(el("p", { class: "insp-empty-text", text: "Загружаю цитаты…" }));
+    else if (!state.quotes.length) list.append(el("p", { class: "insp-empty-text", text: "Пакет цитат пока недоступен. Он появится после первой загрузки с сетью." }));
+    else {
+      const pool = filterQuotesByMood(state.quotes, state.mood);
+      const have = new Set(readCards().map(card => card.id));
+      list.append(el("p", { class: "insp-source", text: "Цитат: " + pool.length }));
+      for (const quote of pool.slice(0, state.shown)) {
+        const item = el("article", { class: "insp-card insp-card-" + (MOOD_TO_TAG[quote.mood] || "rusty-lake") });
+        item.append(el("p", { class: "insp-text", text: quote.text }), el("p", { class: "insp-source", text: quoteCaption(quote) }));
+        const actions = el("div", { class: "insp-actions" });
+        const cardId = "vq:" + quote.id;
+        const add = el("button", { type: "button", class: "insp-mini", text: have.has(cardId) ? "★ В «Мои»" : "☆ В «Мои»", "aria-pressed": String(have.has(cardId)) });
+        add.addEventListener("click", () => {
+          if (readCards().some(card => card.id === cardId)) { notify("Уже в «Мои»."); return; }
+          const card = verifiedQuoteToCard(quote);
+          if (card && save([card, ...readCards()])) { add.textContent = "★ В «Мои»"; add.setAttribute("aria-pressed", "true"); notify("Цитата добавлена в «Мои»."); }
+        });
+        actions.append(add);
+        item.append(actions);
+        list.append(item);
+      }
+      if (pool.length > state.shown) {
+        const more = el("button", { type: "button", class: "insp-secondary", text: "Показать ещё" });
+        more.addEventListener("click", () => { state.shown += 24; paintQuotes(); });
+        list.append(more);
+      }
+    }
+    body.replaceChildren(row, list);
+  }
+
   function paint() {
+    if (state.view === "quotes") { paintQuotes(); return; }
     const cards = readCards();
     const tagsRow = el("div", { class: "insp-tags", role: "group", "aria-label": "Настроения" });
     const allBtn = el("button", { type: "button", class: "insp-chip", text: "Все", "aria-pressed": String(!state.tag) });
@@ -216,6 +282,10 @@ export async function mount(container, ctx = {}) {
     mineChip.append(el("span", { text: "Мои" }));
     mineChip.addEventListener("click", () => { state.favoriteOnly = !state.favoriteOnly; paint(); });
     tagsRow.append(mineChip);
+    const quotesChip = el("button", { type: "button", class: "insp-chip", text: "Цитаты", "data-testid": "insp-quotes-open" });
+    quotesChip.addEventListener("click", () => { state.view = "quotes"; paint(); });
+    tagsRow.append(quotesChip);
+    attachChipScroller(tagsRow, ".insp-chip[aria-pressed=\"true\"]");
 
     const toolbar = el("div", { class: "insp-toolbar" });
     const search = el("input", { type: "search", class: "insp-search", placeholder: "Поиск по карточкам", "aria-label": "Поиск по карточкам", "data-testid": "insp-search", value: state.query });
@@ -352,4 +422,24 @@ export function unmount() {
   if (!mounted) return;
   mounted.root.remove();
   mounted = null;
+}
+
+
+/* v5.3 (USR-18/LUX-14): одна строка тегов, затухание по доступному скроллу, активный чип в центре. */
+function attachChipScroller(box, activeSel) {
+  if (!box) return;
+  const paint = () => {
+    const max = Math.max(0, box.scrollWidth - box.clientWidth);
+    box.dataset.scrollStart = String(box.scrollLeft > 4);
+    box.dataset.scrollEnd = String(box.scrollLeft < max - 4);
+  };
+  const center = () => {
+    const active = box.querySelector(activeSel);
+    if (active && typeof active.scrollIntoView === "function") active.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+    paint();
+  };
+  box.addEventListener("scroll", paint, { passive: true });
+  box.addEventListener("click", () => requestAnimationFrame(center));
+  if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
+  requestAnimationFrame(() => { center(); paint(); });
 }

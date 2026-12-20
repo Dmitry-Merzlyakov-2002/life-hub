@@ -1,0 +1,724 @@
+/* v5.1: офлайн-пакеты данных — общий ленивый менеджер и чистые помощники.
+   Ничего из public/data/ и public/audio/ не входит в SHELL_PATHS: каждый файл грузится по первому обращению,
+   живёт в памяти модуля (без повторных fetch) и кэшируется Service Worker-ом в ear-packs-*.
+   Любая ошибка (нет файла, нет сети) превращается в null — вызывающий код тихо скрывает блок или берёт фолбэк.
+   Разметка — только createElement/textContent (Zero-XSS). */
+
+export const PACKS_VERSION = 2;
+export const PACKS_CACHE = "ear-packs-v2";
+
+export const PACK_FILES = Object.freeze({
+  ruEnMeta: "./data/dict_ru_en/ru_en_meta.json",
+  ruEnForms: "./data/dict_ru_en/forms.json",
+  cefr: "./data/ielts_pro/cefr_levels.json",
+  britfone: "./data/ielts_pro/britfone_ipa.json",
+  nuance: "./data/ielts_pro/en_nuance.json",
+  collocations: "./data/ielts_pro/collocations_formulas.json",
+  tatoeba: "./data/ielts_pro/tatoeba_examples.json",
+  lexicon: "./data/ielts/ielts_c1_lexicon.json",
+  part2: "./data/ielts/ielts_part2_bank.json",
+  dualIndex: "./data/dual_coding/index.json",
+  quotes: "./data/quotes_verified.json",
+  pronManifest: "./audio/pronunciation/manifest.json",
+  listeningManifest: "./audio/ielts_listening/manifest.json"
+});
+
+const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
+const hasOwn = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
+const str = (v, max = 400) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/* ---------- безопасные пути и ленивая загрузка ---------- */
+const SAFE_PACK_PATH = /^\.\/(?:data|audio)\/[A-Za-z0-9_%-]+(?:\/[A-Za-z0-9_%-]+)*\.(?:json|webp|m4a)$/;
+export function safePackPath(path) {
+  return typeof path === "string" && SAFE_PACK_PATH.test(path) && !path.includes("..") && !path.includes("%2F") && !path.includes("%2f");
+}
+
+const jsonMemo = new Map();   // path → Promise<data|null>
+const jsonValue = new Map();  // path → data (синхронный peek)
+
+export function resetPackMemo() { jsonMemo.clear(); jsonValue.clear(); for (const url of audioMemo.values()) { try { globalThis.URL?.revokeObjectURL?.(url); } catch { /* не критично */ } } audioMemo.clear(); }
+export function peekPackJson(path) { return jsonValue.has(path) ? jsonValue.get(path) : null; }
+
+export async function loadPackJson(path, fetchImpl = globalThis.fetch?.bind(globalThis)) {
+  if (!safePackPath(path) || typeof fetchImpl !== "function") return null;
+  if (jsonMemo.has(path)) return jsonMemo.get(path);
+  const task = (async () => {
+    try {
+      const response = await fetchImpl(path);
+      if (!response || !response.ok) { return { __miss: response?.status === 404 }; }
+      const data = await response.json();
+      return { data };
+    } catch { return { __miss: false }; }
+  })().then(result => {
+    if (result && "data" in result) { jsonValue.set(path, result.data); return result.data; }
+    /* 404 запоминаем (файла нет — не долбим сервер), сетевую ошибку — нет: повторим позже. */
+    if (!result?.__miss) jsonMemo.delete(path);
+    return null;
+  });
+  jsonMemo.set(path, task);
+  return task;
+}
+
+/* Аудио пакетов грузится целиком (без Range) и играет из blob: так работает офлайн и не зависит от Range в Service Worker. */
+const audioMemo = new Map();
+const AUDIO_LIMIT = 48;
+export async function loadPackAudioUrl(path, fetchImpl = globalThis.fetch?.bind(globalThis)) {
+  if (!safePackPath(path) || !path.endsWith(".m4a") || typeof fetchImpl !== "function") return "";
+  if (audioMemo.has(path)) { const url = audioMemo.get(path); audioMemo.delete(path); audioMemo.set(path, url); return url; }
+  try {
+    const response = await fetchImpl(path);
+    if (!response?.ok) return "";
+    const blob = await response.blob();
+    if (!blob.size || !globalThis.URL?.createObjectURL) return "";
+    const url = URL.createObjectURL(new Blob([blob], { type: "audio/mp4" }));
+    audioMemo.set(path, url);
+    while (audioMemo.size > AUDIO_LIMIT) {
+      const [oldPath, oldUrl] = audioMemo.entries().next().value;
+      audioMemo.delete(oldPath);
+      try { URL.revokeObjectURL(oldUrl); } catch { /* не критично */ }
+    }
+    return url;
+  } catch { return ""; }
+}
+
+/* ---------- ПАКЕТ 1: RU → EN ---------- */
+export const RU_EN_POS_LABELS = Object.freeze({ n: "сущ.", v: "глаг.", adj: "прил.", adv: "нареч.", phr: "фраза", prep: "предлог", conj: "союз", pron: "местоим.", num: "числит.", intj: "межд.", part: "частица", det: "опред.", art: "артикль" });
+export function ruEnPosLabel(pos) { const key = String(pos ?? "").toLowerCase(); return RU_EN_POS_LABELS[key] || key || ""; }
+
+export function normalizeRuWord(word) { return String(word ?? "").normalize("NFC").trim().toLowerCase().replace(/\s+/g, " "); }
+export function ruShardLetter(lemma) { const ch = Array.from(normalizeRuWord(lemma))[0] || ""; return /^[\u0400-\u04FF]$/.test(ch) ? ch : ""; }
+export function ruShardPath(letter) { return /^[\u0400-\u04FF]$/.test(letter || "") ? "./data/dict_ru_en/shards/" + encodeURIComponent(letter) + ".json" : ""; }
+
+/* Чистый поиск. shardMap: { "к": { "книга": { s: [["n","book"]], z: 5.4 } } } (подгруженные шарды), formsMap: { "книгой": "книга" }. */
+export function lookupRuEn(word, shardMap, formsMap) {
+  const query = normalizeRuWord(word);
+  if (!query || !isObj(shardMap)) return null;
+  const yo = query.replace(/ё/g, "е");
+  const candidates = [...new Set([query, yo])];
+  const fromShard = (lemma) => {
+    const letter = ruShardLetter(lemma);
+    const shard = letter && hasOwn(shardMap, letter) ? shardMap[letter] : null;
+    if (!hasOwn(shard, lemma)) return null;
+    const entry = shard[lemma];
+    const senses = (Array.isArray(entry?.s) ? entry.s : []).filter(row => Array.isArray(row) && typeof row[1] === "string" && row[1].trim()).map(row => [String(row[0] || ""), String(row[1]).trim()]);
+    if (!senses.length) return null;
+    return { lemma, senses, zipf: Number.isFinite(entry.z) ? entry.z : null };
+  };
+  for (const key of candidates) {
+    const hit = fromShard(key);
+    if (hit) return { query, ...hit, via: key === query ? "direct" : "yo" };
+  }
+  if (isObj(formsMap)) {
+    for (const key of candidates) {
+      if (!hasOwn(formsMap, key) || typeof formsMap[key] !== "string") continue;
+      const hit = fromShard(normalizeRuWord(formsMap[key]));
+      if (hit) return { query, ...hit, via: "form" };
+    }
+  }
+  return null;
+}
+
+/* Группировка значений по частям речи для показа: [{ pos, label, items: ["book", "volume"] }]. */
+export function groupRuEnSenses(senses) {
+  const groups = [];
+  for (const [pos, text] of Array.isArray(senses) ? senses : []) {
+    let group = groups.find(g => g.pos === pos);
+    if (!group) { group = { pos, label: ruEnPosLabel(pos), items: [] }; groups.push(group); }
+    for (const item of String(text).split(/\s*[;,]\s*/).map(x => x.trim()).filter(Boolean)) if (!group.items.includes(item)) group.items.push(item);
+  }
+  return groups;
+}
+
+/* Слова русской фразы (для пословного разбора). */
+export function splitRuWords(text, max = 12) {
+  const found = String(text ?? "").match(/[\u0400-\u04FF]+(?:-[\u0400-\u04FF]+)*/g) || [];
+  const out = [];
+  for (const word of found) { const key = normalizeRuWord(word); if (key && !out.includes(key)) out.push(key); if (out.length >= max) break; }
+  return out;
+}
+
+/* Ленивая обёртка: грузит только нужные шарды (по одному на слово) и forms.json — только если прямого попадания нет. */
+export async function lookupRuEnLazy(word, { loadJson = loadPackJson } = {}) {
+  const query = normalizeRuWord(word);
+  if (!query) return null;
+  const shardMap = {};
+  const need = async lemma => {
+    const letter = ruShardLetter(lemma);
+    if (!letter || hasOwn(shardMap, letter)) return;
+    const data = await loadJson(ruShardPath(letter));
+    if (isObj(data)) shardMap[letter] = data;
+  };
+  for (const key of new Set([query, query.replace(/ё/g, "е")])) await need(key);
+  const direct = lookupRuEn(query, shardMap, null);
+  if (direct) return direct;
+  const forms = await loadJson(PACK_FILES.ruEnForms);
+  if (!isObj(forms)) return null;
+  for (const key of new Set([query, query.replace(/ё/g, "е")])) {
+    if (hasOwn(forms, key) && typeof forms[key] === "string") await need(normalizeRuWord(forms[key]));
+  }
+  return lookupRuEn(query, shardMap, forms);
+}
+
+/* ---------- ПАКЕТЫ 2 и 7: обогащение слова ---------- */
+const CEFR_LEVELS = new Set(["A1", "A2", "B1", "B2", "C1", "C2"]);
+const LIST_LABELS = Object.freeze({ AWL: "AWL", NAWL: "NAWL", SPOKEN: "Spoken" });
+export function parseCefrTags(raw) {
+  const tags = (Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : []).map(t => String(t).trim().toUpperCase()).filter(Boolean);
+  const level = tags.find(t => CEFR_LEVELS.has(t)) || "";
+  const lists = [...new Set(tags.filter(t => hasOwn(LIST_LABELS, t)))].map(t => LIST_LABELS[t]);
+  return level || lists.length ? { level, lists } : null;
+}
+export function cefrBadges(raw) {
+  const parsed = parseCefrTags(raw);
+  if (!parsed) return [];
+  const out = [];
+  if (parsed.level) out.push({ text: parsed.level, kind: "level" });
+  for (const list of parsed.lists) out.push({ text: list, kind: "list" });
+  return out;
+}
+const REGISTER_LABELS = Object.freeze({ uk: "UK", us: "US", formal: "formal", informal: "informal", literary: "literary", slang: "slang", archaic: "archaic", dated: "dated", technical: "technical", spoken: "spoken" });
+export function registerBadges(nuanceEntry) {
+  const list = Array.isArray(nuanceEntry?.r) ? nuanceEntry.r : [];
+  return [...new Set(list.map(x => String(x).toLowerCase().trim()).filter(x => hasOwn(REGISTER_LABELS, x)))].map(x => ({ text: REGISTER_LABELS[x], kind: "register" }));
+}
+
+export function pickIpa(word, britfone, fallback = "") {
+  const key = String(word ?? "").trim().toLowerCase();
+  const raw = hasOwn(britfone, key) && typeof britfone[key] === "string" ? britfone[key].trim() : "";
+  if (raw) return { ipa: /^\/.*\/$/.test(raw) ? raw : "/" + raw.replace(/^\/|\/$/g, "") + "/", source: "britfone" };
+  const alt = str(fallback, 120);
+  return { ipa: alt, source: alt ? "fallback" : "" };
+}
+
+const DUAL_FILE = /^[A-Za-z0-9_-]{1,80}\.webp$/;
+export function dualCodingUrl(word, index) {
+  const key = String(word ?? "").trim().toLowerCase();
+  if (!key || !hasOwn(index, key)) return "";
+  const file = index[key]?.file;
+  return typeof file === "string" && DUAL_FILE.test(file) ? "./data/dual_coding/" + file : "";
+}
+export function dualCodingCredit(word, index) {
+  const entry = hasOwn(index, String(word ?? "").toLowerCase()) ? index[String(word).toLowerCase()] : null;
+  return entry ? [str(entry.author, 80), str(entry.license, 60)].filter(Boolean).join(" · ") : "";
+}
+
+export function collocationsFor(word, data, max = 5) {
+  const key = String(word ?? "").trim().toLowerCase();
+  const map = data?.collocations;
+  if (!key || !hasOwn(map, key) || !Array.isArray(map[key])) return [];
+  return [...new Set(map[key].filter(x => typeof x === "string" && x.trim()).map(x => x.trim()))].slice(0, Math.max(0, max));
+}
+export const FORMULA_SECTIONS = Object.freeze([["core", "Ядро"], ["written", "Письменные"], ["spoken", "Устные"]]);
+export function formulasFor(data, section = "all", query = "") {
+  const block = isObj(data?.formulas) ? data.formulas : {};
+  const q = String(query ?? "").trim().toLowerCase();
+  const out = [];
+  for (const [id] of FORMULA_SECTIONS) {
+    if (section !== "all" && section !== id) continue;
+    for (const item of Array.isArray(block[id]) ? block[id] : []) {
+      const formula = str(item?.formula), note = str(item?.note);
+      if (!formula) continue;
+      if (q && !(formula + " " + note).toLowerCase().includes(q)) continue;
+      out.push({ section: id, formula, note });
+    }
+  }
+  return out;
+}
+export function tatoebaFor(word, data, max = 2) {
+  const key = String(word ?? "").trim().toLowerCase();
+  if (!key || !hasOwn(data, key) || !Array.isArray(data[key])) return [];
+  return data[key].filter(p => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string" && p[0].trim() && p[1].trim()).slice(0, Math.max(0, max)).map(p => ({ en: p[0].trim(), ru: p[1].trim() }));
+}
+const upWord = u => (typeof u === "string" ? u : u?.word);
+export function upgradesFor(word, lexicon, max = 4) {
+  const key = String(word ?? "").trim().toLowerCase();
+  const list = Array.isArray(lexicon?.register_upgrade) ? lexicon.register_upgrade : [];
+  const out = [];
+  for (const entry of list) {
+    if (String(entry?.base ?? "").toLowerCase() !== key) continue;
+    const ups = (Array.isArray(entry.upgrades) ? entry.upgrades : []).map(u => ({ word: str(upWord(u), 60), zipf: Number.isFinite(u?.zipf) ? u.zipf : null })).filter(u => u.word && u.word.toLowerCase() !== key);
+    if (ups.length) out.push({ base: key, pos: str(entry.pos, 12), upgrades: ups.slice(0, max) });
+  }
+  return out;
+}
+export function familyFor(word, lexicon) {
+  const key = String(word ?? "").trim().toLowerCase();
+  const list = Array.isArray(lexicon?.families) ? lexicon.families : [];
+  for (const fam of list) {
+    const members = (Array.isArray(fam?.members) ? fam.members : []).map(m => str(typeof m === "string" ? m : m?.word, 60)).filter(Boolean);
+    if (String(fam?.base ?? "").toLowerCase() === key || members.some(m => m.toLowerCase() === key)) {
+      const rest = [...new Set([str(fam.base, 60), ...members].filter(m => m && m.toLowerCase() !== key))];
+      if (rest.length) return { base: str(fam.base, 60), pos: str(fam.pos, 12), members: rest.slice(0, 10), ru: (Array.isArray(fam.ru) ? fam.ru : []).map(x => str(x, 80)).filter(Boolean).slice(0, 4) };
+    }
+  }
+  return null;
+}
+export function nuanceFor(word, data) {
+  const key = String(word ?? "").trim().toLowerCase();
+  if (!key || !hasOwn(data, key) || !isObj(data[key])) return null;
+  const e = data[key];
+  const list = v => (Array.isArray(v) ? v.map(x => str(x, 40)).filter(Boolean).slice(0, 8) : []);
+  return { register: registerBadges(e), synonyms: list(e.sy), antonyms: list(e.an), etymology: str(e.et, 320) };
+}
+export function isAcademicLevel(raw) { const p = parseCefrTags(raw); return Boolean(p && (p.level === "C1" || p.level === "C2" || p.lists.includes("AWL") || p.lists.includes("NAWL"))); }
+
+/* ---------- ПАКЕТ 2/7 (Б): IELTS Lab ---------- */
+export const PART2_CATEGORY_ORDER = Object.freeze(["people", "places", "events", "technology", "work_study", "books_media", "habits_health", "society"]);
+export const PART2_CATEGORY_LABELS = Object.freeze({
+  people: "Люди", places: "Места", events: "События", technology: "Технологии", work_study: "Работа и учёба",
+  books_media: "Книги и медиа", habits_health: "Привычки и здоровье", society: "Общество"
+});
+const CATEGORY_ALIASES = Object.freeze({
+  tech: "technology", technologies: "technology", work: "work_study", study: "work_study", work_and_study: "work_study", work_education: "work_study", education: "work_study",
+  media: "books_media", books: "books_media", book_media: "books_media", books_and_media: "books_media", health: "habits_health", habits: "habits_health", habits_and_health: "habits_health",
+  place: "places", event: "events", person: "people"
+});
+export function normalizeCategoryId(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return "";
+  const byLabel = Object.entries(PART2_CATEGORY_LABELS).find(([, label]) => label.toLowerCase() === text.toLowerCase());
+  if (byLabel) return byLabel[0];
+  const id = text.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  return hasOwn(PART2_CATEGORY_LABELS, id) ? id : (CATEGORY_ALIASES[id] || id || text);
+}
+export const part2CategoryLabel = id => PART2_CATEGORY_LABELS[normalizeCategoryId(id)] || String(id || "Другое");
+
+const firstArray = (...c) => c.find(Array.isArray) || [];
+function pairOf(item) {
+  if (typeof item === "string") return item.trim() ? { en: item.trim(), ru: "" } : null;
+  if (Array.isArray(item)) return typeof item[0] === "string" && item[0].trim() ? { en: item[0].trim(), ru: str(item[1], 200) } : null;
+  if (isObj(item)) { const en = str(item.en || item.phrase || item.collocation || item.text || item.term, 200); return en ? { en, ru: str(item.ru || item.translation || item.tr, 200) } : null; }
+  return null;
+}
+export function normalizePart2Bank(raw) {
+  const src = isObj(raw) ? raw : {};
+  const cardsRaw = Array.isArray(raw) ? raw : firstArray(src.cards, src.part2, src.topics, src.items, src.cue_cards);
+  const cards = [];
+  for (const [i, c] of cardsRaw.entries()) {
+    if (!isObj(c)) continue;
+    const prompt = str(c.prompt || c.topic || c.title, 300);
+    if (!prompt) continue;
+    const bullets = (Array.isArray(c.bullets) ? c.bullets : Array.isArray(c.points) ? c.points : []).map(b => str(b, 200)).filter(Boolean).slice(0, 6);
+    cards.push({
+      id: str(c.id, 40) || "p2_" + String(i + 1).padStart(2, "0"),
+      category: normalizeCategoryId(c.category || c.cat),
+      prompt, bullets,
+      c1_vocab: (Array.isArray(c.c1_vocab) ? c.c1_vocab : []).map(pairOf).filter(Boolean).slice(0, 10),
+      openers: (Array.isArray(c.openers) ? c.openers : []).map(o => str(typeof o === "string" ? o : o?.text || o?.en, 240)).filter(Boolean).slice(0, 6)
+    });
+  }
+  const markers = [];
+  for (const m of firstArray(src.discourse_markers, src.markers)) {
+    const o = typeof m === "string" ? { marker: m } : m;
+    if (!isObj(o)) continue;
+    const marker = str(o.marker || o.phrase || o.text || o.en, 120);
+    if (!marker) continue;
+    markers.push({ marker, fn: str(o.function || o.func || o.type || o.category || o.fn, 60), ru: str(o.ru || o.translation || o.note, 200), example: str(o.example || o.ex, 240) });
+  }
+  return { cards, markers };
+}
+export function part2Categories(cards) {
+  const present = new Set((cards || []).map(c => c.category).filter(Boolean));
+  const known = PART2_CATEGORY_ORDER.filter(id => present.has(id));
+  const other = [...present].filter(id => !PART2_CATEGORY_ORDER.includes(id));
+  return [...known, ...other].map(id => ({ id, label: part2CategoryLabel(id) }));
+}
+export function pickPart2Topics(cards, category = "all") {
+  const id = category === "all" || !category ? "all" : normalizeCategoryId(category);
+  return (Array.isArray(cards) ? cards : []).filter(c => id === "all" || c.category === id);
+}
+export function randomPart2Topic(cards, category = "all", rng = Math.random, excludeId = "") {
+  const pool = pickPart2Topics(cards, category);
+  const list = pool.filter(c => c.id !== excludeId);
+  const use = list.length ? list : pool;
+  if (!use.length) return null;
+  return use[Math.min(use.length - 1, Math.floor((Number(rng()) || 0) * use.length))];
+}
+export function filterMarkers(markers, fn = "all", query = "") {
+  const q = String(query ?? "").trim().toLowerCase();
+  return (Array.isArray(markers) ? markers : []).filter(m => (fn === "all" || m.fn === fn) && (!q || (m.marker + " " + m.ru + " " + m.fn).toLowerCase().includes(q)));
+}
+export const markerFunctions = markers => [...new Set((markers || []).map(m => m.fn).filter(Boolean))];
+
+/* Listening Traps */
+const spellNorm = s => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[’‘ʼ]/g, "'").replace(/\s+/g, "").trim();
+export function checkSpellingAnswer(input, target) {
+  const a = spellNorm(input), b = spellNorm(target);
+  if (!a) return { ok: false, status: "empty", mask: [] };
+  const mask = Array.from(b).map((ch, i) => ({ ch, ok: Array.from(a)[i] === ch }));
+  if (a === b) return { ok: true, status: "exact", mask };
+  const typo = Math.abs(a.length - b.length) <= 1 && editDistance(a, b) <= 1;
+  return { ok: false, status: typo ? "typo" : "wrong", mask };
+}
+function editDistance(a, b) {
+  const x = Array.from(a), y = Array.from(b);
+  let prev = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[y.length];
+}
+export function listeningClips(manifest, kind) {
+  const list = Array.isArray(manifest?.[kind]) ? manifest[kind] : [];
+  return list.filter(item => isObj(item) && typeof item.id === "string");
+}
+export function listeningAudioPath(file) {
+  return typeof file === "string" && /^[A-Za-z0-9_-]{1,80}\.m4a$/.test(file) ? "./audio/ielts_listening/" + file : "";
+}
+const NUMBER_WORDS = Object.freeze({ zero: 0, one: 1, two: 2, three: 3, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000 });
+export function strictAnswerKey(value) {
+  return String(value ?? "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+export function strictDistance(a, b) {
+  const m = b.length;
+  let prev = Array.from({ length: m + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= m; j += 1) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[m];
+}
+/* v5.3 (EDU-04): строгие 5 уровней exact / normalized / typo / partial / wrong.
+   Ловушка проверяется ДО мягких совпадений; числа и числительные сравниваются как значения,
+   подстрочное совпадение даёт лишь подсказку partial и никогда не ok: true. */
+export function checkSelfCorrectionAnswer(input, item) {
+  const raw = String(input ?? "").trim();
+  const answerRaw = String(item?.answer ?? "").trim();
+  const a = strictAnswerKey(raw), answer = strictAnswerKey(answerRaw), distractor = strictAnswerKey(item?.distractor);
+  if (!a) return { ok: false, level: "empty", status: "empty" };
+  if (distractor && a === distractor) return { ok: false, level: "trap", status: "trap" };
+  if (!answer) return { ok: false, level: "wrong", status: "wrong" };
+  if (String(input ?? "") === answerRaw) return { ok: true, level: "exact", status: "correct" };
+  if (a === answer) return { ok: true, level: "normalized", status: "correct" };
+  const numeric = value => /^\d+$/.test(value) || Object.prototype.hasOwnProperty.call(NUMBER_WORDS, value);
+  if (numeric(a) && numeric(answer)) {
+    const asNumber = value => /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, "") : String(NUMBER_WORDS[value]);
+    if (asNumber(a) === asNumber(answer)) return { ok: true, level: "normalized", status: "correct" };
+    return { ok: false, level: "wrong", status: "wrong" };
+  }
+  if (numeric(answer) && !numeric(a) && /^\d+$/.test(answer)) return { ok: false, level: "wrong", status: "wrong" };
+  if (answer.length >= 4 && strictDistance(a, answer) === 1) return { ok: true, level: "typo", status: "correct" };
+  if (a.length >= 3 && answer.length >= 3 && (answer.includes(a) || a.includes(answer))) return { ok: false, level: "partial", status: "partial" };
+  return { ok: false, level: "wrong", status: "wrong" };
+}
+
+/* Register Upgrade B1 → C1 */
+export function registerUpgradePool(lexicon) {
+  const list = (Array.isArray(lexicon?.register_upgrade) ? lexicon.register_upgrade : []).map(e => ({
+    base: str(e?.base, 40), pos: str(e?.pos, 12), zipf: Number.isFinite(e?.zipf_base) ? e.zipf_base : 0,
+    upgrades: (Array.isArray(e?.upgrades) ? e.upgrades : []).map(u => ({ word: str(upWord(u), 60), zipf: Number.isFinite(u?.zipf) ? u.zipf : null })).filter(u => u.word && u.word.toLowerCase() !== str(e?.base, 40).toLowerCase())
+  })).filter(e => e.base && e.upgrades.length);
+  const common = list.filter(e => e.zipf >= 4);
+  return common.length >= 20 ? common : list;
+}
+const POS_RU = Object.freeze({ n: "сущ.", v: "глаг.", a: "прил.", adj: "прил.", r: "нареч.", adv: "нареч." });
+export const upgradePosLabel = pos => POS_RU[String(pos || "").toLowerCase()] || String(pos || "");
+export function buildUpgradeRound(pool, rng = Math.random, { excludeBase = "", optionCount = 4 } = {}) {
+  const list = (Array.isArray(pool) ? pool : []).filter(e => e.base !== excludeBase);
+  if (!list.length) return null;
+  const pick = arr => arr[Math.min(arr.length - 1, Math.floor((Number(rng()) || 0) * arr.length))];
+  const entry = pick(list);
+  const accepted = entry.upgrades.map(u => u.word);
+  const correct = pick(entry.upgrades).word;
+  const taken = new Set([...accepted, entry.base].map(w => w.toLowerCase()));
+  const distractors = [];
+  for (let guard = 0; guard < 80 && distractors.length < optionCount - 1 && list.length > 1; guard++) {
+    const other = pick(list);
+    if (other === entry) continue;
+    const word = pick(other.upgrades).word;
+    if (!taken.has(word.toLowerCase())) { taken.add(word.toLowerCase()); distractors.push(word); }
+  }
+  const options = [correct, ...distractors];
+  for (let i = options.length - 1; i > 0; i--) { const j = Math.min(i, Math.floor((Number(rng()) || 0) * (i + 1))); [options[i], options[j]] = [options[j], options[i]]; }
+  return { base: entry.base, pos: entry.pos, accepted, correct, options };
+}
+export function checkUpgradeAnswer(round, answer) {
+  const a = String(answer ?? "").trim().toLowerCase();
+  if (!a || !round) return { ok: false };
+  return { ok: round.accepted.some(w => w.toLowerCase() === a) };
+}
+
+/* ---------- ПАКЕТ 3: произношение Kokoro ---------- */
+export const PRON_SOUND_IDS = Object.freeze(["th_voiceless", "th_voiced", "w", "v", "r", "ng", "ae", "e", "ih", "ii", "er", "h", "dark_l", "schwa"]);
+export function pronAudioPath(file) {
+  return typeof file === "string" && /^[A-Za-z0-9_-]{1,80}\.m4a$/.test(file) ? "./audio/pronunciation/" + file : "";
+}
+const clipOf = (c, voiceDefault) => {
+  if (!isObj(c)) return null;
+  const path = pronAudioPath(c.file);
+  return path ? { text: str(c.text, 200), file: c.file, path, ms: Number.isFinite(c.ms) ? c.ms : 0, voice: str(c.voice, 20) || voiceDefault } : null;
+};
+/* kind: "example" | "male" | "twister" | "pair" (index = номер пары, side = "a"|"b"). Возвращает null → вызывающий берёт TTS. */
+export function resolvePronClip(manifest, soundId, kind = "example", { index = 0, side = "a" } = {}) {
+  const sound = hasOwn(manifest?.sounds, soundId) ? manifest.sounds[soundId] : null;
+  if (!isObj(sound)) return null;
+  if (kind === "example") return clipOf(sound.example, "bf_emma");
+  if (kind === "male") return clipOf(sound.male, "bm_george");
+  if (kind === "twister") return clipOf(sound.twister, "bf_emma");
+  if (kind === "pair") {
+    const pair = Array.isArray(sound.pairs) ? sound.pairs[index] : null;
+    return isObj(pair) ? clipOf(pair[side === "b" ? "b" : "a"], "bf_emma") : null;
+  }
+  return null;
+}
+/* Клип внутри конкретного звука по тексту (пара/пример/скороговорка); null → фолбэк на TTS. */
+export function findPronClipInSound(manifest, soundId, text) {
+  const t = String(text ?? "").trim().toLowerCase();
+  const sound = hasOwn(manifest?.sounds, soundId) ? manifest.sounds[soundId] : null;
+  if (!t || !isObj(sound)) return null;
+  for (const kind of ["example", "twister"]) if (String(sound[kind]?.text ?? "").trim().toLowerCase() === t) return resolvePronClip(manifest, soundId, kind);
+  for (const [i, pair] of (Array.isArray(sound.pairs) ? sound.pairs : []).entries()) for (const side of ["a", "b"]) if (String(pair?.[side]?.text ?? "").trim().toLowerCase() === t) return resolvePronClip(manifest, soundId, "pair", { index: i, side });
+  return null;
+}
+export function findPronClipByText(manifest, text) {
+  const t = String(text ?? "").trim().toLowerCase();
+  if (!t || !isObj(manifest?.sounds)) return null;
+  for (const [id, sound] of Object.entries(manifest.sounds)) {
+    for (const kind of ["example", "twister"]) if (String(sound?.[kind]?.text ?? "").trim().toLowerCase() === t) return resolvePronClip(manifest, id, kind);
+    for (const [i, pair] of (Array.isArray(sound?.pairs) ? sound.pairs : []).entries()) for (const side of ["a", "b"]) if (String(pair?.[side]?.text ?? "").trim().toLowerCase() === t) return resolvePronClip(manifest, id, "pair", { index: i, side });
+  }
+  return null;
+}
+export function pronunciationFiles(manifest) {
+  const out = new Set(); const add = c => { const p = pronAudioPath(c?.file); if (p) out.add(p); };
+  for (const sound of Object.values(isObj(manifest?.sounds) ? manifest.sounds : {})) {
+    add(sound?.example); add(sound?.male); add(sound?.twister);
+    for (const pair of Array.isArray(sound?.pairs) ? sound.pairs : []) { add(pair?.a); add(pair?.b); }
+  }
+  return [...out];
+}
+export function listeningFiles(manifest) {
+  const out = new Set(); const add = f => { const p = listeningAudioPath(f); if (p) out.add(p); };
+  for (const item of listeningClips(manifest, "spelling")) add(item.file);
+  for (const item of listeningClips(manifest, "homophones")) for (const w of Array.isArray(item.words) ? item.words : []) add(w?.file);
+  for (const item of listeningClips(manifest, "self_correction")) add(item.file);
+  return [...out];
+}
+
+/* ---------- ПАКЕТ 4: цитаты ---------- */
+export const QUOTE_MOODS = Object.freeze([["stoic", "Стоицизм"], ["science", "Наука"], ["classic", "Классика"], ["atmospheric", "Атмосфера"]]);
+export function normalizeQuotes(raw) {
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.quotes) ? raw.quotes : [];
+  const seen = new Set(), out = [];
+  for (const q of list) {
+    if (!isObj(q)) continue;
+    const text = str(q.text, 700), author = str(q.author, 120);
+    if (!text || !author) continue;
+    const id = str(q.id, 60) || "q_" + out.length;
+    if (seen.has(id)) continue; seen.add(id);
+    out.push({ id, text, author, source: str(q.source, 220), mood: QUOTE_MOODS.some(([m]) => m === q.mood) ? q.mood : "classic" });
+  }
+  return out;
+}
+export function filterQuotesByMood(list, mood = "all") { return (Array.isArray(list) ? list : []).filter(q => mood === "all" || !mood || q.mood === mood); }
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+/* Детерминированно: индекс = (dayNumber · step) mod n, step взаимно прост с n — соседние дни никогда не совпадают, цикл проходит все цитаты. */
+export function pickDailyQuote(list, dayNumber) {
+  const n = Array.isArray(list) ? list.length : 0;
+  if (!n) return null;
+  if (n === 1) return list[0];
+  let step = 7; while (gcd(step, n) !== 1) step++;
+  const day = Math.floor(Number(dayNumber) || 0);
+  return list[((day % n) * step % n + n) % n];
+}
+/* Не повторять цитату двух дней подряд, даже если вчера показывали встроенную (lastId приходит из localStorage). */
+export function pickDailyQuoteAvoiding(list, dayNumber, lastId = "") {
+  const first = pickDailyQuote(list, dayNumber);
+  if (!first || !lastId || first.id !== lastId || list.length < 2) return first;
+  return pickDailyQuote(list, Number(dayNumber) + 1) || first;
+}
+export function dayNumberFromKey(key) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key ?? ""));
+  return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) : Math.floor(Date.now() / 86400000);
+}
+export function quoteCaption(q) { return q ? (q.author + (q.source ? " · " + q.source : "")) : ""; }
+
+/* ---------- Групповая подгрузка для карточки слова ---------- */
+export const WORD_BASE_KEYS = Object.freeze(["cefr", "britfone", "nuance", "dualIndex"]);
+export const WORD_DEEP_KEYS = Object.freeze(["collocations", "tatoeba", "lexicon"]);
+export async function loadPackGroup(keys, loadJson = loadPackJson) {
+  const entries = await Promise.all(keys.map(async key => [key, await loadJson(PACK_FILES[key])]));
+  return Object.fromEntries(entries);
+}
+
+/* ---------- Предзагрузка для Настроек ---------- */
+export const PACK_GROUPS = Object.freeze([
+  { id: "study", label: "Словари IELTS и цитаты", hint: "CEFR, IPA, коллокации, примеры, Part 2, цитаты, индекс картинок (~3 МБ)" },
+  { id: "ruen", label: "Словарь RU → EN", hint: "30 шардов и словоформы (~4,4 МБ)" },
+  { id: "pron", label: "Аудио: произношение Kokoro", hint: "98 клипов (~0,7 МБ)" },
+  { id: "listening", label: "Аудио: IELTS Listening Traps", hint: "214 клипов (~2,2 МБ)" },
+  { id: "thumbs", label: "Миниатюры Dual Coding", hint: "600 картинок (~2,9 МБ)" }
+]);
+export async function packGroupFiles(groupId, loadJson = loadPackJson) {
+  if (groupId === "study") return [PACK_FILES.cefr, PACK_FILES.britfone, PACK_FILES.nuance, PACK_FILES.collocations, PACK_FILES.tatoeba, PACK_FILES.lexicon, PACK_FILES.part2, PACK_FILES.dualIndex, PACK_FILES.quotes, PACK_FILES.pronManifest, PACK_FILES.listeningManifest];
+  if (groupId === "ruen") {
+    const meta = await loadJson(PACK_FILES.ruEnMeta);
+    const shards = (Array.isArray(meta?.shards) ? meta.shards : []).map(ruShardPath).filter(Boolean);
+    return meta ? [PACK_FILES.ruEnMeta, PACK_FILES.ruEnForms, ...shards] : [];
+  }
+  if (groupId === "pron") return pronunciationFiles(await loadJson(PACK_FILES.pronManifest));
+  if (groupId === "listening") return listeningFiles(await loadJson(PACK_FILES.listeningManifest));
+  if (groupId === "thumbs") {
+    const index = await loadJson(PACK_FILES.dualIndex);
+    return [...new Set(Object.keys(isObj(index) ? index : {}).map(k => dualCodingUrl(k, index)).filter(Boolean))];
+  }
+  return [];
+}
+/* Фоновая предзагрузка: пропускает уже кэшированное, считает прогресс, отменяется через signal. Ошибки отдельных файлов не прерывают работу. */
+export function isQuotaError(error) {
+  const name = String(error?.name || ""), text = String(error?.message || "");
+  return name === "QuotaExceededError" || error?.code === 22 || error?.code === 1014 || /quota|storage.*full|not enough space/i.test(text);
+}
+/* Человеческое резюме скачивания для UI. */
+export function packResultMessage(result) {
+  if (result.cancelled) return `Отменено: ${result.done} из ${result.total}.`;
+  const ok = result.total - result.failed;
+  if (!result.failed) return `Готово: ${ok} из ${result.total}.`;
+  const why = result.quotaFailed ? "не хватило памяти" : "не хватило сети";
+  return `Скачано частично · ${why}: ${ok} из ${result.total}.`;
+}
+export async function precachePackFiles(paths, { signal, onProgress = () => {}, concurrency = 4, cacheStorage = globalThis.caches, fetchImpl = globalThis.fetch?.bind(globalThis) } = {}) {
+  const files = [...new Set((paths || []).filter(safePackPath))];
+  let done = 0, failed = 0, quotaFailed = 0, networkFailed = 0;
+  const cache = cacheStorage ? await cacheStorage.open(PACKS_CACHE).catch(() => null) : null;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < files.length && !signal?.aborted) {
+      const path = files[cursor++];
+      try {
+        const url = new URL(path, globalThis.document?.baseURI || globalThis.location?.href).href;
+        if (!(cache && await cache.match(url))) {
+          const response = await fetchImpl(path, { signal });
+          if (!response?.ok) throw new Error("HTTP " + response?.status);
+          /* v5.2 (DEV-14): ошибка записи (квота/сеть) больше не глотается — файл не считается скачанным. */
+          if (cache) await cache.put(url, response.clone());
+        }
+      } catch (error) {
+        if (signal?.aborted) break;
+        failed++;
+        if (isQuotaError(error)) quotaFailed++; else networkFailed++;
+      }
+      done++; onProgress({ done, total: files.length, failed });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, files.length) }, worker));
+  return { done, total: files.length, failed, quotaFailed, networkFailed, partial: failed > 0, cancelled: Boolean(signal?.aborted) };
+}
+export async function countPacksCache(cacheStorage = globalThis.caches) {
+  try { const cache = await cacheStorage.open(PACKS_CACHE); return (await cache.keys()).length; } catch { return 0; }
+}
+
+/* ---------- DOM: блок пакетов в карточке слова ---------- */
+function node(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function pill(b) { return node("span", "pk-pill pk-pill-" + b.kind + (b.kind === "level" ? " pk-lv-" + b.text.toLowerCase() : ""), b.text); }
+
+export function thumbNode(lemma, index, { size = 72 } = {}) {
+  const url = dualCodingUrl(lemma, index);
+  if (!url) return null;
+  const fig = node("figure", "pk-thumb");
+  const img = node("img", "pk-thumb-img");
+  img.width = size; img.height = size; img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.setAttribute("aria-hidden", "true");
+  img.addEventListener("error", () => fig.remove(), { once: true });
+  img.src = url;
+  fig.append(img);
+  const credit = dualCodingCredit(lemma, index);
+  if (credit) fig.title = credit;
+  return fig;
+}
+
+/* Компактный блок: пилюли + миниатюра; «Глубже · C1» раскрывается лениво. opts.onAddUpgrade(word) — добавить слово в SRS. */
+export async function buildWordPackNode(lemma, { showThumb = true, deep = true, onAddWord = null, loadJson = loadPackJson } = {}) {
+  const key = String(lemma ?? "").trim().toLowerCase();
+  if (!key || key.length > 60 || typeof document === "undefined") return null;
+  const base = await loadPackGroup(WORD_BASE_KEYS, loadJson);
+  const nuance = nuanceFor(key, base.nuance);
+  const badges = [...cefrBadges(hasOwn(base.cefr, key) ? base.cefr[key] : null), ...(nuance?.register || [])];
+  const thumb = showThumb ? thumbNode(key, base.dualIndex) : null;
+  const root = node("section", "pk-block"); root.lang = "en";
+  root.setAttribute("aria-label", "Учебные пакеты IELTS");
+  if (thumb || badges.length) {
+    const top = node("div", "pk-top");
+    if (thumb) top.append(thumb);
+    if (badges.length) { const row = node("div", "pk-pills"); for (const b of badges) row.append(pill(b)); top.append(row); }
+    root.append(top);
+  }
+  if (deep) {
+    const details = node("details", "pk-deep");
+    details.append(node("summary", "pk-deep-sum", "Глубже · C1"));
+    const body = node("div", "pk-deep-body");
+    details.append(body);
+    let loaded = false;
+    details.addEventListener("toggle", async () => {
+      if (!details.open || loaded) return;
+      loaded = true;
+      body.replaceChildren(node("p", "pk-muted", "Загружаю…"));
+      const more = await loadPackGroup(WORD_DEEP_KEYS, loadJson);
+      const sections = buildDeepSections(key, { nuance, ...more }, { onAddWord });
+      body.replaceChildren(...(sections.length ? sections : [node("p", "pk-muted", "Для этого слова нет дополнительных материалов.")]));
+    });
+    root.append(details);
+  }
+  return root.childNodes.length ? root : null;
+}
+function section(title, ...kids) { const s = node("div", "pk-sec"); s.append(node("h4", "pk-sec-title", title), ...kids); return s; }
+export function buildDeepSections(key, data, { onAddWord = null } = {}) {
+  const out = [];
+  const colls = collocationsFor(key, data.collocations, 5);
+  if (colls.length) { const ul = node("ul", "pk-chips"); for (const c of colls) ul.append(node("li", "pk-chip", c)); out.push(section("Коллокации IELTS", ul)); }
+  const ups = upgradesFor(key, data.lexicon, 3);
+  if (ups.length) {
+    const ul = node("ul", "pk-chips");
+    for (const u of ups) for (const w of u.upgrades) {
+      const li = node("li", "pk-chip pk-chip-up", key + " → " + w.word);
+      if (typeof onAddWord === "function") { const add = node("button", "pk-mini", "★"); add.type = "button"; add.setAttribute("aria-label", "Добавить " + w.word + " в SRS"); add.addEventListener("click", () => onAddWord(w.word)); li.append(add); }
+      ul.append(li);
+    }
+    out.push(section("Апгрейд B1 → C1", ul));
+  }
+  const ex = tatoebaFor(key, data.tatoeba, 2);
+  if (ex.length) { const box = node("div", "pk-examples"); for (const p of ex) { const row = node("p", "pk-ex"); row.append(node("span", "pk-ex-en", p.en), node("span", "pk-ex-ru", p.ru)); box.append(row); } out.push(section("Живые примеры", box)); }
+  const fam = familyFor(key, data.lexicon);
+  if (fam) out.push(section("Однокоренные", node("p", "pk-line", fam.members.join(" · ") + (fam.ru.length ? " — " + fam.ru.join(", ") : ""))));
+  const n = data.nuance;
+  if (n?.synonyms.length) out.push(section("Синонимы", node("p", "pk-line", n.synonyms.join(", "))));
+  if (n?.antonyms.length) out.push(section("Антонимы", node("p", "pk-line", n.antonyms.join(", "))));
+  if (n?.etymology) out.push(section("Этимология", node("p", "pk-line", n.etymology)));
+  return out;
+}
+
+/* SRS: миниатюра и пилюли на обороте — только после раскрытия ответа. */
+export function buildSrsC1Block(key, data = {}) {
+  const colls = collocationsFor(key, data.collocations, 3);
+  const ups = upgradesFor(key, data.lexicon, 1);
+  if (colls.length < 2 && !ups.length) return null;
+  const root = node("section", "srs-c1");
+  root.append(node("h4", "srs-c1-title", "C1 на обороте"));
+  if (colls.length >= 2) {
+    const ul = node("ul", "srs-c1-list");
+    for (const c of colls.slice(0, 3)) ul.append(node("li", "srs-c1-chip", c));
+    root.append(ul);
+  }
+  if (ups.length) {
+    const words = (ups[0].upgrades || []).slice(0, 1).map(w => w.word).filter(Boolean);
+    if (words.length) root.append(node("p", "srs-c1-up", `${key} → ${words[0]} · B1 → C1`));
+  }
+  return root;
+}
+export async function attachSrsPackExtras(back, lemma, { loadJson = loadPackJson } = {}) {
+  try {
+    if (!back || back.querySelector?.(".pk-block, .srs-c1")) return;
+    const block = await buildWordPackNode(lemma, { showThumb: true, deep: false, loadJson });
+    if (block && back.isConnected !== false && !back.querySelector(".pk-block")) {
+      const anchor = back.querySelector(".srs-verdict");
+      if (anchor?.nextSibling) back.insertBefore(block, anchor.nextSibling); else back.append(block);
+    }
+    const extras = await loadPackGroup(["collocations", "lexicon"], loadJson);
+    const c1 = buildSrsC1Block(lemma, extras || {});
+    if (c1 && back.isConnected !== false && !back.querySelector(".srs-c1")) back.append(c1);
+  } catch { /* украшение не должно ломать повтор */ }
+}

@@ -193,3 +193,7 @@
 @media (max-width: 420px) {
   .news-root .news-body, .news-root main, .news-root section { padding-inline: 12px; }
 }
+
+
+/* v5.2 (DEV-26) */
+.news-sphere, .news-mini { min-height: 42px; }

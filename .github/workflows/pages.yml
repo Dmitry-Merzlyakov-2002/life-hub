@@ -168,8 +168,8 @@ jobs:
           for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
               if needle not in icons_js + app_js:
                   errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 103:
-              errors.append(f"v5.0: SHELL_PATHS должен содержать 103 пути, найдено {len(sw_paths)}")
+          if len(sw_paths) != 104:
+              errors.append(f"v5.0: SHELL_PATHS должен содержать 104 пути, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -281,8 +281,8 @@ jobs:
           for needle in ('moduleThemes', 'export function setModuleTheme', 'export function normalizeModuleThemes'):
               if needle not in storage_js:
                   errors.append(f"v4.0: storage.js не содержит маркер {needle}")
-          if len(re.findall(r"^  [a-z_]+: \"", re.search(r"export const DEFAULT_MODULE_THEMES = Object\.freeze\(\{.*?\}\)", storage_js, re.S).group(0), re.M)) != 13:
-              errors.append("v4.0: DEFAULT_MODULE_THEMES должен содержать 13 модулей (hub + 12 плиток)")
+          if len(re.findall(r"^  [a-z_]+: \"", re.search(r"export const DEFAULT_MODULE_THEMES = Object\.freeze\(\{.*?\}\)", storage_js, re.S).group(0), re.M)) != 14:
+              errors.append("v5.2: DEFAULT_MODULE_THEMES должен содержать 14 ключей (hub + 12 плиток + planner)")
           for needle in ('id="btn-open-hub"', "./css/hub.css", "./css/modules/roadmap.css"):
               if needle not in index_html:
                   errors.append(f"v4.0: index.html не содержит {needle}")
@@ -383,8 +383,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v50-1" not in sw_js or "ear-shell-v50-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v5.0: SHELL_CACHE=ear-shell-v50-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v53-1" not in sw_js or "ear-shell-v53-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v5.2: SHELL_CACHE=ear-shell-v53-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -463,8 +463,8 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "5.0"' not in prof or 'APP_RELEASE = "5.0"' not in offline_js:
-              errors.append("v5.0: APP_VERSION и APP_RELEASE должны быть 5.0")
+          if 'APP_VERSION = "5.2"' not in prof or 'APP_RELEASE = "5.3"' not in offline_js:
+              errors.append("v5.2: APP_VERSION и APP_RELEASE должны быть 5.2")
           # 9e-3) v4.6: новые модули, приватность Сейфа, .m4a
           for new_path in ("./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"):
               if sw_paths.count(new_path) != 1:
@@ -607,7 +607,7 @@ jobs:
               errors.append("v5.0: Планнер должен быть подключён в hub.js и index.html")
           if "unifiedTheme" not in storage_js or "setThemeEverywhere" not in hub_js:
               errors.append("v5.0: нет единой темы unifiedTheme/setThemeEverywhere")
-          for needle in ("MONOLITH v5.0 · © 2026 Дмитрий Мерзляков · Все права защищены", "Войти в MONOLITH"):
+          for needle in ("MONOLITH v5.3 · © 2026 Дмитрий Мерзляков · Все права защищены", "Войти в MONOLITH"):
               if needle not in hub_js:
                   errors.append(f"v5.0: hub.js не содержит {needle}")
           if "</title>" in index_html and "<title>MONOLITH</title>" not in index_html:
@@ -629,6 +629,31 @@ jobs:
                   errors.append(f"v5.0: guide.js не должен содержать старую вкладку {old_tab}")
           if "Открыто новое пустое пространство" not in exp_js:
               errors.append("v5.0: expenses.js без подсказки о присоединении к пространству")
+
+          # 9k) v5.1: офлайн-пакеты данных — лёгкая оболочка, ленивые пакеты, отдельный PACKS_CACHE
+          for heavy in ("dict_ru_en", "ielts_pro", "dual_coding", "pronunciation", "ielts_listening", "quotes_verified", "ielts_part2_bank"):
+              if any(("/" + heavy + "/") in p or p.endswith("/" + heavy + ".json") for p in sw_paths):
+                  errors.append(f"v5.1: тяжёлый пакет {heavy} не должен входить в SHELL_PATHS")
+          if any(p.startswith("./audio/") for p in sw_paths):
+              errors.append("v5.1: аудио не должно входить в SHELL_PATHS")
+          if sw_paths.count("./js/packs.js") != 1:
+              errors.append("v5.1: ./js/packs.js должен встречаться в SHELL_PATHS ровно один раз")
+          if 'PACKS_CACHE = "ear-packs-v2"' not in sw_js or "PACKS_VERSION = 2" not in sw_js or "ear-packs-" not in (pub / "js/offline.js").read_text(encoding="utf-8") + (pub / "js/packs.js").read_text(encoding="utf-8"):
+              errors.append("v5.2: PACKS_CACHE=ear-packs-v2 и PACKS_VERSION=2 должны быть в sw.js и packs.js")
+          if "Promise.allSettled" not in sw_js or "CRITICAL_PATHS" not in sw_js:
+              errors.append("v5.2: установка оболочки должна быть поэлементной (Promise.allSettled + CRITICAL_PATHS)")
+          if "cache.addAll(SHELL_PATHS" in sw_js:
+              errors.append("v5.2: sw.js не должен использовать атомарный cache.addAll(SHELL_PATHS)")
+          if 'name.startsWith("ear-packs-")' in sw_js:
+              errors.append("v5.1: activate не должен удалять ear-packs-*")
+          if 'APP_VERSION = "5.3"' not in (pub / "js/backup_usb.js").read_text(encoding="utf-8"):
+              errors.append("v5.2: backup_usb.js APP_VERSION должен быть 5.2")
+          guide_v51 = (pub / "js/guide.js").read_text(encoding="utf-8")
+          for needle in ("v5.2", "CC0", "CREDITS", "Адаптивное повторение"):
+              if needle not in guide_v51:
+                  errors.append(f"v5.1: guide.js не содержит {needle}")
+          if not re.search(r"loop\s*=\s*true", (pub / "js/sound.js").read_text(encoding="utf-8")):
+              errors.append("v5.1: локальные петли атмосферы должны быть loop = true")
 
           if errors:
               print("Sanity Check FAILED:")
@@ -687,7 +712,7 @@ jobs:
           def ratio(a, b):
               la, lb = lum(a), lum(b)
               return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-          PAIRS = [("--text", "--bg", 7.0), ("--text", "--surface-raised", 7.0), ("--muted", "--surface-raised", 4.5), ("--accent", "--surface-raised", 4.5), ("--on-accent", "--accent-fill", 4.5)]
+          PAIRS = [("--text", "--bg", 7.0), ("--text", "--surface-raised", 7.0), ("--muted", "--surface-raised", 4.5), ("--accent", "--surface-raised", 4.5), ("--on-accent", "--accent-fill", 4.5), ("--toast-fg", "--toast-bg", 7.0)]
           errors = []
           for theme in THEMES:
               for mode in MODES:
@@ -708,8 +733,93 @@ jobs:
                   for glow in ("--btn-glow", "--tab-glow"):
                       if not t.get(glow):
                           errors.append(f"{key}: нет токена {glow}")
+          planner_css = pathlib.Path("public/css/modules/planner.css").read_text(encoding="utf-8")
+          cats = re.findall(r'data-cat="(\w+)"\]\s*\{\s*--pl-c:\s*(#[0-9a-fA-F]{6})', planner_css)
+          if len(cats) != 5:
+              errors.append("planner: должно быть ровно 5 цветов категорий пузырьков")
+          def mix(c, base, pct):
+              c = c.lstrip("#"); base = base.lstrip("#")
+              if len(base) == 3:
+                  base = "".join(ch * 2 for ch in base)
+              return "#" + "".join(f"{round(int(c[i:i+2], 16) * pct + int(base[i:i+2], 16) * (1 - pct)):02x}" for i in (0, 2, 4))
+          for key, t in tokens.items():
+              for name, color in cats:
+                  for pct in (0.30, 0.44):
+                      if t.get("--surface-raised") and t.get("--text"):
+                          rr = ratio(t["--text"], mix(color, t["--surface-raised"], pct))
+                          if rr < 4.5:
+                              errors.append(f"{key}: пузырёк {name} {int(pct*100)}% текст = {rr:.2f} (< 4.5)")
           if sum(1 for key in tokens if tokens[key]) != 12:
               errors.append("должны быть заданы все 12 вариантов: 6 тем x День/Ночь")
+          layout_css = re.sub(r"/\*.*?\*/", "", pathlib.Path("public/css/layout.css").read_text(encoding="utf-8"), flags=re.S)
+          for sel in (r"#toast\s*\{", r"\.dock-label"):
+              if not re.search(sel, layout_css):
+                  errors.append(f"layout.css: нет правила {sel}")
+          for bad in re.findall(r"\.dock-label[^{}]*\{[^{}]*opacity:\s*0?\.[0-6]\d*", layout_css):
+              errors.append("layout.css: .dock-label с прозрачностью < 0.7 нарушает контраст")
+          for key, t in tokens.items():
+              dock_fg = t.get("--dock-active-fg", "")
+              dock_bg = t.get("--dock-active-bg", "")
+              if not re.fullmatch(r"#[0-9a-fA-F]{3,6}", dock_bg):
+                  dock_bg = t.get("--surface-raised", "")
+              if re.fullmatch(r"#[0-9a-fA-F]{3,6}", dock_fg) and re.fullmatch(r"#[0-9a-fA-F]{3,6}", dock_bg):
+                  if ratio(dock_fg, dock_bg) < 3.0:
+                      errors.append(f"{key}: подпись дока --dock-active-fg на фоне < 3:1")
+          # v5.3 (DEV-45/46): альфа-композит дока для активной пары и неактивной подписи, все 12 комбинаций.
+          def parse_css_color(value):
+              v = (value or "").strip()
+              mh = re.fullmatch(r"#([0-9a-fA-F]{3,6})", v)
+              if mh:
+                  h = mh.group(1)
+                  if len(h) == 3:
+                      h = "".join(c * 2 for c in h)
+                  return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), 1.0)
+              mr = re.fullmatch(r"rgba?\(\s*([\d.]+)[\s,/]+([\d.]+)[\s,/]+([\d.]+)(?:[\s,/]+([\d.]+)(%?))?\s*\)", v)
+              if mr:
+                  a = mr.group(4)
+                  alpha = 1.0 if a is None else (float(a) / 100.0 if mr.group(5) == "%" else float(a))
+                  return (float(mr.group(1)), float(mr.group(2)), float(mr.group(3)), max(0.0, min(1.0, alpha)))
+              return None
+          def composite(fg, bg):
+              if fg is None or bg is None:
+                  return None
+              return tuple(fg[i] * fg[3] + bg[i] * (1 - fg[3]) for i in range(3)) + (1.0,)
+          def ratio_rgb(a, b):
+              def lum_rgb(c):
+                  f = lambda x: (x / 255) / 12.92 if (x / 255) <= 0.03928 else (((x / 255) + 0.055) / 1.055) ** 2.4
+                  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+              la, lb = lum_rgb(a), lum_rgb(b)
+              return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+          explicit_dock = set()
+          for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+              md = re.fullmatch(r'\s*:root\[data-theme="([^"]+)"\]\[data-mode="([^"]+)"\]\s*', sel)
+              if md and "--dock-bg" in body:
+                  explicit_dock.add(f"{md.group(1)}:{md.group(2)}")
+          for theme in THEMES:
+              for mode in MODES:
+                  key = f"{theme}:{mode}"
+                  if key not in explicit_dock:
+                      errors.append(f"{key}: в блоке [data-mode] нет явного --dock-bg")
+                  t = tokens.get(key, {})
+                  base = parse_css_color(t.get("--bg", ""))
+                  dock_bg = composite(parse_css_color(t.get("--dock-bg", "")), base)
+                  if dock_bg is None:
+                      errors.append(f"{key}: --dock-bg не разобран (нужен rgb/rgba/hex)")
+                      continue
+                  active_bg = composite(parse_css_color(t.get("--dock-active-bg", "")), base)
+                  if active_bg is None:
+                      errors.append(f"{key}: --dock-active-bg не разобран")
+                  else:
+                      active_fg = composite(parse_css_color(t.get("--dock-active-fg", "")), active_bg)
+                      if active_fg is None:
+                          errors.append(f"{key}: --dock-active-fg не разобран")
+                      elif ratio_rgb(active_fg, active_bg) < 4.5:
+                          errors.append(f"{key}: .dock-label active = {ratio_rgb(active_fg, active_bg):.2f} (< 4.5)")
+                  muted = composite(parse_css_color(t.get("--dock-muted") or t.get("--muted") or ""), dock_bg)
+                  if muted is None:
+                      errors.append(f"{key}: --dock-muted не разобран")
+                  elif ratio_rgb(muted, dock_bg) < 4.5:
+                      errors.append(f"{key}: .dock-label inactive = {ratio_rgb(muted, dock_bg):.2f} (< 4.5)")
           reader_css = re.sub(r"/\*.*?\*/", "", pathlib.Path("public/css/reader.css").read_text(encoding="utf-8"), flags=re.S)
           for surface, bg, fg, secondary in (("paper", "#f7f3ea", "#1a1917", "#4d4a45"), ("night", "#0b0c0e", "#dde2e6", "#aab4bc")):
               if not re.search(rf'data-reading-surface="{surface}"[^{{}}]*\{{[^{{}}]*background:\s*{bg}', reader_css):

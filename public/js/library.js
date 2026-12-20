@@ -74,7 +74,7 @@ export class Library {
     const progress = element("progress"); progress.max = 100; progress.value = 0; progress.hidden = true;
     progress.setAttribute("aria-label", "Импорт локальной книги");
     const status = element("p", "", "muted small"); status.hidden = true;
-    const reload = element("button", "Перезапустить и открыть обновлённые книги"); reload.type = "button"; reload.hidden = true;
+    const reload = element("button", "Применить заменённую книгу"); reload.type = "button"; reload.hidden = true; reload.classList.add("book-import-apply");
     reload.addEventListener("click", () => location.reload());
     this.openImportPicker = () => { if (!this.importBusy) input.click(); };
     if (external) external.addEventListener("click", () => this.openImportPicker());
@@ -94,7 +94,7 @@ export class Library {
         });
         this.metaCache.delete(book.book_id);
         if (previousIds.has(book.book_id)) {
-          this.reloadBooks.add(book.book_id); reload.hidden = false;
+          this.reloadBooks.add(book.book_id); reload.hidden = false; toolbar.syncEmpty?.();
           await this.onBookRemoved(book.book_id);
         }
         await this.render();
@@ -104,9 +104,15 @@ export class Library {
         document.dispatchEvent(new CustomEvent("ear:localbookschange", { detail: { action: "import", book } }));
         this.notify(status.textContent);
       } catch (error) { status.textContent = error.message; this.notify(error.message); }
-      finally { this.importBusy = false; add.disabled = false; progress.hidden = true; }
+      finally { this.importBusy = false; add.disabled = false; progress.hidden = true; toolbar.syncEmpty?.(); }
     });
     toolbar.append(...(external ? [] : [add]), input, progress, status, reload);
+    /* v5.3 (PIN-01): пустая панель импорта не занимает 16px и не показывает служебный шум. */
+    const syncEmpty = () => {
+      const visible = [...toolbar.children].some(child => child.tagName !== "INPUT" && !child.hidden && child.type !== "hidden");
+      toolbar.classList.toggle("is-empty", !visible);
+    };
+    toolbar.syncEmpty = syncEmpty; syncEmpty();
     this.container.before(toolbar); this.importToolbar = toolbar;
   }
 
@@ -366,6 +372,3 @@ export class Library {
     document.body.append(dialog); dialog.showModal();
   }
 }
-
-
-

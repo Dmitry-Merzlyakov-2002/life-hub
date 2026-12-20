@@ -62,6 +62,30 @@ export function plannerAddDays(iso, delta) {
   return plannerIso(date);
 }
 
+/* +n месяцев с корректным концом месяца: 31 янв + 1 мес = 28/29 фев. */
+export function plannerAddMonths(iso, delta) {
+  const parts = String(iso || "").split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return "";
+  const total = parts[0] * 12 + (parts[1] - 1) + Number(delta || 0);
+  const year = Math.floor(total / 12), month = ((total % 12) + 12) % 12;
+  const last = new Date(year, month + 1, 0).getDate();
+  return plannerIso(new Date(year, month, Math.min(parts[2], last)));
+}
+
+export const PLANNER_DATE_CHIPS = Object.freeze(["Сегодня", "Завтра", "Через неделю", "Через месяц", "Своя дата", "Без даты"]);
+
+export function plannerChipDate(label, todayIso) {
+  switch (label) {
+    case "Сегодня": return todayIso;
+    case "Завтра": return plannerAddDays(todayIso, 1);
+    case "Через неделю": return plannerAddDays(todayIso, 7);
+    case "Через месяц": return plannerAddMonths(todayIso, 1);
+    default: return null;
+  }
+}
+
+const PLANNER_CAT = Object.freeze({ "Личное": "personal", "Работа": "work", "Учёба": "study", "Дом": "home", "Покупки": "shop" });
+
 export function normalizePlannerTask(raw) {
   if (!raw || typeof raw !== "object") return null;
   const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 240) : "";
@@ -106,6 +130,19 @@ export function plannerDayTitle(iso, todayIso) {
   const parts = String(iso || "").split("-").map(Number);
   if (parts.length !== 3) return "";
   return parts[2] + " " + MONTHS[parts[1] - 1];
+}
+
+const WEEKDAYS_SHORT = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+/* v5.2 (USR-10-like): заголовок «Сегодня» + подзаголовок с датой, без дубля «Сегодня/Сегодня». */
+export function plannerDaySubtitle(iso, todayIso) {
+  const parts = String(iso || "").split("-").map(Number);
+  if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return "";
+  const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  const WEEKDAYS_FULL = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+  if (plannerDayTitle(iso, todayIso) === parts[2] + " " + MONTHS[parts[1] - 1]) return WEEKDAYS_FULL[date.getUTCDay()];
+  const text = `${WEEKDAYS_SHORT[date.getUTCDay()]}, ${parts[2]} ${MONTHS_GEN[parts[1] - 1]}`;
+  return text;
 }
 
 export function buildPlannerMonthMatrix(year, month, tasks) {
@@ -227,15 +264,93 @@ export async function writePlannerTask(task) {
 /* ---------- UI ---------- */
 
 let mounted = null;
-let sound = null;
-function playQuiet(kind = "tap") {
+let audioCtx = null;
+let clickBuf = null;
+
+/* Синтез «лопанья» без файлов: sine-свип 220→780 Гц + полосовой микро-щелчок 12 мс на 1.8 кГц.
+   Контекст создаётся и resume() вызывается синхронно внутри обработчика клика/тапа. */
+/* v5.2 (DEV-16/LUX-07): громкость «лопанья» уважает тихий режим и таймер сна. 0 — полностью без звука. */
+export function plannerPopGain({ quiet = false, quietMode = false, sleeping = false, uiEnabled = true, uiVolume = 1 } = {}) {
+  if (quiet || quietMode || uiEnabled === false) return 0;
+  const volume = Number.isFinite(Number(uiVolume)) ? Math.max(0, Math.min(1, Number(uiVolume))) : 1;
+  return (sleeping ? 0.3 : 1) * volume;
+}
+/* v5.3 (DEV-31/47): вибрация «лопанья» молчит в тихом режиме, при выключенной тактильности и во время сна. */
+export function plannerPopVibrate({ quietMode = false, hapticsEnabled = true, sleeping = false, gain = 1 } = {}) {
+  return Boolean(gain > 0 && hapticsEnabled !== false && !quietMode && !sleeping);
+}
+function readPopContext() {
+  let quiet = false, sleeping = false;
+  try { quiet = globalThis.localStorage?.getItem("hub_quiet_mode_v1") === "1"; } catch { /* нет хранилища */ }
+  try { sleeping = globalThis.document?.documentElement?.dataset?.sleepTimer === "on"; } catch { /* нет DOM */ }
+  return { quiet, quietMode: quiet, sleeping, uiVolume: 1, hapticsEnabled: true };
+}
+/* Нет вибрации (iOS Safari, десктоп) или включён тихий режим — короткий визуальный импульс вместо тактильного отклика. */
+function visualPulse(target) {
+  if (!target?.classList || prefersReducedMotion()) return;
+  target.classList.remove("is-pulse");
+  void target.offsetWidth;
+  target.classList.add("is-pulse");
+  setTimeout(() => target.classList.remove("is-pulse"), 220);
+}
+function popSound(target) {
+  const gainScale = plannerPopGain(readPopContext());
+  const canVibrate = typeof globalThis.navigator?.vibrate === "function" && plannerPopVibrate({ ...readPopContext(), gain: gainScale });
+  if (gainScale <= 0 || !canVibrate) visualPulse(target);
   try {
-    if (!sound) {
-      const engine = globalThis.__monolithSound;
-      if (engine && typeof engine.playUi === "function") sound = engine;
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (AC && gainScale > 0) {
+      if (!audioCtx) audioCtx = new AC({ latencyHint: "interactive" });
+      const ctx = audioCtx;
+      if (ctx.state === "suspended") void ctx.resume();
+      const t = ctx.currentTime + 0.002;
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(220, t);
+      osc.frequency.exponentialRampToValueAtTime(780, t + 0.072);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.34 * gainScale, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t); osc.stop(t + 0.1);
+      if (!clickBuf || clickBuf.sampleRate !== ctx.sampleRate) {
+        const len = Math.max(1, Math.ceil(ctx.sampleRate * 0.012));
+        clickBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = clickBuf.getChannelData(0);
+        for (let i = 0; i < len; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      }
+      const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), cg = ctx.createGain();
+      src.buffer = clickBuf;
+      band.type = "bandpass"; band.frequency.value = 1800; band.Q.value = 1.4;
+      cg.gain.setValueAtTime(0.5 * gainScale, t);
+      cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
+      src.connect(band).connect(cg).connect(ctx.destination);
+      src.start(t);
     }
-    sound?.playUi?.(kind);
   } catch { /* звук не критичен */ }
+  if (gainScale > 0) { try { globalThis.navigator?.vibrate?.(15); } catch { /* вибрация не критична */ } }
+}
+
+function prefersReducedMotion() {
+  try { return Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches); } catch { return false; }
+}
+
+const POP_MS = 300;
+
+/* Разрыв: кольцо-волна (≈2×) + 12 капель радиально; только transform/opacity. */
+function burst(button) {
+  const box = el("span", { class: "planner-burst", "aria-hidden": "true" });
+  box.append(el("span", { class: "planner-burst-ring" }));
+  const radius = (button.offsetWidth || 112) / 2, count = 12;
+  for (let i = 0; i < count; i += 1) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+    const dist = radius * (1.05 + Math.random() * 0.55);
+    const drop = el("span", { class: "planner-burst-drop" });
+    drop.style.setProperty("--tx", Math.round(Math.cos(angle) * dist) + "px");
+    drop.style.setProperty("--ty", Math.round(Math.sin(angle) * dist) + "px");
+    box.append(drop);
+  }
+  button.append(box);
 }
 
 export async function mount(container, ctx = {}) {
@@ -266,7 +381,6 @@ export async function mount(container, ctx = {}) {
   const toggleDone = (task) => {
     const next = { ...task, done: !task.done, doneAt: task.done ? 0 : Date.now(), updatedAt: Date.now() };
     void save(next);
-    playQuiet(next.done ? "complete" : "tap");
     if (next.done) {
       try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "planner" } })); } catch { /* шина */ }
     }
@@ -311,22 +425,28 @@ export async function mount(container, ctx = {}) {
       type: "button",
       class: "planner-sphere" + (big ? " is-main" : "") + (task.done ? " is-done" : ""),
       "data-task-id": task.id,
+      "data-cat": PLANNER_CAT[task.tag] || "personal",
       "aria-label": (task.done ? "Вернуть дело: " : "Выполнить: ") + task.title
     });
-    const glow = el("span", { class: "planner-sphere-glow", "aria-hidden": "true" });
+    /* дрейф: у каждого пузырька свои фаза, период и амплитуда */
+    button.style.setProperty("--dur", (6 + Math.random() * 4).toFixed(2) + "s");
+    button.style.setProperty("--delay", (-Math.random() * 8).toFixed(2) + "s");
+    button.style.setProperty("--dx", (3 + Math.random() * 6).toFixed(1) + "px");
+    button.style.setProperty("--dy", (4 + Math.random() * 6).toFixed(1) + "px");
+    const orb = el("span", { class: "planner-sphere-orb" });
     const body = el("span", { class: "planner-sphere-body" });
-    if (big) body.append(el("span", { class: "planner-sphere-kicker", text: "Главное дело дня" }));
     body.append(el("span", { class: "planner-sphere-title", text: task.title }));
-    const meta = el("span", { class: "planner-sphere-meta" });
-    if (task.time) meta.append(el("span", { text: task.time }));
-    meta.append(el("span", { text: task.tag }));
-    body.append(meta);
-    button.append(glow, body);
+    if (task.time) body.append(el("span", { class: "planner-sphere-time", text: task.time }));
+    orb.append(body);
+    button.append(orb);
     button.addEventListener("click", () => {
       if (task.done) { toggleDone(task); return; }
-      button.classList.add("is-pop");
-      playQuiet("tap");
-      setTimeout(() => toggleDone(task), 240);
+      if (button.classList.contains("is-popping")) return;
+      popSound(button);
+      const calm = prefersReducedMotion();
+      if (!calm) { burst(button); }
+      button.classList.add("is-popping");
+      setTimeout(() => toggleDone(task), calm ? 60 : POP_MS);
     });
     return button;
   }
@@ -339,7 +459,7 @@ export async function mount(container, ctx = {}) {
     const label = el("div", { class: "planner-day-label" });
     label.append(
       el("strong", { text: plannerDayTitle(cursorISO, todayIso) }),
-      el("small", { text: cursorISO === todayIso ? "Сегодня" : plannerDayTitle(cursorISO, todayIso) })
+      el("small", { text: plannerDaySubtitle(cursorISO, todayIso) })
     );
     const next = el("button", { type: "button", class: "planner-day-btn", text: "›", "aria-label": "Следующий день" });
     next.addEventListener("click", () => { cursorISO = plannerAddDays(cursorISO, 1); rerender(); });
@@ -383,7 +503,7 @@ export async function mount(container, ctx = {}) {
       type: "button", class: "planner-check", role: "checkbox",
       "aria-checked": String(task.done), "aria-label": "Отметить: " + task.title
     });
-    check.addEventListener("click", () => toggleDone(task));
+    check.addEventListener("click", () => { if (!task.done) popSound(check); toggleDone(task); });
     const body = el("button", { type: "button", class: "planner-row-body" });
     body.append(el("span", { class: "planner-row-title", text: task.title }));
     const meta = el("span", { class: "planner-row-meta" });
@@ -494,14 +614,32 @@ export async function mount(container, ctx = {}) {
     form.append(head, title, chips, el("div", { class: "planner-row-inputs" }, dateInput, timeInput), mainLine, tagSelect, note, actions);
     document.body.append(dialog);
 
-    for (const [label, offset] of [["Сегодня", 0], ["Завтра", 1]]) {
+    const chipButtons = new Map();
+    const syncChips = () => {
+      const value = dateInput.value;
+      let active = "Своя дата";
+      if (!value) active = "Без даты";
+      else for (const label of PLANNER_DATE_CHIPS) { if (plannerChipDate(label, todayIso) === value) { active = label; break; } }
+      for (const [label, chip] of chipButtons) {
+        chip.classList.toggle("is-active", label === active);
+        chip.setAttribute("aria-pressed", String(label === active));
+      }
+    };
+    for (const label of PLANNER_DATE_CHIPS) {
       const chip = el("button", { type: "button", class: "planner-chip", text: label });
-      chip.addEventListener("click", () => { dateInput.value = plannerAddDays(todayIso, offset); });
+      chip.addEventListener("click", () => {
+        if (label === "Своя дата") {
+          if (!dateInput.value) dateInput.value = todayIso;
+          dateInput.focus();
+          try { dateInput.showPicker?.(); } catch { /* нужен жест пользователя */ }
+        } else if (label === "Без даты") dateInput.value = "";
+        else dateInput.value = plannerChipDate(label, todayIso);
+        syncChips();
+      });
+      chipButtons.set(label, chip);
       chips.append(chip);
     }
-    const noDate = el("button", { type: "button", class: "planner-chip", text: "Без даты" });
-    noDate.addEventListener("click", () => { dateInput.value = ""; });
-    chips.append(noDate);
+    dateInput.addEventListener("change", syncChips);
 
     remove.addEventListener("click", () => {
       const task = editing;
@@ -516,7 +654,7 @@ export async function mount(container, ctx = {}) {
       void save({ ...base, title: value, date: dateInput.value || "", time: timeInput.value || "", main: mainInput.checked, tag: tagSelect.value, note: note.value.trim() });
       dialog.close();
     });
-    dialogRefs = { dialog, heading, title, dateInput, timeInput, mainInput, tagSelect, note, remove };
+    dialogRefs = { syncChips, dialog, heading, title, dateInput, timeInput, mainInput, tagSelect, note, remove };
     return dialogRefs;
   }
 
@@ -526,6 +664,7 @@ export async function mount(container, ctx = {}) {
     refs.heading.textContent = editing ? "Дело" : "Новое дело";
     refs.title.value = editing ? editing.title : "";
     refs.dateInput.value = editing ? (editing.date || "") : (task.date || cursorISO || "");
+    refs.syncChips();
     refs.timeInput.value = editing ? (editing.time || "") : "";
     refs.mainInput.checked = Boolean(editing && editing.main);
     refs.tagSelect.value = editing?.tag || PLANNER_TAGS[0];

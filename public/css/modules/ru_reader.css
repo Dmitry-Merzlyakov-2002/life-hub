@@ -12,7 +12,7 @@
   overscroll-behavior: contain;
   color: var(--text);
   background: var(--bg);
-  font: 15px/1.55 var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 15px/1.55 var(--font-ui);
 }
 
 .rur-root[data-surface="paper"] { background: #f7f3ea; color: #1a1917; }
@@ -114,7 +114,7 @@
 .rur-root[data-font="serif"] .rur-text { font-family: "Literata", Georgia, "Times New Roman", serif; }
 .rur-root[data-font="antiqua"] .rur-text { font-family: "PT Serif", Georgia, serif; }
 .rur-root[data-font="georgia"] .rur-text { font-family: Georgia, "Iowan Old Style", serif; }
-.rur-root[data-font="sans"] .rur-text { font-family: var(--font-ui, system-ui, sans-serif); }
+.rur-root[data-font="sans"] .rur-text { font-family: var(--font-ui); }
 .rur-root[data-font="grotesk"] .rur-text { font-family: "Arial Narrow", "Helvetica Neue", sans-serif; letter-spacing: .005em; }
 .rur-root[data-font="mono"] .rur-text { font-family: var(--font-mono, ui-monospace, "SF Mono", monospace); }
 
@@ -199,7 +199,7 @@
   border-radius: 12px;
   background: var(--accent-fill, var(--accent));
   color: var(--on-accent, #111);
-  font: 600 14px/1.2 var(--font-ui, system-ui, sans-serif);
+  font: 600 14px/1.2 var(--font-ui);
   cursor: pointer;
   touch-action: manipulation;
 }
