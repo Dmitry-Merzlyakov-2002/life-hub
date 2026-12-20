@@ -517,3 +517,7 @@
 .srs-c1-list{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
 .srs-c1-chip{padding:3px 9px;border:1px solid var(--border);border-radius:999px;background:var(--surface-raised);font-size:13px}
 .srs-c1-up{margin:0;font-size:13px;color:var(--muted)}
+
+/* v5.4: счётчики колоды и правило «Освоено» читаемы на всех фонах. */
+.srs-root .srs-deck-counts { color: var(--text); }
+.srs-root .srs-mastered-rule { opacity: 1; }

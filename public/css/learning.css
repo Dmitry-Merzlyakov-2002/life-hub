@@ -127,3 +127,6 @@
 
 /* v4.7: «Во Вдохновение» в закладках EN. */
 .learning-inspire { min-height: 44px; }
+
+/* v5.4: пояснение метрики не теряется на тёмной карточке editorial-light/dark. */
+.learning-metric { color: var(--text); }

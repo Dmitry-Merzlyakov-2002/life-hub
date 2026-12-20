@@ -1,6 +1,6 @@
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v53-1";
+export const SHELL_CACHE = "ear-shell-v54-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -596,22 +596,11 @@ function mountOffline(app, api) {
   box.append(status, capacity, progress, results, errorList, actions,
     node("p", "Системный en-GB устанавливается отдельно. Аудио подключается в Библиотеке. Скачивайте пакет с включённым экраном: приостановленную загрузку можно продолжить. Очистка данных сайта браузером удаляет и кэши, и локальные данные — храните JSON-бэкап.", "srs-muted"));
   host.append(box);
-  /* v5.3 (PIN-01): уведомление об обновлении — только в Настройках → «Обслуживание и версия». */
-  const updateBanner = node("aside", undefined, "settings-update-notice"); updateBanner.hidden = true;
-  updateBanner.append(node("p", "Новая версия готова — установите её в Настройках, внизу"), action("Обновить", () => api.applyUpdate()));
-  const mountBanner = () => {
-    const target = document.getElementById("settings-maintenance");
-    if (!target) return false;
-    if (updateBanner.parentElement !== target) target.append(updateBanner);
-    return true;
-  };
-  mountBanner();
-  api.subscribe(() => { updateBanner.hidden = !api.waiting; if (api.waiting) mountBanner(); });
-  api.ready.then(() => { updateBanner.hidden = !api.waiting; if (api.waiting) mountBanner(); refresh().catch(error => { status.textContent = error.message; }); });
+  api.ready.then(() => refresh().catch(error => { status.textContent = error.message; }));
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.3";
+export const APP_RELEASE = "5.4";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
@@ -658,13 +647,27 @@ function placeMaintenanceLast(section) {
   if (!grid || !section) return;
   if (section.parentElement !== grid) grid.append(section);
 }
-function mountShelfTools(app, api) {
-  /* v5.0.1: проверка обновлений и принудительный сброс оболочки живут в Настройках → «Память, офлайн и бэкапы» → «Обслуживание». Полка остаётся чистой. */
-  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
-  if (!host || document.getElementById("maintenance-tools")) return;
-  const section = node("section", undefined, "offline-panel maintenance-panel"); section.id = "settings-maintenance";
-  section.append(node("h3", "Обслуживание"));
-  const row = node("div", undefined, "maintenance-tools"); row.id = "maintenance-tools";
+function refreshMaintenanceBanners(api) {
+  document.querySelectorAll(".settings-update-notice").forEach(banner => { banner.hidden = !api?.waiting; });
+}
+
+/* v5.4: один и тот же блок обслуживания строится для Настроек Ридера и Настроек Хаба.
+   В Ридере он живёт последним в settings-grid (после «ИИ-репетитора»), в Хабе — последним
+   перед футером версии. Кнопки и плашка обновления используют общий offline API. */
+export function buildMaintenancePanel(app, api, options = {}) {
+  if (!api || typeof document === "undefined") return null;
+  const section = node("section", undefined, "offline-panel maintenance-panel settings-maintenance-block");
+  section.id = options.id || "settings-maintenance";
+  section.append(node("h3", "Обслуживание и версия"));
+
+  const updateBanner = node("aside", undefined, "settings-update-notice");
+  updateBanner.hidden = !api.waiting;
+  const install = node("button", "Установить обновление", "maintenance-btn"); install.type = "button";
+  install.addEventListener("click", () => { install.disabled = true; Promise.resolve(api.applyUpdate()).catch(error => { install.disabled = false; app?.notify?.(error.message); }); });
+  updateBanner.append(node("p", "Доступна новая версия →"), install);
+  section.append(updateBanner);
+
+  const row = node("div", undefined, "maintenance-tools");
   const check = node("button", "Проверить обновления", "maintenance-btn"); check.type = "button";
   const force = node("button", "Обновить принудительно (сброс оболочки)", "maintenance-btn maintenance-btn-secondary"); force.type = "button";
   const confirmBox = node("div", undefined, "maintenance-confirm"); confirmBox.hidden = true;
@@ -676,18 +679,27 @@ function mountShelfTools(app, api) {
     check.disabled = true;
     try {
       const r = await api.checkForUpdate();
-      if (r.status === "update_ready") app.notify("Найдена новая версия. Нажмите «Обновить» в плашке, чтобы установить её.");
-      else if (r.status === "latest") app.notify(`У вас последняя версия (${APP_RELEASE})`);
-      else if (r.status === "offline") app.notify("Нет сети: проверить обновления можно только онлайн.");
-      else if (r.status === "unsupported") app.notify("Обновления доступны после установки на HTTPS.");
-      else app.notify("Не удалось проверить обновления: сервер не ответил или установка не завершилась. Попробуйте позже.");
-    } catch (e) { app.notify(e.message); } finally { check.disabled = false; }
+      if (r.status === "update_ready") app?.notify?.("Найдена новая версия. Нажмите «Установить обновление» в плашке.");
+      else if (r.status === "latest") app?.notify?.(`У вас последняя версия (${APP_RELEASE})`);
+      else if (r.status === "offline") app?.notify?.("Нет сети: проверить обновления можно только онлайн.");
+      else if (r.status === "unsupported") app?.notify?.("Обновления доступны после установки на HTTPS.");
+      else app?.notify?.("Не удалось проверить обновления: сервер не ответил или установка не завершилась. Попробуйте позже.");
+    } catch (e) { app?.notify?.(e.message); } finally { check.disabled = false; }
   });
   force.addEventListener("click", () => { confirmBox.hidden = !confirmBox.hidden; });
   no.addEventListener("click", () => { confirmBox.hidden = true; });
-  yes.addEventListener("click", () => { yes.disabled = true; api.forceRefresh().then(r => { if (r?.cancelled) yes.disabled = false; }).catch(e => { yes.disabled = false; app.notify(e.message); }); });
+  yes.addEventListener("click", () => { yes.disabled = true; api.forceRefresh().then(r => { if (r?.cancelled) yes.disabled = false; }).catch(e => { yes.disabled = false; app?.notify?.(e.message); }); });
   row.append(check, force, confirmBox);
   section.append(row);
+  return section;
+}
+
+function mountShelfTools(app, api) {
+  /* В Ридере «Обслуживание и версия» — последняя системная группа, строго после «ИИ-репетитора». */
+  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  if (!host || document.getElementById("settings-maintenance")) return;
+  const section = buildMaintenancePanel(app, api, { id: "settings-maintenance" });
+  if (!section) return;
   host.append(section); placeMaintenanceLast(section);
 }
 
@@ -698,6 +710,8 @@ export function installOffline(app) {
   mountOffline(app, api);
   mountShelfTools(app, api);
   try { mountPackTools(app); } catch { /* блок пакетов необязателен */ }
+  api.subscribe?.(() => refreshMaintenanceBanners(api));
+  refreshMaintenanceBanners(api);
   document.dispatchEvent(new CustomEvent("ear:offlineready", { detail: api }));
   return api;
 }

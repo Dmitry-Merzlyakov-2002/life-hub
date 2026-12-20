@@ -461,17 +461,19 @@ async function start() {
   }
   let updateHintDismissed = false, offlineApi = null;
   function syncUpdateIndicator() {
-    /* v5.3 (PIN-01): индикатор обновления — на шестерёнке настроек, «Полка» остаётся чистой. */
-    const gear = document.getElementById("settings-open") || document.querySelector(".hub-settings-btn");
-    let dot = gear?.querySelector(".tb-dot");
-    if (gear && !dot) { dot = make("span", "", "tb-dot"); dot.hidden = true; dot.setAttribute("aria-hidden", "true"); gear.append(dot); }
+    /* v5.4: индикатор обновления живёт на обеих шестерёнках — Ридера и Хаба; «Полка» остаётся чистой. */
+    const gears = [document.getElementById("settings-open"), ...document.querySelectorAll(".hub-settings-btn")].filter(Boolean);
+    const waiting = Boolean(offlineApi?.waiting);
+    for (const gear of gears) {
+      let dot = gear.querySelector(":scope > .tb-dot");
+      if (!dot) { dot = make("span", "", "tb-dot"); dot.setAttribute("aria-hidden", "true"); gear.append(dot); }
+      dot.hidden = !waiting;
+      gear.classList.toggle("has-update", waiting);
+    }
     const shelf = $("library-open");
     shelf?.classList.remove("has-update");
     shelf?.querySelector(".tb-dot")?.remove();
     const hint = $("update-hint");
-    const waiting = Boolean(offlineApi?.waiting);
-    if (dot) dot.hidden = !waiting;
-    gear?.classList.toggle("has-update", waiting);
     if (hint) hint.hidden = !waiting || updateHintDismissed;
   }
   function bindOfflineIndicator(api) {
@@ -1130,10 +1132,18 @@ async function start() {
     settingsTab = tab === "system" ? "system" : "reading";
     for (const [id, b] of Object.entries(settingsTabButtons)) { b.setAttribute("aria-selected", String(id === settingsTab)); b.classList.toggle("active", id === settingsTab); }
     if (!settingsGridEl) return;
+    /* v5.4: «Обслуживание» — системная группа и всегда последняя в сетке, сразу перед футером версии. */
+    const maintenance = document.getElementById("settings-maintenance");
+    /* append() существующего узла — это childList-мутация. Без проверки
+       MutationObserver снова звал applySettingsTab и получал бесконечный цикл. */
+    if (maintenance && (maintenance.parentElement !== settingsGridEl || settingsGridEl.lastElementChild !== maintenance)) {
+      settingsGridEl.append(maintenance);
+    }
     for (const g of settingsGridEl.children) {
-      if (!g.classList?.contains("settings-group") && !g.id?.startsWith("settings-group-")) continue;
+      const isMaintenance = g.id === "settings-maintenance";
+      if (!isMaintenance && !g.classList?.contains("settings-group") && !g.id?.startsWith("settings-group-")) continue;
       const inReading = SETTINGS_TAB_GROUPS.reading.includes(g.id);
-      g.hidden = settingsTab === "reading" ? !inReading : inReading;
+      g.hidden = isMaintenance ? settingsTab !== "system" : (settingsTab === "reading" ? !inReading : inReading);
     }
   }
   watchMutations(settingsGridEl, { childList: true }, () => applySettingsTab(settingsTab));
@@ -1662,7 +1672,7 @@ async function start() {
   const quickMoved = { blur: null, loop: null };
   /* v1.8: контекстная шапка. Все кнопки остаются в DOM (ID сохранены), видимость задаётся ролью и текущим экраном. */
   /* v5.0.1: на Полке заголовок «Полка» уже есть крупным h1 — в топбаре его не дублируем (иначе «П…»). */
-  const SCREEN_TITLES = { library: "", srs: "Слова", profile: "Профиль" };
+  const SCREEN_TITLES = { library: "", srs: "", profile: "" };
   /* v4.0: кнопка Хаба доступна на всех экранах, поэтому у неё своя роль hub. */
   const TB_ALLOWED = {
     library: ["hub", "shelf", "add", "ambience", "settings"],
@@ -1773,7 +1783,7 @@ async function start() {
   }
 
   const api = {
-    version: "5.3", appVersion: "5.3",
+    version: "5.4", appVersion: "5.4",
     destroy: disconnectObservers,
     storage,
     audio,

@@ -24,6 +24,8 @@ import {
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 import { createUiIcon } from "./ui_icons.js";
+import { buildMaintenancePanel } from "./offline.js";
+import { createAppFooter } from "./profile.js";
 import { PACK_FILES, loadPackJson, normalizeQuotes, pickDailyQuoteAvoiding, dayNumberFromKey } from "./packs.js";
 
 export { getModuleTheme, setModuleTheme, normalizeModuleThemes, shouldRemindUsbBackup, MODULE_IDS, DEFAULT_MODULE_THEMES };
@@ -1078,6 +1080,9 @@ export function installHub(app, options = {}) {
     const settingsBtn = el("button", { type: "button", class: "hub-icon-btn hub-settings-btn", "aria-label": "Настройки Хаба", title: "Настройки Хаба" });
     const gear = createUiIcon("settings", 20);
     if (gear) settingsBtn.append(gear);
+    const gearDot = el("span", { class: "tb-dot", "aria-hidden": "true" });
+    gearDot.hidden = !app?.offline?.waiting;
+    settingsBtn.append(gearDot);
     settingsBtn.addEventListener("click", openHubSettings);
     headActions.append(syncBtn, ambienceBtn, modeBtn, settingsBtn);
     header.append(titleBlock, headActions);
@@ -1118,7 +1123,7 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "MONOLITH v5.3 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "MONOLITH v5.4 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
@@ -1372,6 +1377,13 @@ export function installHub(app, options = {}) {
     });
     helpRow.append(el("span", { text: "12 модулей, форматы книг, keys.txt и правила бэкапа" }), helpBtn);
     body.append(helpRow);
+
+    /* v5.4: обслуживание — в самом низу Настроек Хаба, сразу перед футером версии. */
+    const maintenance = buildMaintenancePanel(app, app?.offline, { id: "hub-settings-maintenance" });
+    if (maintenance) body.append(maintenance);
+    const settingsFooter = createAppFooter(document);
+    settingsFooter.classList.add("hub-settings-footer");
+    body.append(settingsFooter);
 
     settingsDialog.append(head, body);
     document.body.append(settingsDialog);

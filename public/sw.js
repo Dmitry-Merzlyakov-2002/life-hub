@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v53-1";
+const SHELL_CACHE = "ear-shell-v54-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.1: учебные офлайн-пакеты (RU→EN, IELTS, Kokoro, цитаты) — только лениво, отдельным кэшем; в SHELL_PATHS их нет. */

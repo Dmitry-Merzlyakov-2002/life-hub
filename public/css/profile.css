@@ -335,7 +335,7 @@ details.cab-fold[open] > .cab-fold-summary::after { transform: rotate(-135deg); 
 :root[data-theme="editorial-light"] .zone-journal-date,
 :root[data-theme="editorial-light"] .zone-stash,
 :root[data-theme="editorial-light"] .zone-snapshot,
-:root[data-theme="editorial-light"] .cab-fold-title { color: #4f545b; }
+:root[data-theme="editorial-light"] .cab-fold-title { color: var(--muted); }
 
 :root[data-theme="stalker-pda"] .cabinet-card { position: relative; }
 :root[data-theme="stalker-pda"] .cabinet-card::before {

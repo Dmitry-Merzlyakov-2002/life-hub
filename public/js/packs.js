@@ -502,29 +502,44 @@ export function listeningFiles(manifest) {
 
 /* ---------- ПАКЕТ 4: цитаты ---------- */
 export const QUOTE_MOODS = Object.freeze([["stoic", "Стоицизм"], ["science", "Наука"], ["classic", "Классика"], ["atmospheric", "Атмосфера"]]);
+/* v5.4: runtime-фильтр цитат. В проверенном JSON могли остаться wiki-обрывки
+   («См.», «:Категория:», ссылки) и служебные разделы источников; они не должны
+   попадать ни в «Цитату дня», ни в «Вдохновение». */
+const QUOTE_JUNK_TEXT = /(?:См\.|Категория:|Викитека|Википедия|https?:\/\/|\[\[|\{\{)/i;
+const QUOTE_SERVICE_SOURCE = /^(?:статьи о|см\.?\s*также|ссылки|библиография|примечания|литература|о нём|о нем|произведения)(?=$|[\s:—–·.,;])/i;
+export function isUsableQuote(quote) {
+  if (!isObj(quote)) return false;
+  const text = str(quote.text, 700).trim();
+  const source = str(quote.source, 220).trim();
+  if (text.length < 30) return false;
+  if (QUOTE_JUNK_TEXT.test(text)) return false;
+  if (source && QUOTE_SERVICE_SOURCE.test(source)) return false;
+  return true;
+}
 export function normalizeQuotes(raw) {
   const list = Array.isArray(raw) ? raw : Array.isArray(raw?.quotes) ? raw.quotes : [];
   const seen = new Set(), out = [];
   for (const q of list) {
     if (!isObj(q)) continue;
-    const text = str(q.text, 700), author = str(q.author, 120);
-    if (!text || !author) continue;
+    const text = str(q.text, 700), author = str(q.author, 120), source = str(q.source, 220);
+    if (!text || !author || !isUsableQuote({ text, source })) continue;
     const id = str(q.id, 60) || "q_" + out.length;
     if (seen.has(id)) continue; seen.add(id);
-    out.push({ id, text, author, source: str(q.source, 220), mood: QUOTE_MOODS.some(([m]) => m === q.mood) ? q.mood : "classic" });
+    out.push({ id, text, author, source, mood: QUOTE_MOODS.some(([m]) => m === q.mood) ? q.mood : "classic" });
   }
   return out;
 }
-export function filterQuotesByMood(list, mood = "all") { return (Array.isArray(list) ? list : []).filter(q => mood === "all" || !mood || q.mood === mood); }
+export function filterQuotesByMood(list, mood = "all") { return (Array.isArray(list) ? list : []).filter(q => isUsableQuote(q) && (mood === "all" || !mood || q.mood === mood)); }
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 /* Детерминированно: индекс = (dayNumber · step) mod n, step взаимно прост с n — соседние дни никогда не совпадают, цикл проходит все цитаты. */
 export function pickDailyQuote(list, dayNumber) {
-  const n = Array.isArray(list) ? list.length : 0;
+  const usable = (Array.isArray(list) ? list : []).filter(isUsableQuote);
+  const n = usable.length;
   if (!n) return null;
-  if (n === 1) return list[0];
+  if (n === 1) return usable[0];
   let step = 7; while (gcd(step, n) !== 1) step++;
   const day = Math.floor(Number(dayNumber) || 0);
-  return list[((day % n) * step % n + n) % n];
+  return usable[((day % n) * step % n + n) % n];
 }
 /* Не повторять цитату двух дней подряд, даже если вчера показывали встроенную (lastId приходит из localStorage). */
 export function pickDailyQuoteAvoiding(list, dayNumber, lastId = "") {

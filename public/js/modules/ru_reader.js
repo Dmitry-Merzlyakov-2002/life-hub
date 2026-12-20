@@ -191,6 +191,363 @@ export function chapterShortLabel(title, index = 0, lang = "ru") {
   return raw.slice(0, 7).trimEnd() + "…";
 }
 
+/* Единый формат времени RU-плеера: часы не растворяются в минутах.
+   11:28:22 остаётся 11:28:22, а не 688:22. */
+export function formatTime(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return hours + ":" + String(minutes).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+  return minutes + ":" + String(secs).padStart(2, "0");
+}
+
+/* Имя файла как название: подчёркивания не должны протекать на полку. */
+export function prettyRuTitle(value) {
+  return String(value ?? "")
+    .replace(/\.[a-z0-9]{1,6}$/i, "")
+    .replace(/_+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/* Границы текущего сегмента аудио: глава внутри одного .m4b или весь файл. */
+export function chapterRange(chapter, durationSec) {
+  const total = Number(durationSec);
+  const start = Math.max(0, Number(chapter?.startSec) || 0);
+  let end = Number(chapter?.endSec);
+  if (!Number.isFinite(end) || end <= start) end = Number.isFinite(total) && total > start ? total : start;
+  return { start, end, duration: Math.max(0, end - start) };
+}
+
+/* ---------- v5.4: главы внутри .m4b без библиотек ----------
+   Поддерживаются Nero chpl (moov → udta → chpl) и текстовая дорожка QuickTime
+   (tref/chap → trak → stts/stsc/stsz/stco). Разбор только читает байты:
+   ни eval, ни DOM, ни внешних зависимостей. Битый файл возвращает []. */
+
+const MP4_CONTAINER_BOXES = new Set([
+  "moov", "udta", "trak", "mdia", "minf", "stbl", "tref", "edts", "dinf", "mvex"
+]);
+
+function readU64Number(bytes, offset) {
+  if (offset < 0 || offset + 8 > bytes.length) return 0;
+  const high = readU32(bytes, offset);
+  const low = readU32(bytes, offset + 4);
+  return high * 4294967296 + low;
+}
+
+function mp4Boxes(bytes, start = 0, end = bytes.length, limit = 2048) {
+  const boxes = [];
+  let offset = start;
+  while (offset + 8 <= end && boxes.length < limit) {
+    let size = readU32(bytes, offset);
+    const type = String.fromCharCode(bytes[offset + 4], bytes[offset + 5], bytes[offset + 6], bytes[offset + 7]);
+    let header = 8;
+    if (size === 1) {
+      if (offset + 16 > end) break;
+      size = readU64Number(bytes, offset + 8);
+      header = 16;
+    } else if (size === 0) {
+      size = end - offset;
+    }
+    if (!Number.isFinite(size) || size < header || offset + size > end) break;
+    boxes.push({ type, start: offset, data: offset + header, end: offset + size });
+    offset += size;
+  }
+  return boxes;
+}
+
+function childBox(bytes, parent, type) {
+  return mp4Boxes(bytes, parent.data, parent.end).find(box => box.type === type) || null;
+}
+
+function collectBoxes(bytes, start, end, type, out = [], depth = 0) {
+  if (depth > 8) return out;
+  for (const box of mp4Boxes(bytes, start, end)) {
+    if (box.type === type) out.push(box);
+    if (MP4_CONTAINER_BOXES.has(box.type)) collectBoxes(bytes, box.data, box.end, type, out, depth + 1);
+  }
+  return out;
+}
+
+function mp4Text(bytes) {
+  try { return new TextDecoder("utf-8", { fatal: false }).decode(bytes); } catch { return ""; }
+}
+
+function chplEntries(bytes, box) {
+  const end = box.end;
+  const version = bytes[box.data] || 0;
+  const layouts = version === 1
+    ? [{ at: box.data + 8, width: 1 }, { at: box.data + 4, width: 1 }, { at: box.data + 4, width: 4 }]
+    : [{ at: box.data + 4, width: 1 }, { at: box.data + 4, width: 4 }, { at: box.data + 8, width: 1 }];
+  let best = [];
+  for (const layout of layouts) {
+    let pos = layout.at;
+    if (pos < 0 || pos >= end) continue;
+    let count = 0;
+    if (layout.width === 1) { count = bytes[pos]; pos += 1; }
+    else { if (pos + 4 > end) continue; count = readU32(bytes, pos); pos += 4; }
+    if (!count || count > 10000) continue;
+    const items = [];
+    let ok = true;
+    for (let index = 0; index < count; index += 1) {
+      if (pos + 9 > end) { ok = false; break; }
+      const stamp = readU64Number(bytes, pos);
+      pos += 8;
+      const length = bytes[pos];
+      pos += 1;
+      if (pos + length > end) { ok = false; break; }
+      const title = mp4Text(bytes.subarray(pos, pos + length)).replace(/\u0000/g, "").trim();
+      pos += length;
+      if (!title) continue;
+      items.push({ title: title.slice(0, 160), startSec: stamp / 10000000 });
+    }
+    if (ok && items.length > best.length) best = items;
+  }
+  return best;
+}
+
+function mvhdDuration(bytes, moov) {
+  const mvhd = moov ? childBox(bytes, moov, "mvhd") : null;
+  if (!mvhd || mvhd.data + 4 > mvhd.end) return 0;
+  const version = bytes[mvhd.data];
+  if (version === 1) {
+    if (mvhd.data + 32 > mvhd.end) return 0;
+    const scale = readU32(bytes, mvhd.data + 20);
+    const duration = readU64Number(bytes, mvhd.data + 24);
+    return scale > 0 ? duration / scale : 0;
+  }
+  if (mvhd.data + 20 > mvhd.end) return 0;
+  const scale = readU32(bytes, mvhd.data + 12);
+  const duration = readU32(bytes, mvhd.data + 16);
+  return scale > 0 ? duration / scale : 0;
+}
+
+function trackId(bytes, trak) {
+  const tkhd = childBox(bytes, trak, "tkhd");
+  if (!tkhd) return 0;
+  const version = bytes[tkhd.data];
+  const at = tkhd.data + (version === 1 ? 20 : 12);
+  return at + 4 <= tkhd.end ? readU32(bytes, at) : 0;
+}
+
+function chapterTrackIds(bytes, trak) {
+  const tref = childBox(bytes, trak, "tref");
+  if (!tref) return [];
+  const chap = childBox(bytes, tref, "chap");
+  if (!chap) return [];
+  const ids = [];
+  for (let pos = chap.data; pos + 4 <= chap.end; pos += 4) ids.push(readU32(bytes, pos));
+  return ids;
+}
+
+function mdhdTimescale(bytes, trak) {
+  const mdia = childBox(bytes, trak, "mdia");
+  const mdhd = mdia ? childBox(bytes, mdia, "mdhd") : null;
+  if (!mdhd) return 0;
+  const version = bytes[mdhd.data];
+  const at = mdhd.data + (version === 1 ? 20 : 12);
+  return at + 4 <= mdhd.end ? readU32(bytes, at) : 0;
+}
+
+function stblOf(bytes, trak) {
+  const mdia = childBox(bytes, trak, "mdia");
+  const minf = mdia ? childBox(bytes, mdia, "minf") : null;
+  return minf ? childBox(bytes, minf, "stbl") : null;
+}
+
+function textSampleSizes(bytes, stbl) {
+  const stsz = childBox(bytes, stbl, "stsz");
+  if (!stsz || stsz.data + 12 > stsz.end) return [];
+  const constant = readU32(bytes, stsz.data + 4);
+  const count = readU32(bytes, stsz.data + 8);
+  if (count > 200000) return [];
+  if (constant) return Array.from({ length: count }, () => constant);
+  const sizes = [];
+  for (let index = 0, pos = stsz.data + 12; index < count && pos + 4 <= stsz.end; index += 1, pos += 4) {
+    sizes.push(readU32(bytes, pos));
+  }
+  return sizes;
+}
+
+function textSampleOffsets(bytes, stbl, sizes) {
+  const stsc = childBox(bytes, stbl, "stsc");
+  const stco = childBox(bytes, stbl, "stco") || childBox(bytes, stbl, "co64");
+  if (!stsc || !stco || !sizes.length) return [];
+  const entries = [];
+  const count = readU32(bytes, stsc.data + 4);
+  for (let index = 0, pos = stsc.data + 8; index < count && pos + 12 <= stsc.end; index += 1, pos += 12) {
+    entries.push({ firstChunk: readU32(bytes, pos), samplesPerChunk: readU32(bytes, pos + 4) });
+  }
+  const chunks = [];
+  const chunkCount = readU32(bytes, stco.data + 4);
+  const wide = stco.type === "co64";
+  const step = wide ? 8 : 4;
+  for (let index = 0, pos = stco.data + 8; index < chunkCount && pos + step <= stco.end; index += 1, pos += step) {
+    chunks.push(wide ? readU64Number(bytes, pos) : readU32(bytes, pos));
+  }
+  const samples = [];
+  let sample = 0;
+  for (let chunk = 0; chunk < chunks.length && sample < sizes.length; chunk += 1) {
+    let entry = null;
+    for (const candidate of entries) if (candidate.firstChunk <= chunk + 1) entry = candidate;
+    let offset = chunks[chunk];
+    const perChunk = entry?.samplesPerChunk || 0;
+    for (let index = 0; index < perChunk && sample < sizes.length; index += 1) {
+      samples.push({ offset, size: sizes[sample] });
+      offset += sizes[sample];
+      sample += 1;
+    }
+  }
+  return samples;
+}
+
+function textSampleTimes(bytes, stbl, totalSamples) {
+  const stts = childBox(bytes, stbl, "stts");
+  if (!stts || stts.data + 8 > stts.end) return [];
+  const count = readU32(bytes, stts.data + 4);
+  const times = [];
+  let clock = 0;
+  for (let index = 0, pos = stts.data + 8; index < count && pos + 8 <= stts.end && times.length < totalSamples; index += 1, pos += 8) {
+    const repeats = readU32(bytes, pos);
+    const delta = readU32(bytes, pos + 4);
+    for (let repeat = 0; repeat < repeats && times.length < totalSamples; repeat += 1) {
+      times.push({ start: clock, duration: delta });
+      clock += delta;
+    }
+  }
+  return times;
+}
+
+function chapterTitleFromSample(bytes, sample) {
+  if (!sample || !Number.isFinite(sample.size) || sample.size <= 0) return "";
+  const end = Math.min(bytes.length, sample.offset + sample.size);
+  if (end <= sample.offset) return "";
+  let raw = bytes.subarray(sample.offset, end);
+  let text = "";
+  if (raw.length >= 2) {
+    const length = (raw[0] << 8) | raw[1];
+    if (length > 0 && length <= raw.length - 2 && length < 1000) text = mp4Text(raw.subarray(2, 2 + length));
+  }
+  if (!text.trim()) text = mp4Text(raw);
+  text = text
+    .replace(/\u0000/g, " ")
+    .replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.slice(0, 160);
+}
+
+function quickTimeChapters(bytes, moov, durationSec) {
+  if (!moov) return [];
+  const traks = mp4Boxes(bytes, moov.data, moov.end).filter(box => box.type === "trak");
+  const wanted = new Set();
+  for (const trak of traks) for (const id of chapterTrackIds(bytes, trak)) if (id) wanted.add(id);
+  if (!wanted.size) return [];
+  const chapters = [];
+  for (const trak of traks) {
+    if (!wanted.has(trackId(bytes, trak))) continue;
+    const timescale = mdhdTimescale(bytes, trak);
+    const stbl = stblOf(bytes, trak);
+    if (!timescale || !stbl) continue;
+    const sizes = textSampleSizes(bytes, stbl);
+    const offsets = textSampleOffsets(bytes, stbl, sizes);
+    const times = textSampleTimes(bytes, stbl, offsets.length);
+    for (let index = 0; index < offsets.length; index += 1) {
+      const title = chapterTitleFromSample(bytes, offsets[index]);
+      if (!title) continue;
+      const startSec = times[index] ? times[index].start / timescale : 0;
+      const endSec = times[index + 1] ? times[index + 1].start / timescale : 0;
+      chapters.push({ title, startSec, endSec });
+    }
+  }
+  chapters.sort((a, b) => a.startSec - b.startSec);
+  return normalizeEmbeddedChapters(chapters, durationSec);
+}
+
+function normalizeEmbeddedChapters(list, durationSec) {
+  const duration = Number(durationSec);
+  const clean = (Array.isArray(list) ? list : [])
+    .filter(item => item && Number.isFinite(Number(item.startSec)) && Number(item.startSec) >= 0)
+    .map((item, index) => ({
+      title: String(item.title || "Глава " + (index + 1)).replace(/\s+/g, " ").trim().slice(0, 160) || "Глава " + (index + 1),
+      startSec: Number(item.startSec),
+      endSec: Number(item.endSec)
+    }))
+    .sort((a, b) => a.startSec - b.startSec);
+  const result = [];
+  for (const item of clean) {
+    if (result.length && item.startSec <= result[result.length - 1].startSec + 0.05) continue;
+    result.push(item);
+  }
+  for (let index = 0; index < result.length; index += 1) {
+    let end = result[index + 1] ? result[index + 1].startSec : Number(result[index].endSec);
+    if (!Number.isFinite(end) || end <= result[index].startSec) {
+      end = Number.isFinite(duration) && duration > result[index].startSec ? duration : 0;
+    }
+    result[index].endSec = end;
+  }
+  return result;
+}
+
+export function parseM4bChapters(buffer, durationSec) {
+  try {
+    let bytes = null;
+    if (buffer instanceof ArrayBuffer) bytes = new Uint8Array(buffer);
+    else if (ArrayBuffer.isView(buffer)) bytes = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    if (!bytes || bytes.length < 8) return [];
+    const roots = mp4Boxes(bytes, 0, bytes.length);
+    let moov = roots.find(box => box.type === "moov") || null;
+    if (!moov) {
+      const nested = collectBoxes(bytes, 0, bytes.length, "moov");
+      moov = nested[0] || null;
+    }
+    if (!moov) return [];
+    let duration = Number(durationSec);
+    if (!Number.isFinite(duration) || duration <= 0) duration = mvhdDuration(bytes, moov);
+    const chpl = [];
+    for (const box of collectBoxes(bytes, moov.data, moov.end, "chpl")) chpl.push(...chplEntries(bytes, box));
+    const nero = normalizeEmbeddedChapters(chpl, duration);
+    const quickTime = quickTimeChapters(bytes, moov, duration);
+    return quickTime.length > nero.length ? quickTime : nero;
+  } catch { return []; }
+}
+
+/* Читаем moov целиком только для chpl: сам аудиофайл может быть огромным.
+   QuickTime-дорожку разбираем по полному буферу лишь для небольших файлов. */
+export async function parseM4bChaptersFromFile(file) {
+  try {
+    if (!file || typeof file.slice !== "function" || !Number.isFinite(Number(file.size))) return [];
+    const size = Number(file.size);
+    if (size <= 96 * 1024 * 1024) {
+      const direct = parseM4bChapters(await file.arrayBuffer());
+      if (direct.length) return direct;
+    }
+    let offset = 0;
+    while (offset + 8 <= size) {
+      const head = new Uint8Array(await file.slice(offset, Math.min(size, offset + 16)).arrayBuffer());
+      if (head.length < 8) break;
+      let boxSize = readU32(head, 0);
+      const type = String.fromCharCode(head[4], head[5], head[6], head[7]);
+      let header = 8;
+      if (boxSize === 1) {
+        if (head.length < 16) break;
+        boxSize = readU64Number(head, 8);
+        header = 16;
+      } else if (boxSize === 0) {
+        boxSize = size - offset;
+      }
+      if (boxSize < header || offset + boxSize > size) break;
+      if (type === "moov") {
+        const moovBytes = new Uint8Array(await file.slice(offset, offset + boxSize).arrayBuffer());
+        return parseM4bChapters(moovBytes);
+      }
+      offset += boxSize;
+    }
+    return [];
+  } catch { return []; }
+}
+
 /* ---------- v5.0: обложки книг без внешних зависимостей ---------- */
 
 function base64ToBytes(base64) {
@@ -769,6 +1126,13 @@ export async function mount(container, ctx = {}) {
   }
 
   const chapter = () => book?.chapters?.[chapterIndex] || { title: "Глава", text: "" };
+  const currentRange = (duration = playerAudio?.duration) => chapterRange(chapter(), duration);
+  const positionInChapter = () => {
+    if (!playerAudio) return 0;
+    const range = currentRange();
+    const position = Math.max(0, Number(playerAudio.currentTime) - range.start);
+    return range.duration > 0 ? Math.min(range.duration, position) : position;
+  };
 
   /* ---------- Аудио-движок v4.4 (P0-1/P1-2): один <audio> на книгу ----------
      Элемент НЕ пересоздаётся при смене скорости или таймера сна: раньше paint() строил новый
@@ -789,8 +1153,10 @@ export async function mount(container, ctx = {}) {
     getKind: () => "book",
     setVolume: value => { if (playerAudio) playerAudio.volume = Math.max(0, Math.min(1, Number(value) || 0)); },
     getChapterRemainingMs: () => {
-      const d = playerAudio && Number(playerAudio.duration);
-      return d && Number.isFinite(d) ? Math.max(0, (d - playerAudio.currentTime) * 1000 / (playerAudio.playbackRate || 1)) : 0;
+      if (!playerAudio) return 0;
+      const range = currentRange();
+      if (!range.duration) return 0;
+      return Math.max(0, (range.duration - positionInChapter()) * 1000 / (playerAudio.playbackRate || 1));
     }
   });
   const unsubscribeSleepEnd = playback.onSleepEnd(({ target }) => {
@@ -817,7 +1183,8 @@ export async function mount(container, ctx = {}) {
     const now = Date.now();
     if (!force && now - savedAt < 5000) return;
     savedAt = now;
-    const seconds = applyBluetoothOffset(playerAudio.currentTime, -prefs.bluetoothOffsetMs);
+    const range = currentRange();
+    const seconds = range.duration > 0 ? Math.min(range.duration, positionInChapter()) : positionInChapter();
     writePlaybackProgress(book.id, chapterIndex, seconds, now);
   }
 
@@ -855,17 +1222,24 @@ export async function mount(container, ctx = {}) {
     const value = Number(minutes) || 0;
     if (!value) return;
     if (value === -1) {
-      const duration = playerAudio && Number.isFinite(playerAudio.duration) ? playerAudio.duration : 0;
-      if (!duration) { notify("«До конца главы» работает для аудиокниг с известной длительностью."); return; }
+      const duration = currentRange().duration;
+      if (!duration) { notify("«До конца главы» работает для аудиокниг с известной длительностью главы."); return; }
     }
     const state = playback.setSleepTimer(value === -1 ? "chapter" : value, "ru_book");
     sleepUntil = state.deadline || 0;
   }
 
+  /* seconds — позиция внутри текущей главы, а не во всём файле .m4b. */
   function seekTo(seconds) {
     if (!playerAudio) { notify("Перемотка доступна для аудиокниг."); return; }
-    const max = Number.isFinite(playerAudio.duration) ? playerAudio.duration : seconds;
-    playerAudio.currentTime = Math.max(0, Math.min(max, Number(seconds) || 0));
+    const range = currentRange();
+    const relative = Math.max(0, Number(seconds) || 0);
+    const bounded = range.duration > 0 ? Math.min(range.duration, relative) : relative;
+    const absoluteMax = Number.isFinite(playerAudio.duration) && playerAudio.duration > 0
+      ? Math.max(0, playerAudio.duration - 0.05)
+      : range.start + bounded;
+    const target = Math.max(0, Math.min(absoluteMax, range.start + bounded));
+    try { playerAudio.currentTime = target; } catch { /* метаданные ещё не готовы */ }
     playerTick?.();
     updatePositionState();
   }
@@ -909,6 +1283,34 @@ export async function mount(container, ctx = {}) {
     paint();
   }
 
+  /* Старые сохранённые .m4b лежали одной «главой». При первом открытии
+     дочитываем главы из самого файла в OPFS, не заставляя импортировать заново. */
+  async function hydrateBookChapters(item) {
+    try {
+      if (!item || item.embeddedChecked || !Array.isArray(item.chapters) || item.chapters.length !== 1) return false;
+      const first = item.chapters[0];
+      if (!first?.audio || !/\.m4b$/i.test(first.audio)) return false;
+      if (Number(first.endSec) > Number(first.startSec || 0)) return false;
+      const blob = await readRuBookBlob(item.id, first.audio);
+      if (!blob) return false;
+      const parsed = await parseM4bChaptersFromFile(blob);
+      item.embeddedChecked = true;
+      if (parsed.length < 2) { writeShelf(shelf); return false; }
+      item.chapters = parsed.map((part, index) => ({
+        id: `${item.id}-ch-${index + 1}`,
+        title: String(part.title || `Глава ${index + 1}`).slice(0, 90),
+        text: "",
+        audio: first.audio,
+        startSec: part.startSec,
+        endSec: part.endSec
+      }));
+      item.embeddedChapters = true;
+      writeShelf(shelf);
+      if (book === item && chapterIndex >= item.chapters.length) chapterIndex = 0;
+      return true;
+    } catch { return false; }
+  }
+
   function ensureAudio() {
     const ch = chapter();
     if (!ch?.audio) return null;
@@ -920,13 +1322,25 @@ export async function mount(container, ctx = {}) {
     audio.hidden = true;
     audio.playbackRate = Number(prefs.rate) || 1;
     audio.volume = 1;
-    audio.addEventListener("timeupdate", () => { playerTick?.(); updatePositionState(); savePosition(); checkSleep(); });
-    audio.addEventListener("loadedmetadata", () => {
-      if (pendingResumeSec != null) {
-        const target = smartResumePosition(pendingResumeSec);
-        if (target > 0) { try { audio.currentTime = Math.min(target, Math.max(0, audio.duration - 0.5)); } catch { /* метаданные без длительности */ } }
-        pendingResumeSec = null;
+    audio.addEventListener("timeupdate", () => {
+      const range = currentRange(audio.duration);
+      if (range.end > range.start && !audio.paused && audio.currentTime >= range.end - 0.05) {
+        audio.pause();
+        if (book?.chapters?.[chapterIndex + 1]) stepChapter(1);
+        else { savePosition(true); playerTick?.(); }
+        return;
       }
+      playerTick?.(); updatePositionState(); savePosition(); checkSleep();
+    });
+    audio.addEventListener("loadedmetadata", () => {
+      const range = chapterRange(chapter(), audio.duration);
+      const resume = pendingResumeSec != null ? smartResumePosition(pendingResumeSec) : 0;
+      const absoluteMax = range.end > range.start
+        ? Math.max(range.start, range.end - 0.05)
+        : Math.max(0, (Number(audio.duration) || 0) - 0.5);
+      const target = range.start + Math.max(0, resume);
+      try { audio.currentTime = Math.max(range.start, Math.min(absoluteMax, target)); } catch { /* метаданные без длительности */ }
+      pendingResumeSec = null;
       playerTick?.();
       updatePositionState();
     });
@@ -961,8 +1375,8 @@ export async function mount(container, ctx = {}) {
     const handlers = {
       play: () => setPlaying(true),
       pause: () => setPlaying(false),
-      seekbackward: details => seekTo((playerAudio?.currentTime || 0) - (details?.seekOffset || 15)),
-      seekforward: details => seekTo((playerAudio?.currentTime || 0) + (details?.seekOffset || 15)),
+      seekbackward: details => seekTo(positionInChapter() - (details?.seekOffset || 15)),
+      seekforward: details => seekTo(positionInChapter() + (details?.seekOffset || 15)),
       previoustrack: () => stepChapter(-1),
       nexttrack: () => stepChapter(1),
       stop: () => setPlaying(false)
@@ -1043,8 +1457,8 @@ export async function mount(container, ctx = {}) {
     const mark = el("button", { type: "button", class: "rur-btn rur-mark", "data-testid": "rur-bookmark", text: "◈ Закладка" });
     mark.addEventListener("click", () => {
       /* v4.4: единый формат закладки для чтения и прослушивания. */
-      const at = applyBluetoothOffset(playerAudio?.currentTime || 0, -prefs.bluetoothOffsetMs);
-      const fresh = normalizeBookmark({ id: "bm-" + Date.now().toString(36), bookId: book.id, chapterIndex, atSec: view === "listen" ? at : 0, title: chapter().title, createdAt: Date.now() });
+      const at = view === "listen" ? positionInChapter() : 0;
+      const fresh = normalizeBookmark({ id: "bm-" + Date.now().toString(36), bookId: book.id, chapterIndex, atSec: at, title: chapter().title, createdAt: Date.now() });
       marks = marks.filter(item => !(item.bookId === fresh.bookId && item.chapterIndex === fresh.chapterIndex && Math.abs(item.atSec - fresh.atSec) < 1));
       marks.unshift(fresh);
       marks = normalizeBookmarkList(marks).slice(0, 300);
@@ -1122,16 +1536,13 @@ export async function mount(container, ctx = {}) {
     const hasAudio = Boolean(current.audio);
     if (hasAudio) void loadChapterAudio();
 
-    const formatTime = seconds => {
-      const total = Math.max(0, Math.round(Number(seconds) || 0));
-      return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
-    };
-
     const progress = el("p", { class: "rur-muted", "data-testid": "rur-progress", text: hasAudio ? "Загрузка аудио…" : "Текстовая озвучка через речь устройства." });
     const seekBar = el("input", { type: "range", class: "rur-seek", min: "0", max: "1000", value: "0", "aria-label": "Позиция в главе", "data-testid": "rur-seek" });
     seekBar.addEventListener("input", () => {
-      if (!playerAudio || !Number.isFinite(playerAudio.duration)) return;
-      seekTo((Number(seekBar.value) / 1000) * playerAudio.duration);
+      if (!playerAudio) return;
+      const range = currentRange();
+      if (!range.duration) return;
+      seekTo((Number(seekBar.value) / 1000) * range.duration);
     });
 
     const controls = el("div", { class: "rur-player-controls" });
@@ -1168,89 +1579,96 @@ export async function mount(container, ctx = {}) {
     const play = el("button", { type: "button", class: "rur-play", "data-testid": "rur-play", "aria-label": playing ? "Пауза" : "Слушать" });
     paintPlay();
     const forward = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-forward", text: "+15 с", "aria-label": "Вперёд 15 секунд" });
+    const prevChapter = el("button", { type: "button", class: "rur-btn rur-step", "data-testid": "rur-prev", text: "‹", "aria-label": "Предыдущая глава" });
+    const nextChapter = el("button", { type: "button", class: "rur-btn rur-step", "data-testid": "rur-next", text: "›", "aria-label": "Следующая глава" });
+    prevChapter.disabled = chapterIndex <= 0;
+    nextChapter.disabled = chapterIndex >= (book.chapters?.length || 1) - 1;
 
     /* Тик обновляет только текст и ползунок: вся карточка не перерисовывается,
        поэтому <audio> не пересоздаётся и позиция не теряется. */
     const paintProgress = () => {
       if (!playerAudio) return;
-      const duration = Number(playerAudio.duration);
-      const position = Number(playerAudio.currentTime) || 0;
-      progress.textContent = Number.isFinite(duration) && duration > 0
-        ? `${formatTime(position)} / ${formatTime(duration)} · ${chapter().title}`
+      const range = currentRange();
+      const position = positionInChapter();
+      progress.textContent = range.duration > 0
+        ? `${formatTime(position)} / ${formatTime(range.duration)} · ${chapter().title}`
         : `Позиция ${formatTime(position)} · ${chapter().title}`;
-      if (Number.isFinite(duration) && duration > 0 && document.activeElement !== seekBar) {
-        seekBar.value = String(Math.round((position / duration) * 1000));
+      if (range.duration > 0 && document.activeElement !== seekBar) {
+        seekBar.value = String(Math.round((position / range.duration) * 1000));
       }
+      paintSleepBadge();
     };
     playerTick = () => { paintProgress(); paintPlay(); };
 
     play.addEventListener("click", () => setPlaying(!playing));
-    rewind.addEventListener("click", () => seekTo((playerAudio?.currentTime || 0) - 15));
-    forward.addEventListener("click", () => seekTo((playerAudio?.currentTime || 0) + 15));
-    controls.append(rewind, play, forward);
+    rewind.addEventListener("click", () => seekTo(positionInChapter() - 15));
+    forward.addEventListener("click", () => seekTo(positionInChapter() + 15));
+    prevChapter.addEventListener("click", () => stepChapter(-1));
+    nextChapter.addEventListener("click", () => stepChapter(1));
+    controls.append(prevChapter, rewind, play, forward, nextChapter);
     card.append(controls, seekBar, progress);
 
-    const rateRow = el("div", { class: "rur-rate" });
-    rateRow.append(el("span", { class: "rur-rate-label", text: "Скорость" }));
-    const rateButtons = [];
-    for (const rate of [0.75, 1, 1.25, 1.5, 2]) {
-      const btn = el("button", { type: "button", class: "rur-chip", "data-testid": "rur-rate-" + String(rate).replace(".", "_"), text: rate + "×" });
-      if (Math.abs(rate - prefs.rate) < 0.01) btn.classList.add("is-active");
-      btn.addEventListener("click", () => {
-        prefs = writePrefs({ rate });
-        if (playerAudio) playerAudio.playbackRate = rate;
-        for (const item of rateButtons) {
-          item.node.classList.toggle("is-active", Math.abs(item.rate - rate) < 0.01);
-        }
-        if (!playerAudio) paint();
-      });
-      rateButtons.push({ rate, node: btn });
-      rateRow.append(btn);
+    /* v5.4: скорость и таймер сна — одна компактная строка из двух <select>. */
+    const selects = el("div", { class: "rur-selects" });
+    const rateField = el("label", { class: "rur-select-field" });
+    rateField.append(el("span", { class: "rur-select-label", text: "Скорость" }));
+    const rateSelect = el("select", { class: "rur-select", "data-testid": "rur-rate-select", "aria-label": "Скорость воспроизведения" });
+    for (const rate of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
+      const option = el("option", { value: String(rate), text: rate + "×" });
+      if (Math.abs(rate - prefs.rate) < 0.01) option.selected = true;
+      rateSelect.append(option);
     }
-    card.append(rateRow);
-
-    const sleepRow = el("div", { class: "rur-rate" });
-    sleepRow.append(el("span", { class: "rur-rate-label", text: "Таймер сна" }));
-    const sleepButtons = [];
-    const paintSleep = () => {
-      for (const item of sleepButtons) {
-        const active = sleepUntil > 0
-          ? Number(prefs.sleepMinutes) === item.value && item.value !== 0
-          : Number(prefs.sleepMinutes) === item.value;
-        item.node.classList.toggle("is-active", active);
-      }
-    };
-    for (const option of RU_SLEEP_OPTIONS) {
-      const btn = el("button", { type: "button", class: "rur-chip", "data-testid": "rur-sleep-" + String(option.value).replace("-", "end"), text: option.label });
-      if (Number(prefs.sleepMinutes) === option.value) btn.classList.add("is-active");
-      btn.addEventListener("click", () => {
-        prefs = writePrefs({ sleepMinutes: option.value });
-        startSleep(option.value);
-        paintSleep();
-        if (option.value === 0) notify("Таймер сна выключен.");
-        else if (option.value === -1) notify("Таймер сна: до конца главы.");
-        else notify(`Таймер сна: ${option.label}.`);
-      });
-      sleepButtons.push({ value: option.value, node: btn });
-      sleepRow.append(btn);
-    }
-    card.append(sleepRow);
-
-    const btRow = el("div", { class: "rur-rate" });
-    btRow.append(el("span", { class: "rur-rate-label", text: "Задержка Bluetooth" }));
-    const btValue = el("span", { class: "rur-muted", "data-testid": "rur-bt-value", text: (prefs.bluetoothOffsetMs > 0 ? "+" : "") + prefs.bluetoothOffsetMs + " мс" });
-    const btSlider = el("input", { type: "range", class: "rur-seek", min: "-600", max: "600", step: "50", value: String(prefs.bluetoothOffsetMs), "aria-label": "Компенсация задержки Bluetooth в миллисекундах", "data-testid": "rur-bt" });
-    btSlider.addEventListener("input", () => {
-      const offset = normalizeBluetoothOffset(btSlider.value);
-      prefs = writePrefs({ bluetoothOffsetMs: offset });
-      btValue.textContent = (offset > 0 ? "+" : "") + offset + " мс";
+    rateSelect.addEventListener("change", () => {
+      const rate = Number(rateSelect.value) || 1;
+      prefs = writePrefs({ rate });
+      if (playerAudio) playerAudio.playbackRate = rate;
+      else paint();
     });
-    btRow.append(btSlider, btValue);
-    card.append(btRow);
+    rateField.append(rateSelect);
+
+    const sleepField = el("label", { class: "rur-select-field" });
+    sleepField.append(el("span", { class: "rur-select-label", text: "Таймер сна" }));
+    const sleepSelect = el("select", { class: "rur-select", "data-testid": "rur-sleep-select", "aria-label": "Таймер сна" });
+    for (const option of RU_SLEEP_OPTIONS) {
+      const node = el("option", { value: String(option.value), text: option.label });
+      if (Number(prefs.sleepMinutes) === option.value) node.selected = true;
+      sleepSelect.append(node);
+    }
+    const sleepBadge = el("span", { class: "rur-sleep-badge", "data-testid": "rur-sleep-badge", hidden: true });
+    sleepSelect.addEventListener("change", () => {
+      const value = Number(sleepSelect.value) || 0;
+      prefs = writePrefs({ sleepMinutes: value });
+      startSleep(value);
+      paintSleepBadge();
+      if (value === 0) notify("Таймер сна выключен.");
+      else if (value === -1) notify("Таймер сна: до конца главы.");
+      else notify(`Таймер сна: ${sleepSelect.options[sleepSelect.selectedIndex]?.text || value + " мин"}.`);
+    });
+    sleepField.append(sleepSelect, sleepBadge);
+    selects.append(rateField, sleepField);
+    card.append(selects);
+
+    function paintSleepBadge() {
+      const value = Number(prefs.sleepMinutes) || 0;
+      if (!value) { sleepBadge.hidden = true; sleepBadge.textContent = ""; return; }
+      sleepBadge.hidden = false;
+      if (value === -1) {
+        const range = currentRange();
+        const left = Math.max(0, range.duration - positionInChapter());
+        sleepBadge.textContent = range.duration > 0 ? "до конца главы · " + formatTime(left) : "до конца главы";
+        return;
+      }
+      if (sleepUntil > 0) {
+        const left = Math.max(0, Math.round((sleepUntil - Date.now()) / 1000));
+        sleepBadge.textContent = "осталось " + formatTime(left);
+        return;
+      }
+      sleepBadge.textContent = value + " мин";
+    }
 
     const bookmarkBtn = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-bookmark-time", text: "🔖 Закладка по времени", "aria-label": "Сохранить закладку по времени" });
     bookmarkBtn.addEventListener("click", () => {
-      const at = applyBluetoothOffset(playerAudio?.currentTime || 0, -prefs.bluetoothOffsetMs);
+      const at = positionInChapter();
       marks = marks.filter(item => !(item.bookId === book.id && item.chapterIndex === chapterIndex && Math.abs(item.atSec - at) < 2));
       marks.unshift({ id: "bm-" + Date.now().toString(36), bookId: book.id, chapterIndex, atSec: at, title: chapter().title, createdAt: Date.now() });
       marks = normalizeBookmarkList(marks).slice(0, 300);
@@ -1282,10 +1700,9 @@ export async function mount(container, ctx = {}) {
     }
     card.append(bookmarkList);
 
-    const note = el("p", { class: "rur-muted", text: hasAudio
-      ? "Аудио главы хранится в OPFS (ru_books/) и воспроизводится офлайн. Работают −15/+15 секунд, перемотка, скорость без перезапуска, таймер сна с плавным затуханием, закладки и кнопки на наушниках."
-      : "У этой книги нет аудиофайла: глава читается речью устройства. Импортируйте .mp3, .m4b или .zip с аудиокнигой на Полке RU." });
-    wrap.append(card, note);
+    wrap.append(card);
+    if (!hasAudio) wrap.append(el("p", { class: "rur-muted", text: "Текст читается речью устройства." }));
+    paintSleepBadge();
     if (playerAudio) paintProgress();
     return wrap;
   }
@@ -1297,16 +1714,34 @@ export async function mount(container, ctx = {}) {
     const bookId = "ru-" + Date.now().toString(36);
     const chapters = [];
     let saved = 0;
+    let embedded = false;
     for (let index = 0; index < list.length; index++) {
       const file = list[index];
       const stored = await saveRuBookFile(bookId, file.name, file);
       if (stored) saved += 1;
-      chapters.push({
-        id: `${bookId}-ch-${index + 1}`,
-        title: file.name.replace(/\.[^.]+$/, "").slice(0, 90) || `Глава ${index + 1}`,
-        text: "",
-        audio: file.name
-      });
+      const parsed = list.length === 1 && /\.m4b$/i.test(file.name)
+        ? await parseM4bChaptersFromFile(file)
+        : [];
+      if (parsed.length >= 2) {
+        embedded = true;
+        parsed.forEach((part, partIndex) => {
+          chapters.push({
+            id: `${bookId}-ch-${partIndex + 1}`,
+            title: String(part.title || `Глава ${partIndex + 1}`).slice(0, 90),
+            text: "",
+            audio: file.name,
+            startSec: part.startSec,
+            endSec: part.endSec
+          });
+        });
+      } else {
+        chapters.push({
+          id: `${bookId}-ch-${index + 1}`,
+          title: prettyRuTitle(file.name).slice(0, 90) || `Глава ${index + 1}`,
+          text: "",
+          audio: file.name
+        });
+      }
     }
     let audioCover = "";
     const m4bFile = list.find(file => /\.m4b$/i.test(file.name)) || list[0];
@@ -1316,11 +1751,13 @@ export async function mount(container, ctx = {}) {
     }
     const imported = {
       id: bookId,
-      title: (list[0].name.split(" - ")[0] || "Аудиокнига").replace(/\.[^.]+$/, "").slice(0, 90),
+      title: prettyRuTitle(list[0].name.split(" - ")[0] || "Аудиокнига").slice(0, 90),
       author: "Аудиокнига",
       genre: "fiction",
       cover: audioCover,
-      chapters
+      chapters,
+      embeddedChecked: true,
+      embeddedChapters: embedded
     };
     shelf = [imported, ...shelf];
     writeShelf(shelf);
@@ -1345,23 +1782,43 @@ export async function mount(container, ctx = {}) {
       if (audioEntries.length) {
         const bookId = "ru-" + Date.now().toString(36);
         const chapters = [];
+        let embeddedZip = false;
         for (let index = 0; index < audioEntries.length; index++) {
           const entry = audioEntries[index];
           const blob = await extractZipEntry(buffer, entry);
           const base = entry.name.split("/").pop() || `Глава ${index + 1}`;
           if (blob) await saveRuBookFile(bookId, base, blob);
-          chapters.push({ id: `${bookId}-ch-${index + 1}`, title: base.replace(/\.[^.]+$/, "").slice(0, 90), text: "", audio: base });
+          const parsed = audioEntries.length === 1 && blob && /\.m4b$/i.test(base)
+            ? await parseM4bChaptersFromFile(blob)
+            : [];
+          if (parsed.length >= 2) {
+            embeddedZip = true;
+            parsed.forEach((part, partIndex) => {
+              chapters.push({
+                id: `${bookId}-ch-${partIndex + 1}`,
+                title: String(part.title || `Глава ${partIndex + 1}`).slice(0, 90),
+                text: "",
+                audio: base,
+                startSec: part.startSec,
+                endSec: part.endSec
+              });
+            });
+          } else {
+            chapters.push({ id: `${bookId}-ch-${index + 1}`, title: prettyRuTitle(base).slice(0, 90), text: "", audio: base });
+          }
         }
         let zipCover = "";
         const coverBlob = await extractZipCover(buffer);
         if (coverBlob) zipCover = await coverThumbDataUrl(coverBlob);
         const imported = {
           id: bookId,
-          title: file.name.replace(/\.[^.]+$/, "").slice(0, 90),
+          title: prettyRuTitle(file.name).slice(0, 90),
           author: "Аудиокнига",
           genre: "fiction",
           cover: zipCover,
-          chapters
+          chapters,
+          embeddedChecked: true,
+          embeddedChapters: embeddedZip
         };
         shelf = [imported, ...shelf];
         writeShelf(shelf);
@@ -1508,17 +1965,18 @@ export async function mount(container, ctx = {}) {
       for (const item of items) {
         const row = el("div", { class: "rur-shelf-row", "data-book": String(item.id) });
         const card = el("button", { type: "button", class: "rur-shelf-item" });
+        const displayTitle = prettyRuTitle(item.title) || "Без названия";
         if (String(item.id) === String(book?.id)) card.classList.add("is-active");
         const coverWrap = el("span", { class: "rur-cover" });
         let coverImg = null;
         if (item.cover) {
-          coverImg = el("img", { class: "rur-cover-img", src: item.cover, alt: "Обложка: " + item.title, loading: "lazy" });
+          coverImg = el("img", { class: "rur-cover-img", src: item.cover, alt: "Обложка: " + displayTitle, loading: "lazy" });
           coverWrap.append(coverImg);
         } else {
           const fallback = el("span", { class: "rur-cover-fallback" });
           fallback.append(
             el("span", { class: "rur-cover-ornament", "aria-hidden": "true", text: "❖" }),
-            el("span", { class: "rur-cover-title", text: item.title }),
+            el("span", { class: "rur-cover-title", text: displayTitle }),
             el("span", { class: "rur-cover-author", text: item.author || "" })
           );
           coverWrap.append(fallback);
@@ -1530,11 +1988,12 @@ export async function mount(container, ctx = {}) {
           ? Math.min(100, Math.round(((Number(progress.chapterIndex) || 0) / item.chapters.length) * 100))
           : 0;
         const meta = el("span", { class: "rur-shelf-meta" },
+          el("span", { class: "rur-shelf-category", text: genreLabel(item.genre) }),
           el("span", { class: "rur-shelf-count", text: item.chapters.length + " гл." })
         );
         const body = el("span", { class: "rur-shelf-body" },
-          el("strong", { class: "rur-shelf-title", text: item.title }),
-          el("span", { class: "rur-shelf-author", text: (item.author || "") + " · " + genreLabel(item.genre) }),
+          el("strong", { class: "rur-shelf-title", text: displayTitle }),
+          el("span", { class: "rur-shelf-author", text: item.author || "" }),
           meta
         );
         if (percent > 0) {
@@ -1544,8 +2003,12 @@ export async function mount(container, ctx = {}) {
           body.append(bar);
         }
         card.append(coverWrap, body);
-        card.addEventListener("click", () => { savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null; dialog.close(); paint(); });
-        const editCover = el("button", { type: "button", class: "rur-cover-edit", "aria-label": "Заменить обложку: " + item.title, text: "＋" });
+        card.addEventListener("click", () => {
+          savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null;
+          dialog.close(); paint();
+          void hydrateBookChapters(item).then(changed => { if (changed && root.isConnected) paint(); });
+        });
+        const editCover = el("button", { type: "button", class: "rur-cover-edit", "aria-label": "Заменить обложку: " + displayTitle, text: "＋" });
         const coverInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
         editCover.addEventListener("click", () => coverInput.click());
         coverInput.addEventListener("change", async () => {
@@ -1836,6 +2299,7 @@ export async function mount(container, ctx = {}) {
 
   paint();
   container.replaceChildren(root);
+  void hydrateBookChapters(book).then(changed => { if (changed && root.isConnected) paint(); });
   mounted = {
     root,
     cleanup: () => {

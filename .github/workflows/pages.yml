@@ -383,8 +383,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v53-1" not in sw_js or "ear-shell-v53-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v5.2: SHELL_CACHE=ear-shell-v53-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v54-1" not in sw_js or "ear-shell-v54-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v5.4: SHELL_CACHE=ear-shell-v54-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -463,8 +463,8 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "5.3"' not in prof or 'APP_RELEASE = "5.3"' not in offline_js:
-              errors.append("v5.2: APP_VERSION и APP_RELEASE должны быть 5.2")
+          if 'APP_VERSION = "5.4"' not in prof or 'APP_RELEASE = "5.4"' not in offline_js:
+              errors.append("v5.4: APP_VERSION и APP_RELEASE должны быть 5.4")
           # 9e-3) v4.6: новые модули, приватность Сейфа, .m4a
           for new_path in ("./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"):
               if sw_paths.count(new_path) != 1:
@@ -607,7 +607,7 @@ jobs:
               errors.append("v5.0: Планнер должен быть подключён в hub.js и index.html")
           if "unifiedTheme" not in storage_js or "setThemeEverywhere" not in hub_js:
               errors.append("v5.0: нет единой темы unifiedTheme/setThemeEverywhere")
-          for needle in ("MONOLITH v5.3 · © 2026 Дмитрий Мерзляков · Все права защищены", "Войти в MONOLITH"):
+          for needle in ("MONOLITH v5.4 · © 2026 Дмитрий Мерзляков · Все права защищены", "Войти в MONOLITH"):
               if needle not in hub_js:
                   errors.append(f"v5.0: hub.js не содержит {needle}")
           if "</title>" in index_html and "<title>MONOLITH</title>" not in index_html:
@@ -646,10 +646,10 @@ jobs:
               errors.append("v5.2: sw.js не должен использовать атомарный cache.addAll(SHELL_PATHS)")
           if 'name.startsWith("ear-packs-")' in sw_js:
               errors.append("v5.1: activate не должен удалять ear-packs-*")
-          if 'APP_VERSION = "5.3"' not in (pub / "js/backup_usb.js").read_text(encoding="utf-8"):
-              errors.append("v5.2: backup_usb.js APP_VERSION должен быть 5.2")
+          if 'APP_VERSION = "5.4"' not in (pub / "js/backup_usb.js").read_text(encoding="utf-8"):
+              errors.append("v5.4: backup_usb.js APP_VERSION должен быть 5.4")
           guide_v51 = (pub / "js/guide.js").read_text(encoding="utf-8")
-          for needle in ("v5.3", "CC0", "CREDITS", "Адаптивное повторение"):
+          for needle in ("v5.4", "CC0", "CREDITS", "Адаптивное повторение"):
               if needle not in guide_v51:
                   errors.append(f"v5.1: guide.js не содержит {needle}")
           if not re.search(r"loop\s*=\s*true", (pub / "js/sound.js").read_text(encoding="utf-8")):
@@ -733,6 +733,27 @@ jobs:
                   for glow in ("--btn-glow", "--tab-glow"):
                       if not t.get(glow):
                           errors.append(f"{key}: нет токена {glow}")
+                  # v5.4: карточки и вложенные поверхности — текст и muted на --card-bg.
+                  if not re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get("--card-bg", "")):
+                      errors.append(f"{key}: нет явного hex --card-bg")
+                  else:
+                      for fg, need in (("--text", 4.5), ("--muted", 4.5)):
+                          if re.fullmatch(r"#[0-9a-fA-F]{3,6}", t.get(fg, "")):
+                              r = ratio(t[fg], t["--card-bg"])
+                              if r < need:
+                                  errors.append(f"{key}: {fg} на --card-bg = {r:.2f} (< {need})")
+          for file_name, selector, token in (
+              ("public/css/layout.css", r"\.book-card", "--card-bg"),
+              ("public/css/srs.css", r"\.offline-panel", "--card-bg"),
+          ):
+              src = re.sub(r"/\*.*?\*/", "", pathlib.Path(file_name).read_text(encoding="utf-8"), flags=re.S)
+              found = False
+              for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", src):
+                  if re.search(selector + r"(?:[\s,.:{]|$)", sel) and token in body:
+                      found = True
+                      break
+              if not found:
+                  errors.append(f"{file_name}: {selector} должен брать background: var({token})")
           planner_css = pathlib.Path("public/css/modules/planner.css").read_text(encoding="utf-8")
           cats = re.findall(r'data-cat="(\w+)"\]\s*\{\s*--pl-c:\s*(#[0-9a-fA-F]{6})', planner_css)
           if len(cats) != 5:

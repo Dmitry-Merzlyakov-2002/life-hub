@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.3");
+  assert.equal(release, version); assert.equal(release, "5.4");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.3"); assert.equal(profile30.PROFILE_META.version, "5.3");
+  assert.equal(profile30.APP_VERSION, "5.4"); assert.equal(profile30.PROFILE_META.version, "5.4");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v53-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v53-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.3"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.3"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v54-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v54-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.4"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.4"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /MONOLITH v5\.3 · © 2026 Дмитрий Мерзляков · Все права защищены/);
+  assert.match(hub, /MONOLITH v5\.4 · © 2026 Дмитрий Мерзляков · Все права защищены/);
   assert.match(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
   assert.match(hub, /setTheme\("hub", theme\)/);
 });
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.3");
+  assert.equal(usb.APP_VERSION, "5.4");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v53-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v54-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3445,7 +3445,7 @@ test("v5.1: произношение — фолбэк при отсутстви�
   assert.equal(packs51.resolvePronClip({ sounds: { w: { example: { file: "../evil.m4a" } } } }, "w", "example"), null);
   assert.ok(packs51.pronunciationFiles(PRON51).length === 5);
 });
-const QUOTES51 = Array.from({ length: 40 }, (_, i) => ({ id: "q" + i, text: "Текст " + i, author: "Автор", source: i % 2 ? "Книга" : "", mood: ["stoic", "science", "classic", "atmospheric"][i % 4] }));
+const QUOTES51 = Array.from({ length: 40 }, (_, i) => ({ id: "q" + i, text: "Текст цитаты номер " + i + " для проверки выбора дня", author: "Автор", source: i % 2 ? "Книга" : "", mood: ["stoic", "science", "classic", "atmospheric"][i % 4] }));
 test("v5.1: цитаты — нормализация и фильтр по настроению", async () => {
   const list = packs51.normalizeQuotes({ quotes: [...QUOTES51, { id: "q1", text: "дубль", author: "A" }, { text: "", author: "x" }, { text: "Без автора" }] });
   assert.equal(list.length, 40);
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v53-1/);
+    assert.match(text, /ear-shell-v54-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.3"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.3"/);
+  assert.match(off, /APP_RELEASE = "5\.4"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.4"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -3603,7 +3603,8 @@ test("v5.2: баннер флешки не показывается новым �
 
 test("v5.2: премиум-детали — домик, плитки, тап-цели, шрифты, цитата в Хабе", () => {
   const icons = readV52("js/ui_icons.js");
-  assert.match(icons, /M16\.55 9\.5V21/);
+  assert.match(icons, /M14\.55 16\.2h1\.9v1\.6h1\.9v1\.6h1\.9v1\.6/);
+  assert.doesNotMatch(icons, /M16\.55 9\.5V21/);
   assert.match(icons, /"stroke-width": "1\.2"/);
   assert.match(readV52("css/layout.css"), /\.tb-button, \.tb-shelf \{ min-width: 44px; min-height: 44px; \}/);
   assert.equal(/system-ui/.test(readV52("css/reader.css")), false);
@@ -3716,6 +3717,7 @@ test("v5.3 DEV-42: iframe математики получает алиасы т�
   const css = v53math.buildMathThemeCss({ "--bg": "#101014", "--text": "#f4f4f5", "--border": "#222", "--surface-raised": "#18181c", "--font-book": "Georgia" });
   assert.match(css, /--paper:\s*var\(--bg\)/);
   assert.match(css, /--ink:\s*var\(--text\)/);
+  assert.match(css, /--ink-soft:\s*var\(--muted\)/);
   assert.match(css, /--line:\s*var\(--border\)/);
   assert.match(css, /--plate:\s*var\(--surface-raised\)/);
   assert.match(css, /--font-serif:\s*var\(--font-book/);
@@ -3865,12 +3867,28 @@ test("v5.3 DEV-35/37: провайдерный интервал и суточн�
   assert.match(src, /bumpProviderUsage\(link\.provider/);
 });
 
-test("v5.3: шесть свотчей тем — двухцветные и без повторов", () => {
-  const css = readV52("css/layout.css");
+test("v5.4: шесть свотчей тем — единый двухцветный градиент, шесть разных пар", () => {
+  const css = readV52("css/layout.css"), hub = readV52("css/hub.css");
   const pairs = [["rammstein", "#141518", "#FF5A1F"], ["rusty-parchment", "#EBD9B7", "#8B2635"], ["rusty-lake", "#0E6B5E", "#E0B85A"], ["midnight-glow", "#1E1B4B", "#7C6CF6"], ["editorial-light", "#FFFFFF", "#18181B"], ["stalker-pda", "#28321F", "#9AE62E"]];
+  const esc = v => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const [id, a, b] of pairs) {
-    assert.match(css, new RegExp("\\.swatch-" + id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\{--swatch:linear-gradient\\(135deg," + a + " 0 50%," + b + " 50% 100%\\)"));
+    const g = "linear-gradient\\(135deg,\\s*" + esc(a) + "\\s+50%,\\s*" + esc(b) + "\\s+50%\\)";
+    assert.match(css, new RegExp("\\.swatch-" + esc(id) + "\\{[^}]*--swatch:" + g), "layout swatch " + id);
+    assert.match(hub, new RegExp("\\[data-theme-id=\"" + esc(id) + "\"\\][^}]*--dot-bg:\\s*" + g), "hub dot " + id);
   }
+  assert.equal(new Set(pairs.map(([, a, b]) => a + "/" + b)).size, 6);
+});
+test("v5.4: runtime-фильтр отсекает wiki-обрывки, короткий текст и служебные источники", () => {
+  const junk = { text: "См. :Категория:Произведения Михаила Булгакова", author: "Михаил Булгаков", source: "Статьи о произведениях" };
+  const real = { id: "real", text: "Рукописи не горят, и это единственное, что остаётся от прошлого.", author: "Михаил Булгаков", source: "Мастер и Маргарита", mood: "classic" };
+  const short = { text: "Слишком коротко", author: "Автор", source: "Книга" };
+  const link = { text: "Подробнее: https://example.org/страница с очень длинным адресом", author: "Автор", source: "Книга" };
+  const service = { text: "Длинный и нормальный по виду текст, но источник служебный.", author: "Автор", source: "См. также" };
+  assert.equal(v53packs.isUsableQuote(junk), false);
+  assert.equal(v53packs.normalizeQuotes([junk, real, short, link, service]).length, 1);
+  assert.equal(v53packs.normalizeQuotes([junk, real, short, link, service])[0].id, "real");
+  assert.equal(v53packs.pickDailyQuote([junk], 1), null);
+  assert.equal(v53packs.filterQuotesByMood([junk, real]).length, 1);
 });
 
 test("v5.3 USR-21: сводный тост наград агрегируется и не блокирует нажатия", () => {
@@ -3883,4 +3901,46 @@ test("v5.3 USR-21: сводный тост наград агрегируется
   const css = readV52("css/layout.css");
   assert.match(css, /#toast\[data-kind="reward"\]\{pointer-events:none/);
   assert.match(css, /\.toast-reward-close\{pointer-events:auto/);
+});
+
+test("v5.4 RU: formatTime не превращает часы в минуты", () => {
+  assert.equal(rur42.formatTime(21), "0:21");
+  assert.equal(rur42.formatTime(3599), "59:59");
+  assert.equal(rur42.formatTime(3600), "1:00:00");
+  assert.equal(rur42.formatTime(41302), "11:28:22");
+});
+
+test("v5.4 RU: chpl внутри moov даёт реальные границы глав", () => {
+  const atom = (type, payload) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + payload.length, 0);
+    head.write(type, 4, 4, "ascii");
+    return Buffer.concat([head, payload]);
+  };
+  const entry = (title, startSec) => {
+    const stamp = Buffer.alloc(8);
+    stamp.writeBigUInt64BE(BigInt(Math.round(startSec * 10000000)), 0);
+    const text = Buffer.from(title, "utf8");
+    return Buffer.concat([stamp, Buffer.from([text.length]), text]);
+  };
+  const chplPayload = Buffer.concat([
+    Buffer.from([1, 0, 0, 0]), Buffer.alloc(4),
+    Buffer.from([2]), entry("Intro", 0), entry("Chapter 2", 20)
+  ]);
+  const file = Buffer.concat([
+    atom("ftyp", Buffer.from("M4B  isom", "ascii")),
+    atom("moov", atom("udta", atom("chpl", chplPayload)))
+  ]);
+  assert.deepEqual(rur42.parseM4bChapters(file, 40), [
+    { title: "Intro", startSec: 0, endSec: 20 },
+    { title: "Chapter 2", startSec: 20, endSec: 40 }
+  ]);
+});
+
+test("v5.4 RU: пустой и не-MP4 буфер не бросает исключение", () => {
+  assert.deepEqual(rur42.parseM4bChapters(new Uint8Array(0)), []);
+  assert.deepEqual(rur42.parseM4bChapters(Buffer.from("это не mp4, а просто текст")), []);
+  assert.deepEqual(rur42.parseM4bChapters(null), []);
+  assert.equal(rur42.prettyRuTitle("Trevozhnyi_Mozg_Kuznetsov.m4b"), "Trevozhnyi Mozg Kuznetsov");
+  assert.deepEqual(rur42.chapterRange({ startSec: 20, endSec: 50 }, 100), { start: 20, end: 50, duration: 30 });
 });

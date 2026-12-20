@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.3
+# CURRENT_SPEC — earApp v5.4
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v53-1` (104 пути, `library.json` последним), `APP_RELEASE=5.3`, `APP_VERSION=5.3`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v54-1` (104 пути, `library.json` последним), `APP_RELEASE=5.4`, `APP_VERSION=5.4`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -322,3 +322,12 @@
 - DEV-42/41, LUX-20, IDEA-31/41: единый стиль «Живой математики».
 - DEV-31/47: «Тихий режим» глушит звук и вибрацию.
 - LUX-18/19/22: единый --font-ui, читаемые подписи и тап-зоны.
+
+
+## v5.4 (MONOLITH, визуальная полировка)
+- Контраст: `--card-bg`/`--card-border` заданы явно для 6 тем × День/Ночь; карточки книг, бейджи OPFS/аудио/текста, обслуживание и модальные поверхности используют режимные токены. Playwright-аудит 12 комбинаций на 360×800 с реальным альфа-композитом.
+- Свотчи: все шесть превью — `linear-gradient(135deg, цвет1 50%, цвет2 50%)` с контрастной рамкой; палитры самих тем не менялись.
+- Обслуживание: «Проверить обновления» и «Обновить принудительно» — в самом низу Настроек Хаба перед футером версии; в Ридере — только зеркало после «ИИ-репетитора»; точка обновления на шестерёнках Хаба и Ридера, «Полка» без служебного UI.
+- Иконки: «Домик» — крыльцо из трёх ступеней в профиль; лист Ридера — монохромный SVG; узкие дубли заголовков убраны.
+- Цитаты: runtime-фильтр `isUsableQuote` отсекает «См.», «:Категория:», ссылки, wiki-разметку, текст короче 30 символов и служебные разделы источника.
+- Версии: `APP_VERSION=APP_RELEASE=5.4`, `SHELL_CACHE=ear-shell-v54-1`, 104 пути.

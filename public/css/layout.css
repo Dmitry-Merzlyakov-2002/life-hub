@@ -74,7 +74,7 @@ button[data-view="srs"][data-srs-count]::after { content: attr(data-srs-count); 
 .book-import-tools { margin-block: 0 16px; }
 .book-import-tools progress { width: 100%; accent-color: var(--accent); }
 .book-import-tools .muted { margin-block: 8px; }
-.book-card { position: relative; background: var(--surface); border: var(--card-border, 1px solid var(--border)); box-shadow: var(--card-shadow); border-radius: var(--radius-card); padding: 16px; margin-bottom: 14px; }
+.book-card { position: relative; background: var(--card-bg); border: var(--card-border, 1px solid var(--border)); box-shadow: var(--card-shadow); border-radius: var(--radius-card); padding: 16px; margin-bottom: 14px; }
 .book-summary { display: flex; gap: 16px; align-items: flex-start; }
 .book-cover { width: 84px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: calc(var(--radius-card) / 2); background: var(--surface-raised); }
 .book-summary h2 { margin: 0 0 8px; font: 700 19px / 1.25 var(--font-heading); }
@@ -83,11 +83,13 @@ button[data-view="srs"][data-srs-count]::after { content: attr(data-srs-count); 
 .book-actions .cta, .cta { min-height: 52px; padding-inline: 20px; color: var(--cta-text); background: var(--cta-bg); border-color: transparent; border-radius: var(--radius-pill); font-weight: 700; }
 .book-card progress { display: block; width: 100%; height: 6px; margin-top: 12px; accent-color: var(--accent-fill); }
 .audio-status { overflow-wrap: anywhere; }
-.audio-badge, .local-book-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--accent); font-size: 11px; font-weight: 600; margin-right: 6px; }
+.audio-badge, .local-book-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--text); background: var(--surface-raised); font-size: 11px; font-weight: 600; margin-right: 6px; }
 .book-card.hero { position: relative; overflow: visible; padding: 20px; margin-bottom: 20px; border-color: color-mix(in srgb, var(--ambient-1) 45%, var(--border)); }
 .book-card.hero::before { content: ""; position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; overflow: hidden; z-index: 0; pointer-events: none; background: radial-gradient(circle, color-mix(in srgb, var(--ambient-1) 55%, transparent), transparent 62%), radial-gradient(circle at 10% 100%, color-mix(in srgb, var(--ambient-2) 38%, transparent), transparent 55%); opacity: .85; }
 .book-card.hero > * { position: relative; z-index: 1; }
 .book-card.hero .book-cover { width: 112px; box-shadow: 0 12px 34px rgb(0 0 0 / 38%); }
+/* v5.4: амбиентный градиент героя затемняет --muted; метаданные читаемы во всех 6 темах. */
+.book-card.hero :is(.muted, .book-ready) { color: var(--text); }
 .book-card.hero .hero-label { margin: 0 0 8px; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .book-card.hero .cta { width: 100%; margin-top: 16px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .book-menu { position: relative; margin-left: auto; }
@@ -109,11 +111,11 @@ button[data-view="srs"][data-srs-count]::after { content: attr(data-srs-count); 
 .theme-swatch > i { width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--border); background: var(--swatch); box-shadow: inset 0 0 0 4px var(--swatch-inner); }
 .theme-swatch[aria-pressed="true"] { color: var(--accent); }
 .theme-swatch[aria-pressed="true"] > i { border-color: var(--accent); box-shadow: inset 0 0 0 4px var(--swatch-inner), 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-.swatch-rammstein { --swatch: linear-gradient(135deg, #ff5a1f, #d92b2b); --swatch-inner: #000; }
-.swatch-rusty-parchment { --swatch: linear-gradient(135deg, #7c2d2d, #3b5249); --swatch-inner: #f3ead8; }
-.swatch-rusty-lake { --swatch: linear-gradient(135deg, #c89d54, #8f3434); --swatch-inner: #0f1715; }
-.swatch-midnight-glow { --swatch: linear-gradient(135deg, #2dd4bf, #8b5cf6); --swatch-inner: #0b0c10; }
-.swatch-editorial-light { --swatch: #d4ff00; --swatch-inner: #fff; }
+.swatch-rammstein { --swatch: linear-gradient(135deg, #141518 50%, #FF5A1F 50%); --swatch-inner: transparent; }
+.swatch-rusty-parchment { --swatch: linear-gradient(135deg, #EBD9B7 50%, #8B2635 50%); --swatch-inner: transparent; }
+.swatch-rusty-lake { --swatch: linear-gradient(135deg, #0E6B5E 50%, #E0B85A 50%); --swatch-inner: transparent; }
+.swatch-midnight-glow { --swatch: linear-gradient(135deg, #1E1B4B 50%, #7C6CF6 50%); --swatch-inner: transparent; }
+.swatch-editorial-light { --swatch: linear-gradient(135deg, #FFFFFF 50%, #18181B 50%); --swatch-inner: transparent; }
 .font-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-pill); }
 .font-toggle button { border: 0; background: transparent; border-radius: var(--radius-pill); }
 .font-toggle [aria-pressed="true"] { background: var(--cta-bg); color: var(--cta-text); }
@@ -1017,7 +1019,7 @@ h1, h2, h3, h4, .topbar-title, .topbar-screen, .book-summary h2, .sheet-heading 
 #library-list :is(h2, h3, h4, strong, .library-title, .book-title) { font-family: var(--font-ui); letter-spacing: -0.015em; }
 #reader-content, #reader-content :is(p, h1, h2, h3, li, blockquote), .rur-text { font-variant-numeric: normal; font-feature-settings: normal; letter-spacing: normal; }
 #reader-content h2 { letter-spacing: normal; }
-.topbar-screen:empty { visibility: hidden; }
+.topbar-screen:empty { display: none; }
 
 /* ===== v5.0.1: тосты — жёсткая высококонтрастная пара фон/текст во всех 6 темах (День + Ночь) =====
    Токены --toast-bg / --toast-fg заданы в themes.css (≥ 7:1, проверяются WCAG-скриптом). !important — чтобы ни один модуль не перебил color. */
@@ -1048,14 +1050,14 @@ label.check{min-height:44px;display:flex;align-items:center;gap:8px}
 
 
 /* v5.3: шесть кружочков-превью — только цвета превью, палитры тем не меняются. */
-.theme-swatch > i{background:var(--swatch);border:1px solid color-mix(in srgb, var(--text) 38%, transparent);box-shadow:none}
-.theme-swatch[aria-pressed="true"] > i{box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent)}
-.swatch-rammstein{--swatch:linear-gradient(135deg,#141518 0 50%,#FF5A1F 50% 100%);--swatch-inner:transparent}
-.swatch-rusty-parchment{--swatch:linear-gradient(135deg,#EBD9B7 0 50%,#8B2635 50% 100%);--swatch-inner:transparent}
-.swatch-rusty-lake{--swatch:linear-gradient(135deg,#0E6B5E 0 50%,#E0B85A 50% 100%);--swatch-inner:transparent}
-.swatch-midnight-glow{--swatch:linear-gradient(135deg,#1E1B4B 0 50%,#7C6CF6 50% 100%);--swatch-inner:transparent}
-.swatch-editorial-light{--swatch:linear-gradient(135deg,#FFFFFF 0 50%,#18181B 50% 100%);--swatch-inner:transparent}
-.swatch-stalker-pda{--swatch:linear-gradient(135deg,#28321F 0 50%,#9AE62E 50% 100%);--swatch-inner:transparent}
+.theme-swatch > i{background:var(--swatch);border:2px solid color-mix(in srgb, var(--text) 78%, transparent);box-shadow:0 0 0 1px color-mix(in srgb, var(--bg) 72%, transparent)}
+.theme-swatch[aria-pressed="true"] > i{box-shadow:0 0 0 1px color-mix(in srgb, var(--bg) 72%, transparent),0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent)}
+.swatch-rammstein{--swatch:linear-gradient(135deg,#141518 50%,#FF5A1F 50%);--swatch-inner:transparent}
+.swatch-rusty-parchment{--swatch:linear-gradient(135deg,#EBD9B7 50%,#8B2635 50%);--swatch-inner:transparent}
+.swatch-rusty-lake{--swatch:linear-gradient(135deg,#0E6B5E 50%,#E0B85A 50%);--swatch-inner:transparent}
+.swatch-midnight-glow{--swatch:linear-gradient(135deg,#1E1B4B 50%,#7C6CF6 50%);--swatch-inner:transparent}
+.swatch-editorial-light{--swatch:linear-gradient(135deg,#FFFFFF 50%,#18181B 50%);--swatch-inner:transparent}
+.swatch-stalker-pda{--swatch:linear-gradient(135deg,#28321F 50%,#9AE62E 50%);--swatch-inner:transparent}
 
 /* v5.3 (LUX-19): информативные подписи не мельче 12px. */
 .expenses-donut-caption,.hub-sync-count,.tb-ai .ai-st-count,.relic-name,.planner-sphere-time,.planner-cal-weekday,.habits-week-label,.roadmap-cal-dow,.expenses-kpi-label,.expenses-kpi-hint,p.hub-legal-sub{font-size:12px}

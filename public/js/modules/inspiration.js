@@ -6,13 +6,13 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { createUiIcon } from "../ui_icons.js";
-import { PACK_FILES, QUOTE_MOODS, loadPackJson, normalizeQuotes, filterQuotesByMood, quoteCaption } from "../packs.js";
+import { PACK_FILES, QUOTE_MOODS, loadPackJson, normalizeQuotes, filterQuotesByMood, quoteCaption, isUsableQuote } from "../packs.js";
 
 /* v5.1: 300 проверенных цитат (public/data/quotes_verified.json) — фильтр по настроению и перенос в «★ Мои». */
 export { QUOTE_MOODS, filterQuotesByMood };
 const MOOD_TO_TAG = Object.freeze({ stoic: "rammstein", science: "zone", classic: "rusty-lake", atmospheric: "rusty-lake" });
 export function verifiedQuoteToCard(quote) {
-  if (!quote || typeof quote !== "object" || !quote.text) return null;
+  if (!isUsableQuote(quote)) return null;
   return normalizeInspirationCard({
     id: "vq:" + String(quote.id || quote.text.slice(0, 24)),
     tag: MOOD_TO_TAG[quote.mood] || "rusty-lake",

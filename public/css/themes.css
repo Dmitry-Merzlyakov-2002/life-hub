@@ -767,3 +767,37 @@
 :root[data-theme="editorial-light"][data-mode="dark"]{--bg:#14130f;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#c2410c;--dock-active-fg:#ffffff;--dock-muted:#d7dbe2;}
 :root[data-theme="stalker-pda"][data-mode="dark"]{--bg:#0b0f0c;--dock-bg:rgb(18 20 24 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2f6b3a;--dock-active-fg:#ffffff;--dock-muted:#d7dbe2;}
 :root[data-theme="stalker-pda"][data-mode="light"]{--bg:#e7eadc;--dock-bg:rgb(250 248 244 / 94%);--dock-border:1px solid color-mix(in srgb, var(--text) 22%, transparent);--dock-shadow:0 10px 28px rgb(0 0 0 / 35%);--dock-active-bg:#2f6b3a;--dock-active-fg:#ffffff;--dock-muted:#2b2f36;}
+
+/* v5.4: карточки и бейджи берут поверхность и окантовку из активного режима.
+   Явные hex-значения нужны CI: он проверяет текст/приглушённый текст на карточке
+   для всех 6 тем × День/Ночь. Сами палитры тем не меняются. */
+:root[data-theme="rammstein"][data-mode="dark"]{--card-bg:#15181e;--card-border:1px solid #2a2e36}
+:root[data-theme="rammstein"][data-mode="light"]{--card-bg:#ffffff;--card-border:1px solid #d6cfc5}
+:root[data-theme="rusty-parchment"][data-mode="light"]{--card-bg:#f8f1e2;--card-border:1px solid #bfae8c}
+:root[data-theme="rusty-parchment"][data-mode="dark"]{--card-bg:#2e251c;--card-border:1px solid #4a3d2e;--card-shadow:inset 0 0 0 3px #241d16,inset 0 0 0 4px #4a3d2e}
+:root[data-theme="rusty-lake"][data-mode="dark"]{--card-bg:#1d2b27;--card-border:1px solid #2f403a}
+:root[data-theme="rusty-lake"][data-mode="light"]{--card-bg:#f8faf6;--card-border:1px solid #c2d0c4}
+:root[data-theme="midnight-glow"][data-mode="dark"]{--card-bg:#1c1f29;--card-border:1px solid #2a2e3b}
+:root[data-theme="midnight-glow"][data-mode="light"]{--card-bg:#ffffff;--card-border:1px solid #c3d2e6}
+:root[data-theme="editorial-light"][data-mode="light"]{--card-bg:#fffdf8;--card-border:1px solid #ddd6c8}
+:root[data-theme="editorial-light"][data-mode="dark"]{--card-bg:#24221c;--card-border:1px solid #3b372d}
+:root[data-theme="stalker-pda"][data-mode="dark"]{--card-bg:#171c16;--card-border:1px solid #3a4535}
+:root[data-theme="stalker-pda"][data-mode="light"]{--card-bg:#f7f9f2;--card-border:1px solid #c0cbb4}
+
+/* v5.4: декоративные фоны «кабинета» не переносятся в противоположный режим.
+   Палитры тем не меняются — возвращаем карточке её режимный --card-bg. */
+:root[data-theme="rusty-parchment"][data-mode="dark"] .cabinet-card {
+  background-image: none;
+}
+:root[data-theme="editorial-light"][data-mode="dark"] :is(.cabinet-card, .path-card) {
+  background: var(--card-bg);
+  background-image: none;
+  border-color: var(--border);
+  box-shadow: var(--card-shadow);
+}
+:root[data-theme="stalker-pda"][data-mode="light"] .cabinet-card {
+  background-color: var(--card-bg);
+  background-image: none;
+  border-color: var(--border);
+  box-shadow: var(--card-shadow);
+}
