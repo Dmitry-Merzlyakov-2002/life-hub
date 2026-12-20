@@ -109,7 +109,7 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 ## v5.10 — экосистема и закалка
-- Версии: `APP_VERSION=APP_RELEASE=5.10`, `SHELL_CACHE=ear-shell-v510-1` (112 путей, `library.json` последним); `public/data/**`, `public/audio/**`, `public/fonts/**` по-прежнему вне `SHELL_PATHS`.
+- Версии: `APP_VERSION=APP_RELEASE=5.10`, `SHELL_CACHE=ear-shell-v510-2` (112 путей, `library.json` последним); `public/data/**`, `public/audio/**`, `public/fonts/**` по-прежнему вне `SHELL_PATHS`.
 - Мосты: привычка с `syncToPlanner` живёт делом в Планнере (`plannerCat`, `plannerTime`) без копий в `hub_planner_db`; отметка в любую сторону пишется в журнал привычек. Roadmap даёт тихий якорь дня и кнопку «Привязать привычку „IELTS Roadmap“» (`hub_roadmap_planner_v1`, по умолчанию включено).
 - «Покупки» → Расходы: тост «Покупка закрыта · Записать в Расходы?» с «Записать» и «Отменить», форма `+ Расход` предзаполняется комментарием и датой; схема Firestore не менялась.
 - Тихие локальные напоминания: подписки в день списания (31-е → последний день месяца) и одна строка о сроке Сейфа. Сейф пишет только `{ expires }` в `hub_vault_expiry_hints_v1`, эта метка заблокирована в `cloud_sync.js`.
