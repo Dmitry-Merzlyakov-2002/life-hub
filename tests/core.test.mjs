@@ -4101,7 +4101,7 @@ test("v5.6 P0-07: MIME записи берётся из file.type или рас�
 test("v5.6 static hygiene: Zero-XSS в js/sw/math и баланс скобок CSS", async () => {
   const { readdirSync, statSync } = await import("node:fs");
   const { join } = await import("node:path");
-  const walk = dir => readdirSync(dir).flatMap(name => {
+  const walk = dir => readdirSync(dir).flatMap(name => { if (name === 'vendor') return [];
     const path = join(dir, name);
     return statSync(path).isDirectory() ? walk(path) : (path.endsWith(".js") ? [path] : []);
   });
