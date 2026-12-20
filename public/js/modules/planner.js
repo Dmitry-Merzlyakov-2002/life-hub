@@ -116,7 +116,8 @@ export function normalizePlannerTask(raw) {
     doneAt: Number.isFinite(Number(raw.doneAt)) ? Number(raw.doneAt) : 0,
     createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now(),
     updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : Date.now(),
-    deleted: Boolean(raw.deleted)
+    deleted: Boolean(raw.deleted),
+    deletedAt: Number.isFinite(Number(raw.deletedAt)) ? Number(raw.deletedAt) : 0
   };
 }
 
@@ -285,8 +286,15 @@ function openDb() {
         const db = request.result;
         if (!db.objectStoreNames.contains(PLANNER_STORE)) db.createObjectStore(PLANNER_STORE, { keyPath: "id" });
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      const timer = setTimeout(() => resolve(null), 5000);
+      request.onsuccess = () => {
+        clearTimeout(timer);
+        const db = request.result;
+        try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } }; } catch { /* старый браузер */ }
+        resolve(db);
+      };
+      request.onerror = () => { clearTimeout(timer); resolve(null); };
+      request.onblocked = () => { clearTimeout(timer); resolve(null); };
     } catch { resolve(null); }
   });
 }
@@ -758,7 +766,8 @@ export async function mount(container, ctx = {}) {
   }
 
   const removeTask = (task) => {
-    const next = { ...task, deleted: true, updatedAt: Date.now() };
+    const now = Date.now();
+    const next = { ...task, deleted: true, deletedAt: now, updatedAt: now };
     tasks = [...tasks.filter((item) => item.id !== task.id), next];
     rerender();
     void writePlannerTask(next);
@@ -1229,5 +1238,6 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 

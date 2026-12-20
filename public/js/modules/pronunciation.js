@@ -452,6 +452,7 @@ export async function mount(container, ctx = {}) {
   let rafHandle = 0;
   let recording = false;
   let playbackAudio = null;
+  let playbackUrl = "";
   /* v5.1: манифест студийной озвучки грузится лениво при открытии модуля; один переиспользуемый <audio>. */
   let pronManifest = null;
   let clipAudio = null;
@@ -751,12 +752,21 @@ export async function mount(container, ctx = {}) {
 
   function playRecording() {
     if (!lastRecording) { notify("Сначала запишите фразу."); return; }
+    /* v5.13 (I-06): прежний blob:-URL освобождается, новый — на ended/error/abort. */
+    if (playbackUrl) { try { URL.revokeObjectURL(playbackUrl); } catch { /* уже освобождён */ } playbackUrl = ""; }
     const url = URL.createObjectURL(lastRecording);
+    playbackUrl = url;
+    const release = () => {
+      try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ }
+      if (playbackUrl === url) playbackUrl = "";
+    };
     playback.claimFocus("pronunciation");
     const audio = new Audio(url);
     playbackAudio = audio;
-    audio.addEventListener("ended", () => URL.revokeObjectURL(url), { once: true });
-    void audio.play().catch(() => notify("Не удалось воспроизвести запись."));
+    audio.addEventListener("ended", release, { once: true });
+    audio.addEventListener("error", release, { once: true });
+    audio.addEventListener("abort", release, { once: true });
+    void audio.play().catch(() => { release(); notify("Не удалось воспроизвести запись."); });
   }
 
   function blobToBase64(blob) {
@@ -1062,6 +1072,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

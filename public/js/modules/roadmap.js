@@ -792,7 +792,15 @@ export async function mount(container, ctx = {}) {
   let calMonth = todayStamp.getMonth() + 1;
   let selectedIso = localDayKey(todayStamp);
 
-  const save = () => { writeRoadmap(roadmap); };
+  const save = () => {
+    writeRoadmap(roadmap);
+    try {
+      const cloud = ctx.hub?.cloud;
+      if (cloud && Array.isArray(roadmap?.days) && roadmap.days.length) {
+        cloud.enqueue("roadmap", { ...roadmap, updatedAt: Date.now() });
+      }
+    } catch { /* облако не блокирует локальное сохранение */ }
+  };
   const rerender = () => { if (mounted) paint(); };
 
   const header = () => {
@@ -1274,5 +1282,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 

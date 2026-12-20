@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.11");
+  assert.equal(release, version); assert.equal(release, "5.13");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.11"); assert.equal(profile30.PROFILE_META.version, "5.11");
+  assert.equal(profile30.APP_VERSION, "5.13"); assert.equal(profile30.PROFILE_META.version, "5.13");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v511-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v511-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.11"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.11"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v513-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v513-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.13"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.13"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -686,7 +686,7 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 112);
+  assert.equal(paths.length, 113);
   assert.equal(paths.filter(item => item === "./js/playback_controller.js").length, 1);
   for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js", "./js/modules/planner.js", "./css/modules/planner.css"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.11"/);
+  assert.match(hub, /text: "MONOLITH v5\.13"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2504,14 +2504,12 @@ test("v4.6: crypto_local — encryptBytes/decryptBytes: бинарный кру�
   assert.deepEqual([...await crypto46.decryptBytes(one, key)], [...data]);
 });
 
-test("v4.6: vault_files — файл шифруется, шифротекст не содержит открытых данных, ключ нужен", async () => {
+test("v4.6/v5.13 (B-08): без IndexedDB vault_files не врёт о сохранении", async () => {
   const bytes = new TextEncoder().encode("PASSPORT-SECRET-PHOTO-0123456789");
-  const meta = await vaultFiles46.storeEncryptedFile(bytes, { name: "паспорт.jpg", mime: "image/jpeg" });
-  assert.equal(meta.kind, "image");
-  assert.deepEqual([...await vaultFiles46.loadDecryptedFile(meta)], [...bytes]);
-  await assert.rejects(vaultFiles46.loadDecryptedFile({ ...meta, keyB64: crypto46.bytesToBase64(crypto46.randomFileKeyBytes()) }));
-  await vaultFiles46.deleteEncryptedFile(meta.id);
-  await assert.rejects(vaultFiles46.loadDecryptedFile(meta));
+  await assert.rejects(
+    vaultFiles46.storeEncryptedFile(bytes, { name: "паспорт.jpg", mime: "image/jpeg" }),
+    /IndexedDB недоступна/
+  );
   await assert.rejects(vaultFiles46.storeEncryptedFile(bytes, { name: "x.exe", mime: "application/x-msdownload" }));
 });
 
@@ -2597,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.11");
+  assert.equal(usb.APP_VERSION, "5.13");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2860,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v511-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v513-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3470,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v511-1/);
+    assert.match(text, /ear-shell-v513-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.11"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.11"/);
+  assert.match(off, /APP_RELEASE = "5\.13"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.13"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -4297,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v511-1/);
+  assert.match(sw, /ear-shell-v513-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4679,12 +4677,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v511-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v511-1"/);
-  assert.match(off, /APP_RELEASE = "5\.11"/);
-  assert.match(prof, /APP_VERSION = "5\.11"/);
-  assert.match(usb, /APP_VERSION = "5\.11"/);
-  assert.match(hub, /MONOLITH v5\.11/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v513-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v513-1"/);
+  assert.match(off, /APP_RELEASE = "5\.13"/);
+  assert.match(prof, /APP_VERSION = "5\.13"/);
+  assert.match(usb, /APP_VERSION = "5\.13"/);
+  assert.match(hub, /MONOLITH v5\.13/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4697,13 +4695,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("511"));
+  assert.ok(cache.includes("513"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.11/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.11"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.13/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.13"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v511-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.11"'));
+  assert.ok(workflow.includes("ear-shell-v513-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.13"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4750,7 +4748,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.11"/);
+  assert.match(hub, /text: "MONOLITH v5\.13"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4833,23 +4831,341 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v511-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v513-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.11"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.11"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v511-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v511-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.11"/);
-  assert.match(files.hub, /MONOLITH v5\.11/);
-  assert.match(v511("js/guide.js"), /v5\.11/);
+  assert.match(files.profile, /APP_VERSION = "5\.13"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.13"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v513-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v513-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.13"/);
+  assert.match(files.hub, /MONOLITH v5\.13/);
+  assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.11/);
+  assert.match(spec, /APP_RELEASE=5\.13/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.11/);
+  assert.match(readme, /MONOLITH v5\.13/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v511-1/);
-  assert.match(wf, /APP_VERSION = "5\.11"/);
+  assert.match(wf, /ear-shell-v513-1/);
+  assert.match(wf, /APP_VERSION = "5\.13"/);
 });
+
+
+/* ===== v5.12: целостность данных, синхронизация и восстановление ===== */
+const syncMerge = await import("../public/js/sync_merge.js");
+const cloudSync = await import("../public/js/cloud_sync.js");
+
+test("v5.12 SYNC-01: чистый телефон не затирает непустое облако", () => {
+  const now = 1_800_000_000_000;
+  const remote = { notes: [{ id: "n1", title: "Облако", body: "важное", updatedAt: now - 1000 }], folders: ["main"] };
+  const merged = syncMerge.mergeSyncPayload("notes", { notes: [], folders: [] }, remote, now);
+  assert.equal(merged.notes.length, 1);
+  assert.equal(merged.notes[0].title, "Облако");
+});
+
+test("v5.12 SYNC-02: очередь помнит владельца и не отправляет чужой аккаунт", () => {
+  assert.equal(cloudSync.canPushForOwner("A", "B"), false);
+  assert.equal(cloudSync.canPushForOwner("A", "A"), true);
+  const text = cloudSync.serializeCloudQueue(new Map([["notes", { notes: [{ id: "n1" }], ownerUid: "A" }]]));
+  assert.match(text, /_ownerUid/);
+  const old = globalThis.localStorage;
+  const bag = new Map();
+  globalThis.localStorage = { getItem: k => bag.get(k) ?? null, setItem: (k, v) => bag.set(k, String(v)), removeItem: k => bag.delete(k) };
+  try {
+    globalThis.localStorage.setItem(cloudSync.CLOUD_QUEUE_LS || "hub_cloud_queue_v1", text);
+    const loaded = cloudSync.loadPersistedQueue();
+    assert.equal(loaded.get("notes").ownerUid, "A");
+  } finally { globalThis.localStorage = old; }
+});
+
+test("v5.12 SYNC-03: офлайн-удаление не воскресает из облака", () => {
+  const now = 1_800_000_000_000;
+  const local = { notes: [{ id: "n1", title: "Старая", body: "x", updatedAt: now - 5000 }], tombstones: [] };
+  const remote = { notes: [], tombstones: [{ id: "n1", deletedAt: now - 1000, updatedAt: now - 1000 }] };
+  const merged = syncMerge.mergeSyncPayload("notes", local, remote, now);
+  assert.equal(merged.notes.some(note => note.id === "n1"), false);
+});
+
+test("v5.12 SYNC-03b: удалённая подписка не воскресает, остальные подписки сливаются", () => {
+  const now = 1_800_000_000_000;
+  const local = {
+    subscriptions: [
+      { id: "sub1", title: "Старая", amountCents: 500, updatedAt: now - 5000 },
+      { id: "sub2", title: "Личная", amountCents: 700, updatedAt: now - 5000 }
+    ],
+    tombstones: []
+  };
+  const remote = {
+    subscriptions: [{ id: "sub2", title: "Облачная", amountCents: 700, updatedAt: now - 1000 }],
+    tombstones: [{ id: "sub1", deletedAt: now - 1000, updatedAt: now - 1000 }]
+  };
+  const merged = syncMerge.mergeSyncPayload("expenses_subs", local, remote, now);
+  assert.equal(merged.subscriptions.some(sub => sub.id === "sub1"), false);
+  assert.equal(merged.subscriptions.some(sub => sub.id === "sub2"), true);
+  assert.equal(merged.tombstones.some(tomb => tomb.id === "sub1"), true);
+  assert.ok(cloudSync.SECTION_FIELDS.expenses_subs.includes("tombstones"));
+});
+
+test("v5.12 SYNC-04: приватные данные и файлы книг не попадают в payload", () => {
+  const payload = cloudSync.sanitizeSyncPayload("reading_state", {
+    books: [{ book_id: "b1", title: "Книга", file: "book.epub", bytes: "AAAA" }],
+    vault: { secret: true }, aiKeys: { openai: "sk-x" }, notes_secret: [{ body: "секрет" }],
+    secret_notes: [{ body: "секрет" }], apiKey: "sk-x"
+  });
+  const text = JSON.stringify(payload);
+  assert.doesNotMatch(text, /vault|aiKeys|notes_secret|secret_notes|apiKey|\.epub|sk-x/);
+  const prefs = cloudSync.sanitizeSyncPayload("hub_prefs", { moduleThemes: { hub: "rammstein" }, ear_ai_keys_v1: { openai: "sk" }, password: "p" });
+  assert.doesNotMatch(JSON.stringify(prefs), /ear_ai_keys|password|sk/);
+});
+
+test("v5.13 SYNC-07: карты отдельно от Сейфа, реальный конверт открывается", async () => {
+  const vault = await import("../public/js/modules/vault.js");
+  const cryptoLocal = await import("../public/js/crypto_local.js");
+  const old = globalThis.localStorage;
+  const bag = new Map();
+  globalThis.localStorage = { getItem: k => bag.get(k) ?? null, setItem: (k, v) => bag.set(k, String(v)), removeItem: k => bag.delete(k) };
+  try {
+    const cardsOnly = await vault.importVaultCardsBackup({
+      kind: "vault_cards", sealed: false,
+      cards: [{ id: "card1", title: "Maxi", code: "1234567890123", format: "ean13" }], cardImages: []
+    });
+    assert.equal(cardsOnly.cards, 1);
+    assert.equal(bag.has("hub_vault_docs_v1"), false);
+    assert.equal(JSON.parse(bag.get("hub_vault_cards_v1"))[0].id, "card1");
+
+    const container = await cryptoLocal.sealWithPassword({ docs: [{ id: "d1", title: "Паспорт" }] }, "pw-vault-123");
+    const payload = {
+      sealed: true, cipher: "AES-256-GCM", kind: "vault_docs",
+      version: container.version, iterations: container.iterations,
+      saltB64: container.saltB64, canary: container.canary,
+      iv: container.body.ivB64, ct: container.body.ctB64
+    };
+    const real = await vault.importVaultBackup(payload);
+    assert.equal(real.docs, 1);
+    const stored = JSON.parse(bag.get("hub_vault_docs_v1"));
+    const opened = await cryptoLocal.openSealed(stored, "pw-vault-123");
+    assert.deepEqual(opened, { docs: [{ id: "d1", title: "Паспорт" }] });
+    const again = await vault.importVaultBackup(payload);
+    assert.equal(again.docs, 0);
+    assert.equal(JSON.parse(bag.get("hub_vault_docs_v1")).body.ivB64, stored.body.ivB64);
+  } finally { globalThis.localStorage = old; }
+});
+
+test("v5.13 B-06: битый конверт Сейфа отклоняется русской ошибкой", async () => {
+  const vault = await import("../public/js/modules/vault.js");
+  const old = globalThis.localStorage;
+  const bag = new Map();
+  globalThis.localStorage = { getItem: k => bag.get(k) ?? null, setItem: (k, v) => bag.set(k, String(v)), removeItem: k => bag.delete(k) };
+  const b64 = n => Buffer.from(new Uint8Array(n)).toString("base64");
+  try {
+    const badSalt = { sealed: true, cipher: "AES-256-GCM", version: 1, iterations: 100000, saltB64: "s", iv: b64(12), ct: b64(16) };
+    const saltResult = await vault.importVaultBackup(badSalt);
+    assert.equal(saltResult.docs, 0);
+    assert.match(saltResult.error, /соль|поврежд/i);
+    assert.equal(bag.has("hub_vault_docs_v1"), false);
+
+    const lowIterations = { sealed: true, cipher: "AES-256-GCM", version: 1, iterations: 1000, saltB64: b64(16), iv: b64(12), ct: b64(16) };
+    const lowResult = await vault.importVaultBackup(lowIterations);
+    assert.equal(lowResult.docs, 0);
+    assert.match(lowResult.error, /итерац/i);
+
+    const shortIv = { sealed: true, cipher: "AES-256-GCM", version: 1, iterations: 100000, saltB64: b64(16), iv: b64(8), ct: b64(16) };
+    const ivResult = await vault.importVaultBackup(shortIv);
+    assert.equal(ivResult.docs, 0);
+    assert.match(ivResult.error, /IV|поврежд/i);
+  } finally { globalThis.localStorage = old; }
+});
+
+test("v5.12 SYNC-08: раздел больше 980 КБ отклоняется без повторов", () => {
+  const giant = { notes: [{ id: "n1", body: "x".repeat(981 * 1024) }] };
+  const result = syncMerge.prepareSectionWrite("notes", giant, 1_800_000_000_000);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "too-large");
+  assert.match(result.message, /980 КБ/);
+});
+
+test("v5.12: daily_phrases.js байт-в-байт — 180 фраз C1", async () => {
+  const { createHash } = await import("node:crypto");
+  const { readFileSync } = await import("node:fs");
+  const bytes = readFileSync(new URL("../public/js/daily_phrases.js", import.meta.url));
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "2e72b1ab3b1e527a63098d2264a22aa2684431fd622bbfada5df4c78cc920589");
+  const mod = await import("../public/js/daily_phrases.js");
+  const all = Object.values(mod).flatMap(value => Array.isArray(value) ? value : []);
+  assert.equal(all.length, 180);
+  assert.equal(mod.DAILY_C1_COUNT, 180);
+});
+
+/* ===== v5.13: стабильность, паритет синхронизации и совместимость расходов пары ===== */
+test("v5.13 A: RU-полка — объект {version, books} и слияние по id", () => {
+  const local = { version: 2, books: [{ id: "b1", title: "Локальная", updatedAt: 10 }, { id: "b2", title: "Удалённая", deletedAt: 5, updatedAt: 5 }] };
+  const remote = { version: 5, books: [{ id: "b1", title: "Облачная", updatedAt: 20 }, { id: "b3", title: "Новая", updatedAt: 15 }] };
+  const merged = syncMerge.mergeRuShelf(local, remote, 100);
+  assert.equal(Array.isArray(merged), false);
+  assert.equal(merged.version, 5);
+  assert.ok(Array.isArray(merged.books));
+  assert.equal(merged.books.find(book => book.id === "b1").title, "Облачная");
+  assert.ok(merged.books.some(book => book.id === "b3"));
+  assert.equal(merged.books.some(book => book.id === "b2"), false);
+  assert.deepEqual(syncMerge.normalizeShelf([{ id: "x" }]), { version: 1, books: [{ id: "x" }] });
+  const payload = syncMerge.mergeSyncPayload(
+    "reading_state",
+    { ru: { shelf: local, updatedAt: 10 }, updatedAt: 10 },
+    { ru: { shelf: remote, updatedAt: 20 }, updatedAt: 20 },
+    100
+  );
+  assert.equal(Array.isArray(payload.ru.shelf), false);
+  assert.equal(payload.ru.shelf.books.some(book => book.id === "b3"), true);
+  assert.equal(cloudSync.SECTION_FIELDS.reading_state.includes("ru"), true);
+});
+
+test("v5.13 B: настоящий LWW по меткам времени, без max/OR/длины строки", () => {
+  assert.equal(syncMerge.mergeValue("длинный локальный", "кратко", 100, 200), "кратко");
+  assert.equal(syncMerge.mergeValue("кратко", "длинный облачный", 300, 200), "кратко");
+  assert.equal(syncMerge.mergeValue("равно", "другое", 50, 50), "равно");
+  assert.equal(syncMerge.mergeValue(0, 5, 10, 10), 0);
+  assert.equal(syncMerge.mergeValue(false, true, 20, 10), false);
+  assert.equal(syncMerge.mergeValue(true, false, 10, 20), false);
+});
+
+test("v5.13 C: гидратация привязана к uid, пустой владелец усыновляется", async () => {
+  let active = true;
+  let applied = false;
+  const abortedRun = await cloudSync.runHydration({
+    uid: "u1",
+    sections: ["notes"],
+    pullSection: async () => { active = false; return { notes: [] }; },
+    applySections: async () => { applied = true; return { applied: ["notes"] }; },
+    isActive: () => active
+  });
+  assert.equal(abortedRun.aborted, true);
+  assert.equal(abortedRun.ok, false);
+  assert.equal(applied, false);
+  assert.deepEqual(abortedRun.applied, []);
+
+  const goodRun = await cloudSync.runHydration({
+    uid: "u1",
+    sections: ["notes"],
+    pullSection: async () => ({ notes: [{ id: "n1" }] }),
+    applySections: async () => ({ applied: ["notes"], failed: [] }),
+    isActive: () => true
+  });
+  assert.equal(goodRun.ok, true);
+  assert.deepEqual(goodRun.applied, ["notes"]);
+
+  assert.deepEqual(cloudSync.resolveOwnerState({ ownerUid: "", uid: "u2" }), { adopt: true, mismatch: false });
+  assert.deepEqual(cloudSync.resolveOwnerState({ ownerUid: "u1", uid: "u2" }), { adopt: false, mismatch: true });
+  assert.deepEqual(cloudSync.resolveOwnerState({ ownerUid: "u1", uid: "u1" }), { adopt: false, mismatch: false });
+});
+
+test("v5.13 D: отпечатки содержимого перепривязывают записи книг", async () => {
+  const fpA = await syncMerge.contentFingerprint({ size: 5, name: "Book One.txt", text: "hello" });
+  const fpB = await syncMerge.contentFingerprint({ size: 5, name: "book one.TXT", text: "hello" });
+  const fpC = await syncMerge.contentFingerprint({ size: 5, name: "Book One.txt", text: "other" });
+  assert.equal(fpA, fpB);
+  assert.notEqual(fpA, fpC);
+  assert.match(fpA, /^fp2:5:/);
+
+  const enA = syncMerge.bookFingerprint({ title: "Book", author: "A", duration_ms: 100, chapters_count: 3 });
+  const enB = syncMerge.bookFingerprint({ title: " book ", author: "a", duration_ms: 100, chapters: [{}, {}, {}] });
+  assert.equal(enA, enB);
+  assert.match(enA, /^fpm:/);
+
+  const moved = syncMerge.reattachByFingerprint({
+    records: [{ book_id: "old", key: "old", fingerprint: enA, chapter_index: 1 }, { book_id: "other", fingerprint: "x" }],
+    fingerprint: enA,
+    targetId: "new"
+  });
+  assert.equal(moved.changed, true);
+  assert.equal(moved.records[0].book_id, "new");
+  assert.equal(moved.records[0].key, "new");
+  assert.equal(moved.records[1].book_id, "other");
+});
+
+test("v5.13 F COUPLE-COMPAT: без надгробий, зомби-ids и перезаписи ручных правок", async () => {
+  const expenses = await import("../public/js/modules/expenses.js");
+  const { readFileSync } = await import("node:fs");
+  const due = { id: "s1", title: "Netflix", amountCents: 1200, currency: "EUR", catId: "subs", method: "card", dueDate: "2026-12-21", month: "2026-12" };
+  const draft = expenses.subscriptionToExpenseDraft(due);
+  const plan = expenses.planDueSubscriptionPosts([due], [{ id: draft.id, amountCents: 999, comment: "ручная правка" }], []);
+  assert.equal(plan[0].exists, true);
+  assert.equal(plan[0].draft.amountCents, 1200);
+  const planRemote = expenses.planDueSubscriptionPosts([due], [], [draft.id]);
+  assert.equal(planRemote[0].exists, true);
+  const planFresh = expenses.planDueSubscriptionPosts([due], [], []);
+  assert.equal(planFresh[0].exists, false);
+
+  const filtered = expenses.applyZombieFilter([
+    { id: "1", op: "expense", payload: { id: "e1" } },
+    { id: "2", op: "delete-expense", payload: { id: "e1" } },
+    { id: "3", op: "fx", payload: { id: "f1" } }
+  ], ["e1", "f1"]);
+  assert.deepEqual(filtered.queue.map(op => op.id), ["2"]);
+  assert.equal(filtered.dropped.length, 2);
+
+  const source = readFileSync(new URL("../public/js/modules/expenses.js", import.meta.url), "utf8");
+  const docBlock = source.slice(source.indexOf("function expenseDoc"), source.indexOf("async function pushExpense"));
+  assert.doesNotMatch(docBlock, /deleted/);
+  assert.match(source, /\.doc\(id\)\.delete\(\)/);
+  assert.match(source, /set\(payload, \{ merge: true \}\)/);
+  assert.match(source, /hub_expenses_zombies_v1/);
+});
+
+test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и часы SRS", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+  const vaultFiles = read("js/vault_files.js");
+  assert.match(vaultFiles, /IndexedDB недоступна: файл не сохранён на устройстве/);
+  for (const path of ["js/vault_files.js", "js/modules/expenses.js", "js/modules/habits.js", "js/modules/ru_reader.js", "js/modules/planner.js", "js/ai_tutor.js", "js/modules/notes.js", "js/storage.js"]) {
+    const source = read(path);
+    assert.match(source, /onblocked/, path);
+    assert.match(source, /onversionchange/, path);
+  }
+  assert.match(read("js/cloud_sync.js"), /reason: "quota"/);
+  const sw = read("sw.js");
+  assert.match(sw, /await hit\.blob\(\)/);
+  assert.match(sw, /blob\.slice\(range\.start, range\.end \+ 1\)/);
+  assert.doesNotMatch(sw, /hit\.arrayBuffer\(\)/);
+
+  const skewed = srs.reconcileSrsClock({ now: 1_000, lastNow: 10 * DAY, dueAt: Number.MAX_VALUE });
+  assert.ok(Number.isFinite(skewed.now));
+  assert.ok(Number.isFinite(skewed.dueAt));
+  assert.equal(skewed.reanchored, true);
+  assert.ok(skewed.dueAt <= skewed.now + 3650 * DAY);
+
+  const scheduled = srs.scheduleCard({
+    stability: 1e9, interval_days: 1, fsrs_state: "review", active_passes: 2,
+    stage_index: 0, step_index: 0, status: "learning", repetitions: 3, lapses: 0,
+    consecutive_good: 1, difficulty: 5, updated_at: 1, due_at: 0, last_review_at: 0
+  }, "good", {}, 1_800_000_000_000);
+  assert.ok(Number.isFinite(scheduled.due_at));
+  assert.ok(Number.isFinite(scheduled.interval_days));
+  assert.ok(scheduled.interval_days <= 3650);
+});
+
+test("v5.13: версия 5.13 и ear-shell-v513-1 во всех точках синхронизации", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.13"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.13"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v513-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v513-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.13"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.13/);
+  assert.match(read("js/guide.js"), /v5\.13/);
+  const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
+  assert.match(spec, /v5\.13/);
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.match(readme, /MONOLITH v5\.13/);
+  const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
+  assert.ok(workflow.includes("ear-shell-v513-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.13"'));
+  const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  const swPaths = grab(read("sw.js"));
+  const offPaths = grab(read("js/offline.js"));
+  assert.deepEqual(swPaths, offPaths);
+  assert.equal(swPaths.at(-1), "./data/library.json");
+  assert.ok(swPaths.indexOf("./js/sync_merge.js") < swPaths.indexOf("./data/library.json"));
+});
+

@@ -4,7 +4,11 @@ import {
   normalizeSettings,
   resolvePath,
   THEME_DEFAULT_MODE,
-  syncBus
+  syncBus,
+  bookFingerprintFor,
+  readProgressSnapshot,
+  writeProgressSnapshot,
+  chooseProgressRecord
 } from "./storage.js";
 import { AudioEngine } from "./audio.js";
 import { installVisualViewportSupport } from "./storage.js";
@@ -444,8 +448,11 @@ async function start() {
     const timeMs = activeTime();
     const position = {
       chapter_index: indexAt(timeMs),
-      current_time_ms: timeMs
+      current_time_ms: timeMs,
+      fingerprint: bookFingerprintFor(currentBook, currentMeta)
     };
+    /* v5.13 (I-07): синхронный снимок до любых асинхронных операций. */
+    writeProgressSnapshot(bookId, position.chapter_index, timeMs);
     saveChain = saveChain
       .catch(() => {})
       .then(async () => {
@@ -945,11 +952,16 @@ async function start() {
     opening = true;
     audio.pause();
     try {
-      const [meta, progress, source] = await Promise.all([
+      const [meta, source] = await Promise.all([
         library.meta(book),
-        storage.getProgress(bookId),
         storage.getAudio(bookId)
       ]);
+      const bookFp = bookFingerprintFor(book, meta);
+      const progressRaw = await storage.resolveProgress(bookId, bookFp);
+      const progress = chooseProgressRecord(progressRaw, readProgressSnapshot(), bookId);
+      if (progress?.from_snapshot) {
+        void storage.saveProgress(bookId, { chapter_index: progress.chapter_index, current_time_ms: progress.current_time_ms, fingerprint: bookFp }).catch(() => {});
+      }
       if (generation !== openGeneration) return;
 
       audio.unload();
@@ -2009,5 +2021,6 @@ start().catch(error => {
 
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
+
 
 

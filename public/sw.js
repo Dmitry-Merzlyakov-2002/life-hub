@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v511-1";
+const SHELL_CACHE = "ear-shell-v513-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.1: учебные офлайн-пакеты (RU→EN, IELTS, Kokoro, цитаты) — только лениво, отдельным кэшем; в SHELL_PATHS их нет. */
@@ -117,6 +117,7 @@ const SHELL_PATHS = [
   "./js/playback_controller.js",
   "./js/ui_icons.js",
   "./js/daily_phrases.js",
+  "./js/sync_merge.js",
   "./js/packs.js",
   "./js/sound_controls.js",
   "./js/back_nav.js",
@@ -200,6 +201,7 @@ const CRITICAL_PATHS = [
   "./js/playback_controller.js",
   "./js/ui_icons.js",
   "./js/daily_phrases.js",
+  "./js/sync_merge.js",
   "./js/packs.js",
   "./js/sound_controls.js",
   "./js/back_nav.js",
@@ -391,8 +393,9 @@ async function cachedRangeResponse(request, header) {
     try { hit = await (await caches.open(name)).match(request, { ignoreVary: true }); }
     catch { hit = null; }
     if (!hit) continue;
-    const buffer = await hit.arrayBuffer();
-    const size = buffer.byteLength;
+    /* v5.13 (I-05): не тянем весь файл в память — режем Blob по диапазону. */
+    const blob = await hit.blob();
+    const size = blob.size;
     const range = parseByteRange(header, size);
     const headers = new Headers(hit.headers);
     headers.set("Accept-Ranges", "bytes");
@@ -400,9 +403,9 @@ async function cachedRangeResponse(request, header) {
       headers.set("Content-Range", `bytes */${size}`);
       return new Response(null, { status: 416, statusText: "Range Not Satisfiable", headers });
     }
-    const body = buffer.slice(range.start, range.end + 1);
+    const body = blob.slice(range.start, range.end + 1);
     headers.set("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
-    headers.set("Content-Length", String(body.byteLength));
+    headers.set("Content-Length", String(body.size));
     return new Response(body, { status: 206, statusText: "Partial Content", headers });
   }
   return null;

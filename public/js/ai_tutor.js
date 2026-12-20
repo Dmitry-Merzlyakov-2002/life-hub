@@ -1080,8 +1080,15 @@ export class IdbBackend {
     this.db = new Promise((resolve, reject) => {
       const req = factory.open(AI_DB_NAME, AI_DB_VERSION);
       req.onupgradeneeded = event => upgradeAiDb(req.result, event?.oldVersion ?? 0);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      const timer = setTimeout(() => reject(new Error("IndexedDB недоступна: другая вкладка блокирует базу.")), 5000);
+      req.onsuccess = () => {
+        clearTimeout(timer);
+        const db = req.result;
+        try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } }; } catch { /* старый браузер */ }
+        resolve(db);
+      };
+      req.onerror = () => { clearTimeout(timer); reject(req.error); };
+      req.onblocked = () => { clearTimeout(timer); reject(new Error("IndexedDB недоступна: другая вкладка блокирует базу.")); };
     });
   }
   async tx(store, mode, fn) {
@@ -3560,4 +3567,5 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 

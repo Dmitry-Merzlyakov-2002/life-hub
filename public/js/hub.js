@@ -13,7 +13,8 @@ import {
   syncBus, ensurePersistentStorage, isIosLike, isStandaloneDisplay, shouldShowHomeScreenBanner,
   readStorageStatus, resolveModuleLook, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT
 } from "./storage.js";
-import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
+import { createCloudSync, unifiedSyncStatus, CLOUD_SYNCED_LABELS, LOCAL_ONLY_LABELS } from "./cloud_sync.js";
+import { collectLocalSection, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
 import { playback } from "./playback_controller.js";
 import {
   buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue,
@@ -1097,6 +1098,66 @@ export function installHub(app, options = {}) {
     syncDot.title = syncDotLabel(info);
     paintSyncPopover();
   }
+  let accountConflictDialog = null;
+  let signOutDialog = null;
+
+  function openAccountConflict() {
+    if (accountConflictDialog || !cloud.accountMismatch) return;
+    const dialog = el("dialog", { class: "hub-sheet", "aria-label": "Другой аккаунт на устройстве", "data-testid": "hub-account-conflict" });
+    const clear = el("button", { type: "button", class: "hub-banner-primary", text: "Очистить локальные данные и загрузить новый аккаунт" });
+    const cancel = el("button", { type: "button", class: "hub-banner-ghost", text: "Отменить и выйти" });
+    clear.addEventListener("click", () => {
+      void (async () => {
+        try {
+          cloud.discardQueue();
+          /* Сейф, секретные заметки и ключи ИИ не стираем без отдельного согласия. */
+          await clearSyncedLocalData({ includePrivate: false });
+          await cloud.adoptAccount();
+          dialog.close();
+          try { globalThis.location?.reload?.(); } catch { /* без перезагрузки применится при следующем входе */ }
+        } catch { notify("Не удалось переключить аккаунт. Локальные данные сохранены."); }
+      })();
+    });
+    cancel.addEventListener("click", () => {
+      void (async () => { try { await cloud.signOut(); } catch { /* выход не критичен */ } dialog.close(); })();
+    });
+    dialog.append(
+      el("h2", { text: "На устройстве данные другого аккаунта" }),
+      el("p", { text: "Чтобы не смешать два аккаунта, синхронизация остановлена. Выберите действие." }),
+      clear, cancel
+    );
+    dialog.addEventListener("close", () => { accountConflictDialog = null; dialog.remove(); });
+    document.body.append(dialog);
+    accountConflictDialog = dialog;
+    dialog.showModal();
+  }
+
+  function openSignOutDialog() {
+    if (signOutDialog) return;
+    const dialog = el("dialog", { class: "hub-sheet", "aria-label": "Выйти из аккаунта", "data-testid": "hub-signout-dialog" });
+    const wipe = el("input", { type: "checkbox", class: "hub-switch", "data-testid": "hub-signout-wipe" });
+    const wipeRow = el("label", { class: "hub-sync-pause-row" }, el("span", { text: "Также очистить локальные данные и AI-ключи…" }), wipe);
+    const out = el("button", { type: "button", class: "hub-banner-primary", text: "Выйти" });
+    const cancel = el("button", { type: "button", class: "hub-banner-ghost", text: "Отмена" });
+    out.addEventListener("click", () => {
+      void (async () => {
+        try {
+          if (wipe.checked) { cloud.discardQueue(); await clearSyncedLocalData({ includePrivate: true }); }
+          await cloud.signOut();
+          dialog.close();
+          notify(wipe.checked ? "Вы вышли. Локальные данные и AI-ключи очищены." : "Вы вышли из аккаунта. Данные на устройстве сохранены.");
+          if (wipe.checked) { try { globalThis.location?.reload?.(); } catch { /* очистка уже применена */ } }
+        } catch { notify("Не удалось выйти из аккаунта."); }
+      })();
+    });
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.append(el("h2", { text: "Выйти из аккаунта?" }), wipeRow, out, cancel);
+    dialog.addEventListener("close", () => { signOutDialog = null; dialog.remove(); });
+    document.body.append(dialog);
+    signOutDialog = dialog;
+    dialog.showModal();
+  }
+
   function buildSyncChip() {
     syncDot = el("button", { type: "button", class: "hub-icon-btn hub-sync-dot", id: "hub-sync-indicator", "data-testid": "hub-sync-status", "aria-haspopup": "true", "aria-expanded": "false" });
     syncDot.append(el("span", { class: "hub-sync-dot-mark", "aria-hidden": "true" }), el("span", { class: "hub-sync-count", "aria-hidden": "true", hidden: true }));
@@ -1105,6 +1166,8 @@ export function installHub(app, options = {}) {
     syncPopover = el("div", { class: "hub-sync-popover", hidden: true, role: "dialog", "aria-label": "Синхронизация", "data-testid": "hub-sync-popover" },
       el("p", { class: "hub-sync-popover-text", text: "Локально" }),
       el("p", { class: "hub-sync-account hub-muted", text: "" }),
+      el("p", { class: "hub-sync-note", text: "В облаке Firebase: " + CLOUD_SYNCED_LABELS.join(", ") + "." }),
+      el("p", { class: "hub-sync-note", text: "Только на устройстве и в USB-бэкапе: " + LOCAL_ONLY_LABELS.join(", ") + "." }),
       el("button", { type: "button", class: "hub-sync-flush", text: "Синхронизировать сейчас" }),
       pauseRow,
       el("button", { type: "button", class: "hub-sync-auth", "data-testid": "hub-sync-auth", text: "Войти через Google" }),
@@ -1112,13 +1175,16 @@ export function installHub(app, options = {}) {
     );
     syncPopover.querySelector(".hub-sync-flush").addEventListener("click", async () => {
       if (!cloud.uid) return;
-      try { await cloud.syncNow(); } catch { /* повторится при появлении сети */ }
+      try {
+        const result = await cloud.syncNow();
+        if (result?.ok === false) notify(result.reason === "account-mismatch" ? "Синхронизация остановлена: на устройстве другой аккаунт." : "Не удалось синхронизировать. Данные сохранены, повторим позже.");
+      } catch { notify("Не удалось синхронизировать. Данные сохранены."); }
       void refreshSyncChip();
     });
     pauseSwitch.addEventListener("change", () => { cloud.setPaused(pauseSwitch.checked); notify(pauseSwitch.checked ? "Синхронизация на паузе. Правки сохраняются на устройстве." : "Синхронизация возобновлена."); void refreshSyncChip(); });
     syncPopover.querySelector(".hub-sync-auth").addEventListener("click", async () => {
       try {
-        if (cloud.uid) { await cloud.signOut(); notify("Вы вышли из аккаунта. Данные на устройстве сохранены."); }
+        if (cloud.uid) openSignOutDialog();
         else { await cloud.signIn(); }
       } catch { notify("Не удалось выполнить действие с аккаунтом."); }
       void refreshSyncChip();
@@ -1152,21 +1218,19 @@ export function installHub(app, options = {}) {
   /* v5.9 (FIX-07): Планнер и Дорожная карта (Привычки синхронизирует сам модуль) уходят в облако только через белый список sanitizeSyncPayload. */
   const cloudSeen = new Map();
   async function enqueueLocalSections() {
-    if (!cloud.uid || cloud.isPaused?.()) return;
-    const jobs = {
-      planner: async () => ({ tasks: await pulseReadStore("hub_planner_db", "tasks") }),
-      /* привычки синхронизирует сам модуль (users/{uid}/hub_sync/habits, schema 2) — здесь не дублируем */
-      roadmap: async () => { const road = JSON.parse(localStorage.getItem("hub_roadmap_v1") || "null"); return road && typeof road === "object" ? { version: road.version, title: road.title, days: road.days } : null; }
-    };
-    for (const [section, read] of Object.entries(jobs)) {
+    if (!state.open || !cloud.uid || cloud.isPaused?.()) return;
+    /* v5.12: только непустые секции и только при изменившейся подписи.
+       Пустые массивы/объекты больше не затирают непустое облако. */
+    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs"];
+    for (const section of sections) {
       try {
-        const payload = await read();
+        const payload = await collectLocalSection(section);
         if (!payload) continue;
         const sig = JSON.stringify(payload);
         if (cloudSeen.get(section) === sig) continue;
         cloudSeen.set(section, sig);
         cloud.enqueue(section, payload);
-      } catch { /* раздел необязателен */ }
+      } catch { /* один раздел не должен останавливать остальные */ }
     }
   }
   const cloudSectionTimer = setInterval(() => { void enqueueLocalSections(); }, 20000);
@@ -1446,7 +1510,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.11" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.13" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1499,6 +1563,26 @@ export function installHub(app, options = {}) {
     bannerHost.replaceChildren();
     usbCompactHost.replaceChildren();
     const snapshot = readUsbBackupState();
+    /* v5.12: отдельное напоминание только для приватных данных, которых нет в Firebase. */
+    let nudgeDismissed = false;
+    try { nudgeDismissed = localStorage.getItem("hub_backup_nudge_dismissed_v1") === "1"; } catch { nudgeDismissed = false; }
+    const vaultHasData = Boolean(readJsonLS("hub_vault_docs_v1", null)) || (readJsonLS("hub_vault_cards_v1", []) || []).length > 0;
+    const secretHasData = Boolean(readJsonLS("hub_notes_secret_v1", null));
+    let lastBackupAt = Number(snapshot.lastAt) || 0;
+    try { lastBackupAt = Math.max(lastBackupAt, Number(localStorage.getItem(LAST_BACKUP_LS)) || 0); } catch { /* приватный режим */ }
+    if (!nudgeDismissed && backupNudgeDue({ vaultHasData, secretHasData, lastBackupAt, now: Date.now() })) {
+      const line = el("div", { class: "hub-usb-compact", role: "status", "data-testid": "hub-backup-nudge" });
+      const go = el("button", { type: "button", class: "hub-usb-compact-btn", text: "Сделать резервную копию" });
+      go.addEventListener("click", () => { void runUsbExport(go); });
+      const hide = el("button", { type: "button", class: "hub-banner-ghost", text: "Скрыть" });
+      hide.addEventListener("click", () => {
+        try { localStorage.setItem("hub_backup_nudge_dismissed_v1", "1"); } catch { /* приватный режим */ }
+        line.remove();
+      });
+      line.append(el("span", { text: "Сейф и секретные заметки есть только на устройстве. Пора сохранить резервную копию." }), go, hide);
+      usbCompactHost.append(line);
+      return;
+    }
     if (!usbBackupDue(snapshot, Date.now())) return;
     let firstSeen = 0;
     try {

@@ -6,6 +6,8 @@
 import { registerBackupProvider } from "../backup_registry.js";
 import { playback } from "../playback_controller.js";
 import { createUiIcon } from "../ui_icons.js";
+import { contentFingerprint } from "../sync_merge.js";
+import { crc32 } from "../zip.js";
 
 export const RU_DB_NAME = "hub_ru_reader_db";
 export const RU_DB_VERSION = 1;
@@ -778,8 +780,16 @@ function openDb() {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("IndexedDB недоступна"));
+    /* v5.13 (I-11): блокировка чужой вкладкой не висит вечно и не молчит. */
+    const timer = setTimeout(() => reject(new Error("IndexedDB недоступна: другая вкладка блокирует базу.")), 5000);
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      const db = request.result;
+      try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } }; } catch { /* старый браузер */ }
+      resolve(db);
+    };
+    request.onerror = () => { clearTimeout(timer); reject(request.error || new Error("IndexedDB недоступна")); };
+    request.onblocked = () => { clearTimeout(timer); reject(new Error("IndexedDB недоступна: другая вкладка блокирует базу.")); };
   });
 }
 
@@ -819,13 +829,68 @@ async function idbDelete(store, key) {
 
 function readShelf() {
   const raw = readJson(RU_SHELF_LS, null);
-  const books = raw && Array.isArray(raw.books) ? raw.books.filter(book => book && typeof book === "object" && Array.isArray(book.chapters)) : [];
+  /* v5.13: принимаем и массив (старые бэкапы), и { version, books }. */
+  const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.books) ? raw.books : []);
+  const books = list.filter(book => book && typeof book === "object" && Array.isArray(book.chapters));
   if (!books.length) return [{ ...RU_DEMO_BOOK, chapters: RU_DEMO_BOOK.chapters.map(chapter => ({ ...chapter })) }];
   return books;
 }
 
+/* v5.13 (I-04): неудачная запись полки больше не проглатывается. */
 function writeShelf(books) {
-  writeJson(RU_SHELF_LS, { version: 1, books });
+  return writeJson(RU_SHELF_LS, { version: 1, books });
+}
+
+/* v5.13 (B-03): повторный импорт того же файла переиспользует id — прогресс, закладки и цитаты остаются. */
+function shelfBookByFingerprint(fingerprint) {
+  const fp = String(fingerprint || "");
+  if (!fp) return null;
+  return (Array.isArray(shelfForMatch()) ? shelfForMatch() : []).find(item => item && String(item.fingerprint || "") === fp && item.id) || null;
+}
+
+function shelfForMatch() {
+  const raw = readJson(RU_SHELF_LS, null);
+  const list = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.books) ? raw.books : []);
+  return list.filter(book => book && typeof book === "object" && Array.isArray(book.chapters));
+}
+
+async function fingerprintFile(file) {
+  try {
+    const size = Number(file?.size) || 0;
+    const name = String(file?.name || "");
+    let head = null;
+    let tail = null;
+    if (typeof file?.slice === "function" && size > 0) {
+      head = new Uint8Array(await file.slice(0, Math.min(size, 64 * 1024)).arrayBuffer());
+      tail = new Uint8Array(await file.slice(Math.max(0, size - 64 * 1024), size).arrayBuffer());
+    }
+    const text = size <= 256 * 1024 && typeof file?.text === "function" ? await file.text() : "";
+    return await contentFingerprint({ size, name, head, tail, text });
+  } catch { return ""; }
+}
+
+async function fingerprintFiles(files) {
+  const list = Array.from(files || []);
+  if (!list.length) return "";
+  if (list.length === 1) return fingerprintFile(list[0]);
+  const size = list.reduce((sum, file) => sum + (Number(file?.size) || 0), 0);
+  const name = list.map(file => String(file?.name || "")).join("|");
+  let head = null;
+  let tail = null;
+  const first = list[0];
+  if (typeof first?.slice === "function" && Number(first.size) > 0) {
+    head = new Uint8Array(await first.slice(0, Math.min(Number(first.size), 64 * 1024)).arrayBuffer());
+    tail = new Uint8Array(await first.slice(Math.max(0, Number(first.size) - 64 * 1024), Number(first.size)).arrayBuffer());
+  }
+  return await contentFingerprint({ size, name, head, tail });
+}
+
+/* Вставка импортированной книги: тот же id заменяет запись, новый — добавляется сверху. */
+function applyImportedBook(imported) {
+  const list = Array.isArray(shelf) ? shelf : [];
+  const index = list.findIndex(item => String(item?.id || "") === String(imported.id));
+  shelf = index >= 0 ? list.map((item, i) => (i === index ? imported : item)) : [imported, ...list];
+  return writeShelf(shelf);
 }
 
 /* v4.8: чистое планирование удаления RU-книги — тестируется в Node. */
@@ -940,8 +1005,10 @@ async function readZipDirectory(buffer) {
     const extraLen = view.getUint16(offset + 30, true);
     const commentLen = view.getUint16(offset + 32, true);
     const localOffset = view.getUint32(offset + 42, true);
+    const crc = view.getUint32(offset + 16, true);
+    const size = view.getUint32(offset + 24, true);
     const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
-    entries.push({ name, method, compSize, localOffset });
+    entries.push({ name, method, compSize, size, crc, localOffset });
     offset += 46 + nameLen + extraLen + commentLen;
   }
   return { entries, bytes, view };
@@ -957,11 +1024,20 @@ async function extractZipEntry(buffer, entry) {
   const start = off + 30 + nameLen + extraLen;
   const end = Math.min(bytes.length, start + entry.compSize);
   const raw = bytes.subarray(start, end);
-  if (entry.method === 0) return new Blob([raw]);
+  /* v5.13 (B-07): распакованный размер и CRC-32 сверяются с центральным каталогом. */
+  if (Number.isFinite(entry.size) && entry.size > RU_MAX_ZIP_BYTES) return null;
+  const crcOk = (data) => !Number.isFinite(entry.crc) || entry.crc === 0 || crc32(data) === (entry.crc >>> 0);
+  const sizeOk = (length) => !Number.isFinite(entry.size) || length === entry.size;
+  if (entry.method === 0) {
+    if (!sizeOk(raw.length) || !crcOk(raw)) return null;
+    return new Blob([raw]);
+  }
   if (entry.method === 8 && typeof DecompressionStream === "function") {
     try {
       const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-      return await new Response(stream).blob();
+      const out = new Uint8Array(await new Response(stream).arrayBuffer());
+      if (!sizeOk(out.length) || !crcOk(out)) return null;
+      return new Blob([out]);
     } catch { return null; }
   }
   return null;
@@ -999,6 +1075,11 @@ export const RU_SLEEP_OPTIONS = Object.freeze([
 ]);
 export const RU_SMART_RESUME_SEC = 2.5;
 export const RU_MAX_ZIP_BYTES = 200 * 1024 * 1024;
+/* v5.13 (B-07): отдельные потолки для текста и EPUB — проверяются ДО чтения файла в память. */
+export const RU_MAX_TEXT_BYTES = 50 * 1024 * 1024;
+export const RU_MAX_EPUB_BYTES = 100 * 1024 * 1024;
+export function textTooLarge(bytes, limit = RU_MAX_TEXT_BYTES) { return Number(bytes) > limit; }
+export function epubTooLarge(bytes, limit = RU_MAX_EPUB_BYTES) { return Number(bytes) > limit; }
 export const RU_BLUETOOTH_LIMIT_MS = 600;
 
 /* Громкость в последние 3 секунды таймера сна: плавное затухание вместо резкого стопа. */
@@ -1128,6 +1209,7 @@ export async function mount(container, ctx = {}) {
   let chapterIndex = 0;
   let view = "read";
   let searchTerm = "";
+  let progressWarned = false;
   let playing = false;
   let sleepUntil = 0;
   const bookmarks = readJson(RU_BOOKMARKS_LS, []);
@@ -1200,7 +1282,10 @@ export async function mount(container, ctx = {}) {
     savedAt = now;
     const range = currentRange();
     const seconds = range.duration > 0 ? Math.min(range.duration, positionInChapter()) : positionInChapter();
-    writePlaybackProgress(book.id, chapterIndex, seconds, now);
+    if (!writePlaybackProgress(book.id, chapterIndex, seconds, now) && !progressWarned) {
+      progressWarned = true;
+      notify("Не удалось сохранить прогресс прослушивания на устройстве.");
+    }
   }
 
   /* v5.6 (P1-05): позиция сохраняется и при уходе со страницы / сворачивании вкладки, а не только на паузе. */
@@ -1301,7 +1386,10 @@ export async function mount(container, ctx = {}) {
     chapterIndex = next;
     pendingResumeSec = 0;
     playing = false;
-    writePlaybackProgress(book.id, chapterIndex, 0);
+    if (!writePlaybackProgress(book.id, chapterIndex, 0) && !progressWarned) {
+      progressWarned = true;
+      notify("Не удалось сохранить прогресс прослушивания на устройстве.");
+    }
     paint();
   }
 
@@ -1736,18 +1824,26 @@ export async function mount(container, ctx = {}) {
     return wrap;
   }
 
-  async function importAudioFiles(files, dialog) {
+  async function importAudioFiles(files, dialog, options = {}) {
     const list = Array.from(files || []).filter(file => /\.(mp3|m4b|audio)$/i.test(file.name) || /^audio\//i.test(file.type));
     if (!list.length) { notify("Выберите аудиофайлы .mp3 или .m4b."); return; }
     list.sort((a, b) => a.name.localeCompare(b.name, "ru"));
-    const bookId = "ru-" + Date.now().toString(36);
+    const fingerprint = options.fingerprint || await fingerprintFiles(list);
+    const matched = shelfBookByFingerprint(fingerprint);
+    const bookId = matched ? String(matched.id) : "ru-" + Date.now().toString(36);
     const chapters = [];
     let saved = 0;
     let embedded = false;
     for (let index = 0; index < list.length; index++) {
       const file = list[index];
       const stored = await saveRuBookFile(bookId, file.name, file);
-      if (stored) saved += 1;
+      if (!stored) {
+        /* v5.13 (I-16): без файла в OPFS аудиокнига не добавляется. */
+        void deleteRuBookFiles(bookId).catch(() => {});
+        notify(`Не удалось сохранить «${file.name}» в OPFS — книга не добавлена.`);
+        return;
+      }
+      saved += 1;
       const parsed = list.length === 1 && /\.m4b$/i.test(file.name)
         ? await parseM4bChaptersFromFile(file)
         : [];
@@ -1780,6 +1876,7 @@ export async function mount(container, ctx = {}) {
     }
     const imported = {
       id: bookId,
+      fingerprint,
       title: prettyRuTitle(list[0].name.split(" - ")[0] || "Аудиокнига").slice(0, 90),
       author: "Аудиокнига",
       genre: "fiction",
@@ -1788,8 +1885,7 @@ export async function mount(container, ctx = {}) {
       embeddedChecked: true,
       embeddedChapters: embedded
     };
-    shelf = [imported, ...shelf];
-    writeShelf(shelf);
+    if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
     book = imported;
     chapterIndex = 0;
     view = "listen";
@@ -1807,16 +1903,25 @@ export async function mount(container, ctx = {}) {
       }
       const buffer = await file.arrayBuffer();
       const { entries } = await readZipDirectory(buffer);
+      const fingerprint = await fingerprintFile(file);
       const audioEntries = entries.filter(entry => /\.(mp3|m4b)$/i.test(entry.name) && !/__MACOSX/i.test(entry.name));
       if (audioEntries.length) {
-        const bookId = "ru-" + Date.now().toString(36);
+        const matched = shelfBookByFingerprint(fingerprint);
+        const bookId = matched ? String(matched.id) : "ru-" + Date.now().toString(36);
         const chapters = [];
         let embeddedZip = false;
         for (let index = 0; index < audioEntries.length; index++) {
           const entry = audioEntries[index];
           const blob = await extractZipEntry(buffer, entry);
           const base = entry.name.split("/").pop() || `Глава ${index + 1}`;
-          if (blob) await saveRuBookFile(bookId, base, blob);
+          /* v5.13 (I-16): элемент архива обязан лечь в OPFS, иначе книга не добавляется. */
+          if (!blob) { notify(`Не удалось распаковать «${base}» — книга не добавлена.`); return; }
+          const stored = await saveRuBookFile(bookId, base, blob);
+          if (!stored) {
+            void deleteRuBookFiles(bookId).catch(() => {});
+            notify(`Не удалось сохранить «${base}» в OPFS — книга не добавлена.`);
+            return;
+          }
           const parsed = audioEntries.length === 1 && blob && /\.m4b$/i.test(base)
             ? await parseM4bChaptersFromFile(blob)
             : [];
@@ -1841,6 +1946,7 @@ export async function mount(container, ctx = {}) {
         if (coverBlob) zipCover = await coverThumbDataUrl(coverBlob);
         const imported = {
           id: bookId,
+          fingerprint,
           title: prettyRuTitle(file.name).slice(0, 90),
           author: "Аудиокнига",
           genre: "fiction",
@@ -1849,8 +1955,7 @@ export async function mount(container, ctx = {}) {
           embeddedChecked: true,
           embeddedChapters: embeddedZip
         };
-        shelf = [imported, ...shelf];
-        writeShelf(shelf);
+        if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
         book = imported;
         chapterIndex = 0;
         view = "listen";
@@ -1863,8 +1968,9 @@ export async function mount(container, ctx = {}) {
       if (!textEntry) { notify("В архиве нет ни аудио .mp3/.m4b, ни текста .fb2/.txt."); return; }
       const blob = await extractZipEntry(buffer, textEntry);
       if (!blob) { notify("Не удалось распаковать архив."); return; }
-      const pseudo = { name: textEntry.name.split("/").pop(), text: () => blob.text() };
-      await importTextBook(pseudo, dialog);
+      if (textTooLarge(blob.size)) { notify(`Текст в архиве больше ${Math.round(RU_MAX_TEXT_BYTES / (1024 * 1024))} МБ — не открыт.`); return; }
+      const pseudo = { name: textEntry.name.split("/").pop(), size: blob.size, text: () => blob.text() };
+      await importTextBook(pseudo, dialog, { fingerprint });
     } catch (error) {
       notify("Архив не разобран: " + (error?.message || "ошибка"));
     }
@@ -2089,8 +2195,13 @@ export async function mount(container, ctx = {}) {
     dialog.showModal();
   }
 
-  async function importTextBook(file, dialog) {
+  async function importTextBook(file, dialog, options = {}) {
     try {
+      /* v5.13 (B-07): потолок текста проверяется до чтения в память. */
+      if ((typeof file.arrayBuffer === "function" || Number(file.size) > 0) && textTooLarge(file.size)) {
+        notify(`Файл больше ${Math.round(RU_MAX_TEXT_BYTES / (1024 * 1024))} МБ — текстовые книги такого размера не открываются.`);
+        return;
+      }
       const text = await file.text();
       let chapters;
       if (/\.fb2$/i.test(file.name)) chapters = parseFb2Chapters(text);
@@ -2099,10 +2210,16 @@ export async function mount(container, ctx = {}) {
         chapters = parts.length ? [{ id: "ch-1", title: "Глава 1", text: parts.join("\n\n") }] : [];
       }
       if (!chapters.length) { notify("В файле не нашлось текста."); return; }
-      const bookId = "ru-" + Date.now().toString(36);
+      const fingerprint = options.fingerprint || await fingerprintFile(file);
+      const matched = shelfBookByFingerprint(fingerprint);
+      const bookId = matched ? String(matched.id) : "ru-" + Date.now().toString(36);
       const stored = typeof file.arrayBuffer === "function"
         ? await saveRuBookFile(bookId, file.name || "book.txt", file)
         : "";
+      if (typeof file.arrayBuffer === "function" && !stored) {
+        notify("Не удалось сохранить файл книги на устройстве — книга не добавлена.");
+        return;
+      }
       let cover = "";
       if (/\.fb2$/i.test(file.name)) {
         const found = extractFb2Cover(text);
@@ -2110,6 +2227,7 @@ export async function mount(container, ctx = {}) {
       }
       const imported = {
         id: bookId,
+        fingerprint,
         title: (file.name || "Книга").replace(/\.[^.]+$/, "").slice(0, 90),
         author: "Импорт",
         genre: "nonfiction",
@@ -2118,8 +2236,7 @@ export async function mount(container, ctx = {}) {
         chapters
       };
       void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
-      shelf = [imported, ...shelf];
-      writeShelf(shelf);
+      if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
       book = imported;
       chapterIndex = 0;
       dialog?.close();
@@ -2131,8 +2248,13 @@ export async function mount(container, ctx = {}) {
   }
 
   /* v5.0: EPUB — главы из XHTML, обложка из content.opf / cover.*. */
-  async function importEpubBook(file, dialog) {
+  async function importEpubBook(file, dialog, options = {}) {
     try {
+      /* v5.13 (B-07): EPUB-потолок до arrayBuffer(). */
+      if (epubTooLarge(file.size)) {
+        notify(`EPUB больше ${Math.round(RU_MAX_EPUB_BYTES / (1024 * 1024))} МБ — не открыт.`);
+        return;
+      }
       const buffer = await file.arrayBuffer();
       const { entries } = await readZipDirectory(buffer);
       const pages = entries
@@ -2150,12 +2272,19 @@ export async function mount(container, ctx = {}) {
         chapters.push({ id: "ch-" + (chapters.length + 1), title: title.slice(0, 120) || "Глава " + (chapters.length + 1), text });
       }
       if (!chapters.length) { notify("В EPUB не нашлось текста."); return; }
-      const bookId = "ru-" + Date.now().toString(36);
-      await saveRuBookFile(bookId, file.name || "book.epub", file);
+      const fingerprint = options.fingerprint || await fingerprintFile(file);
+      const matched = shelfBookByFingerprint(fingerprint);
+      const bookId = matched ? String(matched.id) : "ru-" + Date.now().toString(36);
+      const storedEpub = await saveRuBookFile(bookId, file.name || "book.epub", file);
+      if (!storedEpub) {
+        notify("Не удалось сохранить EPUB на устройстве — книга не добавлена.");
+        return;
+      }
       const coverBlob = await extractZipCover(buffer);
       const cover = coverBlob ? await coverThumbDataUrl(coverBlob) : "";
       const imported = {
         id: bookId,
+        fingerprint,
         title: (file.name || "Книга").replace(/\.[^.]+$/, "").slice(0, 90),
         author: "EPUB",
         genre: "fiction",
@@ -2163,8 +2292,7 @@ export async function mount(container, ctx = {}) {
         chapters
       };
       void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
-      shelf = [imported, ...shelf];
-      writeShelf(shelf);
+      if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
       book = imported;
       chapterIndex = 0;
       dialog?.close();

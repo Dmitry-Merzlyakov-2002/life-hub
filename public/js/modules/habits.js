@@ -546,8 +546,16 @@ function openDb() {
       if (!db.objectStoreNames.contains("habits")) db.createObjectStore("habits", { keyPath: "id" });
       if (!db.objectStoreNames.contains("logs")) db.createObjectStore("logs", { keyPath: "id" });
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("Не удалось открыть базу привычек"));
+    /* v5.13 (I-11): блокировка/обновление схемы в другой вкладке. */
+    const timer = setTimeout(() => reject(new Error("Не удалось открыть базу привычек: другая вкладка блокирует базу.")), 5000);
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      const db = request.result;
+      try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } }; } catch { /* старый браузер */ }
+      resolve(db);
+    };
+    request.onerror = () => { clearTimeout(timer); reject(request.error || new Error("Не удалось открыть базу привычек")); };
+    request.onblocked = () => { clearTimeout(timer); reject(new Error("Не удалось открыть базу привычек: другая вкладка блокирует базу.")); };
   });
 }
 
@@ -986,24 +994,21 @@ export async function mount(container, ctx = {}) {
     try { cloud = ctx.hub?.cloud; } catch { return; }
     if (!cloud) return;
     try {
-      const { db } = await cloud.init();
-      const uid = cloud.uid;
-      if (!db || !uid) return;
       state.syncing = true;
-      /* v4.4 (P0-3): карты по id + merge:true. Раньше массивы перезаписывались целиком,
-         и привычка, добавленная на втором устройстве, исчезала при следующей синхронизации. */
       const habitMap = {};
       for (const habit of state.habits) habitMap[habit.id] = habit;
       const logRecords = (await store.all("logs")).map(normalizeHabitLogRecord).filter(Boolean);
       const logMap = {};
       for (const record of logRecords) logMap[record.id] = record;
-      await db.doc(HABITS_SYNC_DOC(uid)).set({
-        schema: 2,
-        habits: habitMap,
-        logs: logMap,
-        updatedAt: Date.now()
-      }, { merge: true });
-    } catch { /* офлайн: локальные данные уже сохранены */ }
+      /* v5.12: единый путь через очередь. Облачный слой сам делает pull → merge → push
+         и не пропускает запись до гидратации аккаунта. */
+      const queued = cloud.enqueue("habits", { habits: habitMap, logs: logMap });
+      if (!queued?.ok) throw new Error(queued?.reason || "enqueue");
+      const result = await cloud.flush();
+      if (result && result.ok === false && result.reason !== "idle" && result.reason !== "paused") {
+        notify(`Не удалось синхронизировать привычки: ${result.reason === "hydrating" ? "ждём сверку облака" : "повторим позже"}.`);
+      }
+    } catch { notify("Не удалось сохранить привычки в облако. Локальные данные сохранены."); }
     finally { state.syncing = false; }
   }
 
@@ -1015,12 +1020,8 @@ export async function mount(container, ctx = {}) {
     if (status.status !== "signed") { notify("Привычки синхронизируются после входа в Google."); return; }
     if (trigger) trigger.disabled = true;
     try {
-      const { db } = await cloud.init();
-      const uid = cloud.uid;
-      if (!db || !uid) return;
-      const snap = await db.doc(HABITS_SYNC_DOC(uid)).get();
-      if (snap?.exists) {
-        const data = snap.data() || {};
+      const data = await cloud.pull("habits");
+      if (data) {
         /* v4.4 (P0-3): слияние по id и updatedAt. Поддержаны и старые массивы (schema 1),
            и новые карты (schema 2), поэтому обновление не теряет данные. */
         const remoteHabits = Array.isArray(data.habits)
@@ -1726,6 +1727,9 @@ export async function mount(container, ctx = {}) {
 
   await loadAll();
   paint();
+  try {
+    if (ctx.hub?.cloud?.status?.().status === "signed") void pullCloud(null);
+  } catch { /* облако не блокирует открытие привычек */ }
   return () => unmount();
 }
 

@@ -63,6 +63,8 @@ export function hasVaultExpirySoon(hints, todayISO, days = VAULT_EXPIRY_WARN_DAY
 }
 export const VAULT_CARDS_LS = "hub_vault_cards_v1";
 export const VAULT_BACKUP_ID = "vault_docs";
+/* v5.13 (B-05): карты и фото — отдельная несекретная секция бэкапа. */
+export const VAULT_CARDS_BACKUP_ID = "vault_cards";
 export const VAULT_PASSWORD_HINT = "Пароль №2";
 /* v4.4 (P0-5): автозакрытие сейфа, как у секретной папки заметок. */
 export const VAULT_IDLE_LS = "hub_vault_idle_min_v1";
@@ -580,7 +582,11 @@ export async function mount(container, ctx = {}) {
     if (repeat) dialog.append(repeat);
     dialog.append(meter, error, submit);
     root.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove());
+    /* v5.13 (C-02): пароль не остаётся в DOM после закрытия диалога. */
+    dialog.addEventListener("close", () => {
+      try { passInput.value = ""; if (repeat) repeat.value = ""; } catch { /* поле уже удалено */ }
+      dialog.remove();
+    });
     dialog.showModal();
     setTimeout(() => passInput.focus({ preventScroll: true }), 40);
   }
@@ -808,25 +814,162 @@ export async function mount(container, ctx = {}) {
 }
 
 /* v4.4 (P0-2): зашифрованный контейнер сейфа попадает в бэкап без открытия модуля.
-   В архив уходит только AES-256-GCM контейнер: ни пароля, ни открытых документов. */
-export function exportVaultBackup() {
+   v5.12: вместе с ним сохраняются карты и их локальные фото — но только в файл бэкапа,
+   никогда в Firebase. В архив не уходят ни пароль, ни открытые документы. */
+function bytesToB64(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  let binary = "";
+  const step = 0x8000;
+  for (let i = 0; i < data.length; i += step) binary += String.fromCharCode(...data.subarray(i, i + step));
+  try { return btoa(binary); } catch { return ""; }
+}
+
+function b64ToBytes(text) {
+  try {
+    const binary = atob(String(text || ""));
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out;
+  } catch { return null; }
+}
+
+/* v5.13 (B-06): строгая проверка шифроконверта ПЕРЕД записью hub_vault_docs_v1.
+   Битый base64, чужой алгоритм, мало итераций или неверные длины IV/соли/ct —
+   отказ с понятным русским сообщением, без порчи существующего контейнера. */
+const SEALED_CIPHER_RE = /aes-256-gcm/i;
+export const MIN_SEALED_ITERATIONS = 100000;
+
+function envelopeIv(payload) {
+  return payload?.iv ?? payload?.ivB64 ?? payload?.body?.ivB64;
+}
+
+function envelopeCt(payload) {
+  return payload?.ct ?? payload?.ctB64 ?? payload?.body?.ctB64;
+}
+
+export function validateSealedBackupEnvelope(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false, error: "Архив Сейфа повреждён: нет зашифрованного контейнера." };
+  }
+  if (payload.sealed !== true) return { ok: false, error: "Контейнер Сейфа не помечен как зашифрованный." };
+  if (typeof payload.cipher !== "string" || !SEALED_CIPHER_RE.test(payload.cipher)) {
+    return { ok: false, error: "Контейнер Сейфа: неизвестный алгоритм шифрования." };
+  }
+  const version = Number(payload.version);
+  if (!Number.isFinite(version) || version < 1) {
+    return { ok: false, error: "Контейнер Сейфа: некорректная версия." };
+  }
+  const iterations = Number(payload.iterations);
+  if (!Number.isFinite(iterations) || iterations < MIN_SEALED_ITERATIONS) {
+    return { ok: false, error: "Контейнер Сейфа: слишком мало итераций PBKDF2." };
+  }
+  const salt = b64ToBytes(payload.saltB64);
+  if (!salt || salt.length < 16) return { ok: false, error: "Контейнер Сейфа: повреждена соль." };
+  const iv = b64ToBytes(envelopeIv(payload));
+  if (!iv || iv.length !== 12) return { ok: false, error: "Контейнер Сейфа: повреждён IV (нужно 12 байт)." };
+  const ct = b64ToBytes(envelopeCt(payload));
+  if (!ct || ct.length < 16) return { ok: false, error: "Контейнер Сейфа: повреждён шифротекст." };
+  return { ok: true, error: "", version, iterations };
+}
+
+/* v5.13 (B-05): карты и их фото — отдельная НЕсекретная секция vault_cards.
+   Документы Сейфа уходят в архив только запечатанным контейнером. */
+export async function exportVaultBackup() {
   const containerData = readJson(VAULT_LS, null);
-  if (!containerData || !containerData.body?.ivB64 || !containerData.body?.ctB64) return null;
+  const hasDocs = Boolean(containerData && containerData.body?.ivB64 && containerData.body?.ctB64);
+  if (!hasDocs) return null;
   return {
     sealed: true,
     cipher: "AES-256-GCM",
     kind: "vault_docs",
+    version: containerData.version,
     iterations: containerData.iterations,
     saltB64: containerData.saltB64,
     canary: containerData.canary,
-    version: containerData.version,
     iv: containerData.body.ivB64,
-    ct: containerData.body.ctB64
+    ct: containerData.body.ctB64,
+    updatedAt: Date.now()
   };
 }
 
-try { registerBackupProvider(VAULT_BACKUP_ID, exportVaultBackup, null); }
+export async function exportVaultCardsBackup() {
+  const cards = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
+  const cardImages = [];
+  for (const card of cards) {
+    if (!card.photo) continue;
+    try {
+      const record = await getCardImage(card.id);
+      if (record?.bytes) cardImages.push({ id: card.id, mime: record.mime || "image/jpeg", b64: bytesToB64(record.bytes) });
+    } catch { /* одно фото не ломает бэкап */ }
+  }
+  if (!cards.length && !cardImages.length) return null;
+  return { kind: "vault_cards", sealed: false, cards, cardImages, updatedAt: Date.now() };
+}
+
+async function restoreCardsFromPayload(payload) {
+  let cardsAdded = 0, imagesAdded = 0;
+  const importedCards = (Array.isArray(payload?.cards) ? payload.cards : []).map(normalizeCard).filter(Boolean);
+  if (importedCards.length) {
+    const localCards = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
+    const ids = new Set(localCards.map(card => card.id));
+    const merged = [...localCards];
+    for (const card of importedCards) if (!ids.has(card.id)) { merged.push(card); ids.add(card.id); cardsAdded += 1; }
+    if (cardsAdded) writeJson(VAULT_CARDS_LS, merged);
+  }
+  for (const image of Array.isArray(payload?.cardImages) ? payload.cardImages : []) {
+    if (!image?.id || !image?.b64) continue;
+    try {
+      if (await getCardImage(image.id)) continue;
+      const bytes = b64ToBytes(image.b64);
+      if (!bytes?.length) continue;
+      await putCardImage(image.id, bytes, image.mime || "image/jpeg");
+      imagesAdded += 1;
+    } catch { /* повреждённое фото пропускаем */ }
+  }
+  return { cards: cardsAdded, images: imagesAdded };
+}
+
+/* Восстановление карт отдельным провайдером: работает даже при пустом Сейфе. */
+export async function importVaultCardsBackup(payload) {
+  if (!payload || typeof payload !== "object") return { imported: 0, cards: 0, images: 0 };
+  const restored = await restoreCardsFromPayload(payload);
+  return { imported: restored.cards + restored.images, cards: restored.cards, images: restored.images };
+}
+
+/* Восстановление на чистом устройстве. Существующий локальный Сейф не перезаписываем:
+   иначе импорт старого архива молча уничтожил бы более новые документы.
+   v5.13: конверт валидируется до записи; карты из старых архивов тоже принимаются. */
+export async function importVaultBackup(payload) {
+  let docs = 0;
+  let error = "";
+  if (!payload || typeof payload !== "object") return { imported: 0, docs: 0, cards: 0, images: 0, error };
+  const existingContainer = readJson(VAULT_LS, null);
+  const hasEnvelope = payload.sealed === true || Boolean(envelopeIv(payload)) || Boolean(envelopeCt(payload)) || Boolean(payload.body);
+  if (!existingContainer && hasEnvelope) {
+    const check = validateSealedBackupEnvelope(payload);
+    if (!check.ok) {
+      error = check.error;
+    } else {
+      const container = {
+        version: check.version,
+        saltB64: payload.saltB64,
+        iterations: check.iterations,
+        canary: payload.canary,
+        body: { ivB64: envelopeIv(payload), ctB64: envelopeCt(payload) }
+      };
+      if (writeJson(VAULT_LS, container)) docs = 1;
+      else error = "Не удалось записать контейнер Сейфа.";
+    }
+  }
+  const restored = await restoreCardsFromPayload(payload);
+  return { imported: docs + restored.cards + restored.images, docs, cards: restored.cards, images: restored.images, error };
+}
+
+try { registerBackupProvider(VAULT_BACKUP_ID, exportVaultBackup, importVaultBackup); }
 catch { /* реестр бэкапа недоступен — сейф продолжает работать локально */ }
+
+try { registerBackupProvider(VAULT_CARDS_BACKUP_ID, exportVaultCardsBackup, importVaultCardsBackup); }
+catch { /* реестр бэкапа недоступен — карты продолжают работать локально */ }
 
 export function unmount() {
   if (!mounted) return;
@@ -834,5 +977,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 

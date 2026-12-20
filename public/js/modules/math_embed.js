@@ -375,26 +375,23 @@ export async function mount(container, ctx = {}) {
       if (!cloud || typeof cloud.status !== "function") return;
       const status = cloud.status();
       if (status?.status !== "signed") return;
-      const { db } = await cloud.init();
-      const uid = cloud.uid;
-      if (!db || !uid) return;
-      const doc = db.doc(MATH_SYNC_DOC(uid));
       if (mode === "pull") {
-        const snap = await doc.get();
-        if (snap?.exists) {
-          const remote = snap.data()?.progress || {};
-          const local = collectMathProgress();
-          const missing = {};
-          for (const [key, value] of Object.entries(remote)) {
-            if (key.startsWith(MATH_LS_PREFIX) && typeof value === "string" && !(key in local)) missing[key] = value;
-          }
-          applyMathProgress(missing);
+        const remote = (await cloud.pull("math"))?.progress || {};
+        const local = collectMathProgress();
+        const missing = {};
+        for (const [key, value] of Object.entries(remote)) {
+          if (key.startsWith(MATH_LS_PREFIX) && typeof value === "string" && !(key in local)) missing[key] = value;
         }
+        applyMathProgress(missing);
       }
+      /* v5.12: не пишем в Firestore напрямую — только через очередь и общий merge. */
       const progress = collectMathProgress();
-      if (Object.keys(progress).length) await doc.set({ progress, updatedAt: Date.now() }, { merge: true });
+      if (Object.keys(progress).length) {
+        const queued = cloud.enqueue("math", { progress, updatedAt: Date.now() });
+        if (queued?.ok) await cloud.flush();
+      }
     } catch { /* синхронизация прогресса не блокирует книгу */ }
-  };
+  };;
 
   if (await appAvailable(MATH_APP_PATH)) {
     await syncMath("pull");
@@ -422,4 +419,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

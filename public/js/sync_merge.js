@@ -1,0 +1,846 @@
+/* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
+   Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
+   вызывает его после pull, а очередь — только после полной гидратации uid. */
+
+export const TOMBSTONE_TTL_MS = 90 * 86400000;
+export const SYNC_WARN_BYTES = 850 * 1024;
+export const SYNC_MAX_BYTES = 980 * 1024;
+export const CLOUD_OWNER_LS = "hub_cloud_owner_uid_v1";
+export const LAST_BACKUP_LS = "hub_last_backup_at_v1";
+export const NOTES_TOMBSTONES_LS = "hub_notes_tombstones_v1";
+export const SUBS_TOMBSTONES_LS = "hub_expenses_subs_tombstones_v1";
+
+export const SYNC_LABELS = Object.freeze({
+  reading_state: "Чтение и закладки",
+  srs_summary: "SRS",
+  roadmap: "Roadmap",
+  hub_prefs: "Настройки Хаба",
+  math: "Математика",
+  notes: "Заметки",
+  pronunciation: "Произношение",
+  expenses_subs: "Подписки",
+  planner: "Планнер",
+  habits: "Привычки"
+});
+
+const PRIVATE_LOCAL_KEYS = Object.freeze([
+  "hub_vault_docs_v1", "hub_vault_cards_v1", "hub_vault_expiry_hints_v1",
+  "hub_notes_secret_v1", "ear_ai_keys_v1", "hub_cards_db", "hub_vault_db"
+]);
+
+const SAFE_LOCAL_KEYS = Object.freeze([
+  "hub_roadmap_v1", "hub_notes_db", "hub_planner_mirror_v1",
+  "hub_module_themes_v1", "hub_module_modes_v1", "hub_daily_quote_pref",
+  "hub_fullscreen_quote_v1", "hub_pulse_hidden_v1", "hub_pulse_open_v1",
+  "hub_pulse_money_v1", "hub_pulse_mode_v1", "hub_pulse_math_v1",
+  "hub_ambience_presets_v1", "hub_ambience_mix_v1", "hub_ambience_volume_v1",
+  "hub_ambience_duck_v1", "hub_ambience_layer_gain_v1",
+  "hub_inspiration_board_v1", "hub_habits_datemode_v1",
+  "hub_pronunciation_progress_v1", "hub_pronunciation_prefs_v1",
+  "hub_ru_reader_prefs_v1", "hub_ru_shelf_v1", "hub_ru_progress_v1",
+  "hub_ru_bookmarks_v1", "hub_ru_quotes_v1"
+]);
+
+const safeStorage = env => {
+  try { return env?.localStorage || globalThis.localStorage || null; } catch { return null; }
+};
+const readLS = (storage, key, fallback) => {
+  try {
+    const raw = storage?.getItem?.(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch { return fallback; }
+};
+const writeLS = (storage, key, value) => {
+  try { storage?.setItem?.(key, JSON.stringify(value)); return true; } catch { return false; }
+};
+const plain = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const list = value => Array.isArray(value) ? value : [];
+const timeOf = value => {
+  const n = Number(value?.updatedAt || value?.deletedAt || value?.updated_at || value?.doneAt || value?.completedAt || value?.createdAt || 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+const tonumber = value => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+const expiredTombstone = (value, now) => {
+  const deletedAt = Number(value?.deletedAt || 0);
+  return deletedAt > 0 && now - deletedAt > TOMBSTONE_TTL_MS;
+};
+
+/* Удаляет только давние надгробия (старше 90 дней), не трогая живые записи. */
+export function pruneTombstones(value, now = Date.now(), depth = 0) {
+  if (depth > 10 || value == null) return value;
+  if (Array.isArray(value)) {
+    return value.filter(item => !(plain(item) && expiredTombstone(item, now)))
+      .map(item => pruneTombstones(item, now, depth + 1));
+  }
+  if (!plain(value)) return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (plain(item) && expiredTombstone(item, now)) continue;
+    out[key] = pruneTombstones(item, now, depth + 1);
+  }
+  return out;
+}
+
+/* v5.13 (B-03/B-04): детерминированный отпечаток содержимого книги.
+   Память O(1): размер + нормализованное имя + хэш первых/последних 64 КБ
+   (или полного текста для маленьких файлов). Формат стабилен между устройствами. */
+const FNV_OFFSET = 0x811c9dc5;
+const FNV_PRIME = 0x01000193;
+
+function fnvLane(bytes, seed, step) {
+  let hash = (FNV_OFFSET ^ seed) >>> 0;
+  for (let index = 0; index < bytes.length; index += step) {
+    hash ^= bytes[index];
+    hash = Math.imul(hash, FNV_PRIME) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+function fnvHex(bytes) {
+  return fnvLane(bytes, 0, 1) + fnvLane(bytes, 0x9e3779b9, 3) + fnvLane(bytes, 0x85ebca6b, 7) + fnvLane(bytes, 0xc2b2ae35, 11);
+}
+
+function bytesOf(value) {
+  if (value == null) return new Uint8Array(0);
+  try {
+    if (typeof value === "string") return new TextEncoder().encode(value);
+    if (value instanceof Uint8Array) return value;
+    if (typeof ArrayBuffer !== "undefined" && value instanceof ArrayBuffer) return new Uint8Array(value);
+    if (ArrayBuffer.isView(value)) return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  } catch { /* нет TextEncoder/ArrayBuffer — пустой образец */ }
+  return new Uint8Array(0);
+}
+
+function concatBytes(parts, limit = 256 * 1024) {
+  let size = 0;
+  for (const part of parts) size += part.length;
+  const total = Math.min(size, limit);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    if (offset >= total) break;
+    const take = Math.min(part.length, total - offset);
+    out.set(part.subarray(0, take), offset);
+    offset += take;
+  }
+  return out;
+}
+
+async function sha256Token(bytes) {
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle && typeof subtle.digest === "function") {
+    try {
+      const digest = await subtle.digest("SHA-256", bytes);
+      return "s" + [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    } catch { /* ниже — детерминированный fallback */ }
+  }
+  return "f" + fnvHex(bytes);
+}
+
+export function fingerprintName(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .toLocaleLowerCase("ru")
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.[a-z0-9]{1,5}$/i, "")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 120);
+}
+
+export async function contentFingerprint({ size = 0, name = "", head = null, tail = null, text = "" } = {}) {
+  const bytes = Number(size) > 0 ? Number(size) : 0;
+  const named = fingerprintName(name);
+  const sample = text != null && text !== ""
+    ? bytesOf(text)
+    : concatBytes([bytesOf(head), bytesOf(tail)]);
+  const token = await sha256Token(sample);
+  return `fp2:${bytes}:${fnvHex(bytesOf(named))}:${token}`;
+}
+
+/* Отпечаток EN-книги по метаданным (без book_id: новый id не должен ломать привязку). */
+export function bookFingerprint(meta = {}) {
+  const parts = [
+    fingerprintName(meta.title),
+    fingerprintName(meta.author),
+    String(Number(meta.duration_ms) || 0),
+    String(Number(meta.chapters_count ?? meta.chapters?.length) || 0)
+  ];
+  return `fpm:${fnvHex(bytesOf(parts.join("|")))}`;
+}
+
+/* Пере-привязка записей прогресса/закладок к новому id по отпечатку.
+   Возвращает новые объекты, исходный список не мутируется. */
+export function reattachByFingerprint({ records = [], fingerprint = "", targetId = "", idField = "book_id", keyField = "key" } = {}) {
+  const fp = String(fingerprint || "");
+  const target = String(targetId || "");
+  const source = list(records);
+  if (!fp || !target) return { records: source, changed: false };
+  const hasTarget = source.some(record => plain(record) && String(record[idField] || "") === target);
+  const out = [];
+  let changed = false;
+  let migrated = false;
+  for (const record of source) {
+    if (!plain(record) || String(record.fingerprint || "") !== fp) { out.push(record); continue; }
+    if (String(record[idField] || "") === target) { out.push(record); continue; }
+    if (hasTarget || migrated) { out.push(record); continue; }
+    migrated = true;
+    const next = { ...record, [idField]: target };
+    if (keyField) next[keyField] = target;
+    out.push(next);
+    changed = true;
+  }
+  return { records: out, changed };
+}
+
+export function byteLengthUtf8(value) {
+  const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+  try { return new TextEncoder().encode(text).length; } catch { return unescape(encodeURIComponent(text)).length; }
+}
+
+/* Пустой документ не должен автоматически затирать непустое облако. */
+export function isEmptySyncPayload(payload) {
+  if (!payload || typeof payload !== "object") return true;
+  for (const [key, value] of Object.entries(payload)) {
+    if (["updatedAt", "deviceId", "schema", "ownerUid"].includes(key)) continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    if (plain(value) && Object.keys(value).length === 0) continue;
+    if (value == null || value === "") continue;
+    return false;
+  }
+  return true;
+}
+
+/* Предполётная проверка лимита Firestore: 850 КБ — мягкое предупреждение,
+   980 КБ — чистый отказ без бесконечных повторов очереди. */
+export function prepareSectionWrite(section, payload, now = Date.now()) {
+  const source = section === "srs_summary" ? stripInlineImages(payload) : payload;
+  const pruned = pruneTombstones(source && typeof source === "object" ? source : {}, now);
+  const bytes = byteLengthUtf8(pruned);
+  const label = SYNC_LABELS[section] || section;
+  if (bytes > SYNC_MAX_BYTES) {
+    return {
+      ok: false, reason: "too-large", section, bytes, payload: null,
+      message: `Раздел «${label}» превышает безопасный лимит облака 980 КБ. Сделайте резервную копию и уменьшите раздел.`
+    };
+  }
+  if (bytes > SYNC_WARN_BYTES) {
+    return {
+      ok: true, warning: true, section, bytes, payload: pruned,
+      message: `Раздел «${label}» близок к лимиту облака 1 МБ — сделайте резервную копию`
+    };
+  }
+  return { ok: true, warning: false, section, bytes, payload: pruned, message: "" };
+}
+
+/* Строки data:image/... не уходят даже внутри несекретных карточек SRS. */
+export function stripInlineImages(value, depth = 0) {
+  if (depth > 10) return "";
+  if (typeof value === "string") return value.replace(/data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+/gi, "");
+  if (Array.isArray(value)) return value.map(item => stripInlineImages(item, depth + 1));
+  if (!plain(value)) return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) out[key] = stripInlineImages(item, depth + 1);
+  return out;
+}
+
+/* v5.13 (I-02): настоящий timestamp-LWW. Побеждает более свежая метка времени,
+   а не максимум числа, OR булевых или более длинная строка. При равных метках
+   локальное значение сохраняется — слияние остаётся детерминированным. */
+export function mergeValue(local, remote, localTime = 0, remoteTime = 0) {
+  if (local === undefined) return remote;
+  if (remote === undefined) return local;
+  if (Array.isArray(local) && Array.isArray(remote)) {
+    return mergeById(local, remote, { now: Math.max(Number(localTime) || 0, Number(remoteTime) || 0, Date.now()) });
+  }
+  if (plain(local) && plain(remote)) {
+    const lTime = Math.max(timeOf(local), Number(localTime) || 0);
+    const rTime = Math.max(timeOf(remote), Number(remoteTime) || 0);
+    const out = { ...remote };
+    for (const [key, item] of Object.entries(local)) out[key] = mergeValue(item, remote[key], lTime, rTime);
+    return out;
+  }
+  return Number(remoteTime) > Number(localTime) ? remote : local;
+}
+
+function keyFor(section, item, fallback) {
+  if (!plain(item)) return "";
+  if (section === "srs_summary") return String(item.key || item.card_key || item.id || item.lemma || "");
+  if (section === "reading_state") return String(item.key || item.book_id || item.bookId || item.id || "");
+  if (section === "notes") return String(item.id || "");
+  if (section === "planner") return String(item.id || "");
+  if (section === "expenses_subs") return String(item.id || item.subId || "");
+  return String(fallback || item.id || item.key || item.dayIndex || item.day || "");
+}
+
+export function mergeById(localList, remoteList, { section = "", now = Date.now(), keyOf = null } = {}) {
+  const map = new Map();
+  const fallback = (item, index) => {
+    if (section === "roadmap") return String(item?.id || item?.dayIndex || item?.dateLabel || index);
+    return String(index);
+  };
+  for (const item of list(localList)) {
+    if (!plain(item)) continue;
+    const key = keyOf ? keyOf(item) : keyFor(section, item, fallback(item, map.size));
+    if (!key) continue;
+    map.set(key, item);
+  }
+  for (const item of list(remoteList)) {
+    if (!plain(item)) continue;
+    const key = keyOf ? keyOf(item) : keyFor(section, item, fallback(item, map.size));
+    if (!key) continue;
+    const current = map.get(key);
+    if (!current) { map.set(key, item); continue; }
+    const newer = timeOf(item) > timeOf(current) ? item : current;
+    map.set(key, { ...newer, ...(section === "notes" && current.folder === "secret" ? {} : {}) });
+  }
+  return [...map.values()].filter(item => !expiredTombstone(item, now));
+}
+
+function mergeMaps(local, remote, section, now, localTime = 0, remoteTime = 0) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const keys = new Set([...Object.keys(l), ...Object.keys(r)]);
+  const out = {};
+  for (const key of keys) {
+    const left = l[key];
+    const right = r[key];
+    if (left === undefined) out[key] = right;
+    else if (right === undefined) out[key] = left;
+    else if (plain(left) && plain(right) && (timeOf(left) || timeOf(right))) out[key] = timeOf(right) > timeOf(left) ? right : left;
+    else out[key] = mergeValue(left, right, localTime, remoteTime);
+    if (plain(out[key]) && expiredTombstone(out[key], now)) delete out[key];
+  }
+  return out;
+}
+
+function mergeRoadmap(local, remote, now) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const days = mergeById(l.days, r.days, {
+    section: "roadmap", now,
+    keyOf: day => String(day?.id || day?.dayIndex || day?.dateLabel || "")
+  }).map(day => {
+    const left = list(l.days).find(item => String(item?.id || item?.dayIndex || item?.dateLabel || "") === String(day?.id || day?.dayIndex || day?.dateLabel || ""));
+    const right = list(r.days).find(item => String(item?.id || item?.dayIndex || item?.dateLabel || "") === String(day?.id || day?.dayIndex || day?.dateLabel || ""));
+    const tasks = mergeById(left?.tasks, right?.tasks, { section: "planner", now });
+    return { ...day, tasks };
+  });
+  return { ...(timeOf(r) > timeOf(l) ? r : l), version: r.version ?? l.version ?? 1, title: r.title || l.title || "Roadmap", days, updatedAt: Math.max(timeOf(l), timeOf(r), now) };
+}
+
+/* v5.13 (B-01): полка RU-читалки — всегда объект { version, books }.
+   Книги сливаются по id и не воскресают при deletedAt; версия — максимум. */
+export function normalizeShelf(value) {
+  if (Array.isArray(value)) return { version: 1, books: list(value).filter(plain) };
+  if (plain(value)) {
+    const version = Number(value.version);
+    return { version: Number.isFinite(version) && version > 0 ? version : 1, books: list(value.books).filter(plain) };
+  }
+  return { version: 1, books: [] };
+}
+
+export function mergeRuShelf(localShelf, remoteShelf, now = Date.now()) {
+  const l = normalizeShelf(localShelf);
+  const r = normalizeShelf(remoteShelf);
+  const books = mergeById(l.books, r.books, {
+    section: "reading_state", now,
+    keyOf: book => String(book?.id || book?.bookId || book?.book_id || "")
+  }).filter(book => !(Number(book?.deletedAt) > 0));
+  return { version: Math.max(Number(l.version) || 1, Number(r.version) || 1, 1), books };
+}
+
+function mergeReading(local, remote, now) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const lTime = timeOf(l), rTime = timeOf(r);
+  const books = mergeById(l.books, r.books, { section: "reading_state", now, keyOf: b => String(b?.bookId || b?.book_id || b?.key || "") });
+  const bookmarks = mergeById(l.bookmarks, r.bookmarks, { section: "reading_state", now, keyOf: b => String(b?.key || b?.id || "") });
+  const lu = plain(l.ru) ? l.ru : {};
+  const ru = plain(r.ru) ? r.ru : {};
+  const mergedRu = {
+    prefs: mergeValue(lu.prefs, ru.prefs, Number(lu.updatedAt) || lTime, Number(ru.updatedAt) || rTime),
+    shelf: mergeRuShelf(lu.shelf, ru.shelf, now),
+    progress: mergeMaps(lu.progress, ru.progress, "reading_state", now, Number(lu.updatedAt) || lTime, Number(ru.updatedAt) || rTime),
+    bookmarks: mergeById(lu.bookmarks, ru.bookmarks, { section: "reading_state", now }),
+    quotes: mergeById(lu.quotes, ru.quotes, { section: "reading_state", now }),
+    updatedAt: Math.max(Number(lu.updatedAt || 0), Number(ru.updatedAt || 0), now)
+  };
+  return {
+    ...(timeOf(r) > timeOf(l) ? r : l),
+    books, bookmarks,
+    settings: mergeValue(l.settings, r.settings, lTime, rTime),
+    ru: mergedRu,
+    updatedAt: Math.max(timeOf(l), timeOf(r), now)
+  };
+}
+
+function mergeSrs(local, remote, now) {
+  const l = stripInlineImages(plain(local) ? local : {});
+  const r = stripInlineImages(plain(remote) ? remote : {});
+  return {
+    ...(timeOf(r) > timeOf(l) ? r : l),
+    cards: mergeById(l.cards, r.cards, { section: "srs_summary", now }),
+    updatedAt: Math.max(timeOf(l), timeOf(r), now)
+  };
+}
+
+function mergeMath(local, remote, now) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  return {
+    ...(timeOf(r) > timeOf(l) ? r : l),
+    progress: mergeMaps(l.progress, r.progress, "math", now, timeOf(l), timeOf(r)),
+    updatedAt: Math.max(timeOf(l), timeOf(r), now)
+  };
+}
+
+/* v5.13 (I-01): только реально хранимые настройки Хаба — без мёртвых полей. */
+const HUB_PREFS_FIELDS = Object.freeze([
+  "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration"
+]);
+
+function mergeHubPrefs(local, remote) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const lTime = timeOf(l), rTime = timeOf(r);
+  const out = {};
+  for (const key of HUB_PREFS_FIELDS) {
+    if (key in l || key in r) out[key] = mergeValue(l[key], r[key], lTime, rTime);
+  }
+  out.updatedAt = Math.max(lTime, rTime, Date.now());
+  return out;
+}
+
+function mergeHabits(local, remote, now) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const asList = value => Array.isArray(value) ? value : plain(value) ? Object.values(value) : [];
+  return {
+    ...(timeOf(r) > timeOf(l) ? r : l),
+    habits: mergeById(asList(l.habits), asList(r.habits), { section: "habits", now }),
+    logs: mergeById(asList(l.logs), asList(r.logs), { section: "habits", now, keyOf: item => String(item?.id || `${item?.habitId || ""}_${item?.date || ""}`) }),
+    updatedAt: Math.max(timeOf(l), timeOf(r), now)
+  };
+}
+
+function mergeNotes(local, remote, now) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const cleanNotes = items => list(items).filter(note => note && note.folder !== "secret");
+  const tombstones = mergeById(l.tombstones, r.tombstones, { section: "notes", now });
+  const deletedIds = new Set(list(tombstones)
+    .filter(tomb => tomb && tomb.id && tonumber(tomb.deletedAt) > 0)
+    .map(tomb => String(tomb.id)));
+  const notes = mergeById(cleanNotes(l.notes), cleanNotes(r.notes), { section: "notes", now })
+    .filter(note => note && note.folder !== "secret" && !deletedIds.has(String(note.id)));
+  const folders = [...new Set([...list(l.folders), ...list(r.folders)])].filter(id => id !== "secret");
+  return { ...(timeOf(r) > timeOf(l) ? r : l), notes, folders, tombstones, updatedAt: Math.max(timeOf(l), timeOf(r), now) };
+}
+
+/* Детерминированное слияние секции: локальное и облачное объединяются по id/updatedAt,
+   надгробия не воскрешают удалённые записи, старые надгробия вычищаются. */
+export function mergeSyncPayload(section, localPayload, remotePayload, now = Date.now()) {
+  if (!section) return null;
+  if (remotePayload == null) return pruneTombstones(localPayload || {}, now);
+  if (localPayload == null) return pruneTombstones(remotePayload || {}, now);
+  let merged;
+  if (section === "planner") merged = { ...localPayload, ...remotePayload, tasks: mergeById(localPayload.tasks, remotePayload.tasks, { section, now }), updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now) };
+  else if (section === "notes") merged = mergeNotes(localPayload, remotePayload, now);
+  else if (section === "roadmap") merged = mergeRoadmap(localPayload, remotePayload, now);
+  else if (section === "habits") merged = mergeHabits(localPayload, remotePayload, now);
+  else if (section === "expenses_subs") {
+    const tombstones = mergeById(localPayload.tombstones, remotePayload.tombstones, { section, now });
+    const deletedIds = new Set(list(tombstones).map(tomb => String(tomb?.id || "")).filter(Boolean));
+    merged = {
+      ...localPayload, ...remotePayload,
+      subscriptions: mergeById(localPayload.subscriptions, remotePayload.subscriptions, { section, now }).filter(sub => !deletedIds.has(String(sub.id))),
+      tombstones,
+      updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
+    };
+  }
+  else if (section === "reading_state") merged = mergeReading(localPayload, remotePayload, now);
+  else if (section === "srs_summary") merged = mergeSrs(localPayload, remotePayload, now);
+  else if (section === "pronunciation") {
+    const lTime = timeOf(localPayload), rTime = timeOf(remotePayload);
+    merged = {
+      ...mergeValue(localPayload, remotePayload, lTime, rTime),
+      progress: mergeMaps(localPayload.progress, remotePayload.progress, section, now, lTime, rTime),
+      accent: mergeValue(localPayload.accent, remotePayload.accent, lTime, rTime),
+      updatedAt: Math.max(lTime, rTime, now)
+    };
+  }
+  else if (section === "hub_prefs") merged = mergeHubPrefs(localPayload, remotePayload);
+  else if (section === "math") merged = mergeMath(localPayload, remotePayload, now);
+  else merged = mergeValue(localPayload, remotePayload);
+  return pruneTombstones(merged, now);
+}
+
+/* ---------- IndexedDB-аппликаторы (только локальная запись) ---------- */
+
+const IDB_DB = Object.freeze({
+  planner: { name: "hub_planner_db", version: 1, stores: { tasks: "id" } },
+  notes: { name: "hub_notes_db", version: 1, stores: { notes: "id", meta: "id" } },
+  habits: { name: "hub_habits_db", version: 1, stores: { habits: "id", logs: "id" } },
+  expenses: { name: "hub_expenses_db", version: 3, stores: { expenses: "id", fx: "id", queue: "id", meta: "id", subscriptions: "id" } },
+  ear: { name: "ear_pwa_db", version: 1, stores: { settings: "key", progress: "key", bookmarks: "key", srs_cards: "key" } }
+});
+
+function openLocalDb(spec) {
+  return new Promise(resolve => {
+    const factory = globalThis.indexedDB;
+    if (!factory) { resolve(null); return; }
+    let request;
+    try { request = factory.open(spec.name, spec.version); } catch { resolve(null); return; }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      for (const [store, keyPath] of Object.entries(spec.stores)) {
+        if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+function idbAll(db, store) {
+  return new Promise(resolve => {
+    try {
+      const request = db.transaction(store, "readonly").objectStore(store).getAll();
+      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+      request.onerror = () => resolve([]);
+    } catch { resolve([]); }
+  });
+}
+
+function idbApply(db, store, puts, removes = []) {
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(store, "readwrite");
+      const target = tx.objectStore(store);
+      for (const item of list(puts)) if (item && (item.id || item.key)) target.put(item);
+      for (const id of list(removes)) target.delete(id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = tx.onabort = () => resolve(false);
+    } catch { resolve(false); }
+  });
+}
+
+function keyOfRecord(section, item) {
+  if (section === "srs_summary") return String(item?.key || item?.card_key || item?.id || "");
+  if (section === "reading_state") return String(item?.key || item?.book_id || item?.bookId || item?.id || "");
+  return String(item?.id || item?.key || "");
+}
+
+async function applyEarData(remote, section, now) {
+  const spec = IDB_DB.ear;
+  const db = await openLocalDb(spec);
+  if (!db) return { ok: false, skipped: true };
+  const hasStore = store => {
+    try { return typeof db.objectStoreNames?.contains !== "function" || db.objectStoreNames.contains(store); }
+    catch { return false; }
+  };
+  try {
+    if (section === "srs_summary") {
+      if (!hasStore("srs_cards")) return { ok: false, skipped: false };
+      const local = await idbAll(db, "srs_cards");
+      const cards = mergeById(local, remote.cards, { section, now }).filter(card => !card.deleted);
+      const remove = local.filter(card => !cards.some(next => keyOfRecord(section, next) === keyOfRecord(section, card))).map(card => keyOfRecord(section, card));
+      return { ok: await idbApply(db, "srs_cards", cards, remove), skipped: false };
+    }
+    if (section === "reading_state") {
+      if (!hasStore("progress") || !hasStore("bookmarks")) return { ok: false, skipped: false };
+      const localProgress = await idbAll(db, "progress");
+      const localMarks = await idbAll(db, "bookmarks");
+      const books = mergeById(localProgress, remote.books, { section, now });
+      const marks = mergeById(localMarks, remote.bookmarks, { section, now });
+      let ok = await idbApply(db, "progress", books.filter(item => !item.deleted), localProgress.filter(item => !books.some(next => keyOfRecord(section, next) === keyOfRecord(section, item))).map(item => keyOfRecord(section, item)));
+      const marksOk = await idbApply(db, "bookmarks", marks.filter(item => !item.deleted), localMarks.filter(item => !marks.some(next => keyOfRecord(section, next) === keyOfRecord(section, item))).map(item => keyOfRecord(section, item)));
+      ok = ok && marksOk;
+      if (plain(remote.settings)) {
+        const rows = await idbAll(db, "settings");
+        const current = rows.find(row => row?.key === "app");
+        const write = !current
+          ? await idbApply(db, "settings", [{ key: "app", value: remote.settings }])
+          : await idbApply(db, "settings", [{ ...current, value: mergeValue(current.value, remote.settings, timeOf(current), timeOf(remote)) }]);
+        ok = ok && write;
+      }
+      return { ok, skipped: false };
+    }
+    return { ok: false, skipped: false };
+  } finally { try { db.close(); } catch { /* уже закрыта */ } }
+}
+
+/* Записывает результат слияния в локальные хранилища. Не отправляет ничего в сеть.
+   v5.13 (I-18): возвращает { applied, failed, degraded } по секциям и умеет
+   прерваться, если активный uid сменился во время записи. */
+export async function applyPulledSections(pulled = {}, { now = Date.now(), storage = null, isActive = null } = {}) {
+  const store = storage || safeStorage(globalThis);
+  const applied = [];
+  const failed = [];
+  const degraded = [];
+  const stopped = () => typeof isActive === "function" && !isActive();
+  for (const [section, remote] of Object.entries(pulled)) {
+    if (remote == null) continue;
+    if (stopped()) return { applied, failed, degraded, aborted: true };
+    const local = await collectLocalSection(section, { storage: store });
+    const merged = mergeSyncPayload(section, local || {}, remote, now);
+    let ok = true;
+    let soft = false;
+    const mark = value => { if (!value) ok = false; };
+    try {
+      if (section === "planner") {
+        const db = await openLocalDb(IDB_DB.planner);
+        if (db) {
+          const rows = await idbAll(db, "tasks");
+          mark(await idbApply(db, "tasks", list(merged.tasks), rows.filter(row => !list(merged.tasks).some(next => next?.id === row?.id)).map(row => row.id)));
+          db.close();
+        } else soft = true;
+        mark(writeLS(store, "hub_planner_mirror_v1", list(merged.tasks)));
+      } else if (section === "notes") {
+        const live = list(merged.notes).filter(note => note && note.folder !== "secret");
+        const db = await openLocalDb(IDB_DB.notes);
+        if (db) {
+          let hasStore = true;
+          try { hasStore = typeof db.objectStoreNames?.contains !== "function" || db.objectStoreNames.contains("notes"); }
+          catch { hasStore = false; }
+          if (!hasStore) ok = false;
+          else {
+            const rows = await idbAll(db, "notes");
+            mark(await idbApply(db, "notes", live, rows.filter(row => !live.some(note => note.id === row.id)).map(row => row.id)));
+          }
+          db.close();
+        } else if (live.length) soft = true;
+        mark(writeLS(store, NOTES_TOMBSTONES_LS, list(merged.tombstones)));
+      } else if (section === "roadmap") {
+        mark(writeLS(store, "hub_roadmap_v1", merged));
+      } else if (section === "habits") {
+        const db = await openLocalDb(IDB_DB.habits);
+        if (db) {
+          const habitsOk = await idbApply(db, "habits", list(merged.habits), []);
+          const logsOk = await idbApply(db, "logs", list(merged.logs), []);
+          mark(habitsOk && logsOk);
+          db.close();
+        } else soft = true;
+      } else if (section === "expenses_subs") {
+        const subs = list(merged.subscriptions);
+        const db = await openLocalDb(IDB_DB.expenses);
+        if (db) {
+          const rows = await idbAll(db, "subscriptions");
+          mark(await idbApply(db, "subscriptions", subs, rows.filter(row => !subs.some(sub => sub.id === row.id)).map(row => row.id)));
+          db.close();
+        } else soft = true;
+        mark(writeLS(store, SUBS_TOMBSTONES_LS, list(merged.tombstones)));
+      } else if (section === "reading_state" || section === "srs_summary") {
+        const ear = await applyEarData(merged, section, now);
+        if (ear.skipped) soft = true; else mark(ear.ok);
+        if (section === "reading_state" && plain(merged.ru)) {
+          mark(writeLS(store, "hub_ru_reader_prefs_v1", plain(merged.ru.prefs) ? merged.ru.prefs : {}));
+          mark(writeLS(store, "hub_ru_shelf_v1", normalizeShelf(merged.ru.shelf)));
+          mark(writeLS(store, "hub_ru_progress_v1", plain(merged.ru.progress) ? merged.ru.progress : {}));
+          mark(writeLS(store, "hub_ru_bookmarks_v1", list(merged.ru.bookmarks)));
+          mark(writeLS(store, "hub_ru_quotes_v1", list(merged.ru.quotes)));
+        }
+        if (section === "reading_state" && !ear.ok && !ear.skipped) {
+          const needsEar = list(merged.books).length > 0 || list(merged.bookmarks).length > 0;
+          if (needsEar) ok = false;
+        }
+      } else if (section === "pronunciation") {
+        if (plain(merged.progress)) mark(writeLS(store, "hub_pronunciation_progress_v1", merged.progress));
+        if (typeof merged.accent === "string" && merged.accent) {
+          const prefs = readLS(store, "hub_pronunciation_prefs_v1", {});
+          mark(writeLS(store, "hub_pronunciation_prefs_v1", { ...(plain(prefs) ? prefs : {}), accent: merged.accent }));
+        }
+      } else if (section === "hub_prefs") {
+        if (merged.moduleThemes !== undefined) mark(writeLS(store, "hub_module_themes_v1", merged.moduleThemes));
+        if (merged.moduleModes !== undefined) mark(writeLS(store, "hub_module_modes_v1", merged.moduleModes));
+        if (merged.dailyQuotePref !== undefined) mark(writeLS(store, "hub_daily_quote_pref", merged.dailyQuotePref));
+        if (merged.inspiration !== undefined) mark(writeLS(store, "hub_inspiration_board_v1", merged.inspiration));
+        if (plain(merged.ambience)) {
+          for (const [key, target] of [["presets", "hub_ambience_presets_v1"], ["mix", "hub_ambience_mix_v1"], ["volume", "hub_ambience_volume_v1"], ["duck", "hub_ambience_duck_v1"], ["layerGain", "hub_ambience_layer_gain_v1"]]) {
+            if (merged.ambience[key] !== undefined) mark(writeLS(store, target, merged.ambience[key]));
+          }
+        }
+        if (merged.habitsDateMode !== undefined) mark(writeLS(store, "hub_habits_datemode_v1", merged.habitsDateMode));
+      } else if (section === "math") {
+        const progress = plain(merged.progress) ? merged.progress : {};
+        let wrote = true;
+        for (const [key, value] of Object.entries(progress)) {
+          if (!key.startsWith("perelman.") || typeof value !== "string") continue;
+          try { store?.setItem?.(key, value); } catch { wrote = false; }
+        }
+        mark(wrote);
+      }
+    } catch { ok = false; }
+    if (soft) degraded.push(section);
+    if (ok) applied.push(section); else failed.push(section);
+  }
+  return { applied, failed, degraded, aborted: false };
+}
+
+/* Собирает локальную секцию только для непустых данных: пустые массивы/объекты
+   никогда не становятся автоматической отправкой поверх непустого облака. */
+export async function collectLocalSection(section, { storage = null } = {}) {
+  const store = storage || safeStorage(globalThis);
+  const notEmpty = value => {
+    if (value == null) return null;
+    if (Array.isArray(value)) return value.length ? value : null;
+    if (plain(value)) return Object.keys(value).length ? value : null;
+    return value;
+  };
+  if (section === "planner") {
+    const spec = IDB_DB.planner, db = await openLocalDb(spec);
+    let rows = [];
+    if (db) { rows = await idbAll(db, "tasks"); db.close(); }
+    if (!rows.length) rows = readLS(store, "hub_planner_mirror_v1", []);
+    const tasks = list(rows).filter(Boolean);
+    return tasks.length ? { tasks } : null;
+  }
+  if (section === "notes") {
+    const spec = IDB_DB.notes, db = await openLocalDb(spec);
+    let rows = [];
+    if (db) { rows = await idbAll(db, "notes"); db.close(); }
+    const notes = list(rows).filter(note => note && !note.deleted && note.folder !== "secret");
+    const tombstones = readLS(store, NOTES_TOMBSTONES_LS, []);
+    if (!notes.length && !list(tombstones).length) return null;
+    return { notes, folders: [], tombstones: list(tombstones) };
+  }
+  if (section === "roadmap") {
+    const data = readLS(store, "hub_roadmap_v1", null);
+    return data && list(data.days).length ? data : null;
+  }
+  if (section === "habits") {
+    const spec = IDB_DB.habits, db = await openLocalDb(spec);
+    if (!db) return null;
+    const habits = await idbAll(db, "habits");
+    const logs = await idbAll(db, "logs");
+    db.close();
+    return habits.length || logs.length ? { habits, logs } : null;
+  }
+  if (section === "expenses_subs") {
+    const spec = IDB_DB.expenses, db = await openLocalDb(spec);
+    if (!db) return null;
+    const subs = await idbAll(db, "subscriptions");
+    db.close();
+    const tombstones = readLS(store, SUBS_TOMBSTONES_LS, []);
+    if (!subs.length && !list(tombstones).length) return null;
+    return { subscriptions: subs, tombstones: list(tombstones) };
+  }
+  if (section === "reading_state") {
+    const spec = IDB_DB.ear, db = await openLocalDb(spec);
+    let books = [], bookmarks = [], settings = null;
+    if (db) {
+      books = await idbAll(db, "progress");
+      bookmarks = await idbAll(db, "bookmarks");
+      const settingRows = await idbAll(db, "settings");
+      settings = settingRows.find(row => row?.key === "app")?.value || null;
+      db.close();
+    }
+    const prefsRaw = readLS(store, "hub_ru_reader_prefs_v1", {});
+    const shelf = normalizeShelf(readLS(store, "hub_ru_shelf_v1", null));
+    const progressRaw = readLS(store, "hub_ru_progress_v1", {});
+    const bookmarksRu = readLS(store, "hub_ru_bookmarks_v1", []);
+    const quotesRu = readLS(store, "hub_ru_quotes_v1", []);
+    const ru = {
+      prefs: plain(prefsRaw) ? prefsRaw : {},
+      shelf,
+      progress: plain(progressRaw) ? progressRaw : {},
+      bookmarks: list(bookmarksRu),
+      quotes: list(quotesRu)
+    };
+    const hasRu = shelf.books.length > 0
+      || Object.keys(ru.prefs).length > 0
+      || Object.keys(ru.progress).length > 0
+      || ru.bookmarks.length > 0
+      || ru.quotes.length > 0;
+    if (!books.length && !bookmarks.length && !hasRu) return null;
+    return { books, bookmarks, settings, ru };
+  }
+  if (section === "srs_summary") {
+    const spec = IDB_DB.ear, db = await openLocalDb(spec);
+    if (!db) return null;
+    const cards = stripInlineImages(await idbAll(db, "srs_cards"));
+    db.close();
+    return cards.length ? { cards } : null;
+  }
+  if (section === "pronunciation") {
+    const progress = readLS(store, "hub_pronunciation_progress_v1", null);
+    const prefs = readLS(store, "hub_pronunciation_prefs_v1", null);
+    return progress || prefs ? { progress: progress || {}, accent: prefs?.accent || "" } : null;
+  }
+  if (section === "hub_prefs") {
+    const payload = {
+      moduleThemes: readLS(store, "hub_module_themes_v1", null),
+      moduleModes: readLS(store, "hub_module_modes_v1", null),
+      dailyQuotePref: readLS(store, "hub_daily_quote_pref", null),
+      inspiration: readLS(store, "hub_inspiration_board_v1", null),
+      ambience: {
+        presets: readLS(store, "hub_ambience_presets_v1", null),
+        mix: readLS(store, "hub_ambience_mix_v1", null),
+        volume: readLS(store, "hub_ambience_volume_v1", null),
+        duck: readLS(store, "hub_ambience_duck_v1", null),
+        layerGain: readLS(store, "hub_ambience_layer_gain_v1", null)
+      },
+      habitsDateMode: readLS(store, "hub_habits_datemode_v1", null)
+    };
+    const clean = {};
+    for (const [key, value] of Object.entries(payload)) {
+      if (key === "ambience") {
+        const ambience = notEmpty(Object.fromEntries(Object.entries(value).filter(([, item]) => item != null)));
+        if (ambience) clean[key] = ambience;
+      } else if (value != null) clean[key] = value;
+    }
+    return Object.keys(clean).length ? clean : null;
+  }
+  if (section === "math") {
+    const progress = {};
+    try {
+      for (let i = 0; i < Number(store?.length || 0); i += 1) {
+        const key = store.key(i);
+        if (!key || !key.startsWith("perelman.")) continue;
+        const value = store.getItem(key);
+        if (typeof value === "string") progress[key] = value;
+      }
+    } catch { /* хранилище недоступно */ }
+    return Object.keys(progress).length ? { progress } : null;
+  }
+  return null;
+}
+
+/* Сброс только синхронизируемых локальных данных. Сейф, секретные заметки,
+   фото карт, AI-ключи, книги и аудио не входят в этот список по умолчанию. */
+export async function clearSyncedLocalData({ includePrivate = false, storage = null } = {}) {
+  const store = storage || safeStorage(globalThis);
+  for (const key of SAFE_LOCAL_KEYS) {
+    if (key.endsWith("_db")) continue;
+    try { store?.removeItem?.(key); } catch { /* приватный режим */ }
+  }
+  try { store?.removeItem?.("hub_cloud_queue_v1"); } catch { /* очередь уже пуста */ }
+  if (includePrivate) for (const key of PRIVATE_LOCAL_KEYS) { try { store?.removeItem?.(key); } catch { /* защищено */ } }
+  const databases = ["hub_planner_db", "hub_notes_db", "hub_habits_db", "hub_expenses_db", "ear_pwa_db"];
+  if (includePrivate) databases.push("hub_vault_db", "hub_cards_db");
+  if (typeof indexedDB !== "undefined" && typeof indexedDB.deleteDatabase === "function") {
+    for (const name of databases) {
+      await new Promise(resolve => {
+        try {
+          const request = indexedDB.deleteDatabase(name);
+          request.onsuccess = request.onerror = request.onblocked = () => resolve(true);
+        } catch { resolve(false); }
+      });
+    }
+  }
+  return { cleared: true, includePrivate: Boolean(includePrivate) };
+}
+
+/* 30-дневное напоминание: только когда в Сейфе/секретных заметках есть данные,
+   а успешного бэкапа давно не было. */
+export function backupNudgeDue({ vaultHasData = false, secretHasData = false, lastBackupAt = 0, now = Date.now() } = {}) {
+  if (!vaultHasData && !secretHasData) return false;
+  const last = Number(lastBackupAt) || 0;
+  return !last || now - last >= 30 * 86400000;
+}

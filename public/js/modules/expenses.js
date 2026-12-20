@@ -11,6 +11,7 @@
    Чистое ядро (курсы, конвертация, статистика, id) не трогает DOM и тестируется в Node. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { SUBS_TOMBSTONES_LS } from "../sync_merge.js";
 import { monthKey, parseDayKey } from "../time.js";
 import { createUiIcon } from "../ui_icons.js";
 import { THEME_LABELS } from "../storage.js";
@@ -232,6 +233,64 @@ export function computeExpenseStats(expenses, period = "month", baseCurrency = "
     avgPerDayCents: Math.round(totalCents / days),
     byCategory: categories
   };
+}
+
+/* v5.13 (I-08): идемпотентная проверка постов подписок. Существующая трата с тем же
+   детерминированным id (локально или из облачного снимка) НЕ перезаписывается. */
+export function planDueSubscriptionPosts(dueList, existingExpenses, knownIds = []) {
+  const known = new Set();
+  for (const item of Array.isArray(existingExpenses) ? existingExpenses : []) {
+    const id = String(item?.id || "");
+    if (id) known.add(id);
+  }
+  for (const id of Array.isArray(knownIds) ? knownIds : []) {
+    const text = String(id || "");
+    if (text) known.add(text);
+  }
+  return (Array.isArray(dueList) ? dueList : []).map(due => {
+    const draft = subscriptionToExpenseDraft(due);
+    return { due, draft, exists: known.has(String(draft.id)) };
+  });
+}
+
+/* v5.13 (Phase 1): локальные «зомби» удалений. Очередь не воскрешает удалённую трату/FX. */
+export function applyZombieFilter(queue, zombieIds = []) {
+  const dead = new Set((Array.isArray(zombieIds) ? zombieIds : []).map(String));
+  const kept = [];
+  const dropped = [];
+  for (const op of Array.isArray(queue) ? queue : []) {
+    const id = String(op?.payload?.id || "");
+    const creating = op?.op === "expense" || op?.op === "fx";
+    if (creating && id && dead.has(id)) { dropped.push(op); continue; }
+    kept.push(op);
+  }
+  return { queue: kept, dropped };
+}
+
+/* Локальный список удалённых id: только на устройстве, без надгробий в Firestore. */
+export const EXPENSES_ZOMBIES_LS = "hub_expenses_zombies_v1";
+
+export function readExpenseZombieIds() {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(EXPENSES_ZOMBIES_LS) || "[]");
+    return (Array.isArray(raw) ? raw : []).map(item => String(item?.id || item || "")).filter(Boolean);
+  } catch { return []; }
+}
+
+function writeExpenseZombieIds(ids) {
+  try { globalThis.localStorage?.setItem(EXPENSES_ZOMBIES_LS, JSON.stringify([...new Set(ids)].slice(-800))); return true; }
+  catch { return false; }
+}
+
+function rememberExpenseZombie(id) {
+  const key = String(id || "");
+  if (!key) return;
+  const ids = readExpenseZombieIds();
+  if (!ids.includes(key)) { ids.push(key); writeExpenseZombieIds(ids); }
+}
+
+function forgetExpenseZombie(id) {
+  writeExpenseZombieIds(readExpenseZombieIds().filter(item => item !== String(id)));
 }
 
 /* Детерминированный идентификатор транзакции: один и тот же seed всегда даёт один docId. */
@@ -812,8 +871,16 @@ function openDb() {
         if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: "id" });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("Не удалось открыть базу расходов"));
+    /* v5.13 (I-11): блокировка/обновление схемы в другой вкладке. */
+    const timer = setTimeout(() => reject(new Error("Не удалось открыть базу расходов: другая вкладка блокирует базу.")), 5000);
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      const db = request.result;
+      try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } }; } catch { /* старый браузер */ }
+      resolve(db);
+    };
+    request.onerror = () => { clearTimeout(timer); reject(request.error || new Error("Не удалось открыть базу расходов")); };
+    request.onblocked = () => { clearTimeout(timer); reject(new Error("Не удалось открыть базу расходов: другая вкладка блокирует базу.")); };
   });
 }
 
@@ -1154,9 +1221,26 @@ export async function mount(container, ctx = {}) {
   }
 
   /* ---------- v4.7: авто-подписки (личные шаблоны, не в workspaces/{wsId}) ---------- */
+  function readSubsTombstones() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SUBS_TOMBSTONES_LS) || "[]");
+      return Array.isArray(parsed) ? parsed.filter(item => item && item.id) : [];
+    } catch { return []; }
+  }
+  function writeSubsTombstones(list) {
+    try { localStorage.setItem(SUBS_TOMBSTONES_LS, JSON.stringify(list)); return true; } catch { return false; }
+  }
+  function rememberSubsTombstones(ids, at = Date.now()) {
+    const map = new Map(readSubsTombstones().map(item => [String(item.id), item]));
+    for (const id of ids) map.set(String(id), { id: String(id), deletedAt: at, updatedAt: at });
+    writeSubsTombstones([...map.values()]);
+  }
+
   async function persistSubs(next, { push = true } = {}) {
     const previous = state.subs;
     state.subs = next.slice(0, SUBSCRIPTIONS_MAX);
+    const removed = previous.filter(old => !state.subs.some(item => item.id === old.id)).map(old => old.id);
+    if (removed.length) rememberSubsTombstones(removed);
     for (const old of previous) if (!state.subs.some(item => item.id === old.id)) await store.remove(SUBSCRIPTIONS_STORE, old.id);
     for (const item of state.subs) await store.put(SUBSCRIPTIONS_STORE, item);
     await store.put(EXPENSES_META_STORE, { id: "subs_updated_at", at: Date.now() });
@@ -1167,7 +1251,7 @@ export async function mount(container, ctx = {}) {
     const cloud = ctx.hub?.cloud;
     if (!cloud || typeof cloud.enqueue !== "function") return false;
     try {
-      cloud.enqueue(SUBSCRIPTIONS_SYNC_SECTION, { subscriptions: state.subs.map(sub => ({ ...sub })), updatedAt: Date.now() });
+      cloud.enqueue(SUBSCRIPTIONS_SYNC_SECTION, { subscriptions: state.subs.map(sub => ({ ...sub })), tombstones: readSubsTombstones(), updatedAt: Date.now() });
       return true;
     } catch { return false; }
   }
@@ -1180,10 +1264,24 @@ export async function mount(container, ctx = {}) {
       if (!remote || !Array.isArray(remote.subscriptions)) return;
       const meta = (await store.all(EXPENSES_META_STORE)).find(item => item?.id === "subs_updated_at");
       if (Number(remote.updatedAt || 0) <= Number(meta?.at || 0)) return;
-      const merged = remote.subscriptions.map(normalizeSubscription).filter(Boolean).map(sub => {
-        const mine = state.subs.find(item => item.id === sub.id);
-        return mine && mine.lastAppliedMonth > sub.lastAppliedMonth ? { ...sub, lastAppliedMonth: mine.lastAppliedMonth } : sub;
-      });
+      const tombMap = new Map(readSubsTombstones().map(item => [String(item.id), item]));
+      for (const tomb of Array.isArray(remote.tombstones) ? remote.tombstones : []) {
+        if (!tomb?.id) continue;
+        const key = String(tomb.id);
+        const old = tombMap.get(key);
+        if (!old || Number(tomb.deletedAt || 0) > Number(old.deletedAt || 0)) tombMap.set(key, tomb);
+      }
+      const tombstones = [...tombMap.values()];
+      writeSubsTombstones(tombstones);
+      const deleted = new Set(tombstones.map(tomb => String(tomb.id)));
+      const map = new Map(state.subs.map(sub => [sub.id, sub]));
+      for (const raw of remote.subscriptions) {
+        const sub = normalizeSubscription(raw);
+        if (!sub || deleted.has(String(sub.id))) continue;
+        const mine = map.get(sub.id);
+        map.set(sub.id, mine && mine.lastAppliedMonth > sub.lastAppliedMonth ? { ...sub, lastAppliedMonth: mine.lastAppliedMonth } : sub);
+      }
+      const merged = [...map.values()].filter(sub => !deleted.has(String(sub.id)));
       await persistSubs(merged, { push: false });
       await store.put(EXPENSES_META_STORE, { id: "subs_updated_at", at: Number(remote.updatedAt) });
       rerender();
@@ -1194,12 +1292,20 @@ export async function mount(container, ctx = {}) {
 
   async function applyDueSubscriptions(list) {
     let done = 0;
-    const applied = new Set();
-    for (const due of list) {
-      const item = await saveExpense(subscriptionToExpenseDraft(due));
-      if (item) { applied.add(due.id); done += 1; }
+    /* v5.13 (I-08): уже существующая трата с детерминированным id (локально или в
+       облачном снимке) не перезаписывается, но lastAppliedMonth фиксируется всегда. */
+    const plan = planDueSubscriptionPosts(list, state.expenses, [...(syncedIds.expenses || [])]);
+    const appliedMonths = new Map();
+    for (const entry of plan) {
+      if (!entry.exists) {
+        const item = await saveExpense(entry.draft);
+        if (item) done += 1;
+      }
+      appliedMonths.set(entry.due.id, entry.due.month);
     }
-    if (applied.size) await persistSubs(state.subs.map(sub => applied.has(sub.id) ? { ...sub, lastAppliedMonth: list.find(d => d.id === sub.id).month } : sub));
+    if (appliedMonths.size) {
+      await persistSubs(state.subs.map(sub => appliedMonths.has(sub.id) ? { ...sub, lastAppliedMonth: appliedMonths.get(sub.id) } : sub));
+    }
     return done;
   }
 
@@ -1216,7 +1322,11 @@ export async function mount(container, ctx = {}) {
   }
 
   async function enqueue(op, payload) {
-    const record = { id: `${op}:${payload.id}`, op, payload, at: Date.now() };
+    const record = {
+      id: `${op}:${payload.id}`, op, payload, at: Date.now(),
+      ownerUid: String(ctx.hub?.cloud?.uid || ""),
+      workspaceId: String(state.prefs.workspaceId || state.workspaceId || "")
+    };
     const existing = state.queue.find(item => item.id === record.id);
     if (!existing) state.queue.push(record);
     else Object.assign(existing, { payload, at: Date.now() });
@@ -1326,7 +1436,8 @@ export async function mount(container, ctx = {}) {
       members: [uid],
       createdAt: serverTimestamp()
     };
-    await db.collection("workspaces").doc(workspaceId).set(payload);
+    /* v5.13 (Phase 1): схема корня пространства сохраняется — только merge. */
+    await db.collection("workspaces").doc(workspaceId).set(payload, { merge: true });
     await db.collection("users").doc(uid).set({ workspaceId, email: cloudStatus().email || "" }, { merge: true });
     await persistPrefs({ workspaceId, workspaceLeft: false });
     return workspaceId;
@@ -1504,21 +1615,24 @@ export async function mount(container, ctx = {}) {
      но несинхронизированная очередь никогда не теряется. */
   function applyLiveSnapshot(kind, docs, meta = {}) {
     const list = Array.isArray(docs) ? docs : [];
+    const zombies = new Set(readExpenseZombieIds());
     const normalized = list
       .map(doc => (kind === "fx"
         ? normalizeFx({ id: doc.id, ...(doc.data?.() || doc) })
         : normalizeExpense({ id: doc.id, ...(doc.data?.() || doc) })))
-      .filter(Boolean);
+      .filter(Boolean)
+      /* v5.13: удалённое на этом устройстве не воскресает из чужого снимка. */
+      .filter(item => !zombies.has(String(item.id)));
     const bucket = kind === "fx" ? "fx" : "expenses";
     /* fromCache === true (или нет metadata) — снимок мог прийти из кэша SDK: ничего не удаляем. */
     const fromCache = meta.fromCache !== false;
     const ops = Array.isArray(state.queue) ? state.queue : [];
     const pendingIds = new Set(ops.filter(op => op.op === kind || (kind === "expenses" && op.op === "expense")).map(op => String(op.payload?.id || "")));
-    const pendingDeleteIds = new Set(ops.filter(op => op.op === "delete-expense").map(op => String(op.payload?.id || "")));
+    const pendingDeleteIds = new Set(ops.filter(op => op.op === "delete-expense" || op.op === "delete-fx").map(op => String(op.payload?.id || "")));
     const authoritative = !fromCache && !authoritativeDone[bucket];
     const result = reconcileSnapshot({
       local: state[bucket], remote: normalized, known: syncedIds[bucket],
-      pendingIds, pendingDeleteIds: kind === "fx" ? new Set() : pendingDeleteIds,
+      pendingIds, pendingDeleteIds,
       authoritative, fromCache
     });
     if (!fromCache) { authoritativeDone[bucket] = true; state.lastSync = Date.now(); state.syncFailed = false; }
@@ -1527,7 +1641,8 @@ export async function mount(container, ctx = {}) {
     }
     syncedIds[bucket] = result.syncedIds;
     void saveSyncedIds();
-    state[bucket] = kind === "fx" ? result.merged.sort((a, b) => String(b.date).localeCompare(String(a.date))) : sortExpenses(result.merged);
+    const alive = result.merged.filter(item => !zombies.has(String(item.id)));
+    state[bucket] = kind === "fx" ? alive.sort((a, b) => String(b.date).localeCompare(String(a.date))) : sortExpenses(alive);
     try { void store.bulkPut(bucket, state[bucket]); } catch { /* локальный кэш не критичен */ }
     paint();
   }
@@ -1573,8 +1688,15 @@ export async function mount(container, ctx = {}) {
         if (!auto) { notify("Код пары не подключён: введите код партнёра или создайте пространство."); openSettings(); }
         return;
       }
+      const zombies = new Set(readExpenseZombieIds());
       for (const op of [...state.queue]) {
         try {
+          /* v5.13 (Phase 1): удалённое локально не отправляется обратно в облако. */
+          if ((op.op === "expense" || op.op === "fx") && zombies.has(String(op.payload?.id || ""))) { await dequeue(op.id); continue; }
+          /* v5.12: элемент чужого аккаунта или другого пространства не трогает этот workspace. */
+          if (op.ownerUid && op.ownerUid !== handle.uid) continue;
+          if (op.workspaceId && op.workspaceId !== workspaceId) continue;
+          if (op.op === "delete-expense" && state.pendingDelete?.item?.id === op.payload.id) continue;
           if (op.op === "expense") {
             await handle.db.collection("workspaces").doc(workspaceId).collection("expenses").doc(op.payload.id).set(expenseDoc(op.payload, handle.uid), { merge: true });
           } else if (op.op === "fx") {
@@ -1631,6 +1753,9 @@ export async function mount(container, ctx = {}) {
   async function removeExpense(item) {
     state.expenses = state.expenses.filter(expense => expense.id !== item.id);
     await store.remove("expenses", item.id);
+    /* Надгробие в очереди ставим сразу: если вкладку закрыть офлайн, удаление не воскреснет. */
+    await enqueue("delete-expense", { id: item.id, deletedAt: Date.now() });
+    rememberExpenseZombie(item.id);
     state.pendingDelete = { item, timer: 0 };
     paint();
     showUndoToast(item);
@@ -1639,7 +1764,7 @@ export async function mount(container, ctx = {}) {
         const handle = await cloudHandle();
         if (handle) {
           const done = await deleteRemote("expense", item.id);
-          if (!done) await enqueue("delete-expense", { id: item.id });
+          if (done) await dequeue(`delete-expense:${item.id}`);
         }
         state.pendingDelete = null;
       })();
@@ -1654,6 +1779,8 @@ export async function mount(container, ctx = {}) {
     state.expenses = sortExpenses([...state.expenses, pending.item]);
     await store.put("expenses", pending.item);
     await dequeue(`expense:${pending.item.id}`);
+    await dequeue(`delete-expense:${pending.item.id}`);
+    forgetExpenseZombie(pending.item.id);
     hideToast();
     paint();
     notify("Трата восстановлена.");
@@ -2819,5 +2946,6 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
 
 

@@ -1,6 +1,65 @@
 import { ZipArchive, safeZipPath } from "./zip.js";
+import { bookFingerprint } from "./sync_merge.js";
 
 const STORES = ["settings", "progress", "bookmarks", "srs_cards"];
+
+/* v5.13 (B-04): отпечаток EN-книги по метаданным — переживает смену book_id. */
+export function bookFingerprintFor(book, meta = null) {
+  const source = book && typeof book === "object" ? book : {};
+  const details = meta && typeof meta === "object" ? meta : null;
+  return bookFingerprint({
+    title: details?.title ?? source.title,
+    author: details?.author ?? source.author,
+    duration_ms: details?.expected_duration_ms ?? details?.duration_ms ?? source.expected_duration_ms,
+    chapters_count: details?.chapters?.length ?? details?.total_chapters ?? source.total_chapters
+  });
+}
+
+/* v5.13 (I-07): синхронный снимок позиции прослушивания на случай закрытия вкладки. */
+export const EAR_PROGRESS_SNAP_LS = "ear_progress_sync_snap_v1";
+
+export function readProgressSnapshot(ls = globalThis.localStorage) {
+  try {
+    const raw = JSON.parse(ls?.getItem(EAR_PROGRESS_SNAP_LS) || "null");
+    if (!raw || typeof raw !== "object") return null;
+    const bookId = String(raw.book_id || "");
+    const chapter = Number(raw.chapter_index);
+    const time = Number(raw.current_time_ms);
+    const updated = Number(raw.updated_at);
+    if (!bookId || !Number.isFinite(chapter) || chapter < 0) return null;
+    if (!Number.isFinite(time) || time < 0 || !Number.isFinite(updated)) return null;
+    return { book_id: bookId, chapter_index: Math.trunc(chapter), current_time_ms: Math.trunc(time), updated_at: updated };
+  } catch { return null; }
+}
+
+export function writeProgressSnapshot(bookId, chapterIndex, currentTimeMs, now = Date.now(), ls = globalThis.localStorage) {
+  const key = String(bookId || "");
+  if (!key) return false;
+  try {
+    ls?.setItem(EAR_PROGRESS_SNAP_LS, JSON.stringify({
+      book_id: key,
+      chapter_index: Math.max(0, Math.trunc(Number(chapterIndex) || 0)),
+      current_time_ms: Math.max(0, Math.trunc(Number(currentTimeMs) || 0)),
+      updated_at: Number(now) || Date.now()
+    }));
+    return true;
+  } catch { return false; }
+}
+
+/* Снимок новее записи в IDB — берём его; иначе оставляем запись как есть. */
+export function chooseProgressRecord(record, snapshot, bookId) {
+  const current = record && typeof record === "object" ? record : null;
+  const snap = snapshot && typeof snapshot === "object" ? snapshot : null;
+  const key = String(bookId || "");
+  if (!snap || !key || String(snap.book_id || "") !== key) return current;
+  if (!current) {
+    return { key, book_id: key, chapter_index: snap.chapter_index, current_time_ms: snap.current_time_ms, updated_at: snap.updated_at, from_snapshot: true };
+  }
+  if (Number(snap.updated_at) > Number(current.updated_at)) {
+    return { ...current, chapter_index: snap.chapter_index, current_time_ms: snap.current_time_ms, updated_at: snap.updated_at, from_snapshot: true };
+  }
+  return current;
+}
 
 /* ---------- v4.4 (P0-7): межвкладочная синхронизация ----------
    Две вкладки MONOLITH раньше расходились: в одной поменяли тему или оценки — вторая
@@ -386,6 +445,10 @@ class Storage {
           clearTimeout(timer);
           reject(request.error);
         };
+        request.onblocked = () => {
+          clearTimeout(timer);
+          reject(new Error("IndexedDB заблокирована другой вкладкой"));
+        };
       });
       this.db.onversionchange = () => {
         this.db.close();
@@ -488,16 +551,57 @@ class Storage {
     return this.get("progress", bookId);
   }
 
-  async saveProgress(bookId, position) {
+  async saveProgress(bookId, position = {}) {
+    let fingerprint = String(position.fingerprint || "");
+    if (!fingerprint) {
+      const previous = await this.getProgress(bookId).catch(() => null);
+      fingerprint = String(previous?.fingerprint || "");
+    }
     const record = {
       key: bookId,
       book_id: bookId,
       chapter_index: Math.max(0, Math.trunc(position.chapter_index || 0)),
       current_time_ms: Math.max(0, Math.round(position.current_time_ms || 0)),
-      updated_at: Date.now()
+      updated_at: Date.now(),
+      ...(fingerprint ? { fingerprint } : {})
     };
     await this.put("progress", record);
     return record;
+  }
+
+  /* v5.13 (B-04): прогресс ищется по book_id, затем по отпечатку — привязка переезжает на новый id. */
+  async resolveProgress(bookId, fingerprint = "") {
+    const key = String(bookId || "");
+    if (!key) return null;
+    const direct = await this.getProgress(key).catch(() => null);
+    if (direct) return direct;
+    const fp = String(fingerprint || "");
+    if (!fp) return null;
+    const rows = await this.all("progress").catch(() => []);
+    const match = (Array.isArray(rows) ? rows : []).find(row => row && String(row.fingerprint || "") === fp);
+    if (!match) return null;
+    const migrated = { ...match, key, book_id: key };
+    await this.put("progress", migrated);
+    return migrated;
+  }
+
+  async resolveBookmarks(bookId, fingerprint = "") {
+    const key = String(bookId || "");
+    if (!key) return [];
+    const rows = await this.all("bookmarks").catch(() => []);
+    const all = Array.isArray(rows) ? rows : [];
+    const mine = all.filter(row => row && String(row.book_id || "") === key);
+    if (mine.length) return mine;
+    const fp = String(fingerprint || "");
+    if (!fp) return [];
+    const legacy = all.filter(row => row && String(row.fingerprint || "") === fp);
+    const migrated = [];
+    for (const row of legacy) {
+      const next = { ...row, book_id: key };
+      await this.put("bookmarks", next);
+      migrated.push(next);
+    }
+    return migrated;
   }
 
   async exportData() {
@@ -1031,4 +1135,5 @@ export function installVisualViewportSupport(doc = globalThis.document, win = gl
   paint();
   return () => { vv?.removeEventListener?.("resize", paint); vv?.removeEventListener?.("scroll", paint); doc.removeEventListener("focusin", onFocus); };
 }
+
 

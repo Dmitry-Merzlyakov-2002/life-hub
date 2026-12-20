@@ -707,13 +707,14 @@ export async function fetchWikiThumbnail(title, { fetchFn = globalThis.fetch?.bi
 const HIDDEN_PHOTO_KEY = "ear_photo_hidden_v1";
 function hiddenPhotos() { try { const v = JSON.parse(globalThis.localStorage?.getItem(HIDDEN_PHOTO_KEY) || "[]"); return Array.isArray(v) ? v.filter(x => typeof x === "string") : []; } catch { return []; } }
 function hidePhotoFor(lemma) { try { const list = [...new Set([...hiddenPhotos(), String(lemma).toLowerCase()])].slice(-500); globalThis.localStorage?.setItem(HIDDEN_PHOTO_KEY, JSON.stringify(list)); } catch { /* localStorage недоступен */ } }
+/* v5.13 (I-06): сообщаем, создан ли blob:-URL, чтобы вызывающий мог его освободить. */
 async function thumbBlobSrc(url, cache) {
   try {
     let r = cache ? await cache.match(url) : null;
     if (!r && globalThis.navigator?.onLine !== false) { r = await fetch(url, { mode: "cors" }); if (!r.ok) throw new Error("img"); try { await cache?.put(url, r.clone()); } catch { /* ok */ } }
-    if (r) return URL.createObjectURL(await r.blob());
+    if (r) return { src: URL.createObjectURL(await r.blob()), created: true };
   } catch { /* прямая ссылка */ }
-  return url;
+  return { src: url, created: false };
 }
 const EXT_CACHE_NAME = "ear-dict-ext-v7b-1";
 const openExtCache = async () => { try { return globalThis.caches ? await globalThis.caches.open(EXT_CACHE_NAME) : null; } catch { return null; } };
@@ -1320,13 +1321,17 @@ export function installDictionary(app) {
     }
     if (!hit || !isCurrent(s) || !s.visualSlot.isConnected) return;
     s.visual.imageUrl = hit.url;
-    const src = await thumbBlobSrc(hit.url, cache);
-    if (!isCurrent(s)) return;
+    const thumb = await thumbBlobSrc(hit.url, cache);
+    const releaseThumb = () => { if (thumb.created) { try { URL.revokeObjectURL(thumb.src); } catch { /* уже освобождён */ } } };
+    if (!isCurrent(s)) { releaseThumb(); return; }
     const box = element("figure", undefined, "dict-photo"), img = element("img"), hide = element("button", "× Скрыть", "dict-photo-hide");
     img.alt = hit.title; img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer"; hide.type = "button";
-    img.addEventListener("error", () => { s.visual.imageUrl = ""; box.remove(); }, { once: true });
-    hide.addEventListener("click", () => { hidePhotoFor(lemma); s.visual.hidden = true; s.visual.imageUrl = ""; box.remove(); });
-    box.append(img, hide, element("figcaption", hit.title + " · Wikipedia", "dict-photo-cap")); img.src = src;
+    /* v5.13 (I-06): blob:-URL освобождается при ошибке, скрытии и замене фото. */
+    if (typeof s.visual.disposePhoto === "function") { try { s.visual.disposePhoto(); } catch { /* уже освобождён */ } }
+    s.visual.disposePhoto = releaseThumb;
+    img.addEventListener("error", () => { s.visual.imageUrl = ""; releaseThumb(); box.remove(); }, { once: true });
+    hide.addEventListener("click", () => { hidePhotoFor(lemma); s.visual.hidden = true; s.visual.imageUrl = ""; releaseThumb(); box.remove(); });
+    box.append(img, hide, element("figcaption", hit.title + " · Wikipedia", "dict-photo-cap")); img.src = thumb.src;
     s.visualSlot.replaceChildren(box);
   }
   /* v5.1: офлайн-пакеты IELTS PRO — пилюли CEFR/AWL/регистр, миниатюра Dual Coding и «Глубже · C1». Любая ошибка — блок просто не показывается. */
@@ -1661,4 +1666,5 @@ if (globalThis.window?.earApp) {
     catch (error) { (event.detail || window.earApp)?.notify(error.message); }
   }, { once: true });
 }
+
 

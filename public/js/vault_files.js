@@ -69,9 +69,16 @@ function createStore(dbName, storeName) {
         req.onupgradeneeded = () => {
           if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName, { keyPath: "id" });
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => resolve(null);
-        req.onblocked = () => resolve(null);
+        const timer = setTimeout(() => resolve(null), 5000);
+        req.onsuccess = () => {
+          clearTimeout(timer);
+          const db = req.result;
+          /* v5.13 (I-11): чужая вкладка обновила схему — закрываем свою копию. */
+          try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } dbPromise = null; }; } catch { /* старый браузер */ }
+          resolve(db);
+        };
+        req.onerror = () => { clearTimeout(timer); resolve(null); };
+        req.onblocked = () => { clearTimeout(timer); resolve(null); };
       } catch { resolve(null); }
     });
     return dbPromise;
@@ -92,7 +99,9 @@ function createStore(dbName, storeName) {
   return {
     async put(record) {
       const db = await open();
-      if (!db) { memory.set(record.id, record); return true; }
+      /* v5.13 (B-08): без IndexedDB НЕ притворяемся, что файл сохранён —
+         иначе вызывающий код создал бы метаданные без байтов (сирота). */
+      if (!db) throw new Error("IndexedDB недоступна: файл не сохранён на устройстве.");
       return run("readwrite", store => store.put(record));
     },
     async get(id) {
@@ -243,4 +252,5 @@ export async function compressImageFile(file, { maxSide = 1600, quality = 0.82 }
   } catch { return file; }
   finally { try { bitmap?.close?.(); } catch { /* не критично */ } }
 }
+
 

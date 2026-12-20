@@ -8,6 +8,7 @@
 
 import { sealWithPassword, openSealed } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
+import { NOTES_TOMBSTONES_LS } from "../sync_merge.js";
 import { createUiIcon } from "../ui_icons.js";
 
 export const NOTES_LS = "hub_notes_v1";
@@ -301,9 +302,15 @@ export function createNotesStore(env = globalThis) {
         if (!db.objectStoreNames.contains(NOTES_STORE)) db.createObjectStore(NOTES_STORE, { keyPath: "id" });
         if (!db.objectStoreNames.contains(NOTES_META_STORE)) db.createObjectStore(NOTES_META_STORE, { keyPath: "id" });
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
-      request.onblocked = () => resolve(null);
+      const timer = setTimeout(() => resolve(null), 5000);
+      request.onsuccess = () => {
+        clearTimeout(timer);
+        const db = request.result;
+        try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } }; } catch { /* старый браузер */ }
+        resolve(db);
+      };
+      request.onerror = () => { clearTimeout(timer); resolve(null); };
+      request.onblocked = () => { clearTimeout(timer); resolve(null); };
     });
     return dbPromise;
   };
@@ -407,10 +414,28 @@ export async function addNoteFromLink(draft, { store = defaultStore, cloud = nul
   return note;
 }
 
+export function readNoteTombstones() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(NOTES_TOMBSTONES_LS) || "[]");
+    return Array.isArray(parsed) ? parsed.filter(item => item && item.id) : [];
+  } catch { return []; }
+}
+
+function rememberNoteTombstone(id, at = Date.now()) {
+  const noteId = String(id || "").trim();
+  if (!noteId) return false;
+  try {
+    const map = new Map(readNoteTombstones().map(item => [String(item.id), item]));
+    map.set(noteId, { id: noteId, deletedAt: at, updatedAt: at });
+    localStorage.setItem(NOTES_TOMBSTONES_LS, JSON.stringify([...map.values()]));
+    return true;
+  } catch { return false; }
+}
+
 function pushNotesToCloudFor(cloud, notes) {
   if (!cloud || typeof cloud.enqueue !== "function") return false;
   try {
-    cloud.enqueue("notes", { notes: stripSecretForCloud(notes), folders: [...NOTE_FOLDER_IDS], updatedAt: Date.now() });
+    cloud.enqueue("notes", { notes: stripSecretForCloud(notes), folders: [...NOTE_FOLDER_IDS], tombstones: readNoteTombstones(), updatedAt: Date.now() });
     if (typeof cloud.flush === "function") void Promise.resolve(cloud.flush()).catch(() => {});
     return true;
   } catch { return false; }
@@ -712,6 +737,7 @@ export async function mount(container, ctx = {}) {
             if (await persistSecretNotes(next)) { dialog.close(); paint(); notify("Секретная заметка удалена."); }
             return;
           }
+          rememberNoteTombstone(existing.id);
           if (await saveAll(getNotes().filter(note => note.id !== existing.id))) { dialog.close(); paint(); notify("Заметка удалена."); }
         })();
       });
@@ -792,4 +818,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

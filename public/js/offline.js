@@ -1,6 +1,6 @@
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v511-1";
+export const SHELL_CACHE = "ear-shell-v513-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -109,6 +109,7 @@ export const SHELL_PATHS = [
   "./js/playback_controller.js",
   "./js/ui_icons.js",
   "./js/daily_phrases.js",
+  "./js/sync_merge.js",
   "./js/packs.js",
   "./js/sound_controls.js",
   "./js/back_nav.js",
@@ -611,7 +612,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.11";
+export const APP_RELEASE = "5.13";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */

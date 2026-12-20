@@ -9,6 +9,31 @@ export function academicScore(card){let n=0;if(isAcademicWord(card?.lemma))n+=2.
 export const DEFAULT_INTERVALS = Object.freeze([1, 24, 168, 336, 720, 2160]);
 const STORE_NAMES = ["settings", "progress", "bookmarks", "srs_cards"];
 const DAY = 86400000, MINUTE = 60000, MAX_HOURS = 87600;
+/* v5.13 (I-10): часы устройства могут откатиться — расписание остаётся конечным и в горизонте 10 лет. */
+export const SRS_LAST_NOW_LS = "ear_srs_last_now_v1";
+export const SRS_MAX_HORIZON_DAYS = 3650;
+export function clampDueAt(dueAt, now = Date.now()) {
+  const base = Number.isFinite(Number(now)) && Number(now) > 0 ? Number(now) : Date.now();
+  const due = Number(dueAt);
+  if (!Number.isFinite(due)) return Math.round(base + DAY);
+  return Math.round(Math.min(Math.max(due, base - DAY), base + SRS_MAX_HORIZON_DAYS * DAY));
+}
+export function reconcileSrsClock({ now = Date.now(), lastNow = 0, dueAt = 0 } = {}) {
+  const safeNow = Number.isFinite(Number(now)) && Number(now) > 0 ? Number(now) : Date.now();
+  const previous = Number(lastNow);
+  const due = Number(dueAt);
+  const rollback = Number.isFinite(previous) && previous > 0 && safeNow < previous - DAY;
+  const dueImpossible = !Number.isFinite(due) || due < 0 || due > safeNow + SRS_MAX_HORIZON_DAYS * DAY;
+  return { now: safeNow, dueAt: clampDueAt(Number.isFinite(due) ? due : safeNow, safeNow), rollback, dueImpossible, reanchored: rollback || dueImpossible };
+}
+export function readSrsLastNow(ls = globalThis.localStorage) {
+  try { const value = Number(ls?.getItem(SRS_LAST_NOW_LS)); return Number.isFinite(value) && value > 0 ? value : 0; }
+  catch { return 0; }
+}
+export function writeSrsLastNow(now = Date.now(), ls = globalThis.localStorage) {
+  try { ls?.setItem(SRS_LAST_NOW_LS, String(Number(now) || Date.now())); return true; }
+  catch { return false; }
+}
 const clone = value => structuredClone(value);
 const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
 const num = (x,f=0) => Number.isFinite(x) ? x : f;
@@ -70,7 +95,7 @@ function migrateCardRaw(raw,now){
   c.step_index=int(c.step_index);c.consecutive_good=int(c.consecutive_good);c.active_passes=int(c.active_passes);
   c.last_review_at=Math.max(0,num(c.last_review_at,0));c.confusable_with=typeof c.confusable_with==="string"?c.confusable_with:"";
   c.zipf=Number.isFinite(c.zipf)?c.zipf:null;
-  c.due_at=Math.max(0,num(c.due_at,now));
+  c.due_at=clampDueAt(num(c.due_at,now),Number.isFinite(now)?now:Date.now());
   return c;
 }
 /* v2.7: опорное время последнего повторения. Правка заметки (updated_at) его не двигает. */
@@ -143,7 +168,7 @@ export function scheduleCard(raw,rating,settings={},now=Date.now(),trainingMode=
     next.fsrs_state="review";ms=days*DAY;
   }
   if(success&&next.fsrs_state==="review"&&next.stability>=90&&next.active_passes>=2){next.fsrs_state="mastered";ms=clamp(ms/DAY,120,365)*DAY;}
-  next.interval_days=ms/DAY;next.due_at=Math.round(now+ms);next.stage_index=next.step_index;
+  next.interval_days=Math.min(SRS_MAX_HORIZON_DAYS,Math.max(0,ms/DAY));next.due_at=clampDueAt(now+ms,now);next.stage_index=next.step_index;
   return next;
 }
 const SCHEDULE_FIELDS=["status","fsrs_state","due_at","stability","difficulty","step_index","repetitions","lapses","consecutive_good","active_passes"];
@@ -563,7 +588,7 @@ async function mergeDatabase(storage,input){
   try{return await new Promise((resolve,reject)=>{const tx=db.transaction(STORE_NAMES,"readwrite"),old={};let remaining=STORE_NAMES.length,plan;for(const s of STORE_NAMES){const r=tx.objectStore(s).getAll();r.onsuccess=()=>{old[s]=r.result;if(--remaining)return;try{plan=planMerge(input,old);for(const n of STORE_NAMES)for(const v of plan.writes[n])tx.objectStore(n).put(v);}catch{tx.abort();}};}tx.oncomplete=()=>resolve(plan.summary);tx.onerror=tx.onabort=()=>reject(tx.error||Error("Импорт отменён целиком"));});}finally{db.close();}
 }
 export class ExcerptPlayer {
-  constructor(app){this.app=app;this.el=new Audio();this.el.preload="metadata";this.el.preservesPitch=true;this.urls=new Map();this.bookId=null;this.token=0;this.timer=null;this.pendingCancel=null;this.onMainPlay=()=>{if(app.audio.playing)this.stop();};app.audio.el.addEventListener("play",this.onMainPlay);}
+  constructor(app){this.app=app;this.el=new Audio();this.el.preload="metadata";this.el.preservesPitch=true;this.urls=new Map();this.bookId=null;this.token=0;this.timer=null;this.pendingCancel=null;this.onMainPlay=()=>{if(app.audio.playing)this.stop();};app.audio.el.addEventListener("play",this.onMainPlay);/* v5.13 (I-06): blob:-URL освобождаются на ended/error/abort */for(const ev of ["ended","error","abort"])this.el.addEventListener(ev,()=>this.release());}
   stop(){this.token++;clearInterval(this.timer);this.timer=null;this.pendingCancel?.();this.pendingCancel=null;try{this.el.pause();}catch{}this.el.ontimeupdate=null;this.el.onended=null;this.el.onerror=null;}
   release(){this.stop();this.el.removeAttribute("src");this.el.load();for(const u of this.urls.values())URL.revokeObjectURL(u);this.urls.clear();this.bookId=null;}
   destroy(){this.release();this.app.audio.el.removeEventListener("play",this.onMainPlay);}
@@ -748,8 +773,9 @@ export function buildVisualQuizQuestions(cards,limit=8,rng=Math.random){
   }
   return out;
 }
-export async function resolveImageSrc(url){
-  try{const c=globalThis.caches?await globalThis.caches.open("ear-dict-ext-v7b-1"):null,hit=c?await c.match(url):null;if(hit)return URL.createObjectURL(await hit.blob());}catch{/* прямая ссылка */}
+/* v5.13 (I-06): созданный blob:-URL отдаётся через register — вызывающий его освобождает. */
+export async function resolveImageSrc(url,register){
+  try{const c=globalThis.caches?await globalThis.caches.open("ear-dict-ext-v7b-1"):null,hit=c?await c.match(url):null;if(hit){const created=URL.createObjectURL(await hit.blob());if(typeof register==="function")register(created);return created;}}catch{/* прямая ссылка */}
   return url;
 }
 export function buildQuizOptions(card,cards,lang="en",rng=Math.random){
@@ -842,7 +868,9 @@ export function createSRSService(app){
       await ready;let saved;
       await serialize(async()=>{
         const raw=await app.storage.get("srs_cards",key);if(!raw||raw.status==="known")throw Error("Карточка удалена или в архиве");
-        const now=Date.now(),before=migrateCard(raw,now),r=ratingName(rating),next=scheduleCard(before,r,options,now,mode,typedExact);
+        const stamp=Date.now(),clock=reconcileSrsClock({now:stamp,lastNow:readSrsLastNow(),dueAt:raw.due_at});
+        writeSrsLastNow(clock.now);
+        const now=clock.now,before=migrateCard(raw,now),r=ratingName(rating),next=scheduleCard(before,r,options,now,mode,typedExact);
         const oldOptions=clone(options),date=dayKey(new Date(now)),patch={...options};
         if(r!=="known"){
           patch.history={...options.history,[date]:(options.history[date]||0)+1};
@@ -1452,7 +1480,7 @@ export function mountSRS(container,app,service){
   function runVisual(){
     const gen=ewa.gen,qs=buildVisualQuizQuestions(service.cards,8);
     if(!qs.length)return ewaMessage("🖼 Визуальный квиз",`Нужно ≥ 4 слов с фото или цветом (сейчас ${visualCount()}/4)`);
-    const st={i:0,right:0,answered:false},srcOf=async(v,el)=>{if(v.kind==="color"){el.style.backgroundColor=v.hex;return;}const img=node("img");img.alt="";img.decoding="async";img.referrerPolicy="no-referrer";el.append(img);img.src=await resolveImageSrc(v.url);};
+    const st={i:0,right:0,answered:false},srcOf=async(v,el)=>{if(v.kind==="color"){el.style.backgroundColor=v.hex;return;}const img=node("img");img.alt="";img.decoding="async";img.referrerPolicy="no-referrer";el.append(img);let created="";const src=await resolveImageSrc(v.url,url=>{created=url;});const release=()=>{if(!created)return;try{URL.revokeObjectURL(created);}catch{/* уже освобождён */}created="";};img.addEventListener("load",release,{once:true});img.addEventListener("error",release,{once:true});img.src=src;};
     const draw=()=>{
       if(!ewaAlive(gen))return;st.answered=false;
       if(st.i>=qs.length)return ewaDone("🖼 Визуальный квиз",`С первой попытки: ${st.right} из ${qs.length}`,"Ещё раунд",()=>startEwa("visual"));
@@ -1941,5 +1969,6 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 
 

@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.11
+# CURRENT_SPEC — earApp v5.13
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v511-1` (112 путей, `library.json` последним), `APP_RELEASE=5.11`, `APP_VERSION=5.11`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v513-1` (113 путей, `library.json` последним), `APP_RELEASE=5.13`, `APP_VERSION=5.13`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -391,3 +391,18 @@
 - Привычки: `HABIT_WINDOW_DAYS=[3,5,7,10]`, `normalizeHabitWindow` мигрирует сохранённое `2` → `3`; `habitWindowDates(today, size, offset)` отдаёт сегодня первым, стрелки и отдельная полоса дней убраны, день недели и число живут внутри ячейки, `10 дн.` — сетка 2×5 с ячейками не ниже 44 px.
 - RU-ридер: «−»/«+» скорости центрируются внутри кнопки. Настройки: `.settings-group` без вложенных рамок (`overflow: hidden`, `border: 0` у `summary`), тонированные шапки с шевроном и общий `.settings-section-title`.
 - Книги EN: «Словарь главы», полоса прогресса и нижняя навигация получают цвета бумаги — на ночной/чёрной бумаге без белой завесы, контраст текста и вкладок не ниже 4.5:1; `#ambient-fog` на ночной бумаге не рисуется.
+
+## v5.12 — целостность данных, полная синхронизация и восстановление
+- Версии: `APP_VERSION=APP_RELEASE=5.12`, `SHELL_CACHE=ear-shell-v512-1`, 113 путей; добавлен `./js/sync_merge.js`, `./data/library.json` остаётся последним.
+- Гидратация uid, защита владельца очереди, слияние перед записью, лимиты 850/980 КБ.
+- Сейф, карты и фото карт восстанавливаются из архива; приватные данные не уходят в Firebase.
+
+## v5.13 — стабильность продакшена, паритет синхронизации и совместимость расходов пары
+- Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-1` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+- Гидратация привязана к uid (`hydratingPromise` по uid, проверки `activeUser?.uid`), первый вход без владельца усыновляет `user.uid` без предупреждения о чужом аккаунте.
+- LWW по настоящим меткам времени (`mergeValue(local, remote, localTime, remoteTime)`), без max/OR/«длиннее»; `SECTION_FIELDS` без фантомных полей.
+- Секция `reading_state`: EN прогресс и закладки, RU полка `{version, books}`, прогресс, закладки, цитаты и настройки; отпечатки содержимого (`contentFingerprint`, `bookFingerprint`) перепривязывают записи.
+- Расходы пары: физический `.delete()` без надгробий в `workspaces/{wid}/expenses` и `fxTrades`; локальные зомби-ids не воскрешают удалённое; подписки идемпотентны по детерминированному id.
+- USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
+- ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
+- SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.

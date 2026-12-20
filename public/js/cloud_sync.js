@@ -7,6 +7,8 @@
    - без входа и офлайн всё работает локально, без навязчивых окон.
    Чистые функции (конфиг, пути, нормализация, LWW-слияние) не трогают DOM и тестируются в Node. */
 
+import { applyPulledSections, prepareSectionWrite, mergeSyncPayload, isEmptySyncPayload, CLOUD_OWNER_LS } from "./sync_merge.js";
+
 export const FIREBASE_CONFIG = Object.freeze({
   projectId: "expense-7f67f",
   authDomain: "expense-7f67f.firebaseapp.com",
@@ -28,6 +30,8 @@ export const SYNC_DB_NAME = "hub_cloud_v1";
 export const FORBIDDEN_KEYS = Object.freeze([
   "vault", "vault_docs", "vault_cards", "discount_cards", "secret_notes", "notes_secret",
   "audiobook", "audiobooks", "audio_blob", "book_file", "bookfile", "m4b", "file_blob",
+  /* v5.12: сами бинарные книги/аудио и их байты не уходят даже вложенно. */
+  "file", "fileBytes", "bookBytes", "bytes", "blob", "epub", "fb2",
   /* v5.6 (P0-03): одиночный "key" больше не запрещён — это ломало card.key (card:lemma::slug).
      Секреты перечислены явными именами полей. */
   "apiKey", "api_key", "apiKeys", "keys", "privateKey", "private_key", "secretKey", "secret_key",
@@ -73,9 +77,12 @@ function isPlainObject(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+/* v5.13 (I-15): без «тихого» обрезания массивов и строк. Размер проверяет
+   предварительная проверка 850/980 КБ, а патологическая вложенность —
+   явная ошибка вместо молчаливой потери данных. */
 function scrub(value, depth = 0) {
-  if (depth > 8) return null;
-  if (Array.isArray(value)) return value.slice(0, 2000).map(item => scrub(item, depth + 1)).filter(item => item !== undefined);
+  if (depth > 32) throw new Error("Слишком глубокая структура данных для синхронизации.");
+  if (Array.isArray(value)) return value.map(item => scrub(item, depth + 1)).filter(item => item !== undefined);
   if (isPlainObject(value)) {
     const out = {};
     for (const [key, item] of Object.entries(value)) {
@@ -87,7 +94,6 @@ function scrub(value, depth = 0) {
   }
   if (typeof value === "function" || typeof value === "symbol" || typeof value === "bigint") return undefined;
   if (typeof value === "number" && !Number.isFinite(value)) return null;
-  if (typeof value === "string") return value.slice(0, 20000);
   return value;
 }
 
@@ -95,15 +101,18 @@ function scrub(value, depth = 0) {
    v4.4 (P0-6): перечислены ВСЕ 7 секций SYNC_SECTIONS — раньше math/notes/pronunciation
    отсутствовали, и sanitizeSyncPayload() падал с TypeError на `for (const field of undefined)`. */
 export const SECTION_FIELDS = Object.freeze({
-  reading_state: ["bookId", "bookTitle", "chapterIndex", "positionMs", "bookmarks", "updatedAt", "deviceId"],
-  srs_summary: ["cards", "stats", "phrases", "profile", "updatedAt", "deviceId"],
+  /* v5.13 (I-01): ровно те поля, которые реально собираются и применяются.
+     Мёртвые имена (bookId/chapterIndex/positionMs, srs stats/phrases/profile,
+     hub theme/quotes/c1Phrases/habitsWindow, pronunciation sessions) удалены. */
+  reading_state: ["books", "bookmarks", "settings", "ru", "updatedAt", "deviceId"],
+  srs_summary: ["cards", "updatedAt", "deviceId"],
   roadmap: ["version", "title", "days", "updatedAt", "deviceId"],
-  hub_prefs: ["moduleThemes", "dailyQuote", "theme", "updatedAt", "deviceId"],
-  math: ["entries", "history", "vars", "updatedAt", "deviceId"],
-  notes: ["notes", "folders", "updatedAt", "deviceId"],
-  pronunciation: ["progress", "sessions", "accent", "updatedAt", "deviceId"],
+  hub_prefs: ["moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "updatedAt", "deviceId"],
+  math: ["progress", "updatedAt", "deviceId"],
+  notes: ["notes", "folders", "tombstones", "updatedAt", "deviceId"],
+  pronunciation: ["progress", "accent", "updatedAt", "deviceId"],
   /* v4.7: шаблоны авто-подписок расходов — только личные, НЕ в workspaces/{wsId}. */
-  expenses_subs: ["subscriptions", "updatedAt", "deviceId"],
+  expenses_subs: ["subscriptions", "tombstones", "updatedAt", "deviceId"],
   /* v5.0: Планнер — только задачи, без заметок Сейфа и секретов. */
   planner: ["tasks", "updatedAt", "deviceId"],
   /* v5.9: привычки и их отметки — без секретов. */
@@ -138,9 +147,14 @@ export function serializeCloudQueue(entries) {
   const out = {};
   for (const [section, payload] of entries) {
     const clean = sanitizeSyncPayload(section, payload);
-    if (clean) out[section] = clean;
+    if (clean) {
+      /* Владелец очереди хранится рядом с очищенным payload и никогда не уходит в Firestore. */
+      const ownerUid = String(payload?.ownerUid || "").trim();
+      if (ownerUid) clean._ownerUid = ownerUid;
+      out[section] = clean;
+    }
   }
-  return JSON.stringify({ v: 1, items: out });
+  return JSON.stringify({ v: 2, items: out });
 }
 
 export function loadPersistedQueue(storage = defaultStorage()) {
@@ -152,7 +166,11 @@ export function loadPersistedQueue(storage = defaultStorage()) {
     if (!items || typeof items !== "object") return map;
     for (const [section, payload] of Object.entries(items)) {
       const clean = sanitizeSyncPayload(section, payload);
-      if (clean) map.set(section, clean);
+      if (clean) {
+        const ownerUid = String(payload?._ownerUid || payload?.ownerUid || "").trim();
+        if (ownerUid) clean.ownerUid = ownerUid;
+        map.set(section, clean);
+      }
     }
   } catch { /* повреждённая очередь не должна ломать запуск */ }
   return map;
@@ -192,6 +210,22 @@ export function summarizeSync(uid, sections = {}) {
   const filled = SYNC_SECTIONS.filter(section => sections[section] != null);
   return { uid: uid || "", sections: filled, count: filled.length };
 }
+
+/* Очередь без владельца допустима только до первой гидратации; чужая очередь не отправляется. */
+export function canPushForOwner(queueOwnerUid, currentUid) {
+  const owner = String(queueOwnerUid || "").trim();
+  const current = String(currentUid || "").trim();
+  if (!owner) return Boolean(current);
+  return Boolean(current) && owner === current;
+}
+
+export const CLOUD_SYNCED_LABELS = Object.freeze([
+  "Планнер", "Привычки", "Заметки (обычные)", "Расходы", "Roadmap", "Математика",
+  "SRS", "Чтение и закладки EN/RU", "Произношение", "Темы и Вдохновение"
+]);
+export const LOCAL_ONLY_LABELS = Object.freeze([
+  "Документы, файлы и карты Сейфа", "Секретная папка", "Ключи ИИ", "Книги и аудио"
+]);
 
 export function detectOnline(nav = globalThis.navigator) {
   return nav ? nav.onLine !== false : true;
@@ -239,27 +273,76 @@ async function ensureSdk() {
   return sdkPromise;
 }
 
+/* v5.13 (B-02): чистый оркестратор гидратации — гонку uid можно проверить
+   без Firebase. isActive проверяется до pull, после pull и внутри apply. */
+export async function runHydration({ uid = "", sections = SYNC_SECTIONS, pullSection, applySections, isActive = () => true } = {}) {
+  const target = String(uid || "");
+  const pulled = {};
+  const stopped = () => !target || (typeof isActive === "function" && !isActive());
+  const aborted = () => ({ ok: false, aborted: true, pulled, applied: [], failed: [], degraded: [] });
+  for (const section of sections) {
+    if (stopped()) return aborted();
+    pulled[section] = await pullSection(section, target);
+  }
+  if (stopped()) return aborted();
+  const result = (await applySections(pulled, { isActive: () => !stopped() })) || {};
+  return {
+    ok: !result.aborted,
+    aborted: Boolean(result.aborted),
+    pulled,
+    applied: result.applied || [],
+    failed: result.failed || [],
+    degraded: result.degraded || []
+  };
+}
+
+/* v5.13 (B-02): пустой владелец — это апгрейд с v5.11, а не чужой аккаунт. */
+export function resolveOwnerState({ ownerUid = "", uid = "" } = {}) {
+  const owner = String(ownerUid || "").trim();
+  const next = String(uid || "").trim();
+  if (!next) return { adopt: false, mismatch: false };
+  if (!owner) return { adopt: true, mismatch: false };
+  return { adopt: false, mismatch: owner !== next };
+}
+
 /* ---------- Менеджер синхронизации ---------- */
 export function createCloudSync(app) {
   let firebaseApp = null, auth = null, db = null, user = null;
   let state = { status: "idle", uid: "", email: "", message: "" };
   const listeners = new Set();
   const queue = loadPersistedQueue();
-  const persist = () => { savePersistedQueue(queue); };
+  const persist = () => savePersistedQueue(queue);
   let timer = 0, flushing = false, queuePending = 0;
+  let hydratedUid = "", accountMismatch = false, lastWarning = "";
+  /* v5.13 (B-02): гидратация привязана к uid, а не одна на всех. */
+  const hydrating = new Map();
+  let ownerUid = (() => { try { return String(globalThis.localStorage?.getItem(CLOUD_OWNER_LS) || ""); } catch { return ""; } })();
 
-  const notify = () => { for (const fn of listeners) { try { fn({ ...state }); } catch { /* подписчик не должен ломать синк */ } } };
+  const notify = () => { for (const fn of listeners) { try { fn({ ...state, hydratedUid, accountMismatch }); } catch { /* подписчик не должен ломать синк */ } } };
   const setState = patch => { state = { ...state, ...patch }; notify(); };
 
+  function rememberOwner(uid) {
+    ownerUid = String(uid || "");
+    try { if (ownerUid) globalThis.localStorage?.setItem(CLOUD_OWNER_LS, ownerUid); } catch { /* приватный режим */ }
+  }
+
   function status() {
-    if (!detectOnline()) return { status: "offline", uid: state.uid, email: state.email, message: "Офлайн" };
-    return { ...state };
+    if (!detectOnline()) return { status: "offline", uid: state.uid, email: state.email, message: "Офлайн", hydratedUid, accountMismatch, warning: lastWarning };
+    return { ...state, hydratedUid, accountMismatch, warning: lastWarning };
   }
 
   function subscribe(fn) {
     if (typeof fn !== "function") return () => {};
     listeners.add(fn);
     return () => listeners.delete(fn);
+  }
+
+  function dispatchApplied(payload) {
+    try {
+      if (typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") {
+        globalThis.dispatchEvent(new CustomEvent("monolith:sync-applied", { detail: payload }));
+      }
+    } catch { /* событие не критично */ }
   }
 
   async function init() {
@@ -273,11 +356,68 @@ export function createCloudSync(app) {
     } catch { /* несколько вкладок или Safari — работаем без persistence */ }
     auth.onAuthStateChanged(next => {
       user = next || null;
-      setState(next ? { status: "signed", uid: next.uid, email: next.email || "", message: "Синхронизировано" } : { status: "signedout", uid: "", email: "", message: "Войти в Google" });
-      /* v5.6 (P1-10): вход восстановлен — сразу отправляем то, что накопилось в очереди. */
-      if (next && queue.size) setTimeout(flushSoon, 0);
+      hydratedUid = "";
+      if (!next) {
+        accountMismatch = false;
+        setState({ status: "signedout", uid: "", email: "", message: "Войти в Google" });
+        return;
+      }
+      if (ownerUid && ownerUid !== next.uid) {
+        accountMismatch = true;
+        setState({ status: "account-mismatch", uid: next.uid, email: next.email || "", message: "На устройстве данные другого аккаунта" });
+        return;
+      }
+      accountMismatch = false;
+      void establishSession(next);
     });
     return { auth, db };
+  }
+
+  async function establishSession(target = user) {
+    const current = target || user;
+    if (!current || !db) return false;
+    if (accountMismatch) return false;
+    const uid = String(current.uid || "");
+    if (!uid) return false;
+    if (hydratedUid === uid) return true;
+    const inflight = hydrating.get(uid);
+    if (inflight) return inflight;
+    const isActive = () => Boolean(user) && String(user.uid || "") === uid;
+    const promise = (async () => {
+      setState({ status: "hydrating", uid, email: current.email || "", message: "Сверяем облако…" });
+      let result;
+      try {
+        /* v5.13 (B-02): pull и apply привязаны к конкретному uid. Если аккаунт
+           сменился в полёте — выходим, не трогая hydratedUid и локальные данные. */
+        result = await runHydration({
+          uid,
+          pullSection: (section, pullUid) => pull(section, pullUid),
+          applySections: (pulled, options) => applyPulledSections(pulled, options),
+          isActive
+        });
+      } catch {
+        if (!isActive()) return false;
+        setState({ status: "error", uid, email: current.email || "", message: "Не удалось сверить облако. Локальные данные сохранены." });
+        return false;
+      }
+      if (!isActive()) return false;
+      if (!result || result.aborted) {
+        if (!isActive()) return false;
+        setState({ status: "error", uid, email: current.email || "", message: "Сверка облака прервана. Локальные данные сохранены." });
+        return false;
+      }
+      if (!ownerUid) rememberOwner(uid);
+      for (const payload of queue.values()) if (!payload.ownerUid) payload.ownerUid = uid;
+      if (!isActive()) return false;
+      hydratedUid = uid;
+      persist();
+      setState({ status: "signed", uid, email: current.email || "", message: "Синхронизировано" });
+      dispatchApplied({ uid, sections: Object.keys(result.pulled || {}), applied: result.applied || [] });
+      if (queue.size) setTimeout(() => { void flush(); }, 0);
+      return true;
+    })().finally(() => { hydrating.delete(uid); });
+    hydrating.set(uid, promise);
+    return promise;
   }
 
   async function signIn() {
@@ -293,7 +433,12 @@ export function createCloudSync(app) {
     try {
       const result = await auth.signInWithPopup(provider);
       user = result.user;
-      setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Синхронизировано" });
+      if (user && ownerUid && ownerUid !== user.uid) {
+        accountMismatch = true;
+        setState({ status: "account-mismatch", uid: user.uid, email: user.email || "", message: "На устройстве данные другого аккаунта" });
+      } else if (user) {
+        setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Сверяем облако…" });
+      }
       return { ok: true, mode: "popup" };
     } catch (error) {
       const code = String(error?.code || "");
@@ -322,15 +467,17 @@ export function createCloudSync(app) {
       const result = await auth.getRedirectResult();
       if (result?.user) {
         user = result.user;
-        setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Синхронизировано" });
+        setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Сверяем облако…" });
       }
     } catch { /* отменённый redirect не считается ошибкой приложения */ }
   }
 
   async function signOut() {
-    if (!auth) { user = null; setState({ status: "signedout", uid: "", email: "", message: "Войти в Google" }); return { ok: true }; }
+    if (!auth) { user = null; hydratedUid = ""; setState({ status: "signedout", uid: "", email: "", message: "Войти в Google" }); return { ok: true }; }
     await auth.signOut();
     user = null;
+    hydratedUid = "";
+    accountMismatch = false;
     setState({ status: "signedout", uid: "", email: "", message: "Войти в Google" });
     return { ok: true };
   }
@@ -343,50 +490,84 @@ export function createCloudSync(app) {
   async function push(section, payload) {
     if (isCloudPaused()) return { ok: false, reason: "paused" };
     if (!user || !db) return { ok: false, reason: "signedout" };
+    if (accountMismatch) return { ok: false, reason: "account-mismatch" };
+    if (hydratedUid !== user.uid) return { ok: false, reason: "hydrating" };
     const localPayload = { ...payload, updatedAt: payload?.updatedAt || Date.now() };
-    let merged = localPayload;
-    try {
-      /* v4.4 (P0-6): mergeLastWriteWins реально используется, а не лежит мёртвым экспортом. */
-      const remote = await pull(section);
-      merged = mergeLastWriteWins(localPayload, remote) || localPayload;
-    } catch { /* нет чтения — отправляем локальную версию */ }
-    /* v5.6 (P1-10): удалённая версия новее — не затираем её локальной и отдаём данные вызывающему. */
-    if (merged?._source === "remote") return { ok: true, section, source: "remote", remote: merged, skipped: true };
+    let remote = null;
+    try { remote = await pull(section); }
+    catch { return { ok: false, reason: "pull-failed" }; }
+    const merged = mergeSyncPayload(section, localPayload, remote, Date.now());
     const clean = sanitizeSyncPayload(section, merged);
     if (!clean) return { ok: false, reason: "invalid" };
-    await db.doc(syncDocPath(user.uid, section)).set(clean, { merge: true });
-    return { ok: true, section, source: merged?._source || "local" };
+    if (isEmptySyncPayload(clean) && remote && !isEmptySyncPayload(remote)) {
+      return { ok: false, reason: "empty-guard", skipped: true };
+    }
+    const preflight = prepareSectionWrite(section, clean, Date.now());
+    if (!preflight.ok) {
+      lastWarning = preflight.message;
+      setState({ status: "error", message: preflight.message });
+      return { ok: false, reason: preflight.reason, drop: true, message: preflight.message };
+    }
+    if (preflight.warning) {
+      lastWarning = preflight.message;
+      setState({ status: "signed", message: preflight.message });
+    } else if (lastWarning) {
+      lastWarning = "";
+    }
+    await db.doc(syncDocPath(user.uid, section)).set(preflight.payload, { merge: true });
+    return { ok: true, section, warning: preflight.warning, message: preflight.message || "" };
   }
 
-  async function pull(section) {
-    if (!user || !db) return null;
-    const snap = await db.doc(syncDocPath(user.uid, section)).get();
+  async function pull(section, uid = user?.uid) {
+    const target = String(uid || "").trim();
+    if (!target || !db) return null;
+    const snap = await db.doc(syncDocPath(target, section)).get();
     return snap.exists ? snap.data() : null;
   }
 
-  /* Дебаунс: несколько быстрых изменений дают одну запись. */
+  /* Дебаунс: несколько быстрых изменений дают одну запись.
+     v5.13 (I-03): если очередь не сохранилась на устройстве — честный отказ,
+     а не тихая потеря при закрытии вкладки. */
   function enqueue(section, payload) {
-    if (!SYNC_SECTIONS.includes(section)) return;
-    queue.set(section, { ...payload, updatedAt: Date.now() });
-    persist();
+    if (!SYNC_SECTIONS.includes(section)) return { ok: false, reason: "unknown-section" };
+    if (isEmptySyncPayload(payload)) return { ok: false, reason: "empty" };
+    const item = { ...payload, updatedAt: Date.now(), ownerUid: String(payload?.ownerUid || user?.uid || ownerUid || "") };
+    queue.set(section, item);
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = 0; void flush(); }, SYNC_DEBOUNCE_MS);
+    if (!persist()) {
+      lastWarning = "Хранилище устройства переполнено: очередь синхронизации не сохранена. Освободите место и повторите.";
+      setState({ status: "error", message: lastWarning });
+      return { ok: false, reason: "quota", message: lastWarning };
+    }
+    return { ok: true };
   }
 
   /* v4.4 (P0-6): at-least-once. Элемент покидает очередь ТОЛЬКО после подтверждённой записи.
-     Раньше queue.clear() вызывался до отправки: любая ошибка теряла изменения безвозвратно. */
+     v5.12: чужая очередь не отправляется; превышение 980 КБ снимает элемент без повторов. */
   async function flush() {
     if (isCloudPaused()) return { ok: false, reason: "paused", pending: queue.size };
     if (flushing || !user || !detectOnline()) return { ok: false, reason: "idle", pending: queue.size };
+    if (accountMismatch) return { ok: false, reason: "account-mismatch", pending: queue.size };
+    if (hydratedUid !== user.uid) {
+      const ready = await establishSession(user);
+      if (!ready || hydratedUid !== user.uid) return { ok: false, reason: "hydrating", pending: queue.size };
+    }
     flushing = true;
     const batch = [...queue.entries()];
     const failed = [];
+    const blocked = [];
     try {
       for (const [section, payload] of batch) {
+        if (!canPushForOwner(payload?.ownerUid, user.uid)) { blocked.push([section, payload]); continue; }
         try {
           const result = await push(section, payload);
           if (!result?.ok) {
-            failed.push([section, payload]);
+            if (result?.drop) {
+              const current = queue.get(section);
+              if (current && current.updatedAt === payload.updatedAt) queue.delete(section);
+            } else if (result?.reason !== "empty-guard") failed.push([section, payload]);
+            else { const current = queue.get(section); if (current && current.updatedAt === payload.updatedAt) queue.delete(section); }
             continue;
           }
           /* Пока шла отправка, секцию могли изменить снова: свежий элемент в queue не трогаем. */
@@ -402,11 +583,11 @@ export function createCloudSync(app) {
       }
       queuePending = queue.size;
       persist();
-      if (failed.length) {
+      if (failed.length || blocked.length) {
         setState({ status: "error", message: `Ожидают синхронизации: ${queue.size}` });
-        return { ok: false, reason: "partial", failed: failed.map(item => item[0]), pending: queue.size };
+        return { ok: false, reason: "partial", failed: failed.map(item => item[0]), blocked: blocked.map(item => item[0]), pending: queue.size };
       }
-      setState({ status: "signed", message: "Синхронизировано" });
+      setState({ status: "signed", message: lastWarning || "Синхронизировано" });
       return { ok: true, sections: batch.map(item => item[0]), pending: 0 };
     } finally {
       flushing = false;
@@ -427,22 +608,62 @@ export function createCloudSync(app) {
   } catch { /* среда без DOM */ }
   if (queue.size) setTimeout(flushSoon, SYNC_DEBOUNCE_MS);
 
-  /* v5.9: «Синхронизировать сейчас» — сразу отправляем очередь и подтягиваем облачные версии разделов. */
+  /* v5.12: «Синхронизировать сейчас» сначала гидрирует, затем отправляет очередь,
+     затем снова тянет все секции и применяет их локально. */
   async function syncNow() {
     if (isCloudPaused()) return { ok: false, reason: "paused", pending: queue.size };
     if (!user) return { ok: false, reason: "signedout", pending: queue.size };
+    if (accountMismatch) return { ok: false, reason: "account-mismatch", pending: queue.size };
+    const ready = await establishSession(user);
+    if (!ready) return { ok: false, reason: "hydrating", pending: queue.size };
     const sent = await flush();
+    const uid = String(user.uid || "");
+    const isActive = () => Boolean(user) && String(user.uid || "") === uid;
     const pulled = {};
-    for (const section of SYNC_SECTIONS) { try { pulled[section] = await pull(section); } catch { pulled[section] = null; } }
-    return { ok: Boolean(sent?.ok), sent, pulled, pending: queue.size };
+    for (const section of SYNC_SECTIONS) {
+      try { pulled[section] = await pull(section, uid); } catch { pulled[section] = null; }
+    }
+    if (!isActive()) return { ok: false, reason: "uid-changed", pending: queue.size };
+    const applied = await applyPulledSections(pulled, { isActive });
+    dispatchApplied({ uid, sections: Object.keys(pulled), applied: applied.applied || [] });
+    return { ok: Boolean(sent?.ok), sent, pulled, applied: applied.applied || [], pending: queue.size };
   }
+
   function setPaused(on) {
     const paused = setCloudPaused(on);
     if (!paused && queue.size) setTimeout(flushSoon, 0);
     notify();
     return paused;
   }
-  return { init, syncNow, setPaused, isPaused: () => isCloudPaused(), signIn, signOut, completeRedirect, status, subscribe, push, pull, enqueue, flush, pendingCount, path, get uid() { return user?.uid || ""; } };
+
+  /* После осознанного выбора «Очистить локальные данные и загрузить новый аккаунт»:
+     владельцем становится текущий uid, а чужие элементы очереди не отправляются. */
+  async function adoptAccount() {
+    if (!user) return { ok: false, reason: "signedout" };
+    rememberOwner(user.uid);
+    accountMismatch = false;
+    hydratedUid = "";
+    for (const [section, payload] of [...queue.entries()]) {
+      if (payload?.ownerUid && payload.ownerUid !== user.uid) queue.delete(section);
+      else if (payload) payload.ownerUid = user.uid;
+    }
+    persist();
+    return establishSession(user);
+  }
+
+  function discardQueue() {
+    queue.clear();
+    persist();
+    return true;
+  }
+
+  return {
+    init, syncNow, setPaused, isPaused: () => isCloudPaused(), signIn, signOut, completeRedirect,
+    status, subscribe, push, pull, enqueue, flush, pendingCount, path, hydrate: () => establishSession(user),
+    adoptAccount, discardQueue,
+    get uid() { return user?.uid || ""; },
+    get ownerUid() { return ownerUid; },
+    get hydratedUid() { return hydratedUid; },
+    get accountMismatch() { return accountMismatch; }
+  };
 }
-
-

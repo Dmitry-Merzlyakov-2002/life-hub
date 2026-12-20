@@ -4,6 +4,7 @@
    добавляют свои файлы в тот же .zip без правок этого модуля. */
 
 import { registerBackupProvider, getBackupProviders, listBackupProviders, getBackupProvider } from "./backup_registry.js";
+import { LAST_BACKUP_LS } from "./sync_merge.js";
 /* v5.6: реестр секций нужен Хабу через этот модуль — реэкспорт без второго импорта. */
 export { getBackupProviders };
 import { localDayKey } from "./time.js";
@@ -11,7 +12,7 @@ import { localDayKey } from "./time.js";
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.11";
+export const APP_VERSION = "5.13";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -151,7 +152,7 @@ export function createZipBlob(entries, { now = new Date() } = {}) {
    модуля, поэтому «Экспортировать» из Хаба сохранял 2–3 секции вместо всех. */
 export const BACKUP_SECTIONS = Object.freeze([
   "reader_en", "roadmap", "expenses", "habits", "ru_reader", "translator",
-  "pronunciation", "notes", "notes_secret", "vault_docs", "news", "inspiration", "math", "planner"
+  "pronunciation", "notes", "notes_secret", "vault_docs", "vault_cards", "news", "inspiration", "math", "planner"
 ]);
 export const BACKUP_BUILTIN_SECTIONS = Object.freeze(["reader_en", "roadmap"]);
 
@@ -165,6 +166,8 @@ const PROVIDER_LOADERS = Object.freeze({
   pronunciation: () => import("./modules/pronunciation.js"),
   notes: () => import("./modules/notes.js"),
   vault_docs: () => import("./modules/vault.js"),
+  /* v5.13 (B-05): карты — отдельная несекретная секция, не зависит от Сейфа. */
+  vault_cards: () => import("./modules/vault.js"),
   news: () => import("./modules/news.js"),
   inspiration: () => import("./modules/inspiration.js"),
   notes_secret: () => import("./modules/notes.js"),
@@ -213,7 +216,11 @@ export function readUsbBackupState() {
 
 export function writeUsbBackupState(patch = {}) {
   try {
-    if ("lastAt" in patch) localStorage.setItem(USB_LAST_LS, String(Number(patch.lastAt) || 0));
+    if ("lastAt" in patch) {
+      const at = String(Number(patch.lastAt) || 0);
+      localStorage.setItem(USB_LAST_LS, at);
+      if (Number(at)) localStorage.setItem(LAST_BACKUP_LS, at);
+    }
     if ("intervalDays" in patch) localStorage.setItem(USB_INTERVAL_LS, String(Number(patch.intervalDays) || 0));
     if ("snoozeUntil" in patch) localStorage.setItem(USB_SNOOZE_LS, String(Number(patch.snoozeUntil) || 0));
     return true;
