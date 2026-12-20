@@ -560,3 +560,20 @@
 }
 .rur-rate-step { width: 40px; font-size: 20px; padding: 0; }
 .rur-rate-badge { min-width: 58px; padding: 0 8px; font-variant-numeric: tabular-nums; font-size: 14px; }
+
+
+
+/* ===== v5.11 (POL-06): «−» и «+» скорости строго по центру своих кнопок ===== */
+.rur-rate-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0;
+  line-height: 1;
+  font-size: 18px;
+}
+
+/* ===== v5.11 (POL-07): заголовки секций в настройках RU-ридера ===== */
+.rur-settings .settings-section-title { margin: 4px 0 0; }
+.rur-settings { border-radius: inherit; }

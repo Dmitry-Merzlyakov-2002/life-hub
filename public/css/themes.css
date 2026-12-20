@@ -801,3 +801,9 @@
   border-color: var(--border);
   box-shadow: var(--card-shadow);
 }
+
+
+
+/* ===== v5.11 (POL-08): на тёмной/чёрной бумаге нижний туман не светит в глаза ===== */
+:root[data-reading-surface="night"] #ambient-fog { display: none; }
+:root[data-reading-surface="night"] #ambient-fog .ambient-fog-bottom { background: none; }

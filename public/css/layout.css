@@ -1192,3 +1192,31 @@ body::after {
 
 /* v5.9: подписи кнопок в Настройках Хаба переносятся, а не обрезаются */
 #hub-settings-dialog button:not(.hub-switch):not(.music-switch) { white-space: normal; overflow-wrap: anywhere; height: auto; }
+
+
+
+/* ===== v5.11 (POL-07): настройки без «полумесяцев» и с явными заголовками секций =====
+   Концентричные радиусы, ноль вложенных рамок у summary, тонированная шапка с шевроном. */
+.settings-group, .settings-group[open] { overflow: hidden; border-radius: var(--radius-card, 14px); }
+.settings-group > summary {
+  border: 0; border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
+  color: var(--text); font-weight: 700;
+}
+.settings-group > summary::after {
+  content: "\2304"; margin-left: auto; color: var(--muted);
+  font-size: 14px; line-height: 1; transition: transform 180ms ease;
+}
+.settings-group[open] > summary { border: 0; border-bottom: 1px solid var(--border); }
+.settings-group[open] > summary::after { transform: rotate(180deg); }
+.settings-group .settings-body { border: 0; border-radius: 0; }
+#ai-tutor-settings { border: 0; border-radius: 0; background: transparent; }
+.settings-section-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 10px 0 2px; font: 700 12px/1.3 var(--font-ui);
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.settings-section-title::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--border); }
+@media (prefers-reduced-motion: reduce) {
+  .settings-group > summary::after { transition: none; }
+}

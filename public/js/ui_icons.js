@@ -25,11 +25,24 @@ const HOME_PATHS = Object.freeze([
 /* v5.4: крыльцо из 3 ступеней в профиль читается как ступени, а не лестница/забор; дымок тоньше (stroke 1.2). */
 const HOME_SMOKE_INDEX = 4;
 /* Фигуры в порядке рисования: ["path", {d}] / ["circle", {cx, cy, r}]. */
+/* v5.11 (POL-01): «Сундучок дня» — узнаваемый кованый сундук, а не чизбургер:
+   арочная выпуклая крышка, отдельный корпус, две вертикальные железные полосы насквозь
+   и заметный центральный замок-щиток с замочной скважиной. stroke-width 1.7. */
+const CHEST_PATHS = Object.freeze([
+  "M4.6 10.4V8.7a3.9 3.9 0 0 1 3.9-3.9h7a3.9 3.9 0 0 1 3.9 3.9v1.7",
+  "M4.6 10.4h14.8v9.1a1.6 1.6 0 0 1-1.6 1.6H6.2a1.6 1.6 0 0 1-1.6-1.6z",
+  "M4.6 12.6h14.8",
+  "M8.6 4.9v16.2",
+  "M15.4 4.9v16.2",
+  "M12 10.9l2.3 1.3v2.8L12 16.3l-2.3-1.3v-2.8z",
+  "M12 12.9v1.5"
+]);
 export const UI_SHARED_SHAPES = Object.freeze({
   settings: Object.freeze([["path", Object.freeze({ d: GEAR_OUTLINE })], ["circle", Object.freeze({ cx: 12, cy: 12, r: 3 })]]),
-  home: Object.freeze(HOME_PATHS.map((d, i) => Object.freeze(["path", Object.freeze(i === HOME_SMOKE_INDEX ? { d, "stroke-width": "1.2" } : { d })])))
+  home: Object.freeze(HOME_PATHS.map((d, i) => Object.freeze(["path", Object.freeze(i === HOME_SMOKE_INDEX ? { d, "stroke-width": "1.2" } : { d })]))),
+  chest: Object.freeze(CHEST_PATHS.map(d => Object.freeze(["path", Object.freeze({ d, "stroke-width": "1.7" })])))
 });
-export const UI_ICON_STROKE = Object.freeze({ settings: "1.7", home: "1.6" });
+export const UI_ICON_STROKE = Object.freeze({ settings: "1.7", home: "1.6", chest: "1.7" });
 export const UI_DEFAULT_STROKE = "1.75";
 export function uiIconStrokeWidth(name) { return UI_ICON_STROKE[String(name)] || UI_DEFAULT_STROKE; }
 export function uiIconShapes(name) {
@@ -186,4 +199,5 @@ export function createUiIcon(name, size = 20) {
   }
   return svg;
 }
+
 

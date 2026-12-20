@@ -236,3 +236,44 @@
 .chapter-newpct { margin-right: 8px; font-size: .85em; opacity: .85; white-space: nowrap; }
 
 
+
+
+
+/* ===== v5.11 (POL-08): контраст на тёмной/чёрной бумаге и никакого белого тумана ===== */
+/* «Словарь главы»: фон и текст привязаны к поверхности бумаги, а не к теме приложения. */
+:root[data-reading-surface="night"] #reader-scroll .learning-chapter-vocab,
+:root[data-reading-surface="night"] #reader-scroll .learning-chapter-vocab > summary,
+:root[data-reading-surface="night"] #reader-scroll .learning-metric {
+  background: #141820; color: #e5e9f0; border-color: #2a323d;
+}
+:root[data-reading-surface="night"] #reader-scroll .learning-chapter-vocab :is(p, li, span, small, summary, .muted),
+:root[data-reading-surface="night"] #reader-scroll .learning-metric { color: #e5e9f0; }
+:root[data-reading-surface="night"] #reader-scroll .learning-chapter-vocab :is(.muted, small, .learning-vocab-hint) { color: #9aa4b2; }
+:root[data-reading-surface="paper"] #reader-scroll .learning-chapter-vocab,
+:root[data-reading-surface="paper"] #reader-scroll .learning-chapter-vocab > summary,
+:root[data-reading-surface="paper"] #reader-scroll .learning-metric {
+  background: #efe7d6; color: #1a1917; border-color: #cbbb98;
+}
+:root[data-reading-surface="paper"] #reader-scroll .learning-chapter-vocab :is(p, li, span, small, summary, .muted),
+:root[data-reading-surface="paper"] #reader-scroll .learning-metric { color: #1a1917; }
+:root[data-reading-surface="paper"] #reader-scroll .learning-chapter-vocab :is(.muted, small) { color: #4d4a45; }
+
+/* Прогресс чтения: на ночной бумаге — тёмная плашка и тонкая линия, без белой засветки. */
+:root[data-reading-surface="night"] .read-progress {
+  background: #0b0c0e; color: #aab4bc; border-top-color: #1f242b;
+}
+:root[data-reading-surface="night"] .read-progress::before { background: linear-gradient(to bottom, transparent, #0b0c0e); opacity: .9; }
+:root[data-reading-surface="night"] .read-progress::after { background: #0b0c0e; }
+:root[data-reading-surface="night"] .read-progress-track { background: #1f242b; }
+:root[data-reading-surface="night"] .read-progress-track i { background: #9fe9f2; box-shadow: none; }
+
+/* Нижняя навигация «Книга | Слова | Профиль»: явные контрастные цвета поверх тёмной бумаги. */
+:root[data-reading-surface="night"] .bottom-nav {
+  background: #10141a; border-color: #232a33; color: #cfd6e0;
+  --dock-bg: #10141a; --dock-muted: #cfd6e0;
+  --dock-active-bg: #38f2ff; --dock-active-fg: #04141a;
+}
+:root[data-reading-surface="night"] .bottom-nav button { color: #cfd6e0; }
+:root[data-reading-surface="night"] .bottom-nav .dock-label { color: #cfd6e0; }
+:root[data-reading-surface="night"] .bottom-nav [aria-current="page"],
+:root[data-reading-surface="night"] .bottom-nav [aria-current="page"] .dock-label { color: #04141a; }

@@ -2193,7 +2193,8 @@ export async function mount(container, ctx = {}) {
       fontWrap.append(btn);
     }
     fontRow.append(fontWrap);
-    body.append(fontRow);
+    /* v5.11 (POL-07): секционные заголовки как в остальных настройках MONOLITH. */
+    body.append(el("h3", { class: "settings-section-title", "data-testid": "rur-settings-text", text: "Текст и чтение" }), fontRow);
 
     const sizeRow = el("div", { class: "rur-settings-row" });
     const sizeLabel = el("span", { class: "rur-settings-label", text: "Размер: " + prefs.size + "px" });
@@ -2240,7 +2241,7 @@ export async function mount(container, ctx = {}) {
     indentInput.checked = prefs.indent;
     indentInput.addEventListener("change", () => { prefs = writePrefs({ indent: indentInput.checked }); applyPrefs(); });
     indentRow.append(indentInput, el("span", { class: "rur-settings-label", text: "Красная строка" }));
-    body.append(indentRow);
+    body.append(el("h3", { class: "settings-section-title", "data-testid": "rur-settings-behaviour", text: "Поведение" }), indentRow);
 
     const switchRow = el("div", { class: "rur-settings-row" });
     switchRow.append(el("span", { class: "rur-settings-label", text: "Язык чтения" }));
@@ -2356,5 +2357,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 

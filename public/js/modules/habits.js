@@ -156,15 +156,25 @@ export function addDaysISO(dateISO, days) {
 /* v5.9 (FIX-06): плавающее окно дат. offset — сдвиг последней ячейки относительно «сегодня» в днях (отрицательный — в прошлое, положительный — в будущее). */
 export const HABIT_DATE_MODES = Object.freeze(["both", "dates", "days"]);
 export const HABIT_DATE_MODE_LS = "hub_habits_datemode_v1";
-export function habitWindowDates(todayISOValue, windowSize = 7, offset = 0) {
-  const size = [2, 5, 7].includes(Number(windowSize)) ? Number(windowSize) : 7;
-  const shift = Math.trunc(Number(offset) || 0);
+/* v5.11 (POL-05): фиксированные окна «сегодня — первый день»: 3 / 5 / 7 / 10 дней. */
+export const HABIT_WINDOW_DAYS = Object.freeze([3, 5, 7, 10]);
+export const HABIT_WINDOW_DEFAULT = 7;
+export const HABIT_WINDOW_LEGACY = Object.freeze({ 2: 3 });
+export function normalizeHabitWindow(value) {
+  const size = Number(value);
+  if (Object.prototype.hasOwnProperty.call(HABIT_WINDOW_LEGACY, size)) return HABIT_WINDOW_LEGACY[size];
+  return HABIT_WINDOW_DAYS.includes(size) ? size : HABIT_WINDOW_DEFAULT;
+}
+/* Сегодня — всегда нулевая (левая) ячейка; дальше только вперёд. История живёт в «Сетке». */
+export function habitWindowDates(todayISOValue, windowSize = HABIT_WINDOW_DEFAULT, offset = 0) {
+  const size = normalizeHabitWindow(windowSize);
+  const start = Math.max(0, Math.trunc(Number(offset) || 0));
   const out = [];
-  for (let step = size - 1; step >= 0; step -= 1) out.push(addDaysISO(todayISOValue, shift - step));
+  for (let step = 0; step < size; step += 1) out.push(addDaysISO(todayISOValue, start + step));
   return out;
 }
 export function shiftHabitWindow(offset, windowSize, direction) {
-  const size = [2, 5, 7].includes(Number(windowSize)) ? Number(windowSize) : 7;
+  const size = normalizeHabitWindow(windowSize);
   return Math.trunc(Number(offset) || 0) + (direction < 0 ? -size : size);
 }
 export function formatHabitDateLabel(dateISO, mode = "both") {
@@ -888,7 +898,7 @@ export async function mount(container, ctx = {}) {
   const root = el("div", { class: "habits-root", "data-testid": "habits-root" });
   const state = {
     view: "list",
-    window: 7,
+    window: HABIT_WINDOW_DEFAULT,
     offset: 0,
     dateMode: (() => { try { const v = localStorage.getItem(HABIT_DATE_MODE_LS); return HABIT_DATE_MODES.includes(v) ? v : "both"; } catch { return "both"; } })(),
     screen: "board",
@@ -1367,7 +1377,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function habitCard(habit, days) {
-    const windowDates = habitWindowDates(todayISO(), days, state.offset);
+    const windowDates = habitWindowDates(todayISO(), normalizeHabitWindow(days), 0);
     const color = colorHex(habit.color);
     const streak = calculateHabitStreak(habit, state.logs, todayISO());
     const card = el("div", { class: "habits-card", "data-testid": "habit-card", "data-id": habit.id });
@@ -1384,7 +1394,8 @@ export async function mount(container, ctx = {}) {
     if (streakInfo.kind === "active") strip.append(el("span", { class: "habits-streak", text: streakInfo.text }));
     else if (streakInfo.kind === "fresh") strip.append(el("span", { class: "habits-streak habits-streak-calm", text: streakInfo.text }));
     strip.addEventListener("click", () => openHabitDialog(habit));
-    const cells = el("div", { class: "habits-cells" });
+    const cells = el("div", { class: "habits-cells", "data-testid": "habit-cells" });
+    cells.dataset.window = String(normalizeHabitWindow(days));
     const today = todayISO();
     for (const iso of windowDates) {
       const future = iso > today;
@@ -1402,8 +1413,18 @@ export async function mount(container, ctx = {}) {
       if (future) cell.dataset.future = "true";
       if (!scheduled) cell.dataset.off = "true";
       if (!done && isHabitFrozenDate(habit, iso)) cell.dataset.frozen = "true";
+      /* v5.11 (POL-05): день недели и число живут внутри самой ячейки, статус — отдельной меткой. */
+      const label = formatHabitDateLabel(iso, state.dateMode);
+      const cellLabel = el("span", { class: "habits-cell-label", "aria-hidden": "true" });
+      if (label.mode === "both") cellLabel.append(el("b", { class: "habits-cell-wd", text: label.weekday }), el("i", { class: "habits-cell-n", text: label.day }));
+      else if (label.mode === "dates") cellLabel.append(el("b", { class: "habits-cell-n", text: label.day }));
+      else cellLabel.append(el("b", { class: "habits-cell-wd", text: label.weekday }));
+      cell.append(cellLabel);
+      cell.dataset.labelMode = label.mode;
       if (done) {
-        cell.append(svgIcon("check", { size: 15 }));
+        const mark = el("span", { class: "habits-cell-mark", "aria-hidden": "true" });
+        mark.append(svgIcon("check", { size: 13 }));
+        cell.append(mark);
         cell.style.background = color;
         cell.style.color = readableOn(color);
       } else if (count > 0) {
@@ -1418,38 +1439,27 @@ export async function mount(container, ctx = {}) {
 
   function listView() {
     const wrap = el("div", { class: "habits-list" });
-    const toolbar = el("div", { class: "habits-toolbar" });
-    const windowSwitch = el("div", { class: "habits-window", role: "radiogroup", "aria-label": "Окно дней" });
-    for (const value of [2, 5, 7]) {
-      const btn = el("button", { type: "button", class: "habits-window-btn", role: "radio", text: `${value} дн.`, "aria-checked": String(state.window === value), "data-testid": "habit-window-" + value });
-      btn.addEventListener("click", () => { state.window = value; paint(); });
+    /* v5.11 (POL-05): одна симметричная сегментная полоса окон + аккуратная строка формата дат.
+       Стрелки, «Сегодня» и отдельная полоса дней недели убраны: сегодня всегда первая ячейка. */
+    const toolbar = el("div", { class: "habits-toolbar habits-toolbar-v511" });
+    const windowSwitch = el("div", { class: "habits-window habits-window-segmented", role: "radiogroup", "aria-label": "Окно дней", "data-testid": "habit-window-bar" });
+    for (const value of HABIT_WINDOW_DAYS) {
+      const btn = el("button", { type: "button", class: "habits-window-btn", role: "radio", text: `${value} дн.`, "aria-checked": String(normalizeHabitWindow(state.window) === value), "data-testid": "habit-window-" + value });
+      btn.addEventListener("click", () => { state.window = normalizeHabitWindow(value); state.offset = 0; paint(); });
       windowSwitch.append(btn);
     }
-    const dates = el("div", { class: "habits-dates", "aria-hidden": "true", "data-testid": "habit-dates" });
     const todayFull = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${todayISO()}T00:00:00`));
     const todayLabel = el("span", { class: "sr-only", "data-testid": "habits-today-label", text: "Сегодня: " + todayFull });
-    for (const iso of habitWindowDates(todayISO(), state.window, state.offset)) {
-      const label = formatHabitDateLabel(iso, state.dateMode);
-      const cell = el("span", { class: iso === todayISO() ? "is-today" : "" });
-      if (label.mode === "both") cell.append(el("b", { class: "habits-date-wd", text: label.weekday }), el("i", { class: "habits-date-n", text: label.day }));
-      else cell.textContent = label.text;
-      dates.append(cell);
-    }
-    const navPrev = el("button", { type: "button", class: "habits-nav-btn", "aria-label": "Раньше", "data-testid": "habit-window-prev", text: "‹" });
-    const navNext = el("button", { type: "button", class: "habits-nav-btn", "aria-label": "Позже", "data-testid": "habit-window-next", text: "›" });
-    navPrev.addEventListener("click", () => { state.offset = shiftHabitWindow(state.offset, state.window, -1); paint(); });
-    navNext.addEventListener("click", () => { state.offset = shiftHabitWindow(state.offset, state.window, 1); paint(); });
     const modeSel = el("select", { class: "habits-datemode", "aria-label": "Как показывать даты", "data-testid": "habit-datemode" });
     for (const [value, text] of [["both", "Дни и даты"], ["dates", "Только даты"], ["days", "Только дни"]]) modeSel.append(el("option", { value, text }));
     modeSel.value = state.dateMode;
     modeSel.addEventListener("change", () => { state.dateMode = HABIT_DATE_MODES.includes(modeSel.value) ? modeSel.value : "both"; try { localStorage.setItem(HABIT_DATE_MODE_LS, state.dateMode); } catch { /* не критично */ } paint(); });
-    const navRow = el("div", { class: "habits-navrow" }, navPrev, state.offset !== 0 ? (() => { const chip = el("button", { type: "button", class: "habits-today-chip", "data-testid": "habit-today-chip", text: "Сегодня" }); chip.addEventListener("click", () => { state.offset = 0; paint(); }); return chip; })() : el("span", { class: "habits-navrow-gap" }), navNext, modeSel);
-    toolbar.append(windowSwitch, todayLabel, dates);
-    wrap.append(toolbar, navRow);
-    /* свайп по списку двигает окно дат */
-    let swipeX = null;
-    wrap.addEventListener("pointerdown", event => { swipeX = event.clientX; }, { passive: true });
-    wrap.addEventListener("pointerup", event => { if (swipeX == null) return; const dx = event.clientX - swipeX; swipeX = null; if (Math.abs(dx) > 70) { state.offset = shiftHabitWindow(state.offset, state.window, dx > 0 ? -1 : 1); paint(); } }, { passive: true });
+    const formatRow = el("div", { class: "habits-format-row" },
+      el("span", { class: "habits-format-label", text: "Формат дат" }),
+      modeSel
+    );
+    toolbar.append(windowSwitch, formatRow, todayLabel);
+    wrap.append(toolbar);
     const habits = activeHabits();
     if (!habits.length) {
       wrap.append(emptyState());
@@ -1743,5 +1753,6 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 
 

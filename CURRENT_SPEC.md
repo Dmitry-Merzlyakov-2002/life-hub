@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.10
+# CURRENT_SPEC — earApp v5.11
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v510-3` (112 путей, `library.json` последним), `APP_RELEASE=5.10`, `APP_VERSION=5.10`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v511-1` (112 путей, `library.json` последним), `APP_RELEASE=5.11`, `APP_VERSION=5.11`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -382,3 +382,12 @@
 - HARD-02: `hub_expenses_left_ws_v1` хранит id пространства, из которого вышли; `resolveWorkspaceAdoption({ local, left, remote })` не даёт `cloudHandle()` и `ensureWorkspace()` тихо привязаться обратно, а `persistPrefs` снимает метку при явном создании/входе. Диагностика `joinWorkspace` остаётся человеческой («нет доступа», «не найдено», «нет связи»), а не «Пространство подключено.».
 - HARD-03: пути в `tests/core.test.mjs` считаются от `import.meta.url`, Zero-XSS обход `public/js` и `public/apps/math` работает из любой рабочей папки.
 - Приватность: без рантайм-зависимостей, тяжёлые ~20 МБ пакеты вне `SHELL_PATHS`, `hub_vault_db` / `hub_notes_secret_v1` / `ear_ai_keys_v1` и подсказки сроков Сейфа не уходят в облако, Zero-XSS: 0 `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`eval(`/`new Function`.
+
+
+## v5.11 — люксовая визуальная полировка (POL-01…POL-08)
+- Версии: `APP_VERSION=APP_RELEASE=5.11`, `SHELL_CACHE=ear-shell-v511-1`, 112 путей; `SHELL_PATHS` по-прежнему совпадает в `sw.js` и `offline.js`, `./data/library.json` строго последним.
+- Хаб: зоны нажатия 42×42 с иконками 22 px (38×42 и 21 px на `<= 380px`), строка приветствия на всю ширину (`hub-greeting-time` / `hub-greeting-date`), три секции по четыре плитки (`Ежедневное`: Книги EN, Планнер, Привычки, Roadmap; `Развитие и чтение`: Книги RU, Переводчик, Произношение, Живая математика; `Личное и знания`: Расходы, Заметки, Сейф и Карты, Новости · 10 сфер). Подвал — три строки, дисклеймер офлайна из DOM убран (кэши, Сейф и локальные ключи не затронуты).
+- Пасхалка: `openMonolith()` рисует монолит S.T.A.L.K.E.R. целиком через `createElementNS` — обсидиановый столп с огранкой и скальным основанием, бирюзовая подсветка, кристаллическое ядро и анимированный блик; закрытие тапом или `Escape`, `prefers-reduced-motion` уважается.
+- Привычки: `HABIT_WINDOW_DAYS=[3,5,7,10]`, `normalizeHabitWindow` мигрирует сохранённое `2` → `3`; `habitWindowDates(today, size, offset)` отдаёт сегодня первым, стрелки и отдельная полоса дней убраны, день недели и число живут внутри ячейки, `10 дн.` — сетка 2×5 с ячейками не ниже 44 px.
+- RU-ридер: «−»/«+» скорости центрируются внутри кнопки. Настройки: `.settings-group` без вложенных рамок (`overflow: hidden`, `border: 0` у `summary`), тонированные шапки с шевроном и общий `.settings-section-title`.
+- Книги EN: «Словарь главы», полоса прогресса и нижняя навигация получают цвета бумаги — на ночной/чёрной бумаге без белой завесы, контраст текста и вкладок не ниже 4.5:1; `#ambient-fog` на ночной бумаге не рисуется.

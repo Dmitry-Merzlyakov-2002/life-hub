@@ -941,3 +941,98 @@ input[type="checkbox"].hub-switch, .hub-switch {
 .hub-greeting-row { grid-column: 1 / -1; grid-row: 2; display: block; min-width: 0; margin-top: 1px; }
 .hub-greeting-row .hub-greeting { margin: 0; font-size: 12.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 380px) { .hub-header { display: grid; column-gap: 4px; } .hub-title-block { display: contents; width: auto; } .hub-head-actions { position: static; gap: 0; } .hub-head-actions .hub-icon-btn { width: 36px; min-width: 36px; height: 40px; min-height: 40px; } .hub-title { font-size: 19px; } .hub-greeting-row .hub-greeting { font-size: 12px; } }
+
+
+
+/* ===== v5.11 (POL-01/POL-03/POL-04): люксовая шапка, трёхстрочный подвал и монолит ===== */
+.hub-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.hub-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.hub-head-actions { position: static; display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.hub-head-actions .hub-icon-btn {
+  width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 0;
+  display: inline-grid; place-items: center;
+}
+.hub-head-actions .hub-icon-btn svg { width: 22px; height: 22px; }
+.hub-sync-dot-mark { width: 10px; height: 10px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--muted) 12%, transparent); }
+.hub-greeting-row {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 10px; width: 100%; min-width: 0;
+}
+.hub-greeting-row .hub-greeting { margin: 0; white-space: nowrap; min-width: 0; }
+.hub-greeting-time { overflow: hidden; text-overflow: ellipsis; }
+.hub-greeting-date { flex: 0 0 auto; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.hub-legal { display: grid; gap: 3px; justify-items: center; text-align: center; }
+.hub-legal-version { margin: 0; font-size: 12.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--text); }
+.hub-legal-line { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.hub-legal-rights { margin: 0; font-size: 11px; line-height: 1.4; letter-spacing: 0.02em; color: color-mix(in srgb, var(--muted) 82%, transparent); }
+@media (max-width: 380px) {
+  .hub-head-actions { gap: 2px; }
+  .hub-head-actions .hub-icon-btn { width: 38px; min-width: 38px; height: 42px; min-height: 42px; }
+  .hub-head-actions .hub-icon-btn svg { width: 21px; height: 21px; }
+  .hub-greeting-row { gap: 8px; }
+}
+
+/* Пасхалка: холодная циановая подсветка из-за силуэта на чистом чёрном */
+.hub-monolith { background: #000000; }
+.hub-monolith-aura {
+  background: radial-gradient(circle,
+    rgba(56, 242, 255, 0.26) 0%,
+    rgba(14, 165, 168, 0.16) 34%,
+    rgba(8, 51, 68, 0.14) 58%,
+    transparent 72%);
+  filter: blur(2px);
+  animation: hub-monolith-breathe 8.5s ease-in-out infinite;
+}
+.hub-monolith-halo {
+  position: absolute; left: 50%; top: 50%; width: min(62vw, 330px); height: min(86dvh, 620px);
+  transform: translate(-50%, -50%);
+  background: radial-gradient(52% 46% at 50% 52%, rgba(56, 242, 255, 0.14), rgba(8, 51, 68, 0.08) 58%, transparent 78%);
+  pointer-events: none; animation: hub-monolith-halo 11s ease-in-out infinite;
+}
+.hub-monolith-svg { filter: drop-shadow(0 0 22px rgba(56, 242, 255, 0.18)) drop-shadow(0 0 58px rgba(8, 51, 68, 0.55)); }
+.hub-monolith-core { animation: hub-monolith-core 6.5s ease-in-out infinite; }
+.hub-monolith-sheen {
+  animation: hub-monolith-sheen 7.5s cubic-bezier(.42, 0, .58, 1) infinite;
+  transform: translateX(-70px) skewX(-14deg);
+  transform-box: view-box;
+}
+@keyframes hub-monolith-sheen {
+  0% { transform: translateX(-70px) skewX(-14deg); opacity: 0; }
+  12% { opacity: .5; }
+  46% { transform: translateX(215px) skewX(-14deg); opacity: .55; }
+  62% { opacity: .28; }
+  100% { transform: translateX(215px) skewX(-14deg); opacity: 0; }
+}
+@keyframes hub-monolith-core { 0%, 100% { opacity: .82; } 50% { opacity: 1; } }
+@keyframes hub-monolith-halo { 0%, 100% { opacity: .62; transform: translate(-50%, -50%) scale(.97); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1.03); } }
+@media (prefers-reduced-motion: reduce) {
+  .hub-monolith-aura, .hub-monolith-halo, .hub-monolith-core { animation: none; }
+  .hub-monolith-sheen { animation: none; opacity: .35; transform: translateX(60px) skewX(-14deg); }
+}
+
+/* ===== v5.11 (POL-07): секционные заголовки настроек Хаба без «полумесяцев» ===== */
+.hub-set-card { overflow: hidden; }
+.hub-set-fold { border-radius: var(--radius-card, 14px); }
+.hub-set-fold > summary.hub-set-fold-title {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; min-height: 44px; border: 0; border-radius: 0;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  color: var(--text); font-weight: 700; list-style: none; cursor: pointer;
+}
+.hub-set-fold > summary.hub-set-fold-title::-webkit-details-marker { display: none; }
+.hub-set-fold > summary.hub-set-fold-title::after {
+  content: "\2304"; margin-left: auto; color: var(--muted); font-size: 14px; line-height: 1;
+  transition: transform 180ms ease;
+}
+.hub-set-fold[open] > summary.hub-set-fold-title { border-bottom: 1px solid var(--border); }
+.hub-set-fold[open] > summary.hub-set-fold-title::after { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .hub-set-fold > summary.hub-set-fold-title::after { transition: none; }
+}
+
+/* v5.11 (POL-07): карточки настроек внутри Хаба не дают угловых щелей —
+   правило hub.css выше (.hub-settings-body .settings-group) перекрываем тем же весом позже. */
+.hub-settings-body .settings-group, .hub-settings-body .hub-set-fold { overflow: hidden; }
+
+/* v5.11 (POL-04): монолит шире и ближе к кадру — плита занимает больше экрана. */
+.hub-monolith-svg { max-width: 86vw; height: min(80dvh, 660px); }

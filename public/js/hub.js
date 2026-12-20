@@ -80,6 +80,11 @@ export function hubGreetingDisplay(date = new Date()) {
   return hubGreeting(date).replace(/ (\d{1,2}) (\S+)$/, " $1\u00A0$2");
 }
 
+/* v5.11 (POL-01): дата для правой части приветствия — та же короткая форма, но без переносов. */
+export function hubShortDateDisplay(date = new Date()) {
+  return hubShortDate(date).replace(/ (\d{1,2}) (\S+)$/, " $1\u00A0$2");
+}
+
 export const HUB_GROUPS = Object.freeze([
   { id: "daily", title: "Ежедневное" },
   { id: "tools", title: "Развитие и чтение" },
@@ -87,18 +92,19 @@ export const HUB_GROUPS = Object.freeze([
 ]);
 
 export const HUB_MODULES = Object.freeze([
+  /* v5.11 (POL-02): три идеально сбалансированные сетки 2×2 — ни одной сиротской плитки. */
   { id: "reader_en", icon: "book_en", title: "Книги EN", group: "daily", stage: 1, state: "active", kind: "reader", subtitle: "Английский ридер · ежедневный вход" },
   { id: "planner", icon: "planner", title: "Планнер", group: "daily", stage: 5, state: "active", kind: "module", entry: "planner", subtitle: "Сферы дня · список · календарь" },
-  { id: "expenses", icon: "expenses", title: "Расходы", group: "daily", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "habits", icon: "habits", title: "Привычки", group: "daily", stage: 2, state: "active", kind: "module", entry: "habits", subtitle: "Серии · теплокарта · фокус дня" },
-  { id: "roadmap", icon: "roadmap", title: "Roadmap", group: "tools", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
+  { id: "roadmap", icon: "roadmap", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
   { id: "reader_ru", icon: "book_ru", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
   { id: "translator", icon: "translator", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
   { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 14 звуков" },
+  { id: "math", icon: "math", title: "Живая математика", group: "tools", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" },
+  { id: "expenses", icon: "expenses", title: "Расходы", group: "personal", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "notes", icon: "notes", title: "Заметки", group: "personal", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
   { id: "vault", icon: "vault", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
-  { id: "news", icon: "news", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" },
-  { id: "math", icon: "math", title: "Живая математика", group: "personal", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" }
+  { id: "news", icon: "news", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" }
 ]);
 
 /* v5.0: «Вдохновение» остаётся полноценным модулем, но живёт отдельной полосой под сеткой 3×4. */
@@ -902,43 +908,87 @@ export function installHub(app, options = {}) {
     return openChest();
   }
 
-  /* ---------- v5.9: пасхалка — тап по «MONOLITH» открывает обсидиановый монолит ---------- */
+  /* ---------- v5.11 (POL-04): пасхалка «Исполнитель желаний» — атмосферный монолит S.T.A.L.K.E.R. ----------
+     Всё строится только через document.createElementNS (Zero-XSS). Силуэт — гранёный обсидиановый столп
+     на тёмном постаменте, за ним дышит холодная циановая аура, а изнутри сквозь трещины shimmer-стекло. */
   function renderMonolith() {
     const SVG = "http://www.w3.org/2000/svg";
+    const node = (tag, attrs = {}) => {
+      const n = document.createElementNS(SVG, tag);
+      for (const [key, value] of Object.entries(attrs)) n.setAttribute(key, String(value));
+      return n;
+    };
+    const stops = (gradient, list) => {
+      for (const [offset, color, opacity] of list) {
+        gradient.append(node("stop", { offset, "stop-color": color, ...(opacity == null ? {} : { "stop-opacity": opacity }) }));
+      }
+      return gradient;
+    };
     const wrap = el("div", { class: "hub-monolith", role: "dialog", "aria-modal": "true", "aria-label": "Монолит", "data-testid": "hub-monolith" });
-    const aura = el("div", { class: "hub-monolith-aura", "aria-hidden": "true" });
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("class", "hub-monolith-svg");
-    svg.setAttribute("viewBox", "0 0 120 300");
-    svg.setAttribute("aria-hidden", "true");
-    const defs = document.createElementNS(SVG, "defs");
-    const grad = document.createElementNS(SVG, "linearGradient");
-    grad.setAttribute("id", "mono-obsidian"); grad.setAttribute("x1", "0"); grad.setAttribute("y1", "0"); grad.setAttribute("x2", "1"); grad.setAttribute("y2", "1");
-    for (const [off, col] of [["0", "#1b1c1f"], ["0.45", "#09090b"], ["1", "#141417"]]) {
-      const stop = document.createElementNS(SVG, "stop");
-      stop.setAttribute("offset", off); stop.setAttribute("stop-color", col); grad.append(stop);
-    }
-    const edge = document.createElementNS(SVG, "linearGradient");
-    edge.setAttribute("id", "mono-edge"); edge.setAttribute("x1", "0"); edge.setAttribute("y1", "0"); edge.setAttribute("x2", "0"); edge.setAttribute("y2", "1");
-    for (const [off, col, op] of [["0", "#e9d9a6", "0.95"], ["0.5", "#c9ccd2", "0.35"], ["1", "#c9ccd2", "0.12"]]) {
-      const stop = document.createElementNS(SVG, "stop");
-      stop.setAttribute("offset", off); stop.setAttribute("stop-color", col); stop.setAttribute("stop-opacity", op); edge.append(stop);
-    }
-    defs.append(grad, edge);
-    const body = document.createElementNS(SVG, "path");
-    body.setAttribute("d", "M28 6 L92 6 L100 294 L20 294 Z");
-    body.setAttribute("fill", "url(#mono-obsidian)");
-    const face = document.createElementNS(SVG, "path");
-    face.setAttribute("d", "M60 6 L92 6 L100 294 L60 294 Z");
-    face.setAttribute("fill", "#ffffff"); face.setAttribute("fill-opacity", "0.025");
-    const hair = document.createElementNS(SVG, "path");
-    hair.setAttribute("d", "M28 6 L92 6 L100 294 L20 294 Z");
-    hair.setAttribute("fill", "none"); hair.setAttribute("stroke", "url(#mono-edge)"); hair.setAttribute("stroke-width", "0.8");
-    const top = document.createElementNS(SVG, "path");
-    top.setAttribute("d", "M28 6 L92 6");
-    top.setAttribute("stroke", "#e9d9a6"); top.setAttribute("stroke-width", "1.1"); top.setAttribute("fill", "none");
-    svg.append(defs, body, face, hair, top);
-    wrap.append(aura, svg);
+    const aura = el("div", { class: "hub-monolith-aura", "data-testid": "hub-monolith-aura", "aria-hidden": "true" });
+    const halo = el("div", { class: "hub-monolith-halo", "aria-hidden": "true" });
+    const svg = node("svg", { class: "hub-monolith-svg", viewBox: "0 0 160 320", "aria-hidden": "true", "data-testid": "hub-monolith-svg" });
+    const defs = node("defs");
+
+    const stone = stops(node("linearGradient", { id: "mono-stone", x1: "0", y1: "0", x2: "1", y2: "0.25" }), [
+      ["0", "#2a2f36", "0.98"], ["0.28", "#0b0d10", "1"], ["0.52", "#191d23", "1"], ["0.74", "#07080a", "1"], ["1", "#14171c", "1"]
+    ]);
+    const facet = stops(node("linearGradient", { id: "mono-facet", x1: "0", y1: "0", x2: "0.7", y2: "1" }), [
+      ["0", "#8ff6ff", "0.22"], ["0.45", "#2a6b74", "0.08"], ["1", "#04161a", "0"]
+    ]);
+    const glass = stops(node("linearGradient", { id: "mono-glass", x1: "0.2", y1: "0", x2: "0.8", y2: "1" }), [
+      ["0", "#e8fdff", "0.62"], ["0.22", "#9bf0ff", "0.34"], ["0.55", "#2ec5d6", "0.16"], ["0.82", "#0d5f6b", "0.12"], ["1", "#041a20", "0.05"]
+    ]);
+    const sheen = stops(node("linearGradient", { id: "mono-sheen", x1: "0", y1: "0", x2: "1", y2: "0.35" }), [
+      ["0", "#ffffff", "0"], ["0.32", "#d7fbff", "0.55"], ["0.5", "#38f2ff", "0.8"], ["0.68", "#ffffff", "0.35"], ["1", "#ffffff", "0"]
+    ]);
+    const core = stops(node("radialGradient", { id: "mono-core", cx: "0.5", cy: "0.46", r: "0.5" }), [
+      ["0", "#a9f7ff", "0.55"], ["0.45", "#38f2ff", "0.26"], ["1", "#0ea5a8", "0"]
+    ]);
+    const edge = stops(node("linearGradient", { id: "mono-edge", x1: "0", y1: "0", x2: "0", y2: "1" }), [
+      ["0", "#c9fbff", "0.85"], ["0.35", "#7fe9f5", "0.4"], ["0.7", "#2a6b74", "0.18"], ["1", "#38f2ff", "0.1"]
+    ]);
+
+    /* Силуэт как в кадре: массивная неровная плита, расширяющаяся книзу, рваное ядро и щебень у основания. */
+    const bodyPath = "M28 300 L32 236 L24 198 L36 158 L28 108 L40 74 L54 50 L66 26 L80 18 L96 28 L108 52 L118 84 L128 120 L122 162 L136 196 L130 244 L134 300 Z";
+    const clip = node("clipPath", { id: "mono-clip" }, node("path", { d: bodyPath }));
+    const bloom = node("filter", { id: "mono-bloom", x: "-60%", y: "-40%", width: "220%", height: "180%" });
+    bloom.append(node("feGaussianBlur", { stdDeviation: "7" }));
+    defs.append(stone, facet, glass, sheen, core, edge, clip, bloom);
+    svg.append(defs);
+
+    const base = node("path", {
+      d: "M14 306 L26 294 L40 298 L54 288 L70 294 L84 286 L100 292 L116 284 L132 296 L148 302 L150 316 L12 316 Z",
+      fill: "#0a0c0f", stroke: "url(#mono-edge)", "stroke-width": "0.9", "stroke-opacity": "0.5", "data-testid": "hub-monolith-base"
+    });
+    const rubbleA = node("path", { d: "M30 302 L42 292 L56 300 L44 310 Z", fill: "url(#mono-facet)", opacity: "0.35" });
+    const rubbleB = node("path", { d: "M104 300 L118 290 L132 300 L120 310 Z", fill: "url(#mono-facet)", opacity: "0.28" });
+    const rubbleC = node("path", { d: "M70 306 L82 296 L96 306 L84 314 Z", fill: "#12161b", opacity: "0.9" });
+
+    const body = node("path", { d: bodyPath, fill: "url(#mono-stone)", "data-testid": "hub-monolith-stone" });
+    const shadowSide = node("path", { d: "M80 18 L96 28 L108 52 L118 84 L128 120 L122 162 L136 196 L130 244 L134 300 L80 300 Z", fill: "#000000", opacity: "0.5" });
+    const leftFacet = node("path", { d: "M28 300 L32 236 L24 198 L36 158 L28 108 L40 74 L54 50 L66 26 L80 18 L80 300 Z", fill: "url(#mono-facet)", opacity: "0.42" });
+    const crackA = node("path", { d: "M44 70 L58 118 L48 158 L60 206 L50 262", fill: "none", stroke: "#8ff6ff", "stroke-opacity": "0.24", "stroke-width": "0.8" });
+    const crackB = node("path", { d: "M112 64 L102 112 L114 160 L104 210 L116 268", fill: "none", stroke: "#8ff6ff", "stroke-opacity": "0.2", "stroke-width": "0.7" });
+    const crackC = node("path", { d: "M70 34 L78 78 L68 104 L80 136", fill: "none", stroke: "#d9fbff", "stroke-opacity": "0.2", "stroke-width": "0.7" });
+
+    const coreShape = node("path", { d: "M64 296 L58 250 L66 214 L58 182 L70 152 L64 118 L76 92 L70 62 L82 40 L92 64 L88 96 L98 128 L92 162 L102 196 L94 232 L100 268 L92 296 Z", fill: "url(#mono-glass)", "data-testid": "hub-monolith-core" });
+    const coreGlow = node("ellipse", { cx: "80", cy: "168", rx: "30", ry: "96", fill: "url(#mono-core)", filter: "url(#mono-bloom)", opacity: "0.9" });
+    const coreInner = node("path", { d: "M72 276 L68 226 L74 196 L68 170 L78 146 L74 118 L82 98 L88 122 L84 150 L92 178 L86 208 L92 242 L86 276 Z", fill: "#f4feff", opacity: "0.5" });
+    /* Рваные тёмные прожилки и перегретая сердцевина — ядро перестаёт читаться как ровная заливка. */
+    const coreHot = node("path", { d: "M75 248 L71 206 L77 181 L73 152 L81 128 L86 150 L83 177 L89 205 L83 244 Z", fill: "#ffffff", opacity: "0.55", filter: "url(#mono-bloom)" });
+    const veinA = node("path", { d: "M68 250 L76 214 L69 188 L78 164 L72 236 Z", fill: "#0a0c0f", opacity: "0.4" });
+    const veinB = node("path", { d: "M90 226 L84 196 L91 172 L86 144 L94 190 L88 216 Z", fill: "#0a0c0f", opacity: "0.32" });
+
+    const clipped = node("g", { "clip-path": "url(#mono-clip)" });
+    const sheenRect = node("rect", { x: "-200", y: "-40", width: "120", height: "420", fill: "url(#mono-sheen)", opacity: "0.45", class: "hub-monolith-sheen", "data-testid": "hub-monolith-sheen", transform: "rotate(14 80 160)" });
+
+    const outline = node("path", { d: bodyPath, fill: "none", stroke: "url(#mono-edge)", "stroke-width": "1", "stroke-opacity": "0.55" });
+    const crownA = node("path", { d: "M66 26 L80 18 L96 28", fill: "none", stroke: "#d9fbff", "stroke-width": "1", "stroke-opacity": "0.7" });
+
+    clipped.append(sheenRect);
+    svg.append(base, rubbleA, rubbleB, rubbleC, body, shadowSide, leftFacet, coreGlow, coreShape, coreInner, coreHot, veinA, veinB, crackA, crackB, crackC, clipped, outline, crownA);
+    wrap.append(aura, halo, svg);
     wrap.addEventListener("click", () => closeQuote(false));
     return wrap;
   }
@@ -1310,21 +1360,19 @@ export function installHub(app, options = {}) {
 
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
-    const titleBlock = el("div", { class: "hub-title-block" });
-    titleBlock.append(
-      el("h1", { class: "hub-title" }, el("button", { type: "button", class: "hub-wordmark", "data-testid": "hub-wordmark", "aria-label": "MONOLITH", text: "MONOLITH" })),
-      (() => {
-        const row = el("div", { class: "hub-greeting-row" }, el("p", { class: "hub-greeting", text: hubGreetingDisplay() }));
-        
-        return row;
-      })()
+    const titleRow = el("div", { class: "hub-title-row" });
+    const wordmark = el("button", { type: "button", class: "hub-wordmark", "data-testid": "hub-wordmark", "aria-label": "MONOLITH", text: "MONOLITH" });
+    /* v5.11 (POL-01): редакционная строка приветствия на всю ширину — слева время, справа дата. */
+    const greetingRow = el("div", { class: "hub-greeting-row", "data-testid": "hub-greeting-row" },
+      el("p", { class: "hub-greeting hub-greeting-time", "data-testid": "hub-greeting-time", text: hubGreetingPart(new Date()) }),
+      el("p", { class: "hub-greeting hub-greeting-date", "data-testid": "hub-greeting-date", text: hubShortDateDisplay() })
     );
-    titleBlock.querySelector(".hub-wordmark").addEventListener("click", () => openMonolith());
+    wordmark.addEventListener("click", () => openMonolith());
     const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь" });
     /* v4.8: иконка солнца/луны ставится синхронно при сборке шапки — без «прыжка» по центру. */
     const paintMode = () => {
       const mode = getModuleMode(state.modes, "hub");
-      const icon = createUiIcon(mode === "dark" ? "sun" : "moon", 20);
+      const icon = createUiIcon(mode === "dark" ? "sun" : "moon", 22);
       if (icon) modeBtn.replaceChildren(icon);
       modeBtn.setAttribute("aria-pressed", String(mode === "light"));
       modeBtn.title = mode === "dark" ? "Сейчас ночь — включить день" : "Сейчас день — включить ночь";
@@ -1343,21 +1391,23 @@ export function installHub(app, options = {}) {
     const headActions = el("div", { class: "hub-head-actions" });
     const syncBtn = buildSyncChip();
     const chestBtn = el("button", { type: "button", class: "hub-icon-btn hub-chest-btn-open", id: "hub-chest-open", "data-testid": "hub-chest-open", "aria-label": "Сундучок дня: цитата и фраза", title: "Сундучок дня" });
-        const chestIcon = createUiIcon("chest", 20);
+        const chestIcon = createUiIcon("chest", 22);
         if (chestIcon) chestBtn.append(chestIcon);
         chestBtn.addEventListener("click", () => openChest());
     ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы" });
-    const leaf = createUiIcon("leaf_ambience", 20);
+    const leaf = createUiIcon("leaf_ambience", 22);
     if (leaf) ambienceBtn.append(leaf);
     const settingsBtn = el("button", { type: "button", class: "hub-icon-btn hub-settings-btn", "aria-label": "Настройки Хаба", title: "Настройки Хаба" });
-    const gear = createUiIcon("settings", 20);
+    const gear = createUiIcon("settings", 22);
     if (gear) settingsBtn.append(gear);
     const gearDot = el("span", { class: "tb-dot", "aria-hidden": "true" });
     gearDot.hidden = !app?.offline?.waiting;
     settingsBtn.append(gearDot);
     settingsBtn.addEventListener("click", openHubSettings);
     headActions.append(syncBtn, chestBtn,  ambienceBtn, modeBtn, settingsBtn);
-    header.append(titleBlock, headActions);
+    const titleEl = el("h1", { class: "hub-title" }, wordmark);
+    titleRow.append(titleEl, headActions);
+    header.append(titleRow, greetingRow);
 
     const groups = el("div", { class: "hub-groups" });
     for (const group of HUB_GROUPS) {
@@ -1394,9 +1444,11 @@ export function installHub(app, options = {}) {
       dot.addEventListener("click", () => { if (unifiedThemes()) setThemeEverywhere(theme); else setTheme("hub", theme); refreshThemeDots(); });
       dots.append(dot);
     }
-    const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "MONOLITH v5.10 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
-      el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
+    /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
+    const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.11" }),
+      el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
+      el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
     footer.append(dots, legal);
 
@@ -1990,6 +2042,7 @@ export function installHub(app, options = {}) {
 
   return api;
 }
+
 
 
 
