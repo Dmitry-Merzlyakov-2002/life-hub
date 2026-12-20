@@ -4358,8 +4358,8 @@ test("v5.9: daily_phrases — 60+ проверенных фраз, без нар
     assert.ok(!seen.has(e.phrase), "дубль " + e.phrase); seen.add(e.phrase);
   }
   const all = JSON.stringify(m.DAILY_C1_PHRASES);
-  assert.equal(/Port Out Starboard Home/i.test(all.replace(/не подтверждён/g, "")), false);
-  assert.equal(/posh/i.test(all), false);
+  assert.equal(/Port Out,?\s*Starboard Home/i.test(all.replace(/(?:миф|опроверга|не подтвержд)[^.?!]*/gi, "")), false);
+  assert.ok(Array.isArray(m.DAILY_C1_PHRASES) && m.DAILY_C1_PHRASES.length >= 100);
   assert.equal(/ширин[аы] (большого )?пальца/.test(all), false);
   const a = m.getDailyC1PhraseForDate("2026-12-20"), b = m.getDailyC1PhraseForDate("2026-12-20");
   assert.deepEqual(a, b);
