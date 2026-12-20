@@ -463,7 +463,7 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "5.2"' not in prof or 'APP_RELEASE = "5.3"' not in offline_js:
+          if 'APP_VERSION = "5.3"' not in prof or 'APP_RELEASE = "5.3"' not in offline_js:
               errors.append("v5.2: APP_VERSION и APP_RELEASE должны быть 5.2")
           # 9e-3) v4.6: новые модули, приватность Сейфа, .m4a
           for new_path in ("./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"):
@@ -649,7 +649,7 @@ jobs:
           if 'APP_VERSION = "5.3"' not in (pub / "js/backup_usb.js").read_text(encoding="utf-8"):
               errors.append("v5.2: backup_usb.js APP_VERSION должен быть 5.2")
           guide_v51 = (pub / "js/guide.js").read_text(encoding="utf-8")
-          for needle in ("v5.2", "CC0", "CREDITS", "Адаптивное повторение"):
+          for needle in ("v5.3", "CC0", "CREDITS", "Адаптивное повторение"):
               if needle not in guide_v51:
                   errors.append(f"v5.1: guide.js не содержит {needle}")
           if not re.search(r"loop\s*=\s*true", (pub / "js/sound.js").read_text(encoding="utf-8")):
