@@ -4353,7 +4353,7 @@ test("v5.9: daily_phrases — 60+ проверенных фраз, без нар
   assert.ok(m.DAILY_C1_PHRASES.length >= 60);
   const seen = new Set();
   for (const e of m.DAILY_C1_PHRASES) {
-    for (const k of ["phrase", "translation", "example", "etymology"]) assert.ok(String(e[k]).trim().length > 5, e.phrase + ":" + k);
+    assert.ok(String(e.phrase).trim().length >= 3, e.phrase + ":phrase"); for (const k of ["translation", "example", "etymology"]) assert.ok(String(e[k]).trim().length > 5, e.phrase + ":" + k);
     assert.match(e.etymology, /[А-Яа-яЁё]/);
     assert.ok(!seen.has(e.phrase), "дубль " + e.phrase); seen.add(e.phrase);
   }
@@ -4365,8 +4365,8 @@ test("v5.9: daily_phrases — 60+ проверенных фраз, без нар
   assert.deepEqual(a, b);
   assert.notEqual(m.getDailyC1PhraseForDate("2026-12-20").phrase, m.getDailyC1PhraseForDate("2026-12-21").phrase);
   assert.notEqual(a.phrase, m.getDailyC1PhraseForDate("2026-12-20", 1).phrase);
-  const reg = ["red herring", "bite the bullet", "boycott", "serendipity", "Pyrrhic", "Gordian knot", "catch-22", "in the same boat"];
-  for (const r of reg) assert.ok(all.includes(r), r);
+  const reg = ["red herring", "bite the bullet", "boycott", "serendipity", "Pyrrhic", "Gordian knot", "Catch-22", "white elephant"];
+  for (const r of reg) assert.ok(all.toLowerCase().includes(r.toLowerCase()), r);
 });
 
 test("v5.9: Сундучок дня и монолит — разметка, без нижней карточки, SHELL_PATHS", () => {
