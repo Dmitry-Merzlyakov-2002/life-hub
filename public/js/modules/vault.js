@@ -20,6 +20,47 @@ import {
 } from "../vault_files.js";
 
 export const VAULT_LS = "hub_vault_docs_v1";
+/* v5.10 (ECO-04): только сроки, без названий, номеров, заметок и id файлов. */
+export const VAULT_EXPIRY_LS = "hub_vault_expiry_hints_v1";
+export const VAULT_EXPIRY_WARN_DAYS = 30;
+
+const EXPIRY_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/* Только действующие даты — ни одного другого поля из документов. */
+export function buildVaultExpiryHints(docs) {
+  const seen = new Set();
+  for (const doc of Array.isArray(docs) ? docs : []) {
+    const expires = String(doc?.expires || "");
+    if (!EXPIRY_ISO_RE.test(expires)) continue;
+    if (Number.isNaN(new Date(`${expires}T00:00:00`).getTime())) continue;
+    seen.add(expires);
+  }
+  return [...seen].sort().slice(0, 120).map(expires => ({ expires }));
+}
+
+export function writeVaultExpiryHints(docs) {
+  try { localStorage.setItem(VAULT_EXPIRY_LS, JSON.stringify(buildVaultExpiryHints(docs))); return true; }
+  catch { return false; }
+}
+
+export function readVaultExpiryHints() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VAULT_EXPIRY_LS) || "[]");
+    const list = Array.isArray(raw) ? raw : [];
+    return list.map(item => (item && EXPIRY_ISO_RE.test(String(item.expires || "")) ? { expires: String(item.expires) } : null)).filter(Boolean);
+  } catch { return []; }
+}
+
+/* Есть ли срок в ближайшие days дней или уже истёкший. */
+export function hasVaultExpirySoon(hints, todayISO, days = VAULT_EXPIRY_WARN_DAYS) {
+  const limit = Number.isFinite(Number(days)) ? Number(days) : VAULT_EXPIRY_WARN_DAYS;
+  for (const hint of Array.isArray(hints) ? hints : []) {
+    const left = daysUntilExpiry(hint?.expires, todayISO);
+    if (left === null) continue;
+    if (left <= limit) return true;
+  }
+  return false;
+}
 export const VAULT_CARDS_LS = "hub_vault_cards_v1";
 export const VAULT_BACKUP_ID = "vault_docs";
 export const VAULT_PASSWORD_HINT = "Пароль №2";
@@ -387,6 +428,8 @@ export async function mount(container, ctx = {}) {
     const containerData = await sealWithPassword(next, state.docsPassword);
     if (!writeJson(VAULT_LS, containerData)) { notify("Не удалось сохранить документы."); return false; }
     state.docs = next;
+    /* v5.10 (ECO-04): обновляем только сроки — для тихой подсказки в Планнере. */
+    writeVaultExpiryHints(next);
     return true;
   }
 
@@ -520,6 +563,7 @@ export async function mount(container, ctx = {}) {
             const created = await sealWithPassword([], password);
             if (!writeJson(VAULT_LS, created)) { error.textContent = "Не удалось создать сейф."; error.hidden = false; return; }
             state.docsUnlocked = true; state.docsPassword = password; state.docs = [];
+            writeVaultExpiryHints(state.docs);
             dialog.close(); paint(); notify("Сейф документов создан.");
             return;
           }
@@ -527,6 +571,7 @@ export async function mount(container, ctx = {}) {
           if (!Array.isArray(opened)) { error.textContent = "Неверный пароль."; error.hidden = false; return; }
           state.docsUnlocked = true; state.docsPassword = password;
           state.docs = opened.map(normalizeDoc).filter(Boolean);
+          writeVaultExpiryHints(state.docs);
           dialog.close(); paint(); notify("Сейф открыт.");
         } finally { submit.disabled = false; }
       })();
@@ -789,4 +834,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

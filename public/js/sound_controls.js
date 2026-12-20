@@ -30,15 +30,18 @@ export function buildMusicControl({ doc = globalThis.document, getEngine = () =>
   volRow.append(slider);
   root.append(row, volRow);
 
+  /* v5.9 (FIX-03): прямой вызов методов движка (setMusicEnabled / setMusicVolume); профиль сохраняет состояние через onOptionsChange. */
   const request = patch => {
     const engine = getEngine();
     try { engine?.unlock?.(); } catch { /* жест ещё не засчитан */ }
-    let handled = false;
-    try {
-      const evt = new doc.defaultView.CustomEvent(MUSIC_REQUEST_EVENT, { detail: { patch, handled: () => { handled = true; } }, cancelable: false });
-      doc.dispatchEvent(evt);
-    } catch { /* без профиля пойдёт прямой путь */ }
-    if (!handled && engine) { try { engine.setOptions(patch); } catch { /* движок недоступен */ } sync(); }
+    if (engine) {
+      try {
+        if ("ambientEnabled" in patch) engine.setMusicEnabled(patch.ambientEnabled);
+        if ("ambientVolume" in patch) engine.setMusicVolume(patch.ambientVolume);
+      } catch { /* движок недоступен */ }
+    }
+    sync();
+    try { doc.dispatchEvent(new doc.defaultView.CustomEvent(MUSIC_CHANGE_EVENT, { detail: engine?.options || {} })); } catch { /* слушателей нет */ }
   };
   const sync = () => {
     const engine = getEngine();
@@ -47,12 +50,14 @@ export function buildMusicControl({ doc = globalThis.document, getEngine = () =>
     toggle.classList.toggle("is-on", st.enabled);
     stateText.textContent = st.enabled ? "Вкл" : "Выкл";
     if (doc.activeElement !== slider) slider.value = String(st.volume);
-    slider.disabled = !st.enabled;
+    slider.disabled = false;
+    slider.classList.toggle("is-muted", !st.enabled);
   };
-  toggle.addEventListener("click", () => request({ ambientEnabled: toggle.getAttribute("aria-checked") !== "true" }));
-  slider.addEventListener("input", () => request({ ambientVolume: Number(slider.value) }));
+  toggle.addEventListener("click", () => { const engine = getEngine(); const on = engine ? !engine.isMusicEnabled?.() : toggle.getAttribute("aria-checked") !== "true"; request({ ambientEnabled: on }); });
+  slider.addEventListener("input", () => { const v = Number(slider.value); if (v > 0 && getEngine() && !getEngine().isMusicEnabled?.()) request({ ambientEnabled: true }); request({ ambientVolume: v }); });
   const onChange = () => sync();
   doc.addEventListener(MUSIC_CHANGE_EVENT, onChange);
+  doc.addEventListener("ear:settingschange", onChange);
   sync();
-  return { node: root, sync, dispose() { doc.removeEventListener(MUSIC_CHANGE_EVENT, onChange); } };
+  return { node: root, sync, dispose() { doc.removeEventListener(MUSIC_CHANGE_EVENT, onChange); doc.removeEventListener("ear:settingschange", onChange); } };
 }

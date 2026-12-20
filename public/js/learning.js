@@ -394,8 +394,8 @@ export async function installLearning(app){
     if(event.detail.active)shadowIndicator.textContent=`Пауза для повтора: ${(event.detail.remainingMs/1000).toFixed(1)} с (тап — пропустить)`;
   });
 
-  const settings=el("section",undefined,"learning-settings");settings.append(el("h3","Учебный режим v1.1"));
-  for(const[key,title]of[["highlightSrsWords","Подсвечивать слова из SRS"],["blurTextMode","Размыть текст (аудирование)"],["blurAutoHide","Снова скрывать текст при переходе к следующему абзацу"]]){
+  const settings=el("section",undefined,"learning-settings");
+  for(const[key,title]of[["highlightSrsWords","Подсвечивать слова из повторения"],["blurTextMode","Размыть текст (аудирование)"],["blurAutoHide","Снова скрывать текст при переходе к следующему абзацу"]]){
     const label=el("label",undefined,"check"),input=el("input");input.type="checkbox";input.dataset.learningSetting=key;
     input.addEventListener("change",()=>store.update({[key]:input.checked}).catch(reportError));label.append(input,document.createTextNode(title));settings.append(label);
   }
@@ -719,5 +719,6 @@ export async function installLearning(app){
 function boot(app){installLearning(app).catch(error=>app.notify("Учебный слой: "+error.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",event=>boot(event.detail||window.earApp),{once:true});
+
 
 

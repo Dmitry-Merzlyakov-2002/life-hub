@@ -181,22 +181,17 @@
     </div>
   </dialog>
 
-  <dialog id="bottom-sheet-settings" class="bottom-sheet">
-    <div class="sheet-heading">
-      <h2>Настройки</h2>
-      <button id="btn-open-guide" class="guide-open" type="button" aria-label="Руководство и методика" title="Руководство и методика">?</button>
+  <dialog id="bottom-sheet-settings" class="bottom-sheet settings-sheet" aria-label="Настройки чтения">
+    <div class="sheet-heading sheet-head">
+      <h2>Настройки чтения</h2>
       <button type="button" data-close-sheet>Закрыть</button>
     </div>
 
     <div class="settings-grid" id="settings-grid">
       <details class="settings-group" id="settings-group-appearance" open>
-        <summary><span data-icon="sun"></span>Внешний вид и чтение</summary>
+        <summary><span data-icon="sun"></span>Чтение</summary>
         <div class="settings-body">
           <select id="setting-font-style" hidden aria-hidden="true" tabindex="-1"><option value="serif" selected></option><option value="sans"></option></select>
-          <div class="setting-block" id="settings-mood">
-            <span class="setting-block-title">Настроение</span>
-            <div id="settings-mood-strip" class="mood-strip"></div>
-          </div>
           <div class="setting-block" id="setting-reader-language">
             <span class="setting-block-title">Язык книг</span>
             <div class="reader-lang-switch" role="group" aria-label="Язык чтения">
@@ -204,18 +199,15 @@
               <button id="reader-lang-ru" type="button" class="reader-lang-btn" aria-pressed="false">RU · Русский</button>
             </div>
           </div>
-          <label class="setting-legacy" hidden aria-hidden="true">Тема
-            <select id="setting-theme" tabindex="-1">
-              <option value="rammstein">Rammstein · Industrial OLED</option>
-              <option value="rusty-parchment">Rusty Lake · Пергамент</option>
-              <option value="rusty-lake">Rusty Lake · Ночное озеро</option>
-              <option value="midnight-glow">Midnight Glow · Яндекс</option>
-              <option value="editorial-light">Editorial · Золотое Яблоко</option>
-              <option value="stalker-pda">S.T.A.L.K.E.R. · КПК Зоны</option>
+          <label>Поверхность чтения
+            <select id="setting-reading-surface">
+              <option value="theme">Как в теме</option>
+              <option value="paper">Бумага</option>
+              <option value="night">Ночь</option>
             </select>
           </label>
           <div class="setting-block" id="setting-font-family-block">
-            <span class="setting-block-title">Шрифт книги (сетка 3×3)</span>
+            <span class="setting-block-title">Шрифт книги</span>
             <div id="setting-font-family" data-font-grid="3x3"></div>
           </div>
           <label>Размер текста
@@ -235,7 +227,7 @@
             </select>
           </label>
           <details class="settings-advanced">
-            <summary>Расширенная типографика и прогресс</summary>
+            <summary>Расширенная типографика</summary>
           <label>Выравнивание текста
             <select id="setting-text-align">
               <option value="justify">По ширине</option>
@@ -280,11 +272,6 @@
               <option value="pages">Страницы</option>
             </select>
           </label>
-          <div class="setting-block" id="setting-app-icon-block">
-            <span class="setting-block-title">Иконка приложения</span>
-            <div id="setting-app-icon" class="icon-picker" role="radiogroup" aria-label="Иконка приложения"></div>
-            <p class="muted small">Для смены ярлыка на рабочем столе Samsung нажмите ⋮ в Chrome → «Добавить на главный экран».</p>
-          </div>
           </details>
           <label class="check">
             <input id="setting-karaoke" type="checkbox">
@@ -305,8 +292,8 @@
         </div>
       </details>
 
-      <details class="settings-group" id="settings-group-audio">
-        <summary><span data-icon="headphones"></span>Аудио и наушники</summary>
+      <details class="settings-group" id="settings-group-audio" open>
+        <summary><span data-icon="headphones"></span>Аудио</summary>
         <div class="settings-body">
           <div class="rate-slider-row" data-rate-row><span class="rate-slider-label">Скорость</span><button type="button" class="rate-step" data-rate-step="-1" aria-label="Медленнее на 0.05×">−</button><input type="range" class="rate-slider" data-rate-slider id="setting-rate" min="0.70" max="1.25" step="0.05" value="1.00" aria-label="Скорость озвучки"><button type="button" class="rate-step" data-rate-step="1" aria-label="Быстрее на 0.05×">+</button><button type="button" class="rate-readout" data-rate-reset aria-label="Сбросить скорость до 1.00×">1.00×</button></div>
           <label>Таймер сна
@@ -322,10 +309,11 @@
             При заморозке процесса Android веб-таймер не может дать
             абсолютную гарантию. Проверьте работу на своём устройстве.
           </p>
+
         </div>
       </details>
 
-      <details class="settings-group" id="settings-group-study">
+      <details class="settings-group" id="settings-group-study" open>
         <summary><span data-icon="words"></span>Учёба и тренажёр</summary>
         <div class="settings-body">
           <label class="check">
@@ -335,24 +323,66 @@
           <div class="setting-block" id="settings-quick-learning"></div>
         </div>
       </details>
+    </div>
 
-      <details class="settings-group" id="settings-group-memory">
-        <summary><span data-icon="replace"></span>Память, офлайн и бэкапы</summary>
-        <div class="settings-body">
-          <div class="button-row">
-            <button id="export-data" type="button">Экспорт настроек и прогресса</button>
-            <button id="import-data" type="button">Импорт</button>
-            <input id="import-file" type="file" accept=".json,application/json" hidden>
-          </div>
-          <details id="diagnostics-details">
-            <summary>Диагностика</summary>
-            <button id="diagnostics-refresh" type="button">Обновить</button>
-            <pre id="diagnostics">Откройте книгу для проверки.</pre>
-          </details>
-        </div>
-      </details>
+    <div class="settings-bridge" id="settings-bridge">
+      <button type="button" id="settings-bridge-btn" class="settings-bridge-btn">
+        <span>Ключи ИИ, офлайн-пакеты, справка и обновления</span><span aria-hidden="true" class="settings-bridge-arrow">→</span>
+      </button>
     </div>
   </dialog>
+
+  <!-- v5.8: системные блоки живут здесь и «усыновляются» Настройками MONOLITH (ID и обработчики сохраняются). -->
+  <div id="system-settings-holder" hidden aria-hidden="true">
+    <div id="sys-theme" class="sys-slot">
+          <div class="setting-block" id="settings-mood">
+            <span class="setting-block-title">Настроение</span>
+            <div id="settings-mood-strip" class="mood-strip"></div>
+          </div>
+          <label class="setting-legacy" hidden aria-hidden="true">Тема
+            <select id="setting-theme" tabindex="-1">
+              <option value="rammstein">Rammstein · Industrial OLED</option>
+              <option value="rusty-parchment">Rusty Lake · Пергамент</option>
+              <option value="rusty-lake">Rusty Lake · Ночное озеро</option>
+              <option value="midnight-glow">Midnight Glow · Яндекс</option>
+              <option value="editorial-light">Editorial · Золотое Яблоко</option>
+              <option value="stalker-pda">S.T.A.L.K.E.R. · КПК Зоны</option>
+            </select>
+          </label>
+    </div>
+    <div id="sys-icon" class="sys-slot">
+          <div class="setting-block" id="setting-app-icon-block">
+            <span class="setting-block-title">Иконка приложения</span>
+            <div id="setting-app-icon" class="icon-picker" role="radiogroup" aria-label="Иконка приложения"></div>
+            <p class="muted small">Для смены ярлыка на рабочем столе Samsung нажмите ⋮ в Chrome → «Добавить на главный экран».</p>
+          </div>
+    </div>
+    <div id="sys-visuals" class="sys-slot"></div>
+    <div id="sys-sound" class="sys-slot"></div>
+    <div id="sys-guide" class="sys-slot">
+      <button id="btn-open-guide" class="settings-wide-btn" type="button" aria-label="Справка и форматы книг"><span class="settings-wide-label">Справка и форматы книг</span><span class="settings-wide-chevron" aria-hidden="true">›</span></button>
+    </div>
+    <div id="sys-ai" class="sys-slot"></div>
+    <div id="settings-group-memory" class="sys-slot">
+      <div class="settings-body">
+        <section id="settings-dict-tools" class="settings-dict-tools">
+          <div class="settings-btn-grid" id="settings-dict-grid"></div>
+          <div class="settings-btn-stack" id="settings-dict-stack"></div>
+          <p class="muted small settings-dict-caption">Настройки и прогресс ридера</p>
+          <div class="settings-btn-grid">
+            <button id="export-data" type="button">Экспорт настроек</button>
+            <button id="import-data" type="button">Импорт настроек</button>
+          </div>
+          <input id="import-file" type="file" accept=".json,application/json" hidden>
+          <details id="diagnostics-details" class="settings-advanced">
+            <summary>Диагностика</summary>
+            <div class="settings-btn-stack"><button id="diagnostics-refresh" type="button">Обновить</button></div>
+            <pre id="diagnostics">Откройте книгу для проверки.</pre>
+          </details>
+        </section>
+      </div>
+    </div>
+  </div>
 
   <dialog id="bottom-sheet-word" class="bottom-sheet"
           aria-label="Слово и перевод"></dialog>

@@ -7,12 +7,24 @@
 
 import { createUiIcon } from "../ui_icons.js";
 import { registerBackupProvider } from "../backup_registry.js";
+/* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
+import { readPlannerLinkedHabits, setHabitDoneForDate } from "./habits.js";
+/* v5.10 (ECO-02): тихий якорь дня Roadmap. */
+import { readRoadmapForProjection, roadmapPlannerAnchor, roadmapAnchorLabel, ROADMAP_PLANNER_LS } from "./roadmap.js";
 
 export const PLANNER_TAGS = Object.freeze(["Личное", "Работа", "Учёба", "Дом", "Покупки"]);
 export const PLANNER_VIEWS = Object.freeze(["spheres", "list", "calendar"]);
 export const PLANNER_DB_NAME = "hub_planner_db";
 export const PLANNER_STORE = "tasks";
 export const PLANNER_MIRROR_LS = "hub_planner_mirror_v1";
+/* v5.10 (ECO-03 / ECO-04): мосты наружу. Ключи совпадают с модулями Расходов и Сейфа. */
+export const PLANNER_PURCHASE_TAG = "Покупки";
+export const PLANNER_EXPENSES_PREFILL_LS = "hub_expenses_prefill_v1";
+export const PLANNER_VAULT_HINTS_LS = "hub_vault_expiry_hints_v1";
+export const PLANNER_VAULT_WARN_DAYS = 30;
+export const PLANNER_SUBS_ROW_LABEL = "Подписка";
+export const PLANNER_VAULT_ROW_LABEL = "Сейф: проверьте срок действия документа";
+export const PLANNER_ROADMAP_LS_KEY = ROADMAP_PLANNER_LS;
 
 const DAY_MS = 86400000;
 const WEEKDAYS = Object.freeze(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]);
@@ -209,6 +221,40 @@ export function summarizePlannerPulse(tasks, todayISOValue, days = 7) {
   return { days: span, done: doneCount, total: totalCount, mainDone, unique: done.size };
 }
 
+/* v5.10 (ECO-03): что подставить в «+ Расход» после «Покупка закрыта». Схема Firestore та же. */
+export function purchaseExpensePrefill(task, todayISO = "") {
+  if (!task || typeof task !== "object") return null;
+  if (String(task.tag || "") !== PLANNER_PURCHASE_TAG) return null;
+  const comment = String(task.title || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  if (!comment) return null;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(todayISO || "")) ? String(todayISO) : plannerTodayISO();
+  return { comment, date };
+}
+
+/* v5.10 (ECO-04): есть ли в подсказках Сейфа срок в ближайшие days дней или уже прошедший. */
+export function plannerVaultExpiryDue(hints, todayISO, days = PLANNER_VAULT_WARN_DAYS) {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(todayISO || "")) ? String(todayISO) : plannerTodayISO();
+  const base = Date.parse(today + "T00:00:00");
+  if (Number.isNaN(base)) return false;
+  const limit = Number.isFinite(Number(days)) ? Number(days) : PLANNER_VAULT_WARN_DAYS;
+  for (const hint of Array.isArray(hints) ? hints : []) {
+    const expires = String(hint?.expires || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expires)) continue;
+    const target = Date.parse(expires + "T00:00:00");
+    if (Number.isNaN(target)) continue;
+    if (Math.round((target - base) / DAY_MS) <= limit) return true;
+  }
+  return false;
+}
+
+/* Тихая строка подписки: «Подписка: <title> · <сумма> →». */
+export function plannerSubscriptionLabel(reminder) {
+  const title = String(reminder?.title || "").trim();
+  const amount = String(reminder?.amountText || "").trim();
+  if (!title) return "";
+  return amount ? `${PLANNER_SUBS_ROW_LABEL}: ${title} · ${amount} →` : `${PLANNER_SUBS_ROW_LABEL}: ${title} →`;
+}
+
 export function plannerProgressLabel(summary) {
   const total = Number(summary?.total) || 0;
   const done = Number(summary?.done) || 0;
@@ -277,6 +323,8 @@ export async function writePlannerTask(task) {
 /* ---------- UI ---------- */
 
 let mounted = null;
+/* v5.10: снятие слушателя видимости при любом способе размонтирования. */
+let visibilityCleanup = null;
 let audioCtx = null;
 let clickBuf = null;
 
@@ -350,6 +398,22 @@ function prefersReducedMotion() {
 
 const POP_MS = 300;
 
+/* v5.9 (NEW-03): тап открывает дело, удержание 3 секунд лопает пузырёк. */
+export const HOLD_POP_MS = 3000;
+export const HOLD_CANCEL_PX = 14;
+export const HOLD_VIBRATION = Object.freeze([18, 28, 26]);
+export function plannerHoldProgress(elapsedMs) {
+  const value = Number(elapsedMs);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.min(1, value / HOLD_POP_MS);
+}
+/* Чистое решение: что делать с жестом. "hold" — ждём; "pop" — выполнить; "cancel" — сорвано сдвигом; "tap" — отпустили раньше (открыть дело). */
+export function plannerHoldDecision({ elapsed = 0, dragPx = 0, released = false } = {}) {
+  if (Number(dragPx) > HOLD_CANCEL_PX) return "cancel";
+  if (Number(elapsed) >= HOLD_POP_MS) return "pop";
+  return released ? "tap" : "hold";
+}
+
 /* Разрыв: кольцо-волна (≈2×) + 12 капель радиально; только transform/opacity. */
 function burst(button) {
   const box = el("span", { class: "planner-burst", "aria-hidden": "true" });
@@ -378,6 +442,233 @@ export async function mount(container, ctx = {}) {
   let calMonth = new Date().getMonth() + 1;
   let editing = null;
 
+  /* ---------- v5.10: живые данные привычек, подписок и сроков Сейфа ---------- */
+  const habitCache = new Map();
+  const habitAt = new Map();
+  const habitPending = new Set();
+  const subsLabelCache = new Map();
+  let quietRoadmap = null;
+  let subsRemind = null;
+  let subsPending = false;
+
+  function habitsFor(iso) {
+    const cached = habitCache.get(iso);
+    if (!cached || Date.now() - (habitAt.get(iso) || 0) > 5000) ensureHabits(iso, Boolean(cached));
+    return cached || [];
+  }
+
+  function ensureHabits(iso, refresh = false) {
+    if (habitPending.has(iso)) return;
+    if (habitCache.has(iso) && !refresh) return;
+    habitPending.add(iso);
+    void readPlannerLinkedHabits(iso).then((list) => {
+      habitPending.delete(iso);
+      const next = Array.isArray(list) ? list : [];
+      const prev = habitCache.get(iso) || null;
+      habitCache.set(iso, next);
+      habitAt.set(iso, Date.now());
+      if (JSON.stringify(prev) !== JSON.stringify(next)) rerender();
+    }).catch(() => { habitPending.delete(iso); habitCache.set(iso, []); habitAt.set(iso, Date.now()); });
+  }
+
+  function dropHabitCache(iso) {
+    habitCache.delete(iso);
+    habitAt.delete(iso);
+  }
+
+  /* v5.10 (ECO-02): Roadmap остаётся источником правды — Планнер только показывает тихий якорь. */
+  function roadmapAnchorFor(iso) {
+    try {
+      let flag = "1";
+      try { flag = localStorage.getItem(ROADMAP_PLANNER_LS); } catch { flag = "1"; }
+      if (String(flag ?? "1") === "0") return null;
+      if (!quietRoadmap) quietRoadmap = readRoadmapForProjection();
+      return roadmapPlannerAnchor(quietRoadmap, iso);
+    } catch { return null; }
+  }
+
+  /* v5.10 (ECO-04): подсказка Сейфа — только по датам, без названий документов. */
+  function vaultHints() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PLANNER_VAULT_HINTS_LS) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  }
+
+  function vaultDue() {
+    return plannerVaultExpiryDue(vaultHints(), plannerTodayISO());
+  }
+
+  function subsFor(iso) {
+    if (!subsRemind) { ensureSubs(); return []; }
+    if (subsLabelCache.has(iso)) return subsLabelCache.get(iso);
+    let list = [];
+    try { list = subsRemind(iso); } catch { list = []; }
+    const safe = Array.isArray(list) ? list : [];
+    subsLabelCache.set(iso, safe);
+    return safe;
+  }
+
+  function ensureSubs() {
+    if (subsPending || subsRemind) return;
+    subsPending = true;
+    void import("./expenses.js").then(async (module) => {
+      const subs = typeof module.readLocalSubscriptions === "function" ? await module.readLocalSubscriptions() : [];
+      if (typeof module.subscriptionRemindersForDate === "function") subsRemind = (iso) => module.subscriptionRemindersForDate(subs, iso);
+      subsPending = false;
+      if (subsRemind) rerender();
+    }).catch(() => { subsPending = false; });
+  }
+
+  async function toggleHabitProjection(projection) {
+    const next = !projection.done;
+    const ok = await setHabitDoneForDate(projection, projection.date, next);
+    if (!ok) return;
+    try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "planner" } })); } catch { /* шина */ }
+    try { globalThis.__monolithCloud?.requestSync?.("habits"); } catch { /* облако недоступно */ }
+    dropHabitCache(projection.date);
+    rerender();
+  }
+
+  function openHabitDialog(projection) {
+    const dialog = el("dialog", { class: "planner-dialog", "aria-label": "Привычка в Планнере" });
+    const form = el("div", { class: "planner-form" });
+    const head = el("div", { class: "planner-dialog-head" });
+    const close = iconButton("close", "Закрыть");
+    close.addEventListener("click", () => dialog.close());
+    head.append(el("h2", { text: projection.title }), close);
+    const meta = el("p", {
+      class: "planner-habit-dialog-meta",
+      text: `${projection.tag}${projection.time ? " · " + projection.time : ""} · ${projection.count}/${projection.goal}`
+    });
+    const actions = el("div", { class: "planner-dialog-actions" });
+    const complete = el("button", { type: "button", class: "planner-primary", "data-testid": "planner-habit-toggle", text: projection.done ? "Вернуть" : "Выполнить" });
+    complete.addEventListener("click", () => { dialog.close(); void toggleHabitProjection(projection); });
+    const openHabits = el("button", { type: "button", class: "planner-secondary", "data-testid": "planner-habit-open", text: "Открыть в Привычках" });
+    openHabits.addEventListener("click", () => { dialog.close(); openModule("habits"); });
+    actions.append(complete, openHabits);
+    form.append(head, meta, actions);
+    dialog.append(form);
+    dialog.addEventListener("close", () => dialog.remove());
+    root.append(dialog);
+    dialog.showModal();
+  }
+
+  /* Тихий пузырёк привычки: монохромное кольцо-бейдж, удержание 3 секунды, тап — диалог. */
+  function habitBubble(projection) {
+    const button = el("button", {
+      type: "button",
+      class: "planner-sphere is-habit" + (projection.done ? " is-done" : ""),
+      "data-habit-id": projection.habitId,
+      "data-testid": "planner-habit-bubble",
+      "data-cat": PLANNER_CAT[projection.tag] || "personal",
+      "aria-label": (projection.done ? "Привычка выполнена: " : "Привычка: ") + projection.title + ". Удерживайте 3 секунды, чтобы выполнить"
+    });
+    const orb = el("span", { class: "planner-sphere-orb" });
+    const body = el("span", { class: "planner-sphere-body" });
+    body.append(el("span", { class: "planner-sphere-title", text: projection.title }));
+    if (projection.time) body.append(el("span", { class: "planner-sphere-time", text: projection.time }));
+    body.append(el("span", { class: "planner-habit-count", text: `${projection.count}/${projection.goal}` }));
+    const badge = el("span", { class: "planner-habit-badge", "aria-hidden": "true" });
+    orb.append(body, badge);
+    button.append(orb);
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+    let hold = null;
+    let suppressClick = false;
+    const cancelHold = () => {
+      if (!hold) return;
+      clearTimeout(hold.timer);
+      hold = null;
+      button.classList.remove("is-holding");
+      button.querySelector(".planner-habit-progress")?.remove();
+    };
+    if (!projection.done) {
+      button.addEventListener("pointerdown", (event) => {
+        if (event.button != null && event.button > 0) return;
+        cancelHold();
+        const bar = el("span", { class: "planner-habit-progress", "aria-hidden": "true" });
+        bar.style.setProperty("--hold-ms", HOLD_POP_MS + "ms");
+        button.append(bar);
+        button.classList.add("is-holding");
+        hold = {
+          x: event.clientX, y: event.clientY, start: Date.now(),
+          timer: setTimeout(() => {
+            hold = null;
+            suppressClick = true;
+            setTimeout(() => { suppressClick = false; }, 600);
+            button.classList.remove("is-holding");
+            button.classList.add("is-popping");
+            void toggleHabitProjection(projection);
+          }, HOLD_POP_MS)
+        };
+      });
+      button.addEventListener("pointermove", (event) => {
+        if (!hold) return;
+        const drag = Math.hypot(event.clientX - hold.x, event.clientY - hold.y);
+        if (plannerHoldDecision({ elapsed: Date.now() - hold.start, dragPx: drag }) === "cancel") {
+          suppressClick = true;
+          setTimeout(() => { suppressClick = false; }, 400);
+          cancelHold();
+        }
+      });
+      for (const type of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(type, cancelHold);
+    }
+    button.addEventListener("click", () => {
+      if (suppressClick) return;
+      openHabitDialog(projection);
+    });
+    return button;
+  }
+
+  function habitListRow(projection) {
+    const row = el("div", { class: "planner-row planner-habit-row", dataset: { done: String(projection.done) } });
+    const check = el("button", {
+      type: "button", class: "planner-check", role: "checkbox",
+      "aria-checked": String(projection.done), "aria-label": "Отметить привычку: " + projection.title,
+      "data-testid": "planner-habit-check"
+    });
+    check.addEventListener("click", () => { void toggleHabitProjection(projection); });
+    const body = el("button", { type: "button", class: "planner-row-body" });
+    body.append(el("span", { class: "planner-row-title", text: projection.title }));
+    const meta = el("span", { class: "planner-row-meta" });
+    if (projection.time) meta.append(el("span", { text: projection.time }));
+    meta.append(el("span", { text: projection.tag }), el("span", { text: `${projection.count}/${projection.goal}` }));
+    body.append(meta);
+    body.addEventListener("click", () => openHabitDialog(projection));
+    row.append(check, body);
+    return row;
+  }
+
+  /* Тихие строки дня: якорь Roadmap, долг по подписке, срок Сейфа. Никаких счётчиков и вины. */
+  function quietRows(iso) {
+    const rows = [];
+    const anchor = roadmapAnchorFor(iso);
+    if (anchor) {
+      const row = el("button", {
+        type: "button", class: "planner-quiet-row is-roadmap" + (anchor.allDone ? " is-done" : ""),
+        "data-testid": "planner-roadmap-anchor", text: roadmapAnchorLabel(anchor)
+      });
+      row.addEventListener("click", () => openModule("roadmap"));
+      rows.push(row);
+    }
+    for (const reminder of subsFor(iso)) {
+      const label = plannerSubscriptionLabel(reminder);
+      if (!label) continue;
+      const row = el("button", { type: "button", class: "planner-quiet-row is-sub", "data-testid": "planner-sub-reminder", text: label });
+      row.addEventListener("click", () => openModule("expenses"));
+      rows.push(row);
+    }
+    if (vaultDue()) {
+      const row = el("button", { type: "button", class: "planner-quiet-row is-vault", "data-testid": "planner-vault-hint", text: PLANNER_VAULT_ROW_LABEL + " →" });
+      row.addEventListener("click", () => openModule("vault"));
+      rows.push(row);
+    }
+    if (!rows.length) return null;
+    const wrap = el("div", { class: "planner-quiet", "aria-label": "Тихие напоминания" });
+    for (const row of rows) wrap.append(row);
+    return wrap;
+  }
+
   const rerender = () => { if (mounted) paint(); };
   const save = async (task) => {
     const clean = normalizePlannerTask({ ...task, updatedAt: Date.now() });
@@ -396,8 +687,75 @@ export async function mount(container, ctx = {}) {
     void save(next);
     if (next.done) {
       try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "planner" } })); } catch { /* шина */ }
+      /* v5.10 (ECO-03): закрытая «Покупка» предлагает записать расход — Undo остаётся рядом. */
+      if (String(task.tag || "") === PLANNER_PURCHASE_TAG) showPurchaseToast(task);
     }
   };
+
+  let undoTimer = 0;
+  function clearToast() {
+    root.querySelector(".planner-undo-toast")?.remove();
+    clearTimeout(undoTimer);
+  }
+
+  /* Один тост на экране: тихое сообщение + до двух действий в ряд. */
+  function showToast({ message, testid = "planner-undo-toast", ms = 5000, actions = [] }) {
+    clearToast();
+    const toastEl = el("div", {
+      class: "planner-undo-toast" + (actions.length > 1 ? " is-action" : ""),
+      role: "status",
+      "data-testid": testid
+    }, el("span", { class: "planner-toast-text", text: message }));
+    if (actions.length) {
+      const row = el("div", { class: "planner-toast-actions" });
+      for (const action of actions) {
+        const btn = el("button", { type: "button", class: "planner-undo-btn" + (action.primary ? " is-primary" : ""), text: action.label });
+        if (action.testid) btn.setAttribute("data-testid", action.testid);
+        btn.addEventListener("click", () => { clearToast(); if (typeof action.run === "function") action.run(); });
+        row.append(btn);
+      }
+      toastEl.append(row);
+    }
+    root.append(toastEl);
+    undoTimer = setTimeout(() => toastEl.remove(), ms);
+  }
+
+  function showUndoToast(message, undo) {
+    showToast({ message, actions: [{ label: "Отменить", run: undo }] });
+  }
+
+  /* v5.10 (ECO-03): «Записать» ведёт в Расходы, «Отменить» возвращает дело — обе кнопки живы. */
+  function showPurchaseToast(task) {
+    showToast({
+      message: "Покупка закрыта · Записать в Расходы?",
+      testid: "planner-purchase-toast",
+      ms: 4500,
+      actions: [
+        { label: "Записать", primary: true, testid: "planner-to-expenses", run: () => openExpensesFromTask(task) },
+        { label: "Отменить", run: () => toggleDone({ ...task, done: true }) }
+      ]
+    });
+  }
+
+  function openModule(moduleId) {
+    try { document.dispatchEvent(new CustomEvent("ear:openmodule", { detail: { moduleId } })); } catch { /* шина недоступна */ }
+  }
+
+  function openExpensesFromTask(task) {
+    const prefill = purchaseExpensePrefill(task, plannerTodayISO());
+    if (prefill) {
+      try { localStorage.setItem(PLANNER_EXPENSES_PREFILL_LS, JSON.stringify({ ...prefill, at: Date.now() })); } catch { /* приватный режим */ }
+    }
+    openModule("expenses");
+  }
+
+  /* v5.10 (ECO-04): если предзаполнение не забрали за 10 минут — не мешает следующему разу. */
+  function dropStaleExpensesPrefill() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PLANNER_EXPENSES_PREFILL_LS) || "null");
+      if (raw && Number(raw.at) && Date.now() - Number(raw.at) > 600000) localStorage.removeItem(PLANNER_EXPENSES_PREFILL_LS);
+    } catch { /* приватный режим */ }
+  }
 
   const removeTask = (task) => {
     const next = { ...task, deleted: true, updatedAt: Date.now() };
@@ -452,14 +810,76 @@ export async function mount(container, ctx = {}) {
     if (task.time) body.append(el("span", { class: "planner-sphere-time", text: task.time }));
     orb.append(body);
     button.append(orb);
-    button.addEventListener("click", () => {
-      if (task.done) { toggleDone(task); return; }
-      if (button.classList.contains("is-popping")) return;
-      popSound(button);
+    button.setAttribute("aria-label", (task.done ? "Вернуть дело: " : "Открыть дело: ") + task.title + (task.done ? "" : ". Удерживайте 3 секунды, чтобы выполнить"));
+    button.addEventListener("contextmenu", (event) => event.preventDefault());
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    let hold = null;
+    let suppressClick = false;
+    const clearRing = () => {
+      button.classList.remove("is-holding");
+      const ring = button.querySelector(".planner-hold-ring");
+      if (ring) ring.remove();
+    };
+    const cancelHold = () => {
+      if (!hold) return;
+      clearTimeout(hold.timer);
+      hold = null;
+      clearRing();
+    };
+    const completeHold = () => {
+      if (!hold) return;
+      hold = null;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 600);
       const calm = prefersReducedMotion();
-      if (!calm) { burst(button); }
+      popSound(button);
+      try {
+        const ctxPop = readPopContext();
+        if (typeof globalThis.navigator?.vibrate === "function" && plannerPopVibrate({ ...ctxPop, gain: plannerPopGain(ctxPop) })) globalThis.navigator.vibrate([...HOLD_VIBRATION]);
+      } catch { /* вибрация недоступна */ }
+      if (!calm) burst(button);
       button.classList.add("is-popping");
-      setTimeout(() => toggleDone(task), calm ? 60 : POP_MS);
+      setTimeout(() => {
+        clearRing();
+        toggleDone(task);
+        if (String(task.tag || "") !== PLANNER_PURCHASE_TAG) showUndoToast("Выполнено", () => toggleDone({ ...task, done: true }));
+      }, calm ? 60 : POP_MS);
+    };
+    if (!task.done) {
+      button.addEventListener("pointerdown", (event) => {
+        if (event.button != null && event.button > 0) return;
+        if (button.classList.contains("is-popping")) return;
+        cancelHold();
+        const ring = document.createElementNS(SVG_NS, "svg");
+        ring.setAttribute("class", "planner-hold-ring");
+        ring.setAttribute("viewBox", "0 0 100 100");
+        ring.setAttribute("aria-hidden", "true");
+        const track = document.createElementNS(SVG_NS, "circle");
+        track.setAttribute("class", "planner-hold-track");
+        const arc = document.createElementNS(SVG_NS, "circle");
+        arc.setAttribute("class", "planner-hold-arc");
+        for (const c of [track, arc]) { c.setAttribute("cx", "50"); c.setAttribute("cy", "50"); c.setAttribute("r", "47"); c.setAttribute("fill", "none"); }
+        const circ = 2 * Math.PI * 47;
+        arc.setAttribute("stroke-dasharray", circ.toFixed(2));
+        arc.setAttribute("stroke-dashoffset", circ.toFixed(2));
+        arc.style.transition = "stroke-dashoffset " + HOLD_POP_MS + "ms linear";
+        ring.append(track, arc);
+        button.append(ring);
+        button.classList.add("is-holding");
+        requestAnimationFrame(() => requestAnimationFrame(() => { arc.setAttribute("stroke-dashoffset", "0"); }));
+        hold = { x: event.clientX, y: event.clientY, start: Date.now(), timer: setTimeout(completeHold, HOLD_POP_MS) };
+      });
+      button.addEventListener("pointermove", (event) => {
+        if (!hold) return;
+        const drag = Math.hypot(event.clientX - hold.x, event.clientY - hold.y);
+        if (plannerHoldDecision({ elapsed: Date.now() - hold.start, dragPx: drag }) === "cancel") { suppressClick = true; setTimeout(() => { suppressClick = false; }, 400); cancelHold(); }
+      });
+      for (const type of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(type, () => cancelHold());
+    }
+    button.addEventListener("click", () => {
+      if (suppressClick || button.classList.contains("is-popping")) return;
+      if (task.done) { toggleDone(task); return; }
+      openDialog(task);
     });
     return button;
   }
@@ -480,8 +900,9 @@ export async function mount(container, ctx = {}) {
 
     const active = getPlannerTasksForDate(tasks, cursorISO).filter((task) => !task.done);
     const done = getPlannerTasksForDate(tasks, cursorISO).filter((task) => task.done);
+    const linked = habitsFor(cursorISO);
     const field = el("div", { class: "planner-sphere-field" });
-    if (!active.length) {
+    if (!active.length && !linked.length) {
       const empty = el("button", { type: "button", class: "planner-empty-sphere" });
       empty.append(el("span", { class: "planner-empty-mark", text: "+" }), el("span", { text: "Добавить первое дело на этот день" }));
       empty.addEventListener("click", () => openDialog({ date: cursorISO }));
@@ -491,7 +912,10 @@ export async function mount(container, ctx = {}) {
       if (main) field.append(sphere(main, true));
       for (const task of active.filter((item) => !item.main)) field.append(sphere(task));
     }
+    for (const projection of linked) field.append(habitBubble(projection));
     wrap.append(nav, field);
+    const quiet = quietRows(cursorISO);
+    if (quiet) wrap.append(quiet);
     if (done.length) {
       const details = el("details", { class: "planner-done" });
       const summary = el("summary", { class: "planner-done-summary" });
@@ -553,6 +977,17 @@ export async function mount(container, ctx = {}) {
       for (const task of items) section.append(taskRow(task, label === "Скоро" || label === "Выполненные"));
       wrap.append(section);
     }
+    /* v5.10 (ECO-01): компактная секция «Привычки на сегодня» — только если есть привязанные привычки. */
+    const habitsToday = habitsFor(todayIso);
+    if (habitsToday.length) {
+      const habitSection = el("section", { class: "planner-group planner-habits-today", "data-testid": "planner-habits-today" });
+      habitSection.append(el("h3", { class: "planner-group-title", text: "Привычки на сегодня · " + habitsToday.length }));
+      for (const projection of habitsToday) habitSection.append(habitListRow(projection));
+      wrap.append(habitSection);
+    }
+    const quietToday = quietRows(todayIso);
+    if (quietToday) wrap.append(quietToday);
+
     /* v5.6 (P1-10): быстрое добавление в зоне большого пальца — без диалога и выбора даты. */
     const quick = el("form", { class: "planner-quick", "data-testid": "planner-quick" });
     const quickInput = el("input", { class: "planner-input planner-quick-input", type: "text", maxlength: "240", placeholder: "Быстрое дело на сегодня", "aria-label": "Быстрое дело на сегодня" });
@@ -642,7 +1077,8 @@ export async function mount(container, ctx = {}) {
     const actions = el("div", { class: "planner-dialog-actions" });
     const remove = el("button", { type: "button", class: "planner-danger", text: "Удалить" });
     const submit = el("button", { type: "submit", class: "planner-primary", text: "Сохранить" });
-    actions.append(remove, submit);
+    const doneBtn = el("button", { type: "button", class: "planner-secondary", text: "Выполнить", "data-testid": "planner-done" });
+    actions.append(remove, doneBtn, submit);
     form.append(head, title, chips, el("div", { class: "planner-row-inputs" }, dateInput, timeInput), mainLine, tagSelect, note, actions);
     document.body.append(dialog);
 
@@ -673,6 +1109,11 @@ export async function mount(container, ctx = {}) {
     }
     dateInput.addEventListener("change", syncChips);
 
+    doneBtn.addEventListener("click", () => {
+      const task = editing;
+      dialog.close();
+      if (task && task.id) { toggleDone(task); if (!task.done && String(task.tag || "") !== PLANNER_PURCHASE_TAG) showUndoToast("Выполнено", () => toggleDone({ ...task, done: true })); }
+    });
     remove.addEventListener("click", () => {
       const task = editing;
       dialog.close();
@@ -689,7 +1130,7 @@ export async function mount(container, ctx = {}) {
       void save(draft);
       dialog.close();
     });
-    dialogRefs = { syncChips, dialog, heading, title, dateInput, timeInput, mainInput, tagSelect, note, remove };
+    dialogRefs = { syncChips, dialog, heading, title, dateInput, timeInput, mainInput, tagSelect, note, remove, doneBtn };
     return dialogRefs;
   }
 
@@ -735,6 +1176,8 @@ export async function mount(container, ctx = {}) {
     refs.tagSelect.value = editing?.tag || PLANNER_TAGS[0];
     refs.note.value = editing?.note || "";
     refs.remove.hidden = !editing;
+    refs.doneBtn.hidden = !editing;
+    refs.doneBtn.textContent = editing && editing.done ? "Вернуть в работу" : "Выполнить";
     if (typeof refs.dialog.showModal === "function") refs.dialog.showModal();
     else refs.dialog.setAttribute("open", "open");
   }
@@ -747,6 +1190,17 @@ export async function mount(container, ctx = {}) {
   }
 
   mounted = root;
+  dropStaleExpensesPrefill();
+  /* v5.10: вернулись из Привычек — перечитываем живые данные без перезапуска модуля. */
+  const onVisible = () => {
+    if (typeof document === "undefined" || document.visibilityState !== "visible") return;
+    habitCache.clear();
+    habitAt.clear();
+    subsLabelCache.clear();
+    rerender();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  visibilityCleanup = () => document.removeEventListener("visibilitychange", onVisible);
   paint();
   container.replaceChildren(root);
   return () => unmount();
@@ -771,7 +1225,9 @@ export async function importPlannerBackup(payload) {
 try { registerBackupProvider("planner", exportPlannerBackup, importPlannerBackup); } catch { /* реестр недоступен */ }
 
 export function unmount() {
+  if (typeof visibilityCleanup === "function") { visibilityCleanup(); visibilityCleanup = null; }
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 

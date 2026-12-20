@@ -396,3 +396,10 @@
 .roadmap-task-deeplink { justify-self: start; margin-top: 4px; min-height: 44px; padding: 0 4px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .roadmap-task-deeplink:hover, .roadmap-task-deeplink:focus-visible { color: var(--accent); }
 .roadmap-ielts-load { width: 100%; white-space: normal; min-height: 44px; }
+
+
+/* ---------- v5.10 (ECO-02): связка Roadmap ↔ Планнер и привычка «IELTS Roadmap» ---------- */
+.roadmap-bridges { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.roadmap-bridges .roadmap-btn { min-height: 44px; }
+.roadmap-planner-state { color: var(--text-muted, var(--text)); }
+.roadmap-habit-link[data-linked="true"] { color: var(--accent); border-color: var(--accent); }

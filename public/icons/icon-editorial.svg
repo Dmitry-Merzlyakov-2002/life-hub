@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MONOLITH">
-  <rect width="512" height="512" fill="#000000"/>
-  <path d="M190 110 L322 110 L322 380 L190 380 Z" fill="#e8e6e1"/>
-  <path d="M322 110 L346 128 L346 398 L322 380 Z" fill="#6f6d69"/>
-  <path d="M190 380 L322 380 L346 398 L214 398 Z" fill="#a9a7a2"/>
-  <path d="M218.0 182.0 L294.0 182.0" fill="none" stroke="#111111" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M218.0 222.0 L294.0 222.0" fill="none" stroke="#111111" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M218.0 262.0 L268.0 262.0" fill="none" stroke="#111111" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M190.0 430.0 L346.0 430.0" fill="none" stroke="#d8b46c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect width="512" height="512" fill="#f4f0e5"/>
+  <path d="M190 110 L322 110 L322 380 L190 380 Z" fill="#1c1b18"/>
+  <path d="M322 110 L346 128 L346 398 L322 380 Z" fill="#5a564e"/>
+  <path d="M190 380 L322 380 L346 398 L214 398 Z" fill="#8a857a"/>
+  <path d="M218.0 182.0 L294.0 182.0" fill="none" stroke="#f4f0e5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M218.0 222.0 L294.0 222.0" fill="none" stroke="#f4f0e5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M218.0 262.0 L268.0 262.0" fill="none" stroke="#f4f0e5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M190.0 430.0 L346.0 430.0" fill="none" stroke="#a8801f" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

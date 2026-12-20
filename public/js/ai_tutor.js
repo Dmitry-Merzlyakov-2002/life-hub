@@ -2579,11 +2579,17 @@ export function installAiTutor(app) {
     return l;
   }
   function buildSettings() {
-    const grid = document.getElementById("settings-grid");
+    const grid = document.getElementById("sys-ai") || document.getElementById("settings-grid");
+    const readGrid = document.getElementById("settings-grid");
     if (!grid || document.getElementById("settings-group-ai")) return;
     const g = $el("details", "settings-group"); g.id = "settings-group-ai";
-    const sum = $el("summary"); sum.append($el("span", undefined, "✦ "), document.createTextNode("ИИ-репетитор"));
-    const body = $el("div", "settings-body ai-settings");
+    const keysSummary = $el("small", "ai-keys-summary");
+    const sum = $el("summary"); sum.append($el("span", undefined, "✦ "), document.createTextNode("ИИ-репетитор и ключи"), keysSummary);
+    const body = $el("div", "settings-body ai-settings"); body.id = "ai-tutor-settings";
+    const rg = $el("details", "settings-group"); rg.id = "settings-group-ai-reading"; rg.open = true;
+    const rsum = $el("summary"); rsum.append($el("span", undefined, "✦ "), document.createTextNode("ИИ-разбор в книге"));
+    const rbody = $el("div", "settings-body ai-settings"); rg.append(rsum, rbody);
+    const paintKeysSummary = () => { const n = keysView(keys).totalCount; keysSummary.textContent = n > 0 ? `Подключено ключей: ${n}` : "Ключи не заданы"; keysSummary.hidden = false; };
     const o = () => store.options;
     body.append(
       check("Включить ИИ-репетитора", () => o().enabled, v => store.update({ enabled: v })),
@@ -2592,13 +2598,13 @@ export function installAiTutor(app) {
     const level = $el("select"); for (const l of LEVELS) { const op = $el("option", undefined, LEVEL_LABELS[l] || l); op.value = l; level.append(op); }
     level.addEventListener("change", () => store.update({ level: level.value }).then(() => loadChapterCache()));
     refreshers.push(() => { level.value = o().level; });
-    body.append(row("Уровень английского", level));
+    rbody.append(row("Уровень английского", level));
     const range = $el("input"); range.type = "range"; range.min = "5"; range.max = "9"; range.step = "1";
     const out = $el("output");
     range.addEventListener("input", () => { out.textContent = range.value; store.options.minPriority = Number(range.value); renderDots(); });
     range.addEventListener("change", () => store.update({ minPriority: Number(range.value) }));
     refreshers.push(() => { range.value = String(Math.min(9, Math.max(5, o().minPriority))); out.textContent = range.value; });
-    const rl = row("Фильтр показа (из кэша): 5 подробнее — 9 главное ", range); rl.append(out); body.append(rl);
+    const rl = row("Фильтр показа (из кэша): 5 подробнее — 9 главное ", range); rl.append(out); rbody.append(rl);
     const lang = $el("select");
     for (const [v, t] of [["ru", "Русский (упрощение и каркасы — EN)"], ["en", "Только английский (C1–C2)"]]) { const op = $el("option", undefined, t); op.value = v; lang.append(op); }
     lang.addEventListener("change", () => store.update({ explainLang: lang.value }));
@@ -2616,7 +2622,7 @@ export function installAiTutor(app) {
     }
     ahead.addEventListener("change", () => store.update({ prefetchAhead: ahead.value === "all" ? "all" : Number(ahead.value) }).then(() => schedule(200)));
     refreshers.push(() => { ahead.value = String(o().prefetchAhead); });
-    body.append(row("Запас предзагрузки вперёд: +1 / +2 / +3 / +5 / вся глава", ahead));
+    rbody.append(row("Запас предзагрузки вперёд: +1 / +2 / +3 / +5 / вся глава", ahead));
     const keyFields = {};
     for (const [prop, label] of [["geminiKey", "Google Gemini API Key"], ["groqKey", "Groq API Key"], ["openrouterKey", "OpenRouter API Key (опционально)"]]) {
       const wrap = $el("div", "ai-key-row"), input = $el("textarea", "ai-key-input ai-key-masked");
@@ -2624,7 +2630,7 @@ export function installAiTutor(app) {
       const eye = $el("button", "ai-eye", "Показать"); eye.type = "button";
       eye.addEventListener("click", () => { const hidden = input.classList.toggle("ai-key-masked"); eye.textContent = hidden ? "Показать" : "Скрыть"; });
       const count = $el("p", "muted small ai-key-count"), hint = $el("p", "muted small", "Можно несколько: по одному на строку или через запятую");
-      const updateCount = () => { count.textContent = "Ключей: " + parseKeyList(input.value).length; };
+      const updateCount = () => { count.textContent = "Ключей: " + parseKeyList(input.value).length; paintKeysSummary(); };
       input.addEventListener("input", updateCount);
       input.addEventListener("change", () => { keys = saveKeys({ ...keys, [prop]: input.value }); applyAll(); updateCount(); if (hasAnyKey(keys) && store.options.consentState === "unset") ensureConsent(); });
       keyFields[prop] = input; refreshers.push(() => { input.value = keys[prop] || ""; updateCount(); });
@@ -2648,7 +2654,7 @@ export function installAiTutor(app) {
           const merged = mergeApiKeys(keys, parsed);
           const added = keysView(merged).totalCount - keysView(keys).totalCount;
           keys = saveKeys(merged);
-          applyAll();
+          applyAll(); paintKeysSummary();
           keysNote.textContent = added > 0 ? `Добавлено ключей: ${added}.` : "Новых ключей в файле не нашлось.";
           if (hasAnyKey(keys) && store.options.consentState === "unset") ensureConsent();
           app.notify(added > 0 ? "Ключи загружены" : "Новых ключей нет");
@@ -2850,6 +2856,9 @@ export function installAiTutor(app) {
     const rowBtns = $el("div", "button-row"); rowBtns.append(exp, imp, clr, file);
     body.append(ignoredLine, reIgn, cacheLine, rowBtns);
     g.append(sum, body); grid.append(g);
+    if (readGrid && readGrid !== grid) readGrid.append(rg);
+    paintKeysSummary(); g.open = keysView(keys).totalCount === 0;
+    refreshers.push(paintKeysSummary);
     refreshSettings();
   }
 

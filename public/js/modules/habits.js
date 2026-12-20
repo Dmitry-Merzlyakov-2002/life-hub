@@ -12,7 +12,7 @@ import { registerBackupProvider } from "../backup_registry.js";
 import { createUiIcon } from "../ui_icons.js";
 import {
   HABIT_ICON_CATEGORIES, HABIT_ICONS_DATA, HABIT_ICON_IDS, HABIT_ICON_PATHS,
-  HABIT_ICON_LABELS, habitIconsByCategory, searchHabitIcons
+  HABIT_ICON_LABELS, habitIconsByCategory, searchHabitIcons, resolveHabitIcon, suggestHabitIcon
 } from "../habit_icons.js";
 
 export const HABITS_DB_NAME = "hub_habits_db";
@@ -151,6 +151,29 @@ export function addDaysISO(dateISO, days) {
   if (!date) return String(dateISO || "");
   date.setDate(date.getDate() + Number(days || 0));
   return habitDateISO(date);
+}
+
+/* v5.9 (FIX-06): плавающее окно дат. offset — сдвиг последней ячейки относительно «сегодня» в днях (отрицательный — в прошлое, положительный — в будущее). */
+export const HABIT_DATE_MODES = Object.freeze(["both", "dates", "days"]);
+export const HABIT_DATE_MODE_LS = "hub_habits_datemode_v1";
+export function habitWindowDates(todayISOValue, windowSize = 7, offset = 0) {
+  const size = [2, 5, 7].includes(Number(windowSize)) ? Number(windowSize) : 7;
+  const shift = Math.trunc(Number(offset) || 0);
+  const out = [];
+  for (let step = size - 1; step >= 0; step -= 1) out.push(addDaysISO(todayISOValue, shift - step));
+  return out;
+}
+export function shiftHabitWindow(offset, windowSize, direction) {
+  const size = [2, 5, 7].includes(Number(windowSize)) ? Number(windowSize) : 7;
+  return Math.trunc(Number(offset) || 0) + (direction < 0 ? -size : size);
+}
+export function formatHabitDateLabel(dateISO, mode = "both") {
+  const date = new Date(`${dateISO}T00:00:00`);
+  const weekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short" }).format(date).replace(".", "");
+  const day = String(date.getDate());
+  const kind = HABIT_DATE_MODES.includes(mode) ? mode : "both";
+  const text = kind === "dates" ? day : kind === "days" ? weekday : `${weekday} ${day}`;
+  return { weekday, day, text, mode: kind };
 }
 
 export function daysBetweenISO(fromISO, toISO) {
@@ -597,7 +620,120 @@ function createStore() {
   };
 }
 
-function normalizeHabit(raw) {
+/* ---------- v5.10 (ECO-01 / ECO-02): привычки как живые дела Планнера ----------
+   Привычка НЕ дублируется в hub_planner_db: Планнер каждый раз читает hub_habits_db
+   и проецирует только те привычки, у которых syncToPlanner === true и которые
+   запланированы на выбранную дату (daily / weekdays / times_per_week / every_n_days). */
+
+export const HABIT_PLANNER_TAGS = Object.freeze(["Личное", "Работа", "Учёба", "Дом", "Покупки"]);
+export const HABIT_PLANNER_CAT_DEFAULT = "Личное";
+const HABIT_PLANNER_ALIASES = Object.freeze({ "Здоровье": "Дом" });
+export const ROADMAP_HABIT_NAME = "IELTS Roadmap";
+const PLANNER_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export function normalizePlannerCat(value) {
+  const raw = String(value || "").trim();
+  const resolved = HABIT_PLANNER_ALIASES[raw] || raw;
+  return HABIT_PLANNER_TAGS.includes(resolved) ? resolved : HABIT_PLANNER_CAT_DEFAULT;
+}
+
+export function normalizePlannerTime(value) {
+  const raw = String(value || "").trim();
+  return PLANNER_TIME_RE.test(raw) ? raw : "";
+}
+
+/* Сколько отметок писать в лог: выполнение доводит до цели, снятие возвращает к нулю. */
+export function plannerHabitLogCount(habit, done) {
+  return done ? habitGoal(habit) : 0;
+}
+
+/* Чистая проекция для Планнера — без DOM и без IndexedDB. */
+export function plannerLinkedHabits(habits, logsMap, dateISO) {
+  const out = [];
+  for (const habit of Array.isArray(habits) ? habits : []) {
+    if (!habit || typeof habit !== "object") continue;
+    if (habit.archived || habit.deleted) continue;
+    if (!habit.syncToPlanner) continue;
+    if (!isHabitScheduledForDate(habit, dateISO)) continue;
+    const goal = habitGoal(habit);
+    const count = habitLogCount(logsMap || {}, habit.id, dateISO);
+    out.push({
+      id: "habit:" + habit.id,
+      habitId: habit.id,
+      date: String(dateISO || ""),
+      title: String(habit.name || "Привычка").slice(0, 80),
+      time: normalizePlannerTime(habit.plannerTime),
+      tag: normalizePlannerCat(habit.plannerCat),
+      done: count >= goal,
+      count,
+      goal
+    });
+  }
+  return out.sort((a, b) => {
+    const at = a.time || "99:99", bt = b.time || "99:99";
+    if (at !== bt) return at < bt ? -1 : 1;
+    return a.title.localeCompare(b.title, "ru");
+  });
+}
+
+/* Живое чтение привычек и отметок для одной даты Планнера. */
+export async function readPlannerLinkedHabits(dateISO = habitDateISO()) {
+  try {
+    const db = await openDb();
+    const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    const map = buildHabitLogsMap(activeHabitLogs(logs));
+    return plannerLinkedHabits(habits.map(normalizeHabit).filter(Boolean), map, dateISO);
+  } catch { return []; }
+}
+
+/* Обратная связь: отметка привычки из Планнера сразу ложится в журнал hub_habits_db. */
+export async function setHabitDoneForDate(habit, dateISO, done) {
+  const habitId = String(habit?.habitId || habit?.id || "");
+  const date = String(dateISO || "");
+  if (!habitId || !parseISO(date)) return false;
+  const count = Math.min(20, Math.max(0, plannerHabitLogCount(habit, Boolean(done))));
+  const record = { id: `${habitId}_${date}`, habitId, date, count, updatedAt: Date.now(), deleted: count === 0 };
+  try {
+    const db = await openDb();
+    await idbPut(db, "logs", record);
+    return true;
+  } catch { return false; }
+}
+
+/* v5.10 (ECO-02): одна привычка «IELTS Roadmap» с autoEvent: "roadmap" — без дублей. */
+export async function hasRoadmapHabit() {
+  try {
+    const db = await openDb();
+    const rows = await idbAll(db, "habits");
+    return rows.map(normalizeHabit).filter(Boolean).some(habit => !habit.deleted && habit.autoEvent === "roadmap");
+  } catch { return false; }
+}
+
+export async function ensureRoadmapHabit({ name = ROADMAP_HABIT_NAME } = {}) {
+  try {
+    const db = await openDb();
+    const rows = (await idbAll(db, "habits")).map(normalizeHabit).filter(Boolean);
+    const existing = rows.find(habit => !habit.deleted && habit.autoEvent === "roadmap");
+    if (existing) return { id: existing.id, created: false };
+    const record = normalizeHabit({
+      id: "hab_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name,
+      note: "Отмечается само, когда закрыто дело дня Roadmap.",
+      icon: "book",
+      color: "moss",
+      schedule: { type: "daily", days: [1, 3, 5], times: 3, every: 2 },
+      goal: 1,
+      startDate: habitDateISO(),
+      createdAt: Date.now(),
+      autoEvent: "roadmap"
+    });
+    if (!record) return { id: "", created: false };
+    await idbPut(db, "habits", record);
+    return { id: record.id, created: true };
+  } catch { return { id: "", created: false }; }
+}
+
+export function normalizeHabit(raw) {
   if (!raw || typeof raw !== "object") return null;
   const id = String(raw.id || "");
   if (!id) return null;
@@ -607,7 +743,7 @@ function normalizeHabit(raw) {
     id,
     name: String(raw.name || "").trim().slice(0, 80) || "Привычка",
     note: String(raw.note || "").trim().slice(0, 200),
-    icon: HABIT_ICONS.includes(raw.icon) ? raw.icon : "target",
+    icon: resolveHabitIcon(raw.icon, raw.name),
     color: HABIT_COLORS.some(entry => entry.id === raw.color) ? raw.color : "clay",
     schedule: { type: schedule.type, days: schedule.days, times: schedule.times, every: schedule.every },
     goal: habitGoal(raw),
@@ -616,6 +752,10 @@ function normalizeHabit(raw) {
     order: Number(raw.order || 0) || 0,
     archived: Boolean(raw.archived),
     autoEvent: HABIT_AUTO_EVENTS.includes(raw.autoEvent) ? raw.autoEvent : "",
+    /* v5.10 (ECO-01): необязательная проекция в дела Планнера. В hub_planner_db ничего не копируется. */
+    syncToPlanner: raw.syncToPlanner === true,
+    plannerCat: normalizePlannerCat(raw.plannerCat),
+    plannerTime: normalizePlannerTime(raw.plannerTime),
     /* v4.6: заморозка серии — ручные дни паузы и число автозаморозок в месяц (0–3, по умолчанию 2). */
     frozenDates: normalizeFrozenDates(raw.frozenDates),
     freezePerMonth: raw.freezePerMonth === undefined || raw.freezePerMonth === null
@@ -749,6 +889,8 @@ export async function mount(container, ctx = {}) {
   const state = {
     view: "list",
     window: 7,
+    offset: 0,
+    dateMode: (() => { try { const v = localStorage.getItem(HABIT_DATE_MODE_LS); return HABIT_DATE_MODES.includes(v) ? v : "both"; } catch { return "both"; } })(),
     screen: "board",
     range: 7,
     habits: [],
@@ -824,6 +966,7 @@ export async function mount(container, ctx = {}) {
     let status;
     try { status = ctx.hub?.cloud?.status?.() || {}; } catch { status = {}; }
     if (status.status !== "signed") return;
+    try { if (ctx.hub?.cloud?.isPaused?.()) return; } catch { /* без паузы */ }
     if (cloudTimer) clearTimeout(cloudTimer);
     cloudTimer = setTimeout(() => { cloudTimer = 0; void pushCloud(); }, 1500);
   }
@@ -905,9 +1048,11 @@ export async function mount(container, ctx = {}) {
         name: "", note: "", icon: "target", color: "moss",
         schedule: { type: "daily", days: [1, 3, 5], times: 3, every: 3 },
         goal: 1, startDate: habitDateISO(), createdAt: Date.now(), order: activeHabits().length, archived: false, autoEvent: "",
+        syncToPlanner: false, plannerCat: HABIT_PLANNER_CAT_DEFAULT, plannerTime: "",
         frozenDates: [], freezePerMonth: HABIT_FREEZE_DEFAULT
       };
     let icon = draft.icon;
+    let iconTouched = false;
     let color = draft.color;
     let scheduleType = draft.schedule.type;
     let scheduleDays = [...draft.schedule.days];
@@ -915,6 +1060,10 @@ export async function mount(container, ctx = {}) {
     let scheduleEvery = draft.schedule.every;
     let goal = draft.goal;
     let autoEvent = draft.autoEvent || "";
+    /* v5.10 (ECO-01): тихая проекция в дела Планнера — по желанию, по умолчанию выключена. */
+    let syncToPlanner = draft.syncToPlanner === true;
+    let plannerCat = normalizePlannerCat(draft.plannerCat);
+    let plannerTime = normalizePlannerTime(draft.plannerTime);
     let frozenDates = normalizeFrozenDates(draft.frozenDates);
     let freezePerMonth = Number.isFinite(Number(draft.freezePerMonth)) ? Math.min(HABIT_FREEZE_MAX, Math.max(0, Number(draft.freezePerMonth))) : HABIT_FREEZE_DEFAULT;
 
@@ -955,7 +1104,7 @@ export async function mount(container, ctx = {}) {
     }
 
     function pickIcon(name, button) {
-      icon = name;
+      icon = name; iconTouched = true;
       for (const other of iconGrid.children) other.setAttribute("aria-checked", "false");
       button.setAttribute("aria-checked", "true");
     }
@@ -987,6 +1136,12 @@ export async function mount(container, ctx = {}) {
     });
     iconTools.append(iconSearch, iconChips);
     renderIcons();
+    /* v5.9: пока иконку не выбрали вручную, она подбирается по названию («Пропылесосить» → пылесос). */
+    nameInput.addEventListener("input", () => {
+      if (iconTouched) return;
+      const guess = suggestHabitIcon(nameInput.value);
+      if (guess && guess !== icon) { icon = guess; renderIcons(); }
+    });
 
     const colorGrid = el("div", { class: "habits-color-grid", role: "radiogroup", "aria-label": "Цвет" });
     for (const entry of HABIT_COLORS) {
@@ -1051,6 +1206,34 @@ export async function mount(container, ctx = {}) {
     autoSel.value = autoEvent;
     autoSel.addEventListener("change", () => { autoEvent = autoSel.value; });
 
+    /* ---------- v5.10 (ECO-01): «Показывать в делах (Планнере)» ---------- */
+    const syncInput = el("input", { type: "checkbox", id: "habit-sync-planner", "data-testid": "habit-sync-planner", checked: syncToPlanner });
+    const syncRow = el("label", { class: "habits-planner-toggle", for: "habit-sync-planner" },
+      syncInput, el("span", { class: "habits-planner-pill", "aria-hidden": "true" }),
+      el("span", { class: "habits-planner-toggle-text", text: "Показывать в делах (Планнере)" }));
+
+    const plannerCatSel = el("select", { "aria-label": "Сфера в Планнере", "data-testid": "habit-planner-cat" });
+    for (const tag of HABIT_PLANNER_TAGS) plannerCatSel.append(el("option", { value: tag, text: tag }));
+    plannerCatSel.value = plannerCat;
+    plannerCatSel.addEventListener("change", () => { plannerCat = normalizePlannerCat(plannerCatSel.value); });
+
+    const plannerTimeInput = el("input", { type: "time", value: plannerTime, "aria-label": "Время (необязательно)", "data-testid": "habit-planner-time" });
+    plannerTimeInput.addEventListener("input", () => { plannerTime = normalizePlannerTime(plannerTimeInput.value); });
+    plannerTimeInput.addEventListener("change", () => { plannerTime = normalizePlannerTime(plannerTimeInput.value); });
+
+    const plannerFields = el("div", { class: "habits-planner-fields", hidden: !syncToPlanner },
+      el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Сфера в Планнере" }), plannerCatSel),
+      el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Время (необязательно)" }), plannerTimeInput));
+    const syncPlannerState = () => {
+      syncToPlanner = Boolean(syncInput.checked);
+      plannerFields.hidden = !syncToPlanner;
+      plannerFields.classList.toggle("is-revealed", syncToPlanner);
+    };
+    syncInput.addEventListener("change", syncPlannerState);
+    syncPlannerState();
+
+    const plannerBox = el("div", { class: "habits-planner-box" }, syncRow, plannerFields);
+
     /* v4.6: «Заморозка серии» — спокойная защита без очков и штрафов. */
     const freezeSel = el("select", { "aria-label": "Автозаморозок в месяц", "data-testid": "habit-freeze-per-month" });
     for (let n = 0; n <= HABIT_FREEZE_MAX; n += 1) freezeSel.append(el("option", { value: String(n), text: n === 0 ? "Выключены" : `${n} в месяц` }));
@@ -1078,9 +1261,9 @@ export async function mount(container, ctx = {}) {
       if (!name) { error.textContent = "Дайте привычке название."; error.hidden = false; nameInput.focus(); return; }
       if (scheduleType === "weekdays" && !scheduleDays.length) { error.textContent = "Выберите хотя бы один день."; error.hidden = false; return; }
       void saveHabit({
-        ...draft, name, note: String(noteInput.value || "").trim(), icon, color,
+        ...draft, name, note: String(noteInput.value || "").trim(), icon: iconTouched ? icon : (existing ? resolveHabitIcon(icon, name) : (suggestHabitIcon(name) || (icon === "target" ? "checklist" : icon))), color,
         schedule: { type: scheduleType, days: scheduleDays, times: scheduleTimes, every: scheduleEvery },
-        goal, autoEvent, frozenDates, freezePerMonth
+        goal, autoEvent, syncToPlanner, plannerCat, plannerTime, frozenDates, freezePerMonth
       }).then(() => { dialog.close(); notify(existing ? "Привычка обновлена." : "Привычка создана."); });
     });
 
@@ -1110,6 +1293,7 @@ export async function mount(container, ctx = {}) {
       el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Расписание" }), scheduleRow, params),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цель на день" }), goalInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Авто-отметка" }), autoSel),
+      plannerBox,
       freezeBox,
       error, submit, actions
     );
@@ -1183,6 +1367,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function habitCard(habit, days) {
+    const windowDates = habitWindowDates(todayISO(), days, state.offset);
     const color = colorHex(habit.color);
     const streak = calculateHabitStreak(habit, state.logs, todayISO());
     const card = el("div", { class: "habits-card", "data-testid": "habit-card", "data-id": habit.id });
@@ -1201,19 +1386,20 @@ export async function mount(container, ctx = {}) {
     strip.addEventListener("click", () => openHabitDialog(habit));
     const cells = el("div", { class: "habits-cells" });
     const today = todayISO();
-    for (let step = days - 1; step >= 0; step -= 1) {
-      const iso = addDaysISO(today, -step);
+    for (const iso of windowDates) {
+      const future = iso > today;
       const count = habitLogCount(state.logs, habit.id, iso);
       const goal = habitGoal(habit);
       const done = count >= goal;
       const scheduled = isHabitScheduledForDate(habit, iso);
       const cell = el("button", {
         type: "button", class: "habits-cell", "data-testid": "habit-cell", "data-date": iso,
-        "aria-label": `${habit.name}: ${iso}`, "aria-pressed": String(done)
+        "aria-label": `${habit.name}: ${formatHabitDateLabel(iso, "both").text}${scheduled ? ", по расписанию" : ""}`, "aria-pressed": String(done)
       });
       if (iso === today) cell.dataset.today = "true";
       cell.dataset.done = String(done);
       cell.dataset.scheduled = String(scheduled);
+      if (future) cell.dataset.future = "true";
       if (!scheduled) cell.dataset.off = "true";
       if (!done && isHabitFrozenDate(habit, iso)) cell.dataset.frozen = "true";
       if (done) {
@@ -1223,7 +1409,7 @@ export async function mount(container, ctx = {}) {
       } else if (count > 0) {
         cell.append(el("span", { class: "habits-cell-count", text: `${count}/${goal}` }));
       }
-      cell.addEventListener("click", () => { void toggleHabit(habit, iso); });
+      cell.addEventListener("click", () => { if (future) { notify("Будущий день ещё не наступил."); return; } void toggleHabit(habit, iso); });
       cells.append(cell);
     }
     card.append(icon, strip, cells);
@@ -1239,17 +1425,31 @@ export async function mount(container, ctx = {}) {
       btn.addEventListener("click", () => { state.window = value; paint(); });
       windowSwitch.append(btn);
     }
-    const dates = el("div", { class: "habits-dates", "aria-hidden": "true" });
+    const dates = el("div", { class: "habits-dates", "aria-hidden": "true", "data-testid": "habit-dates" });
     const todayFull = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" }).format(new Date(`${todayISO()}T00:00:00`));
     const todayLabel = el("span", { class: "sr-only", "data-testid": "habits-today-label", text: "Сегодня: " + todayFull });
-    for (let step = state.window - 1; step >= 0; step -= 1) {
-      const iso = addDaysISO(todayISO(), -step);
-      const date = new Date(`${iso}T00:00:00`);
-      const label = new Intl.DateTimeFormat("ru-RU", { weekday: "short" }).format(date).replace(".", "");
-      dates.append(el("span", { text: label, class: step === 0 ? "is-today" : "" }));
+    for (const iso of habitWindowDates(todayISO(), state.window, state.offset)) {
+      const label = formatHabitDateLabel(iso, state.dateMode);
+      const cell = el("span", { class: iso === todayISO() ? "is-today" : "" });
+      if (label.mode === "both") cell.append(el("b", { class: "habits-date-wd", text: label.weekday }), el("i", { class: "habits-date-n", text: label.day }));
+      else cell.textContent = label.text;
+      dates.append(cell);
     }
+    const navPrev = el("button", { type: "button", class: "habits-nav-btn", "aria-label": "Раньше", "data-testid": "habit-window-prev", text: "‹" });
+    const navNext = el("button", { type: "button", class: "habits-nav-btn", "aria-label": "Позже", "data-testid": "habit-window-next", text: "›" });
+    navPrev.addEventListener("click", () => { state.offset = shiftHabitWindow(state.offset, state.window, -1); paint(); });
+    navNext.addEventListener("click", () => { state.offset = shiftHabitWindow(state.offset, state.window, 1); paint(); });
+    const modeSel = el("select", { class: "habits-datemode", "aria-label": "Как показывать даты", "data-testid": "habit-datemode" });
+    for (const [value, text] of [["both", "Дни и даты"], ["dates", "Только даты"], ["days", "Только дни"]]) modeSel.append(el("option", { value, text }));
+    modeSel.value = state.dateMode;
+    modeSel.addEventListener("change", () => { state.dateMode = HABIT_DATE_MODES.includes(modeSel.value) ? modeSel.value : "both"; try { localStorage.setItem(HABIT_DATE_MODE_LS, state.dateMode); } catch { /* не критично */ } paint(); });
+    const navRow = el("div", { class: "habits-navrow" }, navPrev, state.offset !== 0 ? (() => { const chip = el("button", { type: "button", class: "habits-today-chip", "data-testid": "habit-today-chip", text: "Сегодня" }); chip.addEventListener("click", () => { state.offset = 0; paint(); }); return chip; })() : el("span", { class: "habits-navrow-gap" }), navNext, modeSel);
     toolbar.append(windowSwitch, todayLabel, dates);
-    wrap.append(toolbar);
+    wrap.append(toolbar, navRow);
+    /* свайп по списку двигает окно дат */
+    let swipeX = null;
+    wrap.addEventListener("pointerdown", event => { swipeX = event.clientX; }, { passive: true });
+    wrap.addEventListener("pointerup", event => { if (swipeX == null) return; const dx = event.clientX - swipeX; swipeX = null; if (Math.abs(dx) > 70) { state.offset = shiftHabitWindow(state.offset, state.window, dx > 0 ? -1 : 1); paint(); } }, { passive: true });
     const habits = activeHabits();
     if (!habits.length) {
       wrap.append(emptyState());
@@ -1543,4 +1743,5 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 

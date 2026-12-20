@@ -25,6 +25,11 @@ export const EXPENSES_META_STORE = "meta";
 export const EXPENSES_SYNCED_META_ID = "synced_ids";
 export const EXPENSES_PREFS_LS = "hub_expenses_prefs_v1";
 export const EXPENSES_QUEUE_LS = "hub_expenses_queue_v1";
+/* v5.10 (ECO-03): черновик расхода из Планнера. Схема Firestore не меняется — только поля формы. */
+export const EXPENSES_PREFILL_LS = "hub_expenses_prefill_v1";
+/* v5.10 (HARD-02): явная локальная метка «вышли из пространства» — тихого возврата больше нет. */
+export const EXPENSES_LEFT_WS_LS = "hub_expenses_left_ws_v1";
+export const EXPENSES_SUBS_CACHE_LS = "hub_expenses_cache_subscriptions";
 
 export const CURRENCIES = Object.freeze(["RUB", "RSD", "GEL", "USD", "EUR"]);
 export const CURRENCY_SYMBOLS = Object.freeze({ RUB: "₽", RSD: "дин", GEL: "₾", USD: "$", EUR: "€" });
@@ -323,6 +328,79 @@ export function dedupeByClientTxId(items) {
   return [...seen.values()];
 }
 
+/* v5.10 (HARD-02): кого учитывать при входе в пространство.
+   Явный локальный выбор главнее всего; после «Выйти» метка запрещает тихо привязываться обратно. */
+export function resolveWorkspaceAdoption({ local = "", left = "", remote = "" } = {}) {
+  const localId = String(local || "").trim();
+  if (localId) return localId;
+  if (String(left || "").trim()) return "";
+  return String(remote || "").trim();
+}
+
+export function readLeftWorkspaceId() {
+  try { return String(localStorage.getItem(EXPENSES_LEFT_WS_LS) || "").trim(); }
+  catch { return ""; }
+}
+
+export function writeLeftWorkspaceId(workspaceId) {
+  const id = String(workspaceId || "").trim();
+  if (!id) return false;
+  try { localStorage.setItem(EXPENSES_LEFT_WS_LS, id); return true; }
+  catch { return false; }
+}
+
+export function clearLeftWorkspaceId() {
+  try { localStorage.removeItem(EXPENSES_LEFT_WS_LS); return true; }
+  catch { return false; }
+}
+
+/* v5.10 (ECO-03): что подставить в форму «+ Расход». Ничего, кроме комментария и даты. */
+export function normalizeExpensePrefill(raw, todayISO = "") {
+  const data = raw && typeof raw === "object" ? raw : null;
+  if (!data) return null;
+  const comment = String(data.comment ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
+  if (!comment) return null;
+  const rawDate = String(data.date || "");
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate
+    : (/^\d{4}-\d{2}-\d{2}$/.test(String(todayISO || "")) ? String(todayISO) : "");
+  return { comment, date: iso };
+}
+
+/* v5.10 (ECO-04): локальные напоминания о подписках — только чтение, без записи в облако. */
+export function subscriptionRemindersForDate(subscriptions, dateISO, format = formatMoney) {
+  const iso = String(dateISO || "");
+  const parsed = parseDayKey(iso);
+  if (!parsed) return [];
+  const year = Number(iso.slice(0, 4));
+  const month = Number(iso.slice(5, 7));
+  const day = Number(iso.slice(8, 10));
+  const last = daysInMonthOf(year, month);
+  const out = [];
+  for (const raw of Array.isArray(subscriptions) ? subscriptions : []) {
+    const sub = normalizeSubscription(raw);
+    if (!sub || !sub.enabled) continue;
+    const dueDay = Math.min(sub.dayOfMonth, last || 31);
+    if (dueDay !== day) continue;
+    const amountText = typeof format === "function" ? format(sub.amountCents, sub.currency) : "";
+    out.push({ id: sub.id, title: sub.title, dueDay, amountText, label: `Подписка: ${sub.title} · ${amountText} →` });
+  }
+  return out;
+}
+
+/* Живое чтение подписок для Планнера: IndexedDB, при недоступности — локальное зеркало. */
+export async function readLocalSubscriptions() {
+  try {
+    const db = await openDb();
+    const rows = await idbAll(db, SUBSCRIPTIONS_STORE);
+    return rows.map(normalizeSubscription).filter(Boolean);
+  } catch {
+    try {
+      const cached = JSON.parse(localStorage.getItem(EXPENSES_SUBS_CACHE_LS) || "[]");
+      return (Array.isArray(cached) ? cached : []).map(normalizeSubscription).filter(Boolean);
+    } catch { return []; }
+  }
+}
+
 export function formatMoney(cents, currency = "EUR") {
   const value = Number(cents);
   const safe = Number.isFinite(value) ? Math.round(value) : 0;
@@ -424,11 +502,25 @@ export async function joinWorkspaceSequence({ db, uid, email = "", code, arrayUn
   const target = normalizeWorkspaceCode(code);
   if (!target) throw Object.assign(new Error("Код пространства выглядит неверно."), { joinCode: "badcode" });
   const ref = db.collection("workspaces").doc(target);
-  /* 1) пространство существует (сеть и «не найдено» различаем по ошибке) */
-  const snap = await new Promise((resolve, reject) => {
+  const readWithTimeout = () => new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "deadline-exceeded" })), timeoutMs);
     ref.get().then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
   });
+  const isPermission = error => /permission|unauthenticated/i.test(String(error?.code || error?.message || ""));
+  /* 1) пространство существует. Старое пространство из couple-expenses.html может не пускать на чтение до вступления:
+        при permission-denied пробуем добавить себя в members и читаем повторно. Ложный «успех» исключён. */
+  let snap;
+  try { snap = await readWithTimeout(); }
+  catch (error) {
+    if (!isPermission(error)) throw error;
+    let joinedByUpdate = false;
+    try {
+      if (typeof ref.update === "function") { await ref.update({ members: arrayUnion(uid) }); joinedByUpdate = true; }
+      else { await ref.set({ members: arrayUnion(uid) }, { merge: true }); joinedByUpdate = true; }
+    } catch { /* правила не пускают — объясним ниже */ }
+    if (!joinedByUpdate) throw Object.assign(new Error("Нет доступа к этому пространству."), { code: "permission-denied" });
+    snap = await readWithTimeout();
+  }
   if (!snap?.exists) throw Object.assign(new Error("Пространство с таким кодом не найдено."), { joinCode: "notfound" });
   /* безопасность локальных данных: до любых необратимых шагов */
   if (hooks.confirmLocal) {
@@ -440,6 +532,12 @@ export async function joinWorkspaceSequence({ db, uid, email = "", code, arrayUn
   catch (error) { if (!/permission/i.test(String(error?.code || error?.message || ""))) throw error; }
   /* 3) users/{uid}.workspaceId */
   await db.collection("users").doc(uid).set({ workspaceId: target, email }, { merge: true });
+  /* 3b) читаем обратно: если users/{uid}.workspaceId не равен коду — это не «подключено» */
+  try {
+    const check = await db.collection("users").doc(uid).get();
+    const saved = check && check.exists ? String((check.data() || {}).workspaceId || "") : target;
+    if (saved && saved !== target) throw Object.assign(new Error("Не удалось сохранить выбор пространства."), { joinCode: "mismatch" });
+  } catch (error) { if (error?.joinCode === "mismatch") throw error; }
   /* 4) гасим старые подписки */
   await hooks.stopLive?.();
   /* 5) чистим кеш старого пространства */
@@ -458,6 +556,7 @@ export function classifyJoinError(error, online = true) {
   if (error?.joinCode === "notfound") return "notfound";
   if (error?.joinCode === "cancelled") return "cancelled";
   if (error?.joinCode === "badcode") return "badcode";
+  if (error?.joinCode === "mismatch") return "other";
   if (!online || /unavailable|deadline|network|timeout|offline|failed-precondition/.test(code) || /network|timeout|offline|Failed to fetch|Load failed/i.test(text)) return "network";
   if (/permission|unauthenticated/.test(code)) return "permission";
   return "other";
@@ -810,6 +909,7 @@ function readPrefs() {
     baseCurrency: "EUR",
     categories: DEFAULT_CATEGORIES.map(cat => ({ ...cat })),
     workspaceId: "",
+    workspaceLeft: false,
     lastCurrency: "EUR",
     lastCatId: "food",
     lastMethod: "card",
@@ -828,6 +928,7 @@ function readPrefs() {
       baseCurrency: CURRENCIES.includes(parsed.baseCurrency) ? parsed.baseCurrency : defaults.baseCurrency,
       categories: categories.length ? categories : defaults.categories,
       workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : "",
+      workspaceLeft: parsed.workspaceLeft === true,
       lastCurrency: CURRENCIES.includes(parsed.lastCurrency) ? parsed.lastCurrency : defaults.lastCurrency,
       lastCatId: typeof parsed.lastCatId === "string" ? parsed.lastCatId : defaults.lastCatId,
       lastMethod: PAYMENT_METHODS.includes(parsed.lastMethod) ? parsed.lastMethod : defaults.lastMethod,
@@ -1110,6 +1211,8 @@ export async function mount(container, ctx = {}) {
   async function persistPrefs(patch = {}) {
     state.prefs = { ...state.prefs, ...patch };
     writePrefs(state.prefs);
+    /* v5.10 (HARD-02): явное создание/вход в пространство снимает метку «вышли». */
+    if (Object.prototype.hasOwnProperty.call(patch, "workspaceId") && String(patch.workspaceId || "").trim()) clearLeftWorkspaceId();
   }
 
   async function enqueue(op, payload) {
@@ -1133,7 +1236,8 @@ export async function mount(container, ctx = {}) {
       const { db } = await cloud.init();
       const uid = cloud.uid;
       if (!db || !uid) return null;
-      if (!state.prefs.workspaceId) {
+      /* v5.10 (HARD-02): после «Выйти» метка hub_expenses_left_ws_v1 блокирует тихую привязку. */
+      if (!state.prefs.workspaceId && !state.prefs.workspaceLeft && !readLeftWorkspaceId()) {
         const userSnap = await db.collection("users").doc(uid).get();
         const data = userSnap?.exists ? userSnap.data() : null;
         if (data?.workspaceId) await persistPrefs({ workspaceId: String(data.workspaceId) });
@@ -1191,8 +1295,13 @@ export async function mount(container, ctx = {}) {
       const userSnap = await db.collection("users").doc(uid).get();
       userData = userSnap && userSnap.exists ? (userSnap.data() || {}) : {};
     } catch { return null; }
-    /* v5.7: локальный выбор важнее закешированного users/{uid}, иначе вход по коду «откатывался» на старый ws_… */
-    const known = String(state.prefs.workspaceId || userData.workspaceId || "").trim();
+    /* v5.7: локальный выбор важнее закешированного users/{uid}, иначе вход по коду «откатывался» на старый ws_…
+       v5.10 (HARD-02): плюс явная метка «вышли из пространства» — loadWorkspace не привязывается обратно. */
+    const known = resolveWorkspaceAdoption({
+      local: state.prefs.workspaceId,
+      left: readLeftWorkspaceId(),
+      remote: state.prefs.workspaceLeft ? "" : String(userData.workspaceId || "")
+    });
     if (known) {
       try {
         const snap = await db.collection("workspaces").doc(known).get();
@@ -1219,7 +1328,7 @@ export async function mount(container, ctx = {}) {
     };
     await db.collection("workspaces").doc(workspaceId).set(payload);
     await db.collection("users").doc(uid).set({ workspaceId, email: cloudStatus().email || "" }, { merge: true });
-    await persistPrefs({ workspaceId });
+    await persistPrefs({ workspaceId, workspaceLeft: false });
     return workspaceId;
   }
 
@@ -1250,8 +1359,10 @@ export async function mount(container, ctx = {}) {
           authoritativeDone.expenses = false; authoritativeDone.fx = false;
           await saveSyncedIds();
         },
+        startLive: () => startLiveSync(),
+        rerender: () => { refreshSettingsView(); paint(); },
         setWorkspace: async id => {
-          await persistPrefs({ workspaceId: id });
+          await persistPrefs({ workspaceId: id, workspaceLeft: false });
           state.workspaceId = id;
           state.lastSync = 0; state.syncFailed = false;
           try { await store.put(EXPENSES_META_STORE, { id: "workspace_id", value: id, at: Date.now() }); } catch { /* запасная копия не критична */ }
@@ -1268,6 +1379,26 @@ export async function mount(container, ctx = {}) {
     await loadAll();
     refreshSettingsView();
     return code;
+  }
+
+  /* v5.9 (FIX-08): «Сменить / выйти из пространства» — отключаемся от текущего, локальный выбор переживает перезапуск
+     (users/{uid} не трогаем — схема совместима с couple-expenses.html). */
+  async function leaveWorkspace() {
+    /* v5.10 (HARD-02): запоминаем, из какого пространства вышли, чтобы не привязаться обратно молча. */
+    const leftId = String(state.prefs.workspaceId || state.workspaceId || "").trim();
+    if (leftId) writeLeftWorkspaceId(leftId); else clearLeftWorkspaceId();
+    stopLiveSync();
+    await clearWorkspaceCache();
+    syncedIds.expenses = new Set(); syncedIds.fx = new Set();
+    authoritativeDone.expenses = false; authoritativeDone.fx = false;
+    try { await saveSyncedIds(); } catch { /* не критично */ }
+    await persistPrefs({ workspaceId: "", workspaceLeft: true });
+    state.workspaceId = "";
+    state.lastSync = 0; state.syncFailed = false;
+    try { await store.put(EXPENSES_META_STORE, { id: "workspace_id", value: "", at: Date.now() }); } catch { /* запасная копия не критична */ }
+    refreshSettingsView();
+    paint();
+    return true;
   }
 
   /* v5.7 (LIVE-01): окно настроек показывает актуальный код сразу после входа. */
@@ -1289,6 +1420,7 @@ export async function mount(container, ctx = {}) {
       if (!handle) { notify("Сначала подключите облако — вход в Google."); return false; }
       const joined = await joinWorkspace(handle, code);
       if (!joined) { notify("Пространство не найдено."); return false; }
+      if (state.prefs.workspaceId !== joined) { notify("Не удалось переключиться на это пространство. Попробуйте ещё раз."); return false; }
       notify(`Пространство подключено: ${joined}`);
       refreshSettingsView();
       paint();
@@ -2005,6 +2137,21 @@ export async function mount(container, ctx = {}) {
         })();
       });
 
+      const leaveBtn = el("button", { type: "button", class: "expenses-secondary", text: "Сменить / выйти из пространства", "data-testid": "exp-leave-ws" });
+      let leaveArmed = false;
+      leaveBtn.addEventListener("click", () => {
+        if (!leaveArmed) {
+          leaveArmed = true;
+          leaveBtn.textContent = "Точно выйти? Нажмите ещё раз";
+          setTimeout(() => { leaveArmed = false; if (leaveBtn.isConnected) leaveBtn.textContent = "Сменить / выйти из пространства"; }, 5000);
+          return;
+        }
+        leaveBtn.disabled = true;
+        void leaveWorkspace().then(() => { notify("Вы вышли из пространства. Введите код партнёра или создайте новое."); dialog.close(); }).finally(() => { leaveBtn.disabled = false; });
+      });
+      createWsBtn.hidden = Boolean(state.prefs.workspaceId);
+      leaveBtn.hidden = !state.prefs.workspaceId;
+
       const importInput = el("input", { type: "file", accept: ".csv,.tsv,.txt,.json,text/csv,text/plain,application/json", hidden: true, "data-testid": "exp-import-file" });
       const importBtn = el("button", { type: "button", class: "expenses-secondary", text: "📥 Импорт из файла", "data-testid": "exp-import-open" });
       importBtn.addEventListener("click", () => { importInput.value = ""; importInput.click(); });
@@ -2048,6 +2195,7 @@ export async function mount(container, ctx = {}) {
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Присоединиться по коду" }), el("div", { class: "expenses-code-row" }, joinInput, joinBtn)),
         wsStatus,
         createWsBtn,
+        leaveBtn,
         el("div", { class: "expenses-settings-actions" }, fxBtn, importBtn, csvBtn, connectBtn),
         importInput
       );
@@ -2202,16 +2350,38 @@ export async function mount(container, ctx = {}) {
       );
       return card;
     }
-    const input = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра", "data-testid": "exp-quick-code" });
-    const join = el("button", { type: "button", class: "expenses-secondary expenses-nowrap", text: "Войти по коду", "data-testid": "exp-quick-join" });
+    /* v5.9 (FIX-08): чистый первый запуск — два явных выбора, ничего не создаётся автоматически. */
+    card.dataset.state = "unlinked";
+    const input = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра", "data-testid": "exp-quick-code", autocomplete: "off", autocapitalize: "off", spellcheck: "false" });
+    const join = el("button", { type: "button", class: "expenses-primary expenses-nowrap", text: "Присоединиться", "data-testid": "exp-quick-join" });
     join.addEventListener("click", () => {
       join.disabled = true;
       void runJoin(input.value).finally(() => { join.disabled = false; });
     });
+    const create = el("button", { type: "button", class: "expenses-secondary", text: "Создать новое пространство", "data-testid": "exp-quick-create" });
+    create.addEventListener("click", () => {
+      create.disabled = true;
+      void (async () => {
+        try {
+          const handle = await cloudHandle();
+          if (!handle) { notify("Сначала подключите облако — вход в Google."); return; }
+          const id = await createWorkspace(handle);
+          notify(id ? "Пространство создано. Передайте код партнёру." : "Не удалось создать пространство.");
+          await startLiveSync();
+          paint();
+        } catch { notify("Не удалось создать пространство. Проверьте сеть."); }
+        finally { create.disabled = false; }
+      })();
+    });
     card.append(
       el("p", { class: "expenses-label", text: "Общее пространство пары" }),
-      el("p", { class: "expenses-muted", text: cloudStatus().status === "signed" ? "Введите код партнёра или создайте пространство в настройках." : "Подключите облако в настройках, затем введите код партнёра." }),
-      el("div", { class: "expenses-code-row" }, input, join)
+      el("p", { class: "expenses-muted", text: cloudStatus().status === "signed" ? "Выберите один из вариантов — пока расходы хранятся только на устройстве." : "Сначала подключите облако (Google) в настройках расходов, затем выберите вариант." }),
+      el("div", { class: "expenses-ws-choice" },
+        el("p", { class: "expenses-ws-choice-title", text: "Присоединиться по коду партнёра" }),
+        el("div", { class: "expenses-code-row" }, input, join)),
+      el("div", { class: "expenses-ws-choice" },
+        el("p", { class: "expenses-ws-choice-title", text: "Или начать с нуля" }),
+        create)
     );
     return card;
   }
@@ -2219,6 +2389,7 @@ export async function mount(container, ctx = {}) {
   function listView() {
     const body = el("div", { class: "expenses-list" });
     const items = visibleExpenses();
+    if (!state.prefs.workspaceId && items.length) body.append(workspaceQuickCard());
     if (!items.length) {
       const empty = el("div", { class: "expenses-empty" });
       empty.append(
@@ -2579,6 +2750,14 @@ export async function mount(container, ctx = {}) {
   void pullSubsFromCloud();
   if (cloudStatus().status === "signed") void startLiveSync();
   if (cloudStatus().status === "signed" && online()) void syncNow(null, { auto: true });
+
+  /* v5.10 (ECO-03): если пришли из Планнера («Записать»), сразу открываем форму с подсказкой. */
+  let prefill = null;
+  try { prefill = normalizeExpensePrefill(JSON.parse(localStorage.getItem(EXPENSES_PREFILL_LS) || "null"), localDateISO()); } catch { prefill = null; }
+  if (prefill) {
+    try { localStorage.removeItem(EXPENSES_PREFILL_LS); } catch { /* приватный режим */ }
+    openEditor(null, { comment: prefill.comment, date: prefill.date || localDateISO() });
+  }
   return () => unmount();
 }
 
@@ -2640,4 +2819,5 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
 

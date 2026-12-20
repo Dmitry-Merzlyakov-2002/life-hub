@@ -19,7 +19,7 @@ export const FIREBASE_CONFIG = Object.freeze({
 /* v4.3: к чтению, SRS и роадмапу добавились математика, заметки и произношение —
    всё несекретное. Секретная папка, Сейф документов, скидочные карты и API-ключи
    сюда не входят никогда (см. FORBIDDEN_KEYS). */
-export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner"]);
+export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner", "habits"]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -31,8 +31,25 @@ export const FORBIDDEN_KEYS = Object.freeze([
   /* v5.6 (P0-03): одиночный "key" больше не запрещён — это ломало card.key (card:lemma::slug).
      Секреты перечислены явными именами полей. */
   "apiKey", "api_key", "apiKeys", "keys", "privateKey", "private_key", "secretKey", "secret_key",
-  "encryptionKey", "fileKey", "password", "passphrase", "token", "secret"
+  "encryptionKey", "fileKey", "password", "passphrase", "token", "secret",
+  /* v5.9 (FIX-07): имена локальных хранилищ приватных данных — никогда не уходят в облако. */
+  "vault_files", "hub_vault_db", "hub_notes_secret_v1", "ear_ai_keys_v1",
+  /* v5.10 (ECO-04): подсказки о сроках Сейфа живут только на устройстве. */
+  "hub_vault_expiry_hints_v1", "vault_expiry_hints"
 ]);
+
+/* v5.9: секции и ключи, которые облако не принимает ни при каких условиях. */
+export const NEVER_SYNC_SECTIONS = Object.freeze(["vault", "vault_docs", "vault_files", "hub_vault_db", "notes_secret", "hub_notes_secret_v1", "ear_ai_keys_v1", "vault_expiry_hints", "hub_vault_expiry_hints_v1"]);
+
+/* v5.9 (FIX-07): пауза синхронизации — локальные правки не теряются, очередь копится до снятия паузы. */
+export const CLOUD_PAUSED_LS = "hub_cloud_paused_v1";
+export function isCloudPaused(storage = defaultStorage()) {
+  try { return storage?.getItem(CLOUD_PAUSED_LS) === "1"; } catch { return false; }
+}
+export function setCloudPaused(on, storage = defaultStorage()) {
+  try { if (on) storage?.setItem(CLOUD_PAUSED_LS, "1"); else storage?.removeItem(CLOUD_PAUSED_LS); } catch { /* хранилище недоступно */ }
+  return isCloudPaused(storage);
+}
 
 const FORBIDDEN = new Set(FORBIDDEN_KEYS);
 
@@ -88,11 +105,13 @@ export const SECTION_FIELDS = Object.freeze({
   /* v4.7: шаблоны авто-подписок расходов — только личные, НЕ в workspaces/{wsId}. */
   expenses_subs: ["subscriptions", "updatedAt", "deviceId"],
   /* v5.0: Планнер — только задачи, без заметок Сейфа и секретов. */
-  planner: ["tasks", "updatedAt", "deviceId"]
+  planner: ["tasks", "updatedAt", "deviceId"],
+  /* v5.9: привычки и их отметки — без секретов. */
+  habits: ["habits", "logs", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
-  if (!SYNC_SECTIONS.includes(section)) return null;
+  if (NEVER_SYNC_SECTIONS.includes(section) || !SYNC_SECTIONS.includes(section)) return null;
   if (!isPlainObject(payload)) return null;
   const allowed = SECTION_FIELDS[section];
   const picked = {};
@@ -150,8 +169,9 @@ export function savePersistedQueue(queue, storage = defaultStorage()) {
 
 /* v4.7: единый тихий статус синхронизации для шапки Хаба.
    Объединяет облачную очередь (hub_cloud_queue_v1) и офлайн-очередь Расходов. Чистая функция. */
-export function unifiedSyncStatus({ signed = false, cloudPending = 0, expensesPending = 0 } = {}) {
+export function unifiedSyncStatus({ signed = false, cloudPending = 0, expensesPending = 0, paused = false } = {}) {
   const count = Math.max(0, Number(cloudPending) || 0) + Math.max(0, Number(expensesPending) || 0);
+  if (paused && signed) return { state: "paused", count, text: "● На паузе" };
   if (count > 0) return { state: "waiting", count, text: `● ${count} ждут сети` };
   if (signed) return { state: "saved", count: 0, text: "● Сохранено" };
   return { state: "local", count: 0, text: "○ Локально" };
@@ -308,7 +328,7 @@ export function createCloudSync(app) {
   }
 
   async function signOut() {
-    if (!auth) return { ok: true };
+    if (!auth) { user = null; setState({ status: "signedout", uid: "", email: "", message: "Войти в Google" }); return { ok: true }; }
     await auth.signOut();
     user = null;
     setState({ status: "signedout", uid: "", email: "", message: "Войти в Google" });
@@ -321,6 +341,7 @@ export function createCloudSync(app) {
   }
 
   async function push(section, payload) {
+    if (isCloudPaused()) return { ok: false, reason: "paused" };
     if (!user || !db) return { ok: false, reason: "signedout" };
     const localPayload = { ...payload, updatedAt: payload?.updatedAt || Date.now() };
     let merged = localPayload;
@@ -355,6 +376,7 @@ export function createCloudSync(app) {
   /* v4.4 (P0-6): at-least-once. Элемент покидает очередь ТОЛЬКО после подтверждённой записи.
      Раньше queue.clear() вызывался до отправки: любая ошибка теряла изменения безвозвратно. */
   async function flush() {
+    if (isCloudPaused()) return { ok: false, reason: "paused", pending: queue.size };
     if (flushing || !user || !detectOnline()) return { ok: false, reason: "idle", pending: queue.size };
     flushing = true;
     const batch = [...queue.entries()];
@@ -405,6 +427,22 @@ export function createCloudSync(app) {
   } catch { /* среда без DOM */ }
   if (queue.size) setTimeout(flushSoon, SYNC_DEBOUNCE_MS);
 
-  return { init, signIn, signOut, completeRedirect, status, subscribe, push, pull, enqueue, flush, pendingCount, path, get uid() { return user?.uid || ""; } };
+  /* v5.9: «Синхронизировать сейчас» — сразу отправляем очередь и подтягиваем облачные версии разделов. */
+  async function syncNow() {
+    if (isCloudPaused()) return { ok: false, reason: "paused", pending: queue.size };
+    if (!user) return { ok: false, reason: "signedout", pending: queue.size };
+    const sent = await flush();
+    const pulled = {};
+    for (const section of SYNC_SECTIONS) { try { pulled[section] = await pull(section); } catch { pulled[section] = null; } }
+    return { ok: Boolean(sent?.ok), sent, pulled, pending: queue.size };
+  }
+  function setPaused(on) {
+    const paused = setCloudPaused(on);
+    if (!paused && queue.size) setTimeout(flushSoon, 0);
+    notify();
+    return paused;
+  }
+  return { init, syncNow, setPaused, isPaused: () => isCloudPaused(), signIn, signOut, completeRedirect, status, subscribe, push, pull, enqueue, flush, pendingCount, path, get uid() { return user?.uid || ""; } };
 }
+
 

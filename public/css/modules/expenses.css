@@ -658,3 +658,10 @@
 
 /* v5.6 (P1-10): «Показать ещё» — широкая спокойная кнопка, а не ссылка-обманка. */
 .expenses-more { width: 100%; min-height: 44px; margin: 10px 0 4px; }
+
+
+/* ===== v5.9 (FIX-08): чистый первый запуск — два выбора ===== */
+.expenses-ws-card[data-state="unlinked"] { display: grid; gap: 10px; }
+.expenses-ws-choice { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; }
+.expenses-ws-choice-title { margin: 0; font-weight: 650; font-size: 14px; }
+.expenses-ws-choice .expenses-code-row input { min-width: 0; flex: 1 1 120px; }

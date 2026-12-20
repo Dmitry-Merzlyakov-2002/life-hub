@@ -135,3 +135,33 @@ export function searchHabitIcons(query, categoryId = "all") {
 export function isValidHabitIcon(id) {
   return Object.prototype.hasOwnProperty.call(HABIT_ICON_PATHS, id);
 }
+
+
+/* v5.9 (FIX-06): умный подбор иконки по названию и миграция устаревших/неизвестных ID. Никаких «◎» по умолчанию. */
+const ICON_KEYWORDS = Object.freeze([
+  ["vacuum", ["пылесос", "пропылесос"]], ["broom", ["подмет", "метл", "швабр", "полы", "пол ", "уборк", "убрат", "убери"]],
+  ["laundry", ["стирк", "постира", "бельё", "белье"]], ["dishes", ["посуд", "помыть тарел"]], ["cooking", ["готов", "приготов", "ужин", "обед", "завтрак"]],
+  ["plant", ["цвет", "растен", "полить"]], ["bed", ["заправ", "кровать", "постел"]], ["trash", ["мусор"]], ["repair", ["ремонт", "починить"]], ["pet", ["собак", "кошк", "питом", "гулять с"]],
+  ["water", ["вод", "стакан"]], ["pill", ["таблет", "лекарств"]], ["vitamins", ["витамин"]], ["sleep", ["сон", "спать", "лечь"]], ["no_sugar", ["сахар", "сладк"]], ["apple", ["фрукт", "овощ", "питани"]],
+  ["run", ["бег", "пробеж"]], ["walk", ["прогулк", "шаги", "пешком", "гулять"]], ["bike", ["велос"]], ["stretch", ["раст", "зарядк", "йог"]], ["swim", ["плава", "бассейн"]], ["pushup", ["отжим", "турник", "зал", "тренировк", "силов"]],
+  ["book", ["чита", "книг"]], ["headphones", ["слуша", "аудио", "подкаст"]], ["language", ["английск", "язык", "слов"]], ["journal", ["дневник", "записать", "запись"]], ["code", ["код", "програм"]], ["math", ["матем"]], ["chess", ["шахмат"]],
+  ["meditation", ["медит"]], ["coffee", ["кофе"]], ["tea", ["чай"]], ["alarm", ["подъём", "подъем", "проснуть", "будильник"]], ["shower", ["душ"]], ["teeth", ["зуб", "чистить зубы"]], ["razor", ["бритьё", "бритье", "побрить"]], ["face_cream", ["крем", "уход"]],
+  ["money", ["деньги", "бюджет", "расход", "накоп"]], ["call_family", ["позвонить", "звонок", "родител", "семь"]], ["music", ["музык", "пианино"]], ["guitar", ["гитар"]], ["camera", ["фото"]], ["checklist", ["план", "список", "дела"]], ["focus", ["фокус", "работ"]]
+]);
+export const HABIT_ICON_FALLBACK = "checklist";
+export function suggestHabitIcon(name) {
+  const text = ` ${String(name || "").toLowerCase()} `;
+  if (text.trim().length < 2) return "";
+  for (const [id, words] of ICON_KEYWORDS) if (words.some(word => text.includes(word))) return id;
+  return "";
+}
+const LEGACY_ICON_ALIASES = Object.freeze({ mop: "broom", clean: "broom", cleaning: "broom", vacuum_cleaner: "vacuum", dumbbell: "workout_timer", gym: "pushup", read: "book", reading: "book", drink: "water", glass: "water", moon: "sleep", bell: "alarm", star: "flame", circle: "target", dot: "target" });
+/* Любой ID → реальный ID из каталога из 74. Для пустых/неизвестных — подбор по названию, иначе «Список дел». */
+export function resolveHabitIcon(icon, name = "") {
+  if (isValidHabitIcon(icon) && icon !== "target") return icon;
+  const alias = LEGACY_ICON_ALIASES[icon];
+  if (alias && isValidHabitIcon(alias)) return alias;
+  const guessed = suggestHabitIcon(name);
+  if (guessed && isValidHabitIcon(guessed)) return guessed;
+  return isValidHabitIcon(icon) ? icon : HABIT_ICON_FALLBACK;
+}

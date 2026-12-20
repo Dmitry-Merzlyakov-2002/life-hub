@@ -184,6 +184,56 @@ export function roadmapStartDate(roadmap, fallback = ROADMAP_START_FALLBACK) {
   return normalizeIsoDate(roadmap?.startDate, normalizeIsoDate(fallback, ROADMAP_START_FALLBACK));
 }
 
+/* ---------- v5.10 (ECO-02): тихая проекция дня Roadmap в Планнер ---------- */
+export const ROADMAP_PLANNER_LS = "hub_roadmap_planner_v1";
+
+/* Флаг вкл/выкл хранится строкой: "1" — показывать (по умолчанию), "0" — не показывать. */
+export function roadmapPlannerEnabled(raw) {
+  return String(raw ?? "1") !== "0";
+}
+
+/* Один тихий якорь дня: первое незакрытое дело, счётчик и общий статус дня. */
+export function roadmapPlannerAnchor(roadmap, isoDate, fallbackStart = ROADMAP_START_FALLBACK) {
+  const day0 = normalizeIsoDate(isoDate, "");
+  if (!day0) return null;
+  const days = Array.isArray(roadmap?.days) ? roadmap.days : [];
+  if (!days.length) return null;
+  const start = roadmapStartDate(roadmap, fallbackStart);
+  const day = days.find(item => item && Array.isArray(item.tasks) && dateForDayIndex(start, item.dayIndex) === day0);
+  if (!day) return null;
+  const tasks = day.tasks.filter(task => task && typeof task === "object");
+  const total = tasks.length;
+  if (!total) return null;
+  const done = tasks.filter(task => task.done).length;
+  const pendingTask = tasks.find(task => !task.done) || null;
+  const allDone = done === total;
+  return {
+    dayIndex: Number(day.dayIndex) || 0,
+    date: day0,
+    done,
+    total,
+    allDone,
+    pending: allDone ? "" : String(pendingTask?.title || "").slice(0, 120)
+  };
+}
+
+export function roadmapAnchorLabel(anchor) {
+  if (!anchor || !anchor.total) return "";
+  const counter = `(${anchor.done}/${anchor.total})`;
+  if (anchor.allDone) return `IELTS · все дела дня закрыты ${counter} →`;
+  return `IELTS · ${anchor.pending || "дело дня"} ${counter} →`;
+}
+
+/* То же, что видит сам модуль: сохранённый маршрут или встроенный план IELTS. */
+export function readRoadmapForProjection() {
+  try {
+    const raw = localStorage.getItem(ROADMAP_LS);
+    if (!raw) return buildIeltsRoadmap();
+    const saved = normalizeRoadmap(JSON.parse(raw));
+    return isUntouchedBuiltInRoadmap(saved) ? buildIeltsRoadmap() : saved;
+  } catch { return buildIeltsRoadmap(); }
+}
+
 /* Дни, которые остались позади, но не закрыты: компактный блок «Отложенные дела». */
 export function getOverdueRoadmapTasks(roadmap, todayISO) {
   const today = normalizeIsoDate(todayISO, "");
@@ -1153,8 +1203,54 @@ export async function mount(container, ctx = {}) {
     ieltsBtn.addEventListener("click", () => { roadmap = buildIeltsRoadmap(roadmap); save(); view = "today"; rerender(); });
     actions.append(ieltsBtn, importBtn, fileBtn, exportBtn, addDay, resetPlan, fileInput);
 
+    /* ---------- v5.10 (ECO-02): тихая связка Roadmap ↔ Планнер и привычка «IELTS Roadmap» ---------- */
+    let plannerOn = true;
+    try { plannerOn = roadmapPlannerEnabled(localStorage.getItem(ROADMAP_PLANNER_LS)); } catch { /* приватный режим */ }
+    const plannerToggle = el("button", { type: "button", class: "roadmap-btn roadmap-planner-toggle", "data-testid": "roadmap-planner-toggle", "aria-pressed": String(plannerOn) });
+    const paintPlannerToggle = () => {
+      plannerToggle.setAttribute("aria-pressed", String(plannerOn));
+      plannerToggle.replaceChildren(
+        el("span", { text: "Показывать задачи дня в Планнере" }),
+        el("span", { class: "roadmap-planner-state", text: plannerOn ? " · вкл" : " · выкл" })
+      );
+    };
+    paintPlannerToggle();
+    plannerToggle.addEventListener("click", () => {
+      plannerOn = !plannerOn;
+      try { localStorage.setItem(ROADMAP_PLANNER_LS, plannerOn ? "1" : "0"); } catch { /* приватный режим */ }
+      paintPlannerToggle();
+      if (typeof ctx.notify === "function") ctx.notify(plannerOn ? "Задачи дня вернутся в Планнер." : "Задачи дня больше не показываются в Планнере.");
+    });
+
+    const habitBtn = el("button", { type: "button", class: "roadmap-btn roadmap-habit-link", "data-testid": "roadmap-link-habit" });
+    const paintHabitButton = (linked) => {
+      habitBtn.dataset.linked = String(Boolean(linked));
+      habitBtn.replaceChildren(el("span", { text: linked ? "Привычка привязана ✓" : "Привязать привычку „IELTS Roadmap“" }));
+    };
+    paintHabitButton(false);
+    void (async () => {
+      try {
+        const habits = await import("./habits.js");
+        const linked = await habits.hasRoadmapHabit();
+        if (habitBtn.isConnected) paintHabitButton(linked);
+      } catch { /* привычки недоступны — кнопка остаётся приглашением */ }
+    })();
+    habitBtn.addEventListener("click", () => {
+      void (async () => {
+        try {
+          const habits = await import("./habits.js");
+          const result = await habits.ensureRoadmapHabit();
+          paintHabitButton(Boolean(result.id));
+          if (typeof ctx.notify === "function") ctx.notify(result.created ? "Привычка „IELTS Roadmap“ создана." : "Привычка „IELTS Roadmap“ уже привязана.");
+        } catch {
+          if (typeof ctx.notify === "function") ctx.notify("Не удалось привязать привычку — попробуйте позже.");
+        }
+      })();
+    });
+    const bridges = el("div", { class: "roadmap-bridges" }, plannerToggle, habitBtn);
+
     const info = el("p", { class: "roadmap-muted", text: roadmap.source || "Свой маршрут: дни, задачи, заметки и ссылки." });
-    wrap.append(mdLabel, actions, info);
+    wrap.append(bridges, mdLabel, actions, info);
     return wrap;
   }
 
@@ -1178,4 +1274,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

@@ -3,7 +3,7 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; width: 100%; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-ui); overscroll-behavior: none; }
 body { overflow: hidden; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; font-family: inherit; }
 button, select, input[type="file"] { min-height: 44px; }
 button, select { color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-control); }
 button { min-width: 44px; padding: 8px 12px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -1149,3 +1149,46 @@ body::after {
 }
 @keyframes inspector-enter { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .is-docked { animation: none !important; } }
+
+/* ===== v5.8: единая механика листов настроек — одна прокрутка, закреплена только шапка ===== */
+.settings-sheet, .hub-settings-dialog, .expenses-dialog[open], .rur-dialog.settings-sheet { overscroll-behavior: contain; }
+.bottom-sheet.settings-sheet { overflow-y: auto; padding-top: 0; }
+.settings-sheet > .sheet-heading, .settings-sheet > .sheet-head, .sheet-head {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0 -18px 12px; padding: 14px 18px 10px; background: var(--surface-raised, var(--surface)); border-bottom: 1px solid var(--border);
+}
+.settings-sheet > .sheet-heading h2, .sheet-head h2 { margin: 0; flex: 1; font-size: 19px; }
+.settings-group, .settings-group[open], .settings-body, .settings-advanced { max-height: none; overflow: visible; }
+.settings-group > summary { position: static; }
+.settings-bridge { margin: 14px 0 4px; }
+.settings-bridge-btn, .settings-wide-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; box-sizing: border-box; min-height: 52px; padding: 10px 14px; text-align: left;
+  border: 1px solid var(--border); border-radius: 16px; background: var(--surface-raised, var(--surface)); color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer;
+}
+.settings-bridge-arrow, .settings-wide-chevron { color: var(--muted); font-size: 18px; }
+.settings-wide-btn { border-radius: 16px; }
+.settings-btn-stack { display: flex; flex-direction: column; gap: 8px; }
+.settings-btn-stack > button, .settings-btn-stack > a { width: 100%; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: normal; }
+.settings-btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch; }
+.settings-btn-grid > button, .settings-btn-grid > a { width: 100%; height: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: normal; line-height: 1.25; }
+.settings-danger-ghost { background: transparent !important; color: var(--danger, #d96a5f) !important; border: 1px solid color-mix(in srgb, var(--danger, #d96a5f) 45%, var(--border)) !important; }
+.settings-segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: rgba(127,127,127,.15); }
+.settings-segmented > button { min-height: 40px; border: 0; border-radius: 11px; background: transparent; color: inherit; font: inherit; font-weight: 600; }
+.settings-segmented > button[aria-pressed="true"], .settings-segmented > .is-active { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.settings-dict-tools { display: grid; gap: 10px; }
+.settings-dict-caption { margin: 4px 0 0; }
+.ai-keys-summary { margin-left: auto; font-weight: 500; color: var(--muted); }
+#glow-block { display: grid; gap: 8px; }
+#glow-block .setting-title { font-weight: 600; }
+.sys-slot:empty { display: none; }
+.offline-panel .settings-btn-grid, .offline-panel .settings-btn-stack { margin: 8px 0; }
+.maintenance-tools.settings-btn-stack .maintenance-btn { width: 100%; min-height: 46px; white-space: nowrap; }
+.expenses-dialog .sheet-heading { position: sticky; top: -14px; z-index: 5; margin: -14px -14px 0; padding: 14px; background: var(--surface-raised, var(--surface)); border-bottom: 1px solid var(--border); }
+.expenses-settings-actions { grid-template-columns: 1fr 1fr; align-items: stretch; }
+.expenses-settings-actions > button { width: 100%; height: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+.rur-dialog-head.sheet-head { position: sticky; top: -16px; z-index: 5; margin: -16px -16px 12px; padding: 14px 16px 10px; background: var(--surface-raised, var(--bg)); border-bottom: 1px solid var(--border); }
+.rur-dialog .settings-bridge-btn { margin-top: 6px; }
+.rur-chips.settings-segmented { display: grid; grid-template-columns: 1fr 1fr; }
+
+/* v5.9: подписи кнопок в Настройках Хаба переносятся, а не обрезаются */
+#hub-settings-dialog button:not(.hub-switch):not(.music-switch) { white-space: normal; overflow-wrap: anywhere; height: auto; }

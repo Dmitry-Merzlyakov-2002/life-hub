@@ -2176,11 +2176,11 @@ export async function mount(container, ctx = {}) {
   }
 
   function openSettings() {
-    const dialog = el("dialog", { class: "rur-dialog", "aria-label": "Настройки чтения" });
-    const head = el("div", { class: "rur-dialog-head" });
+    const dialog = el("dialog", { class: "rur-dialog settings-sheet", "aria-label": "Настройки чтения" });
+    const head = el("div", { class: "rur-dialog-head sheet-head" });
     const close = el("button", { type: "button", text: "Закрыть" });
     close.addEventListener("click", () => dialog.close());
-    head.append(el("h2", { text: "Настройки чтения RU" }), close);
+    head.append(el("h2", { text: "Настройки чтения" }), close);
     const body = el("div", { class: "rur-settings" });
 
     const fontRow = el("div", { class: "rur-settings-row" });
@@ -2244,13 +2244,17 @@ export async function mount(container, ctx = {}) {
 
     const switchRow = el("div", { class: "rur-settings-row" });
     switchRow.append(el("span", { class: "rur-settings-label", text: "Язык чтения" }));
-    const switchChips = el("div", { class: "rur-chips" });
+    const switchChips = el("div", { class: "rur-chips settings-segmented" });
     const enBtn = el("button", { type: "button", class: "rur-chip", "data-testid": "rur-lang-en", text: "EN" });
     enBtn.addEventListener("click", () => { dialog.close(); if (typeof ctx.close === "function") ctx.close(); });
     const ruBtn = el("button", { type: "button", class: "rur-chip is-active", "data-testid": "rur-lang-ru", text: "RU" });
     switchChips.append(enBtn, ruBtn);
     switchRow.append(switchChips);
     body.append(switchRow);
+    const bridge = el("button", { type: "button", class: "settings-bridge-btn", "data-testid": "rur-settings-bridge" });
+    bridge.append(el("span", { text: "Ключи ИИ, офлайн-пакеты, справка и обновления" }), el("span", { class: "settings-bridge-arrow", "aria-hidden": "true", text: "→" }));
+    bridge.addEventListener("click", () => { dialog.close(); window.dispatchEvent(new CustomEvent("hub:open-settings", { detail: { section: "hub-sec-ai" } })); });
+    body.append(bridge);
 
     dialog.append(head, body);
     document.body.append(dialog);

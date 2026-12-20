@@ -463,3 +463,42 @@
 .planner-conflict-btn-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .planner-conflict-btn.is-primary { background: var(--accent-fill, var(--accent)); border-color: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
 .planner-conflict-cancel { background: transparent; color: var(--muted); }
+
+/* ===== v5.9 (NEW-03): удержание 3 с — кольцо прогресса, без системного long-press ===== */
+.planner-sphere { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.planner-hold-ring { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); pointer-events: none; transform: rotate(-90deg); overflow: visible; z-index: 2; }
+.planner-hold-track { stroke: color-mix(in srgb, var(--pl-c) 22%, transparent); stroke-width: 3; }
+.planner-hold-arc { stroke: var(--pl-c); stroke-width: 3.5; stroke-linecap: round; }
+.planner-sphere .planner-sphere-orb { transition: transform .25s ease; }
+.planner-sphere.is-holding .planner-sphere-orb { transform: scale(1.07); transition: transform 3s cubic-bezier(.25,.1,.25,1); }
+.planner-undo-toast { position: sticky; bottom: 16px; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px auto 0; max-width: 320px; padding: 10px 14px; border-radius: 14px; background: var(--surface-raised, var(--surface)); border: 1px solid var(--border); color: var(--text); box-shadow: 0 8px 22px rgba(0,0,0,.25); }
+.planner-undo-btn { min-height: 44px; padding: 0 12px; border-radius: 999px; color: var(--accent); }
+.planner-dialog-actions { flex-wrap: wrap; }
+.planner-secondary { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+
+
+/* ---------- v5.10: мосты «Привычки ↔ Планнер ↔ Расходы ↔ Roadmap ↔ Сейф» ---------- */
+.planner-sphere.is-habit .planner-sphere-orb { border-style: dashed; }
+.planner-sphere.is-habit { --sphere-ring: var(--border); }
+.planner-habit-badge { position: absolute; top: 10px; right: 10px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--text-muted, var(--text)); opacity: .35; pointer-events: none; }
+.planner-sphere.is-habit.is-done .planner-habit-badge { opacity: .7; border-color: var(--accent); }
+.planner-habit-count { font-size: .72rem; color: var(--text-muted, var(--text)); opacity: .8; }
+.planner-habit-progress { position: absolute; left: 12px; right: 12px; bottom: 8px; height: 2px; border-radius: 2px; background: var(--border); overflow: hidden; pointer-events: none; }
+.planner-habit-progress::after { content: ""; position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: var(--accent); animation: planner-habit-fill var(--hold-ms, 3000ms) linear forwards; }
+@keyframes planner-habit-fill { to { transform: scaleX(1); } }
+.planner-habit-dialog-meta { color: var(--text-muted, var(--text)); font-size: .9rem; }
+
+.planner-quiet { display: grid; gap: 6px; margin: 10px auto 0; max-width: 340px; }
+.planner-quiet-row { width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: transparent; color: var(--text-muted, var(--text)); font-size: .86rem; text-align: left; }
+.planner-quiet-row.is-done { opacity: .6; border-style: dashed; }
+.planner-quiet-row.is-vault { color: var(--text); }
+
+.planner-toast-text { flex: 1 1 auto; }
+.planner-undo-toast.is-action { flex-direction: column; align-items: stretch; gap: 8px; }
+.planner-toast-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.planner-toast-actions .planner-undo-btn { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.planner-toast-actions .planner-undo-btn.is-primary { color: var(--accent); border-color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .planner-habit-progress::after { animation-duration: 1ms; }
+}

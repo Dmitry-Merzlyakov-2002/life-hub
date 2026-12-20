@@ -829,15 +829,16 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 }
 .hub-set-card-title + .hub-set-row, .hub-set-card-title + .music-control { border-top: 0; }
 .hub-set-label { flex: 1 1 auto; min-width: 0; font-size: 14.5px; color: var(--text); overflow-wrap: anywhere; }
-.hub-set-row select { flex: 0 1 190px; min-width: 0; max-width: 55%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.hub-set-row select { flex: 0 1 200px; min-width: 150px; max-width: 58%; text-overflow: ellipsis; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
 .hub-set-row .hub-cloud-chip { flex: 0 0 auto; max-width: 62%; min-height: 36px; }
 .hub-set-help { margin: 4px 0 2px; font-size: 12.5px; }
 .hub-set-card .hub-theme-rows { margin-top: 6px; }
-.hub-switch {
-  appearance: none; -webkit-appearance: none; flex: 0 0 auto; position: relative; width: 50px; height: 30px; margin: 0; border-radius: 999px;
-  border: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 28%, var(--surface)); transition: background .18s ease, border-color .18s ease; cursor: pointer;
+/* v5.9 (FIX-05): явная геометрия — селектор с типом перебивает input[type="checkbox"] из layout.css (раньше пилюля схлопывалась в 22×22). */
+input[type="checkbox"].hub-switch, .hub-switch {
+  appearance: none; -webkit-appearance: none; flex: 0 0 46px; position: relative; box-sizing: border-box; width: 46px; min-width: 46px; max-width: 46px; height: 26px; min-height: 26px; padding: 0; margin: 0; border-radius: 999px;
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 28%, var(--surface)); transition: background .18s ease, border-color .18s ease; cursor: pointer; overflow: hidden;
 }
-.hub-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--text); transition: transform .18s ease; }
+.hub-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: transform .18s ease; }
 .hub-switch:checked { background: var(--accent-fill, var(--accent)); border-color: var(--accent-fill, var(--accent)); }
 .hub-switch:checked::after { transform: translateX(20px); background: var(--on-accent, #111); }
 .hub-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -858,3 +859,74 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 .math-offline { padding: 0 12px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
 .math-offline[data-state="ready"] { color: var(--muted); border-color: transparent; background: transparent; }
 @media (max-width: 360px) { .math-offline { padding: 0 8px; font-size: 12px; } }
+
+/* ===== v5.8: Настройки MONOLITH — одна прокрутка, закреплена только шапка ===== */
+.hub-settings-dialog.bottom-sheet { position: fixed; inset: auto 0 0; margin: 0 auto; width: min(100%, 560px); max-height: 92dvh; padding: 0; overflow: hidden; }
+.hub-settings-dialog[open] { display: flex; flex-direction: column; }
+.hub-settings-dialog .hub-settings-head { position: static; margin: 0; flex: 0 0 auto; padding: 14px 16px 10px; background: var(--surface-raised, var(--surface)); border-bottom: 1px solid var(--border); z-index: 5; }
+.hub-settings-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.hub-settings-body .settings-group, .hub-settings-body .hub-set-fold { max-height: none; overflow: visible; }
+.hub-set-card { border-radius: 16px; }
+.hub-set-fold > summary, .hub-set-ai-card > .settings-group > summary { position: static; min-height: 48px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 700; list-style: none; }
+.hub-set-fold > summary::-webkit-details-marker { display: none; }
+.hub-set-fold { padding: 0 14px; margin-top: 10px; border: 1px solid var(--border); background: var(--surface); }
+.hub-set-fold[open] { padding-bottom: 14px; }
+.hub-set-ai-card { padding: 0; border: 0; background: transparent; }
+.hub-set-ai-card > .settings-group { margin: 0; border-radius: 16px; }
+.hub-set-theme-host, .hub-set-visuals, .hub-set-icon, .hub-set-sound-host { display: grid; gap: 12px; }
+.hub-set-help-card .settings-wide-btn, .hub-set-maint .maintenance-panel { margin: 0; }
+.hub-set-maint { padding: 0; border: 0; background: transparent; }
+.hub-set-maint .maintenance-panel { border-radius: 16px; }
+.hub-set-pair.settings-btn-grid > button { height: 100%; min-height: 44px; }
+.hub-set-card .settings-btn-grid > button, .hub-set-card .settings-btn-stack > button { font: inherit; font-size: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); }
+
+/* ===== v5.9 (FIX-07): окно синхронизации ===== */
+.hub-sync-dot[data-state="paused"] .hub-sync-dot-mark { background: #d9a441; box-shadow: 0 0 0 4px color-mix(in srgb, #d9a441 18%, transparent); }
+.hub-sync-popover { justify-items: stretch; gap: 10px; font-size: 13.5px; }
+.hub-sync-popover-text { font-weight: 650; }
+.hub-sync-account { margin: 0; overflow-wrap: anywhere; font-size: 12.5px; }
+.hub-sync-flush, .hub-sync-auth { min-height: 44px; width: 100%; font-size: 14px; }
+.hub-sync-pause-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.hub-sync-note { margin: 0; font-size: 12px; }
+
+/* ===== v5.9: заголовок-кнопка, Сундучок дня, Монолит ===== */
+.hub-title { margin: 0; }
+.hub-title .hub-wordmark, .hub-root .hub-title :where(button) {
+  min-width: 0; min-height: 40px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.hub-title .hub-wordmark:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.hub-greeting-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.hub-greeting-row .hub-greeting { margin: 0; min-width: 0; }
+.hub-greeting-row .hub-chest-btn-open { flex: 0 0 auto; width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; display: inline-grid; place-items: center; }
+
+.hub-quote-layer.is-chest { align-items: flex-start; }
+.hub-chest { width: 100%; max-width: 480px; margin: auto; padding: 14px 16px 16px; border: 1px solid var(--border); border-radius: 20px; background: color-mix(in srgb, var(--surface) 94%, transparent); box-shadow: 0 18px 46px -22px var(--scrim, rgb(0 0 0 / 60%)); display: grid; gap: 14px; }
+.hub-chest-head { display: flex; align-items: center; gap: 8px; }
+.hub-chest-title { margin: 0 auto 0 0; font: 600 13px/1.2 var(--font-ui); letter-spacing: .08em; text-transform: uppercase; color: var(--muted, var(--text)); }
+.hub-quote-layer .hub-chest-shuffle { min-height: 40px; padding: 6px 12px; border-radius: 999px; background: transparent; font-size: 13px; text-align: center; }
+.hub-quote-layer .hub-chest-close { min-width: 40px; width: 40px; min-height: 40px; padding: 0; border-radius: 50%; background: transparent; font-size: 22px; text-align: center; line-height: 1; }
+.hub-chest-half { display: grid; gap: 8px; }
+.hub-chest-half + .hub-chest-half { padding-top: 14px; border-top: 1px solid var(--border); }
+.hub-chest-kicker { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, var(--text)); }
+.hub-chest-quote-text { margin: 0; font: 400 19px/1.45 var(--font-editorial, Georgia, "Times New Roman", serif); }
+.hub-chest-meta { margin: 0; display: grid; gap: 2px; font-size: 13px; color: var(--muted, var(--text)); }
+.hub-chest-author { font-weight: 600; color: var(--text); }
+.hub-chest-phrase-text { margin: 0; font: 600 22px/1.25 var(--font-editorial, Georgia, "Times New Roman", serif); }
+.hub-chest-badges { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.hub-chest-badge { padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--muted, var(--text)); }
+.hub-chest-ipa { font-family: var(--font-mono, ui-monospace, monospace); }
+.hub-chest-translation { margin: 0; font-weight: 600; }
+.hub-chest-example { margin: 0; font: italic 400 15px/1.5 var(--font-editorial, Georgia, serif); color: var(--muted, var(--text)); }
+.hub-chest-etym-label { margin: 4px 0 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, var(--text)); }
+.hub-chest-etym { margin: 0; font-size: 14px; line-height: 1.55; }
+.hub-chest-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.hub-quote-layer .hub-chest-btn { min-height: 44px; padding: 8px 14px; border-radius: 999px; text-align: center; }
+.hub-quote-layer .hub-chest-btn.is-saved { border-color: var(--accent); color: var(--accent); }
+
+.hub-quote-layer.is-monolith { background: #000000; background-image: none; padding: 0; cursor: pointer; z-index: 120; }
+.hub-monolith { position: relative; width: 100%; height: 100%; min-height: 100dvh; display: grid; place-items: center; background: #000000; }
+.hub-monolith-aura { position: absolute; left: 50%; top: 50%; width: min(120vw, 620px); height: min(120vw, 620px); transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, rgba(233,217,166,.16) 0%, rgba(201,204,210,.06) 38%, transparent 68%); animation: hub-monolith-breathe 7s ease-in-out infinite; pointer-events: none; }
+.hub-monolith-svg { position: relative; height: min(78dvh, 640px); width: auto; max-width: 70vw; filter: drop-shadow(0 0 24px rgba(0,0,0,.9)); }
+@keyframes hub-monolith-breathe { 0%, 100% { opacity: .55; transform: translate(-50%, -50%) scale(.94); } 50% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .hub-monolith-aura { animation: none; opacity: .8; } }

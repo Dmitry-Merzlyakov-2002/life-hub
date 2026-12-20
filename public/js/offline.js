@@ -1,6 +1,6 @@
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v57-1";
+export const SHELL_CACHE = "ear-shell-v510-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -108,6 +108,7 @@ export const SHELL_PATHS = [
   "./js/time.js",
   "./js/playback_controller.js",
   "./js/ui_icons.js",
+  "./js/daily_phrases.js",
   "./js/packs.js",
   "./js/sound_controls.js",
   "./js/back_nav.js",
@@ -529,9 +530,9 @@ const node = (tag, text, className) => {
 };
 
 function mountOffline(app, api) {
-  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  const host = document.querySelector("#settings-group-memory .settings-body") || document.getElementById("system-settings-holder");
   if (!host) return;
-  const box = node("section", undefined, "offline-panel");
+  const box = node("section", undefined, "offline-panel"); box.id = "offline-panel";
   box.append(node("h3", "Офлайн-пакет (Авиарежим)"));
   const status = node("p", "Проверяем офлайн-хранилище…", "srs-muted");
   const capacity = node("p", "", "srs-muted");
@@ -539,7 +540,7 @@ function mountOffline(app, api) {
   progress.setAttribute("aria-label", "Загрузка офлайн-пакета");
   const results = node("p", "", "offline-verdict"); results.setAttribute("aria-live", "polite");
   const errorList = node("ul", undefined, "offline-errors");
-  const actions = node("div", undefined, "srs-actions");
+  const actions = node("div", undefined, "settings-btn-grid offline-actions");
   const action = (text, callback) => {
     const button = node("button", text); button.type = "button";
     button.addEventListener("click", () => Promise.resolve().then(callback).catch(error => { results.textContent = error.message; app.notify(error.message); }));
@@ -554,14 +555,14 @@ function mountOffline(app, api) {
       if (!current.supported) { status.textContent = current.message; download.disabled = true; clear.disabled = true; return; }
       status.textContent = `Офлайн-данные: ${current.cached} / ${current.expected} файлов. Каркас: ${current.shellCached} / ${current.shellExpected}.`;
       capacity.textContent = current.quotaBytes == null ? "Квота хранилища не сообщена браузером." :
-        `Занято: ${((current.usageBytes || 0) / 1048576).toFixed(1)} МБ; доступно по оценке: ${(current.availableBytes / 1048576).toFixed(1)} МБ. persist: ${current.persisted === true ? "да" : "не подтверждён"}.`;
+        `Занято: ${((current.usageBytes || 0) / 1048576).toFixed(1)} МБ; доступно по оценке: ${(current.availableBytes / 1048576).toFixed(1)} МБ. ${current.persisted === true ? "Хранилище защищено от очистки браузером." : "Защита хранилища от очистки пока не подтверждена."}`;
       if (verdict) {
         if (current.ready) results.textContent = "Готово к авиарежиму: каркас, все главы и словари, OPFS-аудио всех книг и локальный en-GB доступны. Проверьте холодный запуск на этом устройстве.";
         else {
           const issues = [];
           if (!current.filesReady) issues.push("не весь пакет готов или страница ещё не управляется Service Worker");
           if (!current.localEnGB) issues.push("локальный en-GB не обнаружен: установите голос и повторите проверку");
-          if (current.audio.some(book => book.mode !== "opfs")) issues.push("подключите аудио всех нужных книг в OPFS через Библиотеку");
+          if (current.audio.some(book => book.mode !== "opfs")) issues.push("подключите аудио всех нужных книг в OPFS через Полку");
           if (current.audio.some(book => book.textMode === "session-only")) issues.push("ZIP книги хранится только до закрытия страницы: импортируйте его на HTTPS для OPFS");
           if (current.localBookError) issues.push("Не удалось проверить локальные книги: " + current.localBookError);
           if (current.registrationError) issues.push(current.registrationError);
@@ -575,7 +576,7 @@ function mountOffline(app, api) {
       }
     } finally { checking = false; }
   }
-  const download = action("Скачать всё для офлайна", async () => {
+  const download = action("Скачать офлайн", async () => {
     download.disabled = true; clear.disabled = true; cancel.hidden = false; progress.hidden = false; errorList.replaceChildren();
     try {
       const result = await api.downloadAll(info => {
@@ -590,7 +591,7 @@ function mountOffline(app, api) {
     } finally { download.disabled = false; clear.disabled = false; cancel.hidden = true; }
   });
   const cancel = action("Отмена", () => api.cancelDownload()); cancel.hidden = true;
-  const verify = action("Проверить готовность к авиарежиму", async () => {
+  const verify = action("Проверить авиарежим", async () => {
     // Give Android a chance to publish installed synthesis voices.
     if (globalThis.speechSynthesis && !speechSynthesis.getVoices().length) await new Promise(resolve => setTimeout(resolve, 600));
     await refresh(true);
@@ -599,19 +600,22 @@ function mountOffline(app, api) {
     if (!window.confirm("Удалить только кэш глав, словарей и обложек? Карточки SRS, настройки, прогресс и .m4b останутся.")) return;
     await api.clearDataCache(); results.textContent = "Кэш офлайн-данных очищен. SRS, прогресс и .m4b не удалены."; await refresh();
   });
-  actions.append(download, cancel, verify, clear);
-  box.append(status, capacity, progress, results, errorList, actions,
-    node("p", "Системный en-GB устанавливается отдельно. Аудио подключается в Библиотеке. Скачивайте пакет с включённым экраном: приостановленную загрузку можно продолжить. Очистка данных сайта браузером удаляет и кэши, и локальные данные — храните JSON-бэкап.", "srs-muted"));
+  actions.append(download, verify);
+  const extra = node("details", undefined, "settings-advanced offline-extra"); extra.append(node("summary", "Дополнительно"));
+  const extraStack = node("div", undefined, "settings-btn-stack"); clear.classList.add("settings-danger-ghost"); extraStack.append(clear); extra.append(extraStack);
+  const cancelRow = node("div", undefined, "settings-btn-stack"); cancelRow.append(cancel);
+  box.append(status, capacity, progress, results, errorList, actions, cancelRow, extra,
+    node("p", "Системный en-GB устанавливается отдельно. Аудиокниги подключаются на Полке. Скачивайте пакет с включённым экраном: приостановленную загрузку можно продолжить. Очистка данных сайта браузером удаляет и кэши, и локальные данные — храните JSON-бэкап.", "srs-muted"));
   host.append(box);
   api.ready.then(() => refresh().catch(error => { status.textContent = error.message; }));
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.7";
+export const APP_RELEASE = "5.10";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
-  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  const host = document.querySelector("#settings-group-memory .settings-body") || document.getElementById("system-settings-holder");
   if (!host || document.getElementById("settings-packs")) return;
   const section = node("section", undefined, "offline-panel packs-panel"); section.id = "settings-packs";
   section.append(node("h3", "Учебные пакеты офлайн"), node("p", "Необязательно: словари, аудио и миниатюры скачиваются только по кнопке и кэшируются отдельно от оболочки.", "srs-muted"));
@@ -650,7 +654,7 @@ function mountPackTools(app) {
 }
 function placeMaintenanceLast(section) {
   /* v5.3 (PIN-01): группа «Обслуживание и версия» всегда последняя в сетке настроек, перед футером. */
-  const grid = document.getElementById("settings-grid") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  const grid = document.getElementById("system-settings-holder");
   if (!grid || !section) return;
   if (section.parentElement !== grid) grid.append(section);
 }
@@ -674,9 +678,9 @@ export function buildMaintenancePanel(app, api, options = {}) {
   updateBanner.append(node("p", "Доступна новая версия →"), install);
   section.append(updateBanner);
 
-  const row = node("div", undefined, "maintenance-tools");
+  const row = node("div", undefined, "maintenance-tools settings-btn-stack");
   const check = node("button", "Проверить обновления", "maintenance-btn"); check.type = "button";
-  const force = node("button", options.forceLabel || "Обновить принудительно (сброс оболочки)", "maintenance-btn maintenance-btn-secondary"); force.type = "button";
+  const force = node("button", options.forceLabel || "Переустановить оболочку", "maintenance-btn maintenance-btn-secondary"); force.type = "button";
   const confirmBox = node("div", undefined, "maintenance-confirm"); confirmBox.hidden = true;
   confirmBox.append(node("p", "Сначала проверяется сеть; без неё ничего не удаляется. Затем оболочка пересобирается, удаляются только устаревшие кэши ear-shell-* и приложение перезагрузится. Словари (ear-data-*, ear-dict-ext-*), книги и .m4b (OPFS), прогресс, карточки SRS, закладки и ключи ИИ НЕ удаляются."));
   const yes = node("button", "Да, обновить", "maintenance-btn"); yes.type = "button";
@@ -703,7 +707,7 @@ export function buildMaintenancePanel(app, api, options = {}) {
 
 function mountShelfTools(app, api) {
   /* В Ридере «Обслуживание и версия» — последняя системная группа, строго после «ИИ-репетитора». */
-  const host = document.querySelector("#settings-group-memory .settings-body") || document.querySelector("#bottom-sheet-settings .settings-grid");
+  const host = document.querySelector("#settings-group-memory .settings-body") || document.getElementById("system-settings-holder");
   if (!host || document.getElementById("settings-maintenance")) return;
   const section = buildMaintenancePanel(app, api, { id: "settings-maintenance" });
   if (!section) return;
@@ -725,5 +729,6 @@ export function installOffline(app) {
 function boot(app) { try { installOffline(app); } catch (error) { app.notify("Офлайн-модуль: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
 
 

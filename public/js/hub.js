@@ -24,6 +24,7 @@ import {
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 import { createUiIcon } from "./ui_icons.js";
+import { getDailyC1PhraseForDate } from "./daily_phrases.js";
 import { buildMaintenancePanel } from "./offline.js";
 import { createAppFooter } from "./profile.js";
 import { buildMusicControl } from "./sound_controls.js";
@@ -645,12 +646,12 @@ export function installHub(app, options = {}) {
   }
 
   /* ---------- Цитата дня ---------- */
-  /* Режим показа: "open" — при каждом открытии (по умолчанию), "daily" — раз в день, "off" — выкл. */
+  /* v5.9: режим «Сундучка дня»: "daily" — раз в день (по умолчанию), "open" — при каждом входе, "off" — выкл. */
   function quotePrefMode() {
-    const raw = readJsonLS(DAILY_QUOTE_PREF_LS, "open");
+    const raw = readJsonLS(DAILY_QUOTE_PREF_LS, "daily");
     if (raw === false) return "off";
     if (raw === true) return "open";
-    return raw === "daily" || raw === "off" ? raw : "open";
+    return raw === "open" || raw === "off" ? raw : "daily";
   }
 
   function quotePrefEnabled() {
@@ -716,10 +717,13 @@ export function installHub(app, options = {}) {
 
   function closeQuote(seen) {
     if (quoteLayer.hidden) return;
+    const kind = quoteLayer.dataset.kind || "chest";
     quoteLayer.hidden = true;
     quoteLayer.replaceChildren();
+    quoteLayer.classList.remove("is-monolith", "is-chest");
+    delete quoteLayer.dataset.kind;
     state.quoteShown = false;
-    if (seen) markQuoteShown();
+    if (seen && kind === "chest") markQuoteShown();
   }
 
   /* v5.1: 300 проверенных цитат грузятся лениво; пока их нет (или файла нет) — встроенный мини-набор как мгновенный фолбэк. */
@@ -790,20 +794,163 @@ export function installHub(app, options = {}) {
     return host;
   }
 
-  function showDailyQuote({ force = false } = {}) {
-    const mode = quotePrefMode();
-    if (!force && mode === "off") return false;
-    if (!force && !fullscreenQuoteOn()) return false;
+  /* ---------- v5.9: «Сундучок дня» — цитата и фраза C1 в одном окне ---------- */
+  function quoteForShift(today, shift) {
+    if (!shift) return chooseDailyQuote(today);
+    const list = verifiedQuotes.length ? verifiedQuotes : DAILY_QUOTES;
+    const picked = getDailyQuoteNeighbour(today, shift * 7, list);
+    return { ...picked.quote, id: "s:" + picked.index };
+  }
+
+  function savePhraseToInspiration(entry) {
+    if (!entry) return false;
+    const list = readJsonLS(INSPIRATION_LS, []);
+    const items = Array.isArray(list) ? list : [];
+    const id = "phrase:" + entry.id;
+    if (items.some(item => item && item.id === id)) return true;
+    items.unshift({ id, type: "quote", text: entry.phrase + " — " + entry.translation, author: "Фраза дня · C1", source: entry.etymology, date: new Date().toISOString() });
+    return writeJsonLS(INSPIRATION_LS, items.slice(0, 300));
+  }
+
+  function renderChest(today, shift = 0) {
+    const quote = quoteForShift(today, shift);
+    const phrase = getDailyC1PhraseForDate(today, shift);
+    const card = el("section", { class: "hub-chest", role: "dialog", "aria-modal": "true", "aria-label": "Сундучок дня", "data-testid": "hub-chest" });
+    const head = el("div", { class: "hub-chest-head" });
+    head.append(el("h2", { class: "hub-chest-title", text: "Сундучок дня" }));
+    const shuffle = el("button", { type: "button", class: "hub-chest-shuffle", "data-testid": "hub-chest-shuffle", text: "↻ Другая пара", "aria-label": "Показать другую пару: цитату и фразу" });
+    const closeBtn = el("button", { type: "button", class: "hub-chest-close", "aria-label": "Закрыть Сундучок дня", text: "×" });
+    head.append(shuffle, closeBtn);
+
+    const savedLabel = "★ Во Вдохновение";
+    const starBtn = (label, doSave) => {
+      const btn = el("button", { type: "button", class: "hub-chest-btn", text: label });
+      btn.addEventListener("click", () => {
+        const ok = doSave();
+        btn.classList.toggle("is-saved", ok);
+        btn.setAttribute("aria-pressed", String(ok));
+        btn.textContent = ok ? "★ Сохранено" : label;
+      });
+      return btn;
+    };
+
+    const top = el("div", { class: "hub-chest-half hub-chest-quote" });
+    top.append(
+      el("p", { class: "hub-chest-kicker", text: "Цитата дня" }),
+      el("blockquote", { class: "hub-chest-quote-text", text: quote.text }),
+      el("p", { class: "hub-chest-meta" }, el("span", { class: "hub-chest-author", text: quote.author }), quote.source ? el("span", { class: "hub-chest-source", text: quote.source }) : null),
+      el("div", { class: "hub-chest-actions" }, starBtn(savedLabel, () => saveQuoteToInspiration(quote)))
+    );
+
+    const bottom = el("div", { class: "hub-chest-half hub-chest-phrase", "data-testid": "hub-chest-phrase" });
+    const badges = el("p", { class: "hub-chest-badges" }, el("span", { class: "hub-chest-badge", text: phrase.register }));
+    if (phrase.ipa) badges.append(el("span", { class: "hub-chest-badge hub-chest-ipa", text: phrase.ipa }));
+    const addBtn = el("button", { type: "button", class: "hub-chest-btn", "data-testid": "hub-chest-add-word", text: "+ В слова" });
+    addBtn.addEventListener("click", async () => {
+      const dict = app?.dictionary;
+      if (!dict?.saveCard) { notify("Словарь пока недоступен."); return; }
+      try {
+        await dict.saveCard({ lemma: phrase.phrase, tags: ["C1", "Фраза дня"], translation: phrase.translation, context: phrase.example, example: phrase.example });
+        addBtn.textContent = "✓ В словах";
+        addBtn.classList.add("is-saved");
+        notify("«" + phrase.phrase + "» добавлено в слова");
+      } catch { notify("Не удалось добавить в слова."); }
+    });
+    bottom.append(
+      el("p", { class: "hub-chest-kicker", text: "Фраза дня · C1" }),
+      el("h3", { class: "hub-chest-phrase-text", lang: "en", text: phrase.phrase }),
+      badges,
+      el("p", { class: "hub-chest-translation", text: phrase.translation }),
+      el("p", { class: "hub-chest-example", lang: "en", text: phrase.example }),
+      el("p", { class: "hub-chest-etym-label", text: "Происхождение" }),
+      el("p", { class: "hub-chest-etym", text: phrase.etymology }),
+      el("div", { class: "hub-chest-actions" }, addBtn, starBtn(savedLabel, () => savePhraseToInspiration(phrase)))
+    );
+
+    card.append(head, top, bottom);
+    shuffle.addEventListener("click", () => {
+      const next = renderChest(today, shift + 1);
+      card.replaceWith(next);
+      next.querySelector(".hub-chest-shuffle")?.focus();
+    });
+    closeBtn.addEventListener("click", () => closeQuote(true));
+    return card;
+  }
+
+  function openChest({ shift = 0 } = {}) {
     const today = localDayKey();
-    let last = "";
-    try { last = localStorage.getItem(DAILY_QUOTE_DATE_LS) || ""; } catch { last = ""; }
-    /* "open" — показываем при каждом открытии Хаба; "daily" — только раз в календарный день. */
-    if (!force && mode === "daily" && !shouldShowDailyQuote(last, today)) return false;
-    const quote = chooseDailyQuote(today);
-    quoteLayer.replaceChildren(renderQuoteLayer(quote));
+    quoteLayer.dataset.kind = "chest";
+    quoteLayer.classList.remove("is-monolith");
+    quoteLayer.classList.add("is-chest");
+    quoteLayer.replaceChildren(renderChest(today, shift));
     quoteLayer.hidden = false;
     state.quoteShown = true;
     markQuoteShown();
+    void animateIn(quoteLayer.firstElementChild);
+    return true;
+  }
+
+  /* Автооткрытие: "daily" — раз в календарный день, "open" — при каждом входе, "off" — никогда. */
+  function showDailyQuote({ force = false } = {}) {
+    const mode = quotePrefMode();
+    if (force) return openChest();
+    if (mode === "off") return false;
+    if (!quoteLayer.hidden) return false;
+    let last = "";
+    try { last = localStorage.getItem(DAILY_QUOTE_DATE_LS) || ""; } catch { last = ""; }
+    if (mode === "daily" && !shouldShowDailyQuote(last, localDayKey())) return false;
+    return openChest();
+  }
+
+  /* ---------- v5.9: пасхалка — тап по «MONOLITH» открывает обсидиановый монолит ---------- */
+  function renderMonolith() {
+    const SVG = "http://www.w3.org/2000/svg";
+    const wrap = el("div", { class: "hub-monolith", role: "dialog", "aria-modal": "true", "aria-label": "Монолит", "data-testid": "hub-monolith" });
+    const aura = el("div", { class: "hub-monolith-aura", "aria-hidden": "true" });
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "hub-monolith-svg");
+    svg.setAttribute("viewBox", "0 0 120 300");
+    svg.setAttribute("aria-hidden", "true");
+    const defs = document.createElementNS(SVG, "defs");
+    const grad = document.createElementNS(SVG, "linearGradient");
+    grad.setAttribute("id", "mono-obsidian"); grad.setAttribute("x1", "0"); grad.setAttribute("y1", "0"); grad.setAttribute("x2", "1"); grad.setAttribute("y2", "1");
+    for (const [off, col] of [["0", "#1b1c1f"], ["0.45", "#09090b"], ["1", "#141417"]]) {
+      const stop = document.createElementNS(SVG, "stop");
+      stop.setAttribute("offset", off); stop.setAttribute("stop-color", col); grad.append(stop);
+    }
+    const edge = document.createElementNS(SVG, "linearGradient");
+    edge.setAttribute("id", "mono-edge"); edge.setAttribute("x1", "0"); edge.setAttribute("y1", "0"); edge.setAttribute("x2", "0"); edge.setAttribute("y2", "1");
+    for (const [off, col, op] of [["0", "#e9d9a6", "0.95"], ["0.5", "#c9ccd2", "0.35"], ["1", "#c9ccd2", "0.12"]]) {
+      const stop = document.createElementNS(SVG, "stop");
+      stop.setAttribute("offset", off); stop.setAttribute("stop-color", col); stop.setAttribute("stop-opacity", op); edge.append(stop);
+    }
+    defs.append(grad, edge);
+    const body = document.createElementNS(SVG, "path");
+    body.setAttribute("d", "M28 6 L92 6 L100 294 L20 294 Z");
+    body.setAttribute("fill", "url(#mono-obsidian)");
+    const face = document.createElementNS(SVG, "path");
+    face.setAttribute("d", "M60 6 L92 6 L100 294 L60 294 Z");
+    face.setAttribute("fill", "#ffffff"); face.setAttribute("fill-opacity", "0.025");
+    const hair = document.createElementNS(SVG, "path");
+    hair.setAttribute("d", "M28 6 L92 6 L100 294 L20 294 Z");
+    hair.setAttribute("fill", "none"); hair.setAttribute("stroke", "url(#mono-edge)"); hair.setAttribute("stroke-width", "0.8");
+    const top = document.createElementNS(SVG, "path");
+    top.setAttribute("d", "M28 6 L92 6");
+    top.setAttribute("stroke", "#e9d9a6"); top.setAttribute("stroke-width", "1.1"); top.setAttribute("fill", "none");
+    svg.append(defs, body, face, hair, top);
+    wrap.append(aura, svg);
+    wrap.addEventListener("click", () => closeQuote(false));
+    return wrap;
+  }
+
+  function openMonolith() {
+    quoteLayer.dataset.kind = "monolith";
+    quoteLayer.classList.remove("is-chest");
+    quoteLayer.classList.add("is-monolith");
+    quoteLayer.replaceChildren(renderMonolith());
+    quoteLayer.hidden = false;
+    state.quoteShown = true;
+    try { app?.sound?.playThemeSwitch?.(); } catch { /* звук необязателен */ }
     void animateIn(quoteLayer.firstElementChild);
     return true;
   }
@@ -852,6 +999,7 @@ export function installHub(app, options = {}) {
   function syncShortStatus(info) {
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
     if (info.state === "error") return "Ошибка синка";
+    if (info.state === "paused") return "На паузе";
     if (info.state === "waiting") return offline ? "Офлайн" : "Ждёт отправки";
     if (info.state === "saved") return offline ? "Офлайн" : "Синхронизировано";
     return "Только на устройстве";
@@ -859,12 +1007,26 @@ export function installHub(app, options = {}) {
   function syncDotLabel(info) {
     return `${syncShortStatus(info)}${info.state === "waiting" && info.count ? " · " + info.count : ""}`;
   }
+  function syncStatusText(info) {
+    if (cloud.isPaused?.()) return "На паузе";
+    if (info.state === "waiting") return `Ждут сети: ${info.count}`;
+    if (info.state === "saved") return "Синхронизировано";
+    return "Локально";
+  }
   function paintSyncPopover() {
     if (!syncPopover || !syncPopover.isConnected) return;
+    const paused = Boolean(cloud.isPaused?.());
+    const signed = Boolean(cloud.uid);
     const line = syncPopover.querySelector(".hub-sync-popover-text");
-    if (line) line.textContent = syncInfo.state === "waiting" ? `Ждут сети · ${syncInfo.count}` : syncInfo.state === "saved" ? "Сохранено · Синхронизировано" : "Сохранено на устройстве";
+    if (line) line.textContent = syncStatusText(syncInfo);
+    const account = syncPopover.querySelector(".hub-sync-account");
+    if (account) account.textContent = signed ? (cloud.status().email || "Аккаунт Google") : "Вход не выполнен — данные только на устройстве";
     const flushBtn = syncPopover.querySelector(".hub-sync-flush");
-    if (flushBtn) flushBtn.disabled = syncInfo.state !== "waiting" || !cloud.uid;
+    if (flushBtn) flushBtn.disabled = !signed || paused;
+    const pauseSwitch = syncPopover.querySelector(".hub-sync-pause-switch");
+    if (pauseSwitch) pauseSwitch.checked = paused;
+    const authBtn = syncPopover.querySelector(".hub-sync-auth");
+    if (authBtn) authBtn.textContent = signed ? "Выйти из аккаунта" : "Войти через Google";
   }
   async function refreshSyncChip() {
     if (!syncDot || !syncDot.isConnected) return;
@@ -872,7 +1034,7 @@ export function installHub(app, options = {}) {
     try { expensesPending = (await pulseReadStore("hub_expenses_db", "queue")).length; } catch { expensesPending = 0; }
     let cloudPending = 0;
     try { cloudPending = cloud.pendingCount(); } catch { cloudPending = 0; }
-    const info = unifiedSyncStatus({ signed: Boolean(cloud.uid), cloudPending, expensesPending });
+    const info = unifiedSyncStatus({ signed: Boolean(cloud.uid), cloudPending, expensesPending, paused: Boolean(cloud.isPaused?.()) });
     if (!syncDot.isConnected) return;
     syncInfo = info;
     syncDot.dataset.state = info.state;
@@ -888,18 +1050,33 @@ export function installHub(app, options = {}) {
   function buildSyncChip() {
     syncDot = el("button", { type: "button", class: "hub-icon-btn hub-sync-dot", id: "hub-sync-indicator", "data-testid": "hub-sync-status", "aria-haspopup": "true", "aria-expanded": "false" });
     syncDot.append(el("span", { class: "hub-sync-dot-mark", "aria-hidden": "true" }), el("span", { class: "hub-sync-count", "aria-hidden": "true", hidden: true }));
-    syncPopover = el("div", { class: "hub-sync-popover", hidden: true, role: "status", "aria-live": "polite" },
-      el("p", { class: "hub-sync-popover-text", text: "Сохранено · Синхронизировано" }),
-      el("button", { type: "button", class: "hub-sync-flush", text: "Синхронизировать сейчас" })
+    const pauseSwitch = el("input", { type: "checkbox", role: "switch", class: "hub-switch hub-sync-pause-switch", "aria-label": "Приостановить синхронизацию", "data-testid": "hub-sync-pause" });
+    const pauseRow = el("label", { class: "hub-sync-pause-row" }, el("span", { text: "Приостановить синхронизацию" }), pauseSwitch);
+    syncPopover = el("div", { class: "hub-sync-popover", hidden: true, role: "dialog", "aria-label": "Синхронизация", "data-testid": "hub-sync-popover" },
+      el("p", { class: "hub-sync-popover-text", text: "Локально" }),
+      el("p", { class: "hub-sync-account hub-muted", text: "" }),
+      el("button", { type: "button", class: "hub-sync-flush", text: "Синхронизировать сейчас" }),
+      pauseRow,
+      el("button", { type: "button", class: "hub-sync-auth", "data-testid": "hub-sync-auth", text: "Войти через Google" }),
+      el("p", { class: "hub-sync-note hub-muted", text: "Сейф, секретные заметки и ключи ИИ остаются только на устройстве." })
     );
     syncPopover.querySelector(".hub-sync-flush").addEventListener("click", async () => {
-      if (!cloud.uid) { openHubSettings(); return; }
-      try { await cloud.flush(); } catch { /* повторится при появлении сети */ }
+      if (!cloud.uid) return;
+      try { await cloud.syncNow(); } catch { /* повторится при появлении сети */ }
+      void refreshSyncChip();
+    });
+    pauseSwitch.addEventListener("change", () => { cloud.setPaused(pauseSwitch.checked); notify(pauseSwitch.checked ? "Синхронизация на паузе. Правки сохраняются на устройстве." : "Синхронизация возобновлена."); void refreshSyncChip(); });
+    syncPopover.querySelector(".hub-sync-auth").addEventListener("click", async () => {
+      try {
+        if (cloud.uid) { await cloud.signOut(); notify("Вы вышли из аккаунта. Данные на устройстве сохранены."); }
+        else { await cloud.signIn(); }
+      } catch { notify("Не удалось выполнить действие с аккаунтом."); }
       void refreshSyncChip();
     });
     syncDot.addEventListener("click", () => {
       syncPopover.hidden = !syncPopover.hidden;
       syncDot.setAttribute("aria-expanded", String(!syncPopover.hidden));
+      void refreshSyncChip();
       paintSyncPopover();
     });
     void refreshSyncChip();
@@ -908,7 +1085,41 @@ export function installHub(app, options = {}) {
   const onNetChange = () => { void refreshSyncChip(); };
   window.addEventListener("online", onNetChange, globalOpts());
   window.addEventListener("offline", onNetChange, globalOpts());
+  /* v5.10 (ECO-02): привычка с autoEvent тикает даже тогда, когда Привычки не открыты.
+     Источники совпадают с HABIT_AUTO_EVENTS (reader / roadmap / news / math). */
+  const habitBridgeSources = Object.freeze(["reader", "roadmap", "news", "math"]);
+  const onHabitActivity = (event) => {
+    const source = String(event?.detail?.type || "");
+    if (!habitBridgeSources.includes(source)) return;
+    /* Открытые Привычки слушают это событие сами — дублей не делаем. */
+    if (state.moduleId === "habits") return;
+    void import("./modules/habits.js")
+      .then(mod => (typeof mod.applyHabitActivity === "function" ? mod.applyHabitActivity(source) : 0))
+      .catch(() => { /* привычки доступны вручную */ });
+  };
+  window.addEventListener("hub:activity", onHabitActivity, globalOpts());
   const syncTimer = setInterval(() => { if (state.open) void refreshSyncChip(); }, 6000);
+  /* v5.9 (FIX-07): Планнер и Дорожная карта (Привычки синхронизирует сам модуль) уходят в облако только через белый список sanitizeSyncPayload. */
+  const cloudSeen = new Map();
+  async function enqueueLocalSections() {
+    if (!cloud.uid || cloud.isPaused?.()) return;
+    const jobs = {
+      planner: async () => ({ tasks: await pulseReadStore("hub_planner_db", "tasks") }),
+      /* привычки синхронизирует сам модуль (users/{uid}/hub_sync/habits, schema 2) — здесь не дублируем */
+      roadmap: async () => { const road = JSON.parse(localStorage.getItem("hub_roadmap_v1") || "null"); return road && typeof road === "object" ? { version: road.version, title: road.title, days: road.days } : null; }
+    };
+    for (const [section, read] of Object.entries(jobs)) {
+      try {
+        const payload = await read();
+        if (!payload) continue;
+        const sig = JSON.stringify(payload);
+        if (cloudSeen.get(section) === sig) continue;
+        cloudSeen.set(section, sig);
+        cloud.enqueue(section, payload);
+      } catch { /* раздел необязателен */ }
+    }
+  }
+  const cloudSectionTimer = setInterval(() => { void enqueueLocalSections(); }, 20000);
 
   /* ---------- v4.7: «Пульс недели» ---------- */
   const pulseHidden = () => { try { return localStorage.getItem(PULSE_HIDDEN_LS) === "1"; } catch { return false; } };
@@ -1002,20 +1213,7 @@ export function installHub(app, options = {}) {
       paintMoney();
       const expensesRow = el("div", { class: "hub-pulse-expenses", "data-pulse": "expenses" },
         el("span", { class: "hub-pulse-label", text: "Расходы" }), money, eye);
-      /* v5.6 (Phase 4): 1–2 тихие ссылки — без давления, просто короткий путь в дело дня. */
-      const focusRow = el("div", { class: "hub-pulse-focus" });
-      const plannerPill = el("button", { type: "button", class: "hub-pulse-pill", text: "Тихий фокус: Планнер" });
-      plannerPill.addEventListener("click", () => { void openModule("planner"); });
-      focusRow.append(plannerPill);
-      /* v5.6 (P1-06): счётчик SRS синхронный, но может бросить до инициализации — тихо пропускаем. */
-      let dueWords = 0;
-      try { dueWords = Number(app?.srs?.getDueCount?.("Все")) || 0; } catch { dueWords = 0; }
-      if (dueWords > 0) {
-        const wordsPill = el("button", { type: "button", class: "hub-pulse-pill", text: "Мягкий возврат: Слова" });
-        wordsPill.addEventListener("click", () => { document.querySelector('.bottom-nav [data-view="srs"]')?.click(); closeHub(); });
-        focusRow.append(wordsPill);
-      }
-      body.replaceChildren(switchRow, grid, expensesRow, focusRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? (mode === "week" ? "Спокойная неделя — это тоже нормально." : "Спокойный день — это тоже нормально.") : "Просто картина дня, без оценок." }));
+      body.replaceChildren(switchRow, grid, expensesRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? (mode === "week" ? "Спокойная неделя — это тоже нормально." : "Спокойный день — это тоже нормально.") : "Просто картина дня, без оценок." }));
       for (const button of [dayBtn, weekBtn]) {
         const active = (button === dayBtn) === (mode === "day");
         button.setAttribute("aria-selected", String(active));
@@ -1114,9 +1312,18 @@ export function installHub(app, options = {}) {
     const header = el("div", { class: "hub-header" });
     const titleBlock = el("div", { class: "hub-title-block" });
     titleBlock.append(
-      el("h1", { class: "hub-title", text: "MONOLITH" }),
-      el("p", { class: "hub-greeting", text: hubGreetingDisplay() })
+      el("h1", { class: "hub-title" }, el("button", { type: "button", class: "hub-wordmark", "data-testid": "hub-wordmark", "aria-label": "MONOLITH", text: "MONOLITH" })),
+      (() => {
+        const row = el("div", { class: "hub-greeting-row" }, el("p", { class: "hub-greeting", text: hubGreetingDisplay() }));
+        const chestBtn = el("button", { type: "button", class: "hub-icon-btn hub-chest-btn-open", id: "hub-chest-open", "data-testid": "hub-chest-open", "aria-label": "Сундучок дня: цитата и фраза", title: "Сундучок дня" });
+        const chestIcon = createUiIcon("chest", 20);
+        if (chestIcon) chestBtn.append(chestIcon);
+        chestBtn.addEventListener("click", () => openChest());
+        row.append(chestBtn);
+        return row;
+      })()
     );
+    titleBlock.querySelector(".hub-wordmark").addEventListener("click", () => openMonolith());
     const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь" });
     /* v4.8: иконка солнца/луны ставится синхронно при сборке шапки — без «прыжка» по центру. */
     const paintMode = () => {
@@ -1188,7 +1395,7 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "MONOLITH v5.7 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "MONOLITH v5.10 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
@@ -1197,9 +1404,7 @@ export function installHub(app, options = {}) {
     const pulseCard = buildPulseCard();
     root.append(header, buildNowPill(), syncPopover, bannerHost);
     if (pulseCard) root.append(pulseCard);
-    const quoteCard = buildQuoteCard();
     root.append(groups);
-    if (quoteCard) root.append(quoteCard);
     root.append(inspirationStrip, usbCompactHost, footer);
     backdrop.replaceChildren(root);
     refreshThemeDots();
@@ -1295,24 +1500,41 @@ export function installHub(app, options = {}) {
   }
 
   /* ---------- Настройки Хаба ---------- */
-  function openHubSettings() {
-    if (settingsDialog?.open) { settingsDialog.close(); return; }
-    settingsDialog = el("dialog", { class: "hub-settings-dialog", id: "hub-settings-dialog", "aria-label": "Настройки Хаба" });
-    const head = el("div", { class: "sheet-heading" });
+  /* v5.8: системные блоки (ИИ, офлайн, справка, обслуживание...) физически переезжают сюда и возвращаются в «держатель» при закрытии. ID и обработчики сохраняются. */
+  function scrollHubSettingsTo(section) {
+    if (!settingsDialog || !section) return;
+    const target = document.getElementById(section) || settingsDialog.querySelector(`[data-section="${section}"]`);
+    if (!target || !settingsDialog.contains(target)) return;
+    for (let n = target; n && n !== settingsDialog; n = n.parentElement) if (n.tagName === "DETAILS") n.open = true;
+    requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
+  }
+  function openHubSettings(section) {
+    const wanted = typeof section === "string" ? section : "";
+    if (settingsDialog?.open) { if (wanted) scrollHubSettingsTo(wanted); else settingsDialog.close(); return; }
+    settingsDialog = el("dialog", { class: "hub-settings-dialog bottom-sheet", id: "hub-settings-dialog", "aria-label": "Настройки MONOLITH" });
+    const head = el("div", { class: "sheet-heading sheet-head hub-settings-head" });
     const closeBtn = el("button", { type: "button", text: "Закрыть" });
     closeBtn.addEventListener("click", () => settingsDialog.close());
-    head.append(el("h2", { text: "Настройки Хаба" }), closeBtn);
+    head.append(el("h2", { text: "Настройки MONOLITH" }), closeBtn);
+    const adopted = [];
+    const adopt = (id, host) => {
+      const node = document.getElementById(id); if (!node || !host) return null;
+      adopted.push({ node, parent: node.parentNode, next: node.nextSibling });
+      host.append(node); return node;
+    };
+    const release = () => { for (const a of adopted.reverse()) { if (a.parent?.isConnected) a.parent.insertBefore(a.node, a.next && a.next.parentNode === a.parent ? a.next : null); else document.getElementById("system-settings-holder")?.append(a.node); } adopted.length = 0; };
 
     const body = el("div", { class: "hub-settings-body" });
     /* v5.7 (UI-02): пять симметричных карточек — «подпись | контрол», полноширинные кнопки. */
     const card = (title, testId) => { const c = el("section", { class: "hub-set-card", "data-testid": testId }); c.append(el("h3", { class: "hub-set-card-title", text: title })); return c; };
+    const fold = (title, testId, open = false) => { const d = el("details", { class: "hub-set-card hub-set-fold", "data-testid": testId }); d.open = open; d.append(el("summary", { class: "hub-set-fold-title", text: title })); return d; };
     const row = (label, control, { stack = false } = {}) => { const r = el("div", { class: "hub-set-row" + (stack ? " is-stack" : "") }); r.append(el("span", { class: "hub-set-label", text: label }), control); return r; };
     const switchEl = (testId, label) => { const i = el("input", { type: "checkbox", role: "switch", class: "hub-switch", "aria-label": label }); if (testId) i.setAttribute("data-testid", testId); return i; };
     const chevron = () => { const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "18"); svg.setAttribute("height", "18"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true"); const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", "M9 6l6 6-6 6"); svg.append(path); return svg; };
     const wideRow = (label, testId, onClick) => { const b = el("button", { type: "button", class: "hub-set-wide", "data-testid": testId }); b.append(el("span", { class: "hub-set-wide-text", text: label }), chevron()); b.addEventListener("click", onClick); return b; };
 
     /* 1. Интерфейс и темы */
-    const uiCard = card("Интерфейс и темы", "hub-set-ui");
+    const uiCard = card("Внешний вид и Хаб", "hub-set-ui"); uiCard.dataset.section = "hub-sec-ui";
     const startSelect = el("select", { "aria-label": "Стартовый экран", id: "hub-start-view", "data-testid": "hub-start-view" });
     startSelect.append(el("option", { value: "hub", text: "Хаб" }), el("option", { value: "reader_en", text: "Книги EN" }));
     startSelect.value = app?.settings?.startView === "reader_en" ? "reader_en" : "hub";
@@ -1323,17 +1545,14 @@ export function installHub(app, options = {}) {
       try { localStorage.setItem(PULSE_HIDDEN_LS, pulseToggle.checked ? "0" : "1"); } catch { /* не критично */ }
       if (state.open) buildLauncher();
     });
-    const quoteSelect = el("select", { "aria-label": "Показ «Цитаты дня»", id: "hub-quote-pref" });
-    for (const [value, text] of [["open", "При каждом открытии"], ["daily", "1 раз в день"], ["off", "Выкл"]]) quoteSelect.append(el("option", { value, text }));
+    const quoteSelect = el("select", { "aria-label": "Показ «Сундучка дня»", id: "hub-quote-pref" });
+    for (const [value, text] of [["open", "При каждом входе"], ["daily", "1 раз в день"], ["off", "Выкл"]]) quoteSelect.append(el("option", { value, text }));
     quoteSelect.value = quotePrefMode();
     quoteSelect.addEventListener("change", () => {
       writeJsonLS(DAILY_QUOTE_PREF_LS, quoteSelect.value);
       refreshQuoteCards();
       if (quoteSelect.value === "off") closeQuote(true);
     });
-    const fsQuoteToggle = switchEl("hub-fullscreen-quote-toggle", "Полноэкранная цитата при первом входе дня");
-    fsQuoteToggle.checked = fullscreenQuoteOn();
-    fsQuoteToggle.addEventListener("change", () => { try { localStorage.setItem(FULLSCREEN_QUOTE_LS, fsQuoteToggle.checked ? "1" : "0"); } catch { /* не критично */ } });
     const ownThemeToggle = switchEl("hub-own-theme", "Своя тема для каждого модуля");
     ownThemeToggle.checked = app?.settings?.unifiedTheme === false;
     const themeHelp = el("p", { class: "hub-muted hub-set-help" });
@@ -1365,7 +1584,7 @@ export function installHub(app, options = {}) {
       const select = el("select", { "aria-label": "Тема модуля " + module.title });
       for (const theme of THEME_IDS) select.append(el("option", { value: theme, text: THEME_LABELS[theme] || theme }));
       select.value = getModuleTheme(state.themes, module.id);
-      select.addEventListener("change", () => { setTheme(module.id, select.value); refreshThemeDots(); });
+      select.addEventListener("change", () => { setTheme(module.id, select.value); refreshThemeDots(); try { app?.sound?.playThemeSwitch?.(); } catch { /* звук необязателен */ } });
       const modeSelect = el("select", { "aria-label": "День или ночь для " + module.title, class: "hub-mode-select" });
       modeSelect.append(el("option", { value: "light", text: "День" }), el("option", { value: "dark", text: "Ночь" }));
       modeSelect.value = getModuleMode(state.modes, module.id);
@@ -1373,19 +1592,22 @@ export function installHub(app, options = {}) {
       themeRow.append(el("span", { class: "hub-theme-row-name", text: module.title }), select, modeSelect);
       themeList.append(themeRow);
     }
-    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Цитата дня", quoteSelect), row("Полноэкранная цитата при первом входе дня", fsQuoteToggle), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList);
+    const themeHost = el("div", { class: "hub-set-theme-host" }); uiCard.append(themeHost); adopt("settings-mood", themeHost);
+    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундучок дня", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList);
+    const visHost = el("div", { class: "hub-set-visuals" }); uiCard.append(visHost); adopt("sys-visuals", visHost);
+    const iconHost = el("div", { class: "hub-set-icon" }); uiCard.append(iconHost); adopt("setting-app-icon-block", iconHost);
 
     /* 2. Звук */
-    const soundCard = card("Звук", "hub-set-sound");
+    const soundCard = card("Звук и тактильность", "hub-set-sound"); soundCard.dataset.section = "hub-sec-sound";
     const music = buildMusicControl({ doc: document, getEngine: () => app?.sound || null, variant: "row", testPrefix: "hub-music" });
     settingsDialog.addEventListener("close", () => music.dispose(), { once: true });
     const openAtm = el("button", { type: "button", class: "hub-set-wide", "data-ambience-open": "", "data-testid": "hub-open-atmosphere" });
-    openAtm.append(el("span", { class: "hub-set-wide-text", text: "Открыть Atmosphere (звуки природы)" }), chevron());
+    openAtm.append(el("span", { class: "hub-set-wide-text", text: "Открыть Atmosphere" }), chevron());
     openAtm.addEventListener("click", () => { settingsDialog?.close(); });
-    soundCard.append(music.node, openAtm);
+    const soundHost = el("div", { class: "hub-set-sound-host" }); soundCard.append(music.node, soundHost, openAtm); adopt("sound-settings", soundHost);
 
     /* 3. Облако и бэкапы */
-    const cloudCard = card("Облако и бэкапы", "hub-set-cloud");
+    const cloudCard = card("Память, офлайн и бэкапы", "hub-set-cloud"); cloudCard.dataset.section = "hub-sec-memory";
     refreshCloudChip();
     const interval = el("select", { "aria-label": "Напоминание о бэкапе" });
     for (const value of USB_INTERVAL_OPTIONS) interval.append(el("option", { value: String(value), text: value === 0 ? "Выкл" : `${value} дней` }));
@@ -1401,32 +1623,37 @@ export function installHub(app, options = {}) {
     const fileInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true });
     importBtn.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => { void previewBackupImport(fileInput.files?.[0]); });
-    const pair = el("div", { class: "hub-set-pair" });
+    const pair = el("div", { class: "hub-set-pair settings-btn-grid" });
     pair.append(backupNow, importBtn, fileInput);
     cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), pair, el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает все 13 модулей и зашифрованные сейфы." }));
 
-    /* 4. ИИ и справка */
-    const aiCard = card("ИИ и справка", "hub-set-ai");
-    aiCard.append(
-      wideRow("Кошелёк ключей ИИ", "hub-ai-wallet", () => { settingsDialog?.close(); document.dispatchEvent(new CustomEvent("ear:opensettings", { detail: { tab: "system" } })); }),
-      wideRow("Справка и форматы (13 модулей)", "hub-help", () => {
-        import("./guide.js").then(guide => guide.openGuide({ trigger: document.activeElement })).catch(() => {});
-      })
+    cloudCard.append(
+      (() => { const f = fold("Офлайн-пакеты и авиарежим", "hub-set-offline"); f.dataset.section = "hub-sec-offline"; adopt("offline-panel", f); adopt("settings-packs", f); return f; })(),
+      (() => { const f = fold("Словарь (JSON / Anki / Excel) и диагностика", "hub-set-dict"); adopt("settings-dict-tools", f); return f; })()
     );
 
-    body.append(uiCard, soundCard, cloudCard, aiCard);
+    /* 3. ИИ-репетитор и ключи */
+    const aiCard = el("section", { class: "hub-set-card hub-set-ai-card", "data-testid": "hub-set-ai", "data-section": "hub-sec-ai" });
+    adopt("settings-group-ai", aiCard);
 
-    /* 5. Обслуживание и версия — строго последняя карточка перед футером. */
-    const maintenance = buildMaintenancePanel(app, app?.offline, { id: "hub-settings-maintenance", forceLabel: "Переустановить оболочку" });
-    if (maintenance) { maintenance.classList.add("hub-set-card"); body.append(maintenance); }
+    /* 5. Справка */
+    const helpCard = card("Справка и руководство", "hub-set-help-card"); helpCard.dataset.section = "hub-sec-help";
+    adopt("btn-open-guide", helpCard);
+
+    body.append(uiCard, soundCard, aiCard, cloudCard, helpCard);
+
+    /* 6. Обслуживание и версия — строго последняя карточка перед футером. */
+    const maintHost = el("section", { class: "hub-set-card hub-set-maint", "data-section": "hub-sec-maint" });
+    if (adopt("settings-maintenance", maintHost)) body.append(maintHost);
     const settingsFooter = createAppFooter(document);
     settingsFooter.classList.add("hub-settings-footer");
     body.append(settingsFooter);
 
     settingsDialog.append(head, body);
     document.body.append(settingsDialog);
-    settingsDialog.addEventListener("close", () => { settingsDialog?.remove(); settingsDialog = null; });
+    settingsDialog.addEventListener("close", () => { release(); settingsDialog?.remove(); settingsDialog = null; });
     settingsDialog.showModal();
+    if (wanted) scrollHubSettingsTo(wanted);
     return settingsDialog;
   }
 
@@ -1673,7 +1900,7 @@ export function installHub(app, options = {}) {
       quoteLayer.remove();
       moduleHost.remove();
       settingsDialog?.remove();
-      try { unsubNow(); clearInterval(nowTimer); clearInterval(syncTimer); } catch { /* уже снято */ }
+      try { unsubNow(); clearInterval(nowTimer); clearInterval(syncTimer); clearInterval(cloudSectionTimer); } catch { /* уже снято */ }
       try { unsubSyncBus(); } catch { /* уже снято */ }
       /* v5.6 (P1-06): все глобальные слушатели Хаба снимаются одним abort(). */
       try { hubAbort.abort(); } catch { /* окружение без AbortController */ }
@@ -1745,6 +1972,7 @@ export function installHub(app, options = {}) {
   };
   window.addEventListener("hub:link", onHubLink, globalOpts());
   /* v5.7: быстрые переходы между модулями (Беглая речь → Произношение, Профиль → SRS). */
+  window.addEventListener("hub:open-settings", event => { openHubSettings(event?.detail?.section || ""); }, globalOpts());
   window.addEventListener("hub:open-module", event => { const id = event?.detail?.id; if (id) void openModule(id); }, globalOpts());
 
   /* v4.6 (P1-3): просим браузер не очищать хранилище — один раз на старте и после смены книги. */
@@ -1762,5 +1990,6 @@ export function installHub(app, options = {}) {
 
   return api;
 }
+
 
 

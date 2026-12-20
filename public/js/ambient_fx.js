@@ -260,7 +260,7 @@ function buildSheet() {
 
   const nowPlaying = node("section", { class: "ambience-now-playing", "data-testid": "ambience-now-playing", "aria-label": "Сейчас звучит" });
   nowPlaying.hidden = true;
-  const music = buildMusicControl({ doc: document, getEngine: () => state.sound, variant: "sheet", testPrefix: "ambience-music" });
+  const music = buildMusicControl({ doc: document, getEngine: () => state.win?.earApp?.sound || state.sound, variant: "sheet", testPrefix: "ambience-music" });
   panel.append(head, music.node, transport, sleepRow, nowPlaying, tabs, grid, presets, saveRow, saveHint);
   sheet.append(panel);
   sheet.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
@@ -359,10 +359,11 @@ function paintNowPlaying() {
   for (const id of state.mix) {
     const layer = ambienceLayer(id);
     if (!layer) continue;
-    const row = node("span", { class: "ambience-now-layer", "data-layer": id });
+    const row = node("div", { class: "ambience-now-layer", "data-layer": id });
+    const top = node("div", { class: "ambience-now-top" });
     const glyph = createUiIcon(layer.id, 18) || createUiIcon(layer.cat, 18);
-    if (glyph) row.append(glyph);
-    row.append(node("span", { class: "ambience-now-name", text: layer.name }));
+    if (glyph) top.append(glyph);
+    top.append(node("span", { class: "ambience-now-name", text: layer.name }));
     const slider = node("input", {
       type: "range", min: "0", max: "100",
       value: String(Math.round((state.layerGain[id] ?? 1) * 100)),
@@ -380,7 +381,8 @@ function paintNowPlaying() {
     });
     const remove = node("button", { type: "button", class: "ambience-now-remove", "aria-label": "Убрать слой: " + layer.name, text: "×" });
     remove.addEventListener("click", () => { state.lastMix = state.mix.slice(); applyMix(toggleMix(state.mix, id)); });
-    row.append(slider, remove);
+    top.append(remove);
+    row.append(top, slider);
     host.append(row);
   }
 }

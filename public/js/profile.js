@@ -5,19 +5,18 @@ import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js
 import { icon } from "./icons.js";
 import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "5.7";
+export const APP_VERSION = "5.10";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";
 export const PROFILE_META = Object.freeze({ version: APP_VERSION, author: APP_AUTHOR, copyright: APP_COPYRIGHT });
 export function createAppFooter(doc = document) {
   const footer = doc.createElement("footer"); footer.className = "ear-app-footer";
-  const line1 = doc.createElement("p"); line1.className = "ear-app-footer-line"; line1.textContent = `Версия ${APP_VERSION} · Разработано ${APP_AUTHOR_CREDIT}`;
-  const line2 = doc.createElement("p"); line2.className = "ear-app-footer-line"; line2.textContent = APP_COPYRIGHT;
+  const line1 = doc.createElement("p"); line1.className = "ear-app-footer-line"; line1.textContent = `Версия ${APP_VERSION} · Разработано ${APP_AUTHOR_CREDIT} · © 2026 Дмитрий Мерзляков · Все права защищены`;
   const line3 = doc.createElement("p"); line3.className = "ear-app-footer-line ear-storage-line"; line3.setAttribute("data-testid", "storage-line");
   /* v4.6 (P1-3): честная строка про хранилище — сколько занято и защищено ли оно от автоочистки. */
   readStorageStatus().then(status => { line3.textContent = status.line; }).catch(() => { line3.hidden = true; });
-  footer.append(line1, line2, line3); return footer;
+  footer.append(line1, line3); return footer;
 }
 export const PROFILE_KEY = "profile";
 export const THEME_LIST = Object.freeze(["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
@@ -563,6 +562,7 @@ export function applyFontGrid(root) {
 
 export class ProfileController {
   constructor(app, { sound, now = () => new Date(), win = globalThis, doc = globalThis.document, perf = () => performance.now() } = {}) {
+    try { sound.onOptionsChange = o => { void this.setSound({ ambientEnabled: o.ambientEnabled, ambientVolume: o.ambientVolume }); }; } catch { /* движок без хука */ }
     this.app = app; this.sound = sound; this.now = now; this.win = win; this.doc = doc; this.perf = perf;
     this.store = new ProfileStore(app.storage); this.tracker = new ListenTracker();
     this.chapterListen = new Map(); this.nightRun = 0; this.nightCounted = false; this.prevCards = new Map();
@@ -772,14 +772,12 @@ Object.assign(ProfileController.prototype, {
     if (view && !view.querySelector(":scope > .ear-app-footer")) {
       const footer = createAppFooter(doc); footer.classList.add("profile-app-footer"); view.append(footer);
     }
-    const settings = doc.getElementById("bottom-sheet-settings") || doc.getElementById("settings-grid")?.closest?.(".bottom-sheet, dialog");
-    if (settings && !settings.querySelector(".ear-app-footer")) settings.append(createAppFooter(doc));
   },
   buildSoundControls() {
     const doc = this.doc, actions = doc.getElementById("topbar-actions"), settings = doc.getElementById("settings-open");
     this.soundButton = iconBtn("speaker", "Фоновая музыка", "tb-button tb-profile profile-sound-button", () => this.toggleAmbient());
     this.soundButton.id = "profile-sound-button"; actions?.insertBefore(this.soundButton, settings || null);
-    const group = doc.querySelector("#settings-group-audio .settings-body"); if (!group) return;
+    const group = doc.getElementById("sys-sound") || doc.querySelector("#settings-group-audio .settings-body"); if (!group) return;
     const section = h("section", "sound-settings"); section.id = "sound-settings"; section.append(h("h3", "", "Звук и атмосфера"));
     const check = (id, label, key) => { const l = h("label", "check"), i = h("input"); i.type = "checkbox"; i.id = id; i.addEventListener("change", () => this.setSound({ [key]: i.checked })); l.append(i, doc.createTextNode(label)); section.append(l); return i; };
     const range = (id, label, key) => { const l = h("label", "comfort-range"), i = h("input"); i.type = "range"; i.min = "0"; i.max = "1"; i.step = "0.01"; i.id = id; i.addEventListener("input", () => this.setSound({ [key]: Number(i.value) })); l.append(h("span", "", label), i); section.append(l); return i; };
@@ -1204,5 +1202,6 @@ export async function installProfile(app, options = {}) {
 function boot(app) { installProfile(app).catch(error => app.notify?.("Кабинет памяти: " + error.message)); }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
 
 

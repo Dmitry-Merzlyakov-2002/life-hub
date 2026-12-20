@@ -3,7 +3,7 @@ import { playback } from "./playback_controller.js";
 // Only sine/triangle/sawtooth voices are used; every note has an exponential envelope,
 // passes a compressor and (optionally) a synthesized stereo convolution reverb.
 export const SOUND_THEMES = Object.freeze(["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
-export const UI_TYPES = Object.freeze(["tap", "flip", "good", "easy", "again", "bookmark", "complete", "relic", "tv", "stash", "expedition"]);
+export const UI_TYPES = Object.freeze(["tap", "flip", "good", "easy", "again", "bookmark", "complete", "relic", "tv", "stash", "expedition", "theme"]);
 export const WEATHERS = Object.freeze(["theme", "rain", "fireplace", "train", "station", "zone"]);
 export const HAPTICS = Object.freeze({ relic: [15, 45, 20], dossier: [18, 40, 28], pocket: [10] });
 export const DEFAULT_SOUND = Object.freeze({ uiEnabled: true, uiVolume: 0.35, quietMode: false, ambientEnabled: false, ambientVolume: 0.28, duckDuringBook: true, hapticsEnabled: true, weather: "theme" });
@@ -36,6 +36,8 @@ export function uiPlan(type, themeId) {
       if (theme === "midnight-glow") return [tone(1480, 0, 0.09, 0.12, { attack: 0.012, reverb: 0.45 }), tone(2220, 0.012, 0.07, 0.05, { attack: 0.01, reverb: 0.5 })];
       if (theme === "editorial-light") return [tone(660, 0, 0.05, 0.2, { glideTo: 430, reverb: 0.04 })];
       return [tone(theme === "rusty-lake" ? 420 : 540, 0, 0.038, 0.28, { wave: "triangle", glideTo: theme === "rusty-lake" ? 240 : 310, reverb: 0.1 }), noise(0, 0.02, 0.08, 1800, 2.2)];
+    /* v5.9: единый звук смены темы — чистый «колокольчик» Северного сияния (midnight-glow) для всех шести тем. */
+    case "theme": return [tone(1480, 0, 0.09, 0.12, { attack: 0.012, reverb: 0.45 }), tone(2220, 0.012, 0.07, 0.05, { attack: 0.01, reverb: 0.5 }), ...bell(hz(N.A3 + 12), 0.05, 0.9, 0.09, 0.7)];
     case "flip": return [noise(0, 0.06, 0.2, 2600, 0.9, { attack: 0.01 }), noise(0.03, 0.04, 0.1, 3600, 1.1)];
     case "good": return [tone(hz(root), 0, 0.28, 0.2, { reverb: 0.4 }), tone(hz(root + 7), 0.06, 0.34, 0.17, { reverb: 0.45 })];
     case "easy": return [tone(hz(root), 0, 0.26, 0.16, { reverb: 0.4 }), tone(hz(root + 4), 0.06, 0.3, 0.15, { reverb: 0.45 }), tone(hz(root + 12), 0.12, 0.42, 0.14, { reverb: 0.5 })];
@@ -290,7 +292,28 @@ export class SoundEngine {
   }
   /* v5.7: музыка темы — отдельный явный переключатель; при «выкл.» или нулевой громкости шина мгновенно глушится и отключается. */
   get musicEnabled() { return Boolean(this.options.ambientEnabled); }
-  setMusicEnabled(on) { return on ? this.startAmbient() : this.stopAmbient(); }
+  /* v5.9 (FIX-03): детерминированное API музыки темы. Всё идёт через setOptions → syncAmbient: шина глушится (setTargetAtTime 0), таймеры аккордов ставятся на паузу, состояние сохраняется через onOptionsChange. */
+  isMusicEnabled() { return Boolean(this.options.ambientEnabled); }
+  getMusicVolume() { return this.options.ambientVolume; }
+  setMusicEnabled(on) {
+    const enabled = Boolean(on);
+    if (enabled) this.unlock();
+    if (!enabled) this.clearWeatherTimers();
+    this.setOptions({ ambientEnabled: enabled });
+    if (!enabled) this.muteMusicBus();
+    this.emitOptionsChange();
+    return this.isMusicEnabled();
+  }
+  setMusicVolume(value) {
+    const v = Math.min(1, Math.max(0, Number(value)));
+    if (!Number.isFinite(v)) return this.getMusicVolume();
+    this.setOptions({ ambientVolume: v });
+    this.emitOptionsChange();
+    return this.getMusicVolume();
+  }
+  emitOptionsChange() { try { this.onOptionsChange?.({ ...this.options }); } catch { /* слушатель не обязателен */ } }
+  /* v5.9 (FIX-04): единый звук смены темы; в тихом режиме молчит (через playUi). */
+  playThemeSwitch() { return this.playUi("theme"); }
   muteMusicBus() {
     if (!this.ctx || !this.ambientBus) return;
     try { const now = this.ctx.currentTime; this.ambientBus.gain.cancelScheduledValues?.(now); this.ambientBus.gain.setTargetAtTime(0, now, 0.04); } catch { this.ambientBus.gain.value = 0; }
@@ -475,6 +498,7 @@ export class SoundEngine {
       const button = target?.closest?.("button, [role='button'], summary, a[href]"); if (!button) return null;
       if (button.closest?.("#night-peek, .srs-grades")) return null;
       if (/Показать ответ/.test((button.textContent || "").trim())) return "flip";
+      if (button.matches?.("[data-theme-pick], .theme-swatch, .hub-theme-dot")) return "theme";
       return "tap";
     };
     doc.addEventListener("click", event => { const type = classify(event.target); if (type) this.playUi(type); }, false);
