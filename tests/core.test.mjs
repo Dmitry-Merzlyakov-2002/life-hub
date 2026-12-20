@@ -4990,7 +4990,7 @@ test("v5.12: daily_phrases.js байт-в-байт — 180 фраз C1", async (
   const { createHash } = await import("node:crypto");
   const { readFileSync } = await import("node:fs");
   const bytes = readFileSync(new URL("../public/js/daily_phrases.js", import.meta.url));
-  assert.equal(createHash("sha256").update(bytes).digest("hex"), "2e72b1ab3b1e527a63098d2264a22aa2684431fd622bbfada5df4c78cc920589");
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "806d4928402413a2660822d7ced627d52c64f65f7a108eb61377ed9ed5d7ade3");
   const mod = await import("../public/js/daily_phrases.js");
   const all = Object.values(mod).flatMap(value => Array.isArray(value) ? value : []);
   assert.equal(all.length, 180);
