@@ -108,6 +108,19 @@ export function normalizePlannerTask(raw) {
   };
 }
 
+/* v5.7 (LIVE-06): на дату может приходиться только одно «Главное дело». */
+export function findPlannerMainConflict(tasks, candidate) {
+  if (!candidate || !candidate.main || !candidate.date) return null;
+  return (Array.isArray(tasks) ? tasks : []).find(task => task && !task.deleted && task.main && task.date === candidate.date && task.id !== candidate.id) || null;
+}
+/* choice: "keep-old" — новое дело сохраняется обычным; "make-new" — главным становится новое, старое остаётся в списке. */
+export function resolvePlannerMainConflict(tasks, candidate, choice) {
+  const existing = findPlannerMainConflict(tasks, candidate);
+  if (!existing) return { saves: [candidate] };
+  if (choice === "make-new") return { saves: [{ ...existing, main: false }, { ...candidate, main: true }] };
+  return { saves: [{ ...candidate, main: false }] };
+}
+
 export function sortPlannerTasks(tasks) {
   return [...(Array.isArray(tasks) ? tasks : [])].sort((a, b) => {
     if (Boolean(a.main) !== Boolean(b.main)) return a.main ? -1 : 1;
@@ -514,7 +527,13 @@ export async function mount(container, ctx = {}) {
     body.append(meta);
     body.addEventListener("click", () => openDialog(task));
     row.append(check, body);
-    return row;
+    if (!task.note) return row;
+    /* v5.6 (P1-10): заметка дела раскрывается на месте, без открытия диалога. */
+    const wrap = el("div", { class: "planner-row-wrap" });
+    const details = el("details", { class: "planner-row-details" });
+    details.append(el("summary", { class: "planner-row-details-summary", text: "Заметка" }), el("p", { class: "planner-row-note", text: task.note }));
+    wrap.append(row, details);
+    return wrap;
   }
 
   function listView() {
@@ -534,6 +553,19 @@ export async function mount(container, ctx = {}) {
       for (const task of items) section.append(taskRow(task, label === "Скоро" || label === "Выполненные"));
       wrap.append(section);
     }
+    /* v5.6 (P1-10): быстрое добавление в зоне большого пальца — без диалога и выбора даты. */
+    const quick = el("form", { class: "planner-quick", "data-testid": "planner-quick" });
+    const quickInput = el("input", { class: "planner-input planner-quick-input", type: "text", maxlength: "240", placeholder: "Быстрое дело на сегодня", "aria-label": "Быстрое дело на сегодня" });
+    const quickSubmit = el("button", { type: "submit", class: "planner-primary planner-quick-btn", text: "+" , "aria-label": "Добавить быстрое дело" });
+    quick.append(quickInput, quickSubmit);
+    quick.addEventListener("submit", event => {
+      event.preventDefault();
+      const value = quickInput.value.trim();
+      if (!value) { quickInput.focus(); return; }
+      void save({ id: "pl_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), createdAt: Date.now(), done: false, doneAt: 0, title: value, date: todayIso, time: "", main: false, tag: PLANNER_TAGS[0], note: "" });
+      quickInput.value = "";
+    });
+    wrap.append(quick);
     return wrap;
   }
 
@@ -651,11 +683,44 @@ export async function mount(container, ctx = {}) {
       const value = title.value.trim();
       if (!value) { title.focus(); return; }
       const base = editing || { id: "pl_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), createdAt: Date.now(), done: false, doneAt: 0 };
-      void save({ ...base, title: value, date: dateInput.value || "", time: timeInput.value || "", main: mainInput.checked, tag: tagSelect.value, note: note.value.trim() });
+      const draft = { ...base, title: value, date: dateInput.value || "", time: timeInput.value || "", main: mainInput.checked, tag: tagSelect.value, note: note.value.trim() };
+      const existingMain = findPlannerMainConflict(tasks, draft);
+      if (existingMain) { openConflictDialog(existingMain, draft, dialog); return; }
+      void save(draft);
       dialog.close();
     });
     dialogRefs = { syncChips, dialog, heading, title, dateInput, timeInput, mainInput, tagSelect, note, remove };
     return dialogRefs;
+  }
+
+  /* v5.7 (LIVE-06): спокойный выбор, какое дело остаётся главным; ничего не теряется. */
+  function openConflictDialog(existingMain, draft, formDialog) {
+    const dlg = el("dialog", { class: "planner-dialog planner-conflict", "aria-label": "Главное дело дня уже выбрано", "data-testid": "planner-main-conflict" });
+    const box = el("div", { class: "planner-form" });
+    const keepOld = el("button", { type: "button", class: "planner-conflict-btn", "data-testid": "planner-conflict-keep" });
+    keepOld.append(el("span", { class: "planner-conflict-btn-text", text: "Оставить: " + existingMain.title }));
+    const makeNew = el("button", { type: "button", class: "planner-conflict-btn is-primary", "data-testid": "planner-conflict-new" });
+    makeNew.append(el("span", { class: "planner-conflict-btn-text", text: "Сделать главным: " + draft.title }));
+    const cancel = el("button", { type: "button", class: "planner-conflict-cancel", text: "Отмена" });
+    box.append(
+      el("h2", { text: "Главное дело дня уже выбрано" }),
+      el("p", { class: "planner-conflict-text", text: "На этот день уже стоит главное дело. Какое оставить главным?" }),
+      keepOld, makeNew, cancel
+    );
+    dlg.append(box);
+    document.body.append(dlg);
+    const finish = choice => {
+      const plan = resolvePlannerMainConflict(tasks, draft, choice);
+      for (const item of plan.saves) void save(item);
+      dlg.close();
+      try { formDialog?.close(); } catch { /* форма уже закрыта */ }
+    };
+    keepOld.addEventListener("click", () => finish("keep-old"));
+    makeNew.addEventListener("click", () => finish("make-new"));
+    cancel.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("close", () => dlg.remove());
+    if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "open");
+    return dlg;
   }
 
   function openDialog(task = {}) {
@@ -709,3 +774,4 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+

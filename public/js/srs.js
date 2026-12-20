@@ -584,6 +584,14 @@ export class ExcerptPlayer {
   }
 }
 export function filterHandsFreeQueue(cards,options,now=Date.now()){const hour=new Date(now).getHours();if(!options?.handsFreeNightReviewOnly||hour<22&&hour>=5)return [...cards];return cards.filter(c=>c.fsrs_state!=="new");}
+/* v5.7: тихая пауза активного вспоминания между контекстом из книги и ответом (по умолчанию 3 с, 2–5 с). */
+export const RECALL_PAUSE_DEFAULT = 3;
+export const RECALL_PAUSE_RANGE = Object.freeze([2, 5]);
+export const RECALL_PHASES = Object.freeze(["Слово", "Из книги", "Вспомните смысл", "English definition"]);
+export function normalizeRecallPause(value) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) ? Math.min(RECALL_PAUSE_RANGE[1], Math.max(RECALL_PAUSE_RANGE[0], n)) : RECALL_PAUSE_DEFAULT;
+}
 export class HandsFreePlayer {
   constructor(app,service,{excerpt=null}={}){this.app=app;this.service=service;this.excerpt=excerpt||new ExcerptPlayer(app);this.running=false;this.paused=false;this.generation=0;this.lock=null;this.wakePending=null;this.listeners=new Set();this.mediaOwned=false;this.controller=null;this.queue=[];this.index=0;this.onMainPlay=()=>{if(app.audio.playing)this.stop();};app.audio.el.addEventListener("play",this.onMainPlay);
     /* v1.9: аварийный выход (pagehide, возврат на вкладку книги, возврат на страницу) всегда возвращает обработчики MediaSession книги. */
@@ -611,7 +619,7 @@ export class HandsFreePlayer {
   async say(text,signal){if(!text||signal.aborted)return;await this.app.dictionary.speak(text);if(signal.aborted)return;const start=Date.now();await this.delay(150,signal);while((globalThis.speechSynthesis?.speaking||globalThis.speechSynthesis?.pending)&&Date.now()-start<45000)await this.delay(80,signal);}
   async start({deck="Все слова",cards=null,pauseSeconds=this.service.options.handsFreePauseSeconds,includeExample=this.service.options.handsFreeExample}={}){
     this.stop();const startup=this.generation;await this.service.ready;if(startup!==this.generation)return this.snapshot();this.app.audio.cancelShadowing?.("srs-handsfree");this.app.audio.setChunkLoop?.({enabled:false});this.app.audio.pause();
-    this.queue=filterHandsFreeQueue((cards||buildQueue(this.service.cards,this.service.options,deck)),this.service.options).map(clone);this.index=0;this.pauseSeconds=[2,3,4,5].includes(pauseSeconds)?pauseSeconds:3;this.includeExample=includeExample;this.running=!!this.queue.length;this.paused=false;
+    this.queue=filterHandsFreeQueue((cards||buildQueue(this.service.cards,this.service.options,deck)),this.service.options).map(clone);this.index=0;this.pauseSeconds=normalizeRecallPause(pauseSeconds);this.includeExample=includeExample;this.running=!!this.queue.length;this.paused=false;
     if(!this.running){this.publish("Нет карточек для аудиоповтора");return this.snapshot();}
     this.ownMedia();void this.wake();this.run();return this.snapshot();
   }
@@ -969,7 +977,7 @@ export function mountSRS(container,app,service){
     const center=node("div",undefined,"srs-ring-center");center.append(node("strong",String(done)),node("small","из "+target));
     ring.append(ringSvg(done,target),center);
     const info=node("div",undefined,"srs-hero-info");
-    info.append(node("h2",dayPartName(hour),"srs-hero-title"),node("p","🔥 "+activityStreak(o.history)+" дн.","srs-muted srs-streak"),
+    info.append(node("h2",dayPartName(hour),"srs-hero-title"),node("p","Занятий: "+activityStreak(o.history)+" дн.","srs-muted srs-streak"),
       node("p",dueToday?`Сегодняшняя сессия: ${queue.length} · Всего ждёт: ${waitingAll} · ${minutesLabel(estimateMinutes(queue.length,o))}`:"Очередь на сегодня пуста","srs-muted"));
     const top=node("div",undefined,"srs-hero-top");top.append(ring,info);
     const softFirst=softReturnPrimary({overdue,queueLength:queue.length});
@@ -1367,7 +1375,9 @@ export function mountSRS(container,app,service){
     if(swipeMode){
       let st=null;
       const reset=(animate=true)=>{body.classList.remove("srs-dragging");body.classList.toggle("srs-spring",animate);body.style.transform="";body.removeAttribute("data-swipe");stampGood.style.opacity="0";stampAgain.style.opacity="0";};
-      body.addEventListener("pointerdown",e=>{if(ratingBusy||(e.pointerType==="mouse"&&e.button!==0))return;st={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),active:false,dx:0,dy:0,tap:!e.target.closest?.("button,input,textarea,select,a,summary,label")};body.classList.remove("srs-spring");});
+      body.addEventListener("pointerdown",e=>{if(ratingBusy||(e.pointerType==="mouse"&&e.button!==0))return;
+        /* v5.6 (P1-10): край экрана у телефона — системный жест «назад», свайп карточки его не перехватывает. */
+        const edge=24,width=Number(globalThis.innerWidth)||0;if(e.clientX<edge||(width&&e.clientX>width-edge))return;st={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),active:false,dx:0,dy:0,tap:!e.target.closest?.("button,input,textarea,select,a,summary,label")};body.classList.remove("srs-spring");});
       body.addEventListener("pointermove",e=>{
         if(!st||e.pointerId!==st.id)return;const dx=e.clientX-st.x,dy=e.clientY-st.y;st.dx=dx;st.dy=dy;
         if(!st.active){if(Math.abs(dy)>10&&!swipeIntent(dx,dy)){st.tap=false;}if(!swipeIntent(dx,dy))return;st.active=true;st.tap=false;try{body.setPointerCapture(e.pointerId);}catch{}body.classList.add("srs-dragging");}
@@ -1707,7 +1717,7 @@ export function mountSRS(container,app,service){
     form.append(node("p","Модель DSR облегчённая: интервалы — ориентир, не гарантия запоминания. Изменения настроек не переносят назначенные due_at.","srs-muted"));
     const save=async()=>{const patch={learningStepsMinutes:steps.value.split(",").map(x=>Number(x.trim())),handsFreePauseSeconds:Number(pause.value),gradeMode:gm.value};for(const [k,e]of Object.entries(values))patch[k]=Number(e.value);for(const [k,e]of Object.entries(checks))patch[k]=e.checked;await service.setOptions(patch);goHome();};form.append(button("Сохранить",save,"srs-primary"));form.addEventListener("submit",e=>{e.preventDefault();void save().catch(report);});page.append(form);
   }
-  const openAdd=async payload=>{stopAll();app.audio.cancelShadowing?.("srs-add");app.audio.pause();if(study.open)study.close();if(hfDialog.open)hfDialog.close();if(ewaDialog.open)ewaDialog.close();app.navigate("srs");showForm(payload);};service.openAddWithContext=openAdd;
+  const openAdd=async payload=>{stopAll();app.audio.cancelShadowing?.("srs-add");app.audio.pause();if(study.open)study.close();if(hfDialog.open)hfDialog.close();if(ewaDialog.open)ewaDialog.close();app.navigate("srs");showForm(payload);};service.openAddWithContext=openAdd;const openWordList=()=>{stopAll();app.audio.pause();if(study.open)study.close();app.navigate("srs");showList();};service.openWordList=openWordList;
   // Public API starts audio independently; UI button supplies its own dialog.
   const unsubscribe=service.subscribe(()=>{if(alive)renderHome();});
   const onNavigate=e=>{if(e.detail?.view!=="srs"){viewRequest++;stopAll();if(study.open)study.close();if(hfDialog.open)hfDialog.close();if(ewaDialog.open)ewaDialog.close();formToken++;clearTimeout(formTimer);activeView="home";page.hidden=true;home.hidden=false;}else if(alive)renderHome();};
@@ -1720,7 +1730,7 @@ export function mountSRS(container,app,service){
     alive=false;viewRequest++;formToken++;void flushNotes().catch(report);clearTimeout(formTimer);clearTimeout(refreshTimer);clearInterval(tickTimer);for(const t of noteTimers)clearTimeout(t);noteTimers.clear();
     stopAll();hfUnsubscribe?.();excerpt.destroy();unsubscribe();if(study.open)study.close();if(hfDialog.open)hfDialog.close();if(ewaDialog.open)ewaDialog.close();clearEwa();
     app.audio.el.removeEventListener("play",onMainPlay);document.removeEventListener("ear:navigate",onNavigate);document.removeEventListener("ear:srschange",onChange);document.removeEventListener("ear:walkqueuechange",onWalk);document.removeEventListener("ear:ieltsstatus",onIelts);document.removeEventListener("ear:ieltsready",onIelts);document.removeEventListener("visibilitychange",onVisibility);window.removeEventListener("pagehide",onPagehide);
-    if(service.openAddWithContext===openAdd)delete service.openAddWithContext;if(service.stopStudyAudio===stopStudyAudio)delete service.stopStudyAudio;
+    if(service.openAddWithContext===openAdd)delete service.openAddWithContext;if(service.openWordList===openWordList)delete service.openWordList;if(service.stopStudyAudio===stopStudyAudio)delete service.stopStudyAudio;
     document.querySelector('[data-view="srs"]')?.removeAttribute("data-srs-count");root.remove();
   };
 }
@@ -1931,4 +1941,5 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 

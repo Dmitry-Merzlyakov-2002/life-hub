@@ -333,3 +333,16 @@
   display: block; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; font: inherit; font-size: 13.5px;
   border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); cursor: pointer; touch-action: manipulation;
 }
+
+
+/* ===== v5.7: слепая тренировка пар и карточка из Беглой речи ===== */
+.pron-ear-contrasts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.pron-ear-chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.pron-ear-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.pron-ear-option { min-height: 56px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-raised, var(--surface)); color: var(--text); font: inherit; font-size: 18px; cursor: pointer; }
+.pron-ear-option.is-correct { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pron-ear-option.is-wrong { opacity: .6; }
+.pron-ear-verdict, .pron-ear-result { margin: 6px 0; font-size: 15px; }
+.pron-ear-feedback { display: grid; gap: 10px; }
+.pron-preload { margin: 10px 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface-raised, var(--surface)); }
+.pron-preload-ipa { margin: 0 0 8px; font-size: 15px; }

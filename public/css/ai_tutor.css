@@ -309,3 +309,10 @@
 
 /* v5.3 (USR-20/LUX-16): на Старте Хаба панель не показывается без явного вызова. */
 #view-hub #ai-mini-panel{display:none}
+
+
+/* ===== v5.7: голосовой ответ и мост в Произношение ===== */
+.ai-recap-voice, .ai-cs-practice { display: block; width: 100%; min-height: 44px; margin-top: 8px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.ai-cs-practice { font-size: 13px; color: var(--muted); }
+.ai-voice-feedback h4 { margin: 8px 0 2px; }
+.ai-voice-feedback p { margin: 0 0 6px; }

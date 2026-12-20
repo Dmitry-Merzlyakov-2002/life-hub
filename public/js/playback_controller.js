@@ -1,4 +1,4 @@
-/* v4.7: единый PlaybackController Life Hub.
+/* v4.7: единый PlaybackController MONOLITH.
    Одно активное основное аудио (EN-книга, RU-книга, Произношение), даккинг «Атмосферы»,
    тишина на время записи с микрофона и единый таймер сна, надёжный при погашенном экране.
    Модуль без DOM на импорте: годится для unit-тестов в Node. Ничего не пишет в сеть и в хранилище. */
@@ -229,3 +229,4 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   document.addEventListener("visibilitychange", () => { if (!document.hidden) playback.checkSleep(); });
   if (typeof window !== "undefined") window.addEventListener?.("pageshow", () => playback.checkSleep());
 }
+

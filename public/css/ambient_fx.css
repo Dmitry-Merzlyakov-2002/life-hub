@@ -288,3 +288,20 @@ body.ambience-open { overflow: hidden; }
   font: inherit;
   font-size: 14px;
 }
+
+
+/* ===== v5.7 (LIVE-04): «Музыка темы» — 1 касание ===== */
+.music-control { display: grid; gap: 8px; min-width: 0; box-sizing: border-box; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--card-border, var(--border)); background: var(--card-bg, var(--surface)); }
+.music-control--row { padding: 4px 0 8px; border: 0; background: none; }
+.music-control-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.music-control-labels { display: grid; min-width: 0; }
+.music-control-title { font-size: 15px; color: var(--text); }
+.music-control-sub { color: var(--muted); font-size: 12px; }
+.music-switch { flex: none; display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 76px; min-height: 44px; padding: 4px 6px 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .18s ease; }
+.music-switch-knob { width: 26px; height: 26px; border-radius: 50%; background: var(--muted); transition: transform .18s ease, background .18s ease; }
+.music-switch.is-on { background: var(--accent-fill, var(--accent)); border-color: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.music-switch.is-on .music-switch-knob { background: var(--on-accent, #111); }
+.music-switch:not(.is-on) { flex-direction: row-reverse; padding: 4px 12px 4px 6px; }
+.music-control-volume { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.music-control-volume input { flex: 1 1 auto; min-width: 0; accent-color: var(--accent-fill, var(--accent)); }
+.music-control-volume input:disabled { opacity: .45; }

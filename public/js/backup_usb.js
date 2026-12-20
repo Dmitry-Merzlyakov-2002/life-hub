@@ -1,15 +1,17 @@
-/* v4.0 Life Hub: ежемесячный бэкап на флешку.
+/* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
    Провайдеры данных регистрируются снаружи (registerBackupProvider), поэтому Этапы 2–4
    добавляют свои файлы в тот же .zip без правок этого модуля. */
 
 import { registerBackupProvider, getBackupProviders, listBackupProviders, getBackupProvider } from "./backup_registry.js";
+/* v5.6: реестр секций нужен Хабу через этот модуль — реэкспорт без второго импорта. */
+export { getBackupProviders };
 import { localDayKey } from "./time.js";
 
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.5";
+export const APP_VERSION = "5.7";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -145,11 +147,11 @@ export function createZipBlob(entries, { now = new Date() } = {}) {
   return all;
 }
 
-/* v4.4 (P0-2/P1-11): 12 сфер Life Hub. Раньше провайдер регистрировался только при открытии
+/* v4.4 (P0-2/P1-11): 12 сфер MONOLITH. Раньше провайдер регистрировался только при открытии
    модуля, поэтому «Экспортировать» из Хаба сохранял 2–3 секции вместо всех. */
 export const BACKUP_SECTIONS = Object.freeze([
   "reader_en", "roadmap", "expenses", "habits", "ru_reader", "translator",
-  "pronunciation", "notes", "vault_docs", "news", "inspiration", "math"
+  "pronunciation", "notes", "notes_secret", "vault_docs", "news", "inspiration", "math", "planner"
 ]);
 export const BACKUP_BUILTIN_SECTIONS = Object.freeze(["reader_en", "roadmap"]);
 
@@ -165,7 +167,9 @@ const PROVIDER_LOADERS = Object.freeze({
   vault_docs: () => import("./modules/vault.js"),
   news: () => import("./modules/news.js"),
   inspiration: () => import("./modules/inspiration.js"),
-  math: () => import("./modules/math_embed.js")
+  notes_secret: () => import("./modules/notes.js"),
+  math: () => import("./modules/math_embed.js"),
+  planner: () => import("./modules/planner.js")
 });
 
 let loadingProviders = null;
@@ -236,6 +240,19 @@ export const SECRET_BACKUP_PROVIDERS = Object.freeze(["notes_secret", "vault_doc
 
 /* Контейнер считается зашифрованным, только если он явно это заявляет:
    { sealed: true, cipher: "AES-256-GCM", ... }. Всё остальное в архив не попадает. */
+/* v5.6 (P0-02): контейнер секретной папки заметок уже зашифрован локально
+   (AES-256-GCM, Пароль №1) — его можно класть в архив, но только в этом виде. */
+export function isLocalSealedPayload(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
+  if (!Number.isFinite(Number(payload.version))) return false;
+  if (typeof payload.saltB64 !== "string" || !payload.saltB64) return false;
+  if (!Number.isFinite(Number(payload.iterations))) return false;
+  const body = payload.body;
+  return Boolean(body) && typeof body === "object"
+    && typeof body.ivB64 === "string" && body.ivB64.length > 0
+    && typeof body.ctB64 === "string" && body.ctB64.length > 0;
+}
+
 export function isSealedPayload(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
   if (payload.sealed !== true) return false;
@@ -290,9 +307,17 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
   } catch { earData = null; }
   push("ear_app_data.json", JSON.stringify(earData || { type: "ear_full_backup", schema_version: "1.0", exported_at: now, srs_cards: [], settings: [], progress: [], bookmarks: [] }, null, 2), "ear");
   push("hub_roadmap.json", JSON.stringify(readJsonLS("hub_roadmap_v1", { version: 1, title: "Roadmap", days: [] }), null, 2), "roadmap");
+  /* v5.6 (P0-02): в hub_prefs.json попадают ВСЕ переключатели Хаба, иначе восстановление
+     молча теряло режимы модулей, полноэкранную цитату и скрытый «Пульс». */
+  const flag = key => {
+    try { return localStorage.getItem(key) === "1"; } catch { return false; }
+  };
   const prefs = {
     moduleThemes: readJsonLS("hub_module_themes_v1", {}),
-    dailyQuote: readJsonLS("hub_daily_quote_pref", true),
+    moduleModes: readJsonLS("hub_module_modes_v1", {}),
+    dailyQuote: readJsonLS("hub_daily_quote_pref", "open"),
+    fullscreenQuote: flag("hub_fullscreen_quote_v1"),
+    pulseHidden: flag("hub_pulse_hidden_v1"),
     usb: readUsbBackupState()
   };
   push("hub_prefs.json", JSON.stringify(prefs, null, 2), "prefs");
@@ -301,7 +326,7 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
       const payload = await provider.exportFn({ app, now });
       if (payload == null) continue;
       const secret = SECRET_BACKUP_PROVIDERS.includes(id);
-      if (secret && !isSealedPayload(payload)) continue; /* незашифрованное — никогда */
+      if (secret && !isSealedPayload(payload) && !isLocalSealedPayload(payload)) continue; /* незашифрованное — никогда */
       push(backupEntryName(id), JSON.stringify(payload, null, 2), secret ? "secret" : id);
       manifest.providers.push(id);
       if (secret) manifest.encrypted.push(id);
@@ -333,8 +358,9 @@ export function checkBackupCompat(manifest) {
   if (!manifest || typeof manifest !== "object") return { ok: true, level: "unknown", message: "" };
   const schema = Number(manifest.schema_version);
   if (Number.isFinite(schema) && schema > BACKUP_SCHEMA_VERSION) {
-    return { ok: false, level: "future", message: `Архив создан более новой версией Life Hub (схема ${schema}, у вас ${BACKUP_SCHEMA_VERSION}). Часть данных может не восстановиться — обновите приложение.` };
+    return { ok: false, level: "future", message: `Архив создан более новой версией MONOLITH (схема ${schema}, у вас ${BACKUP_SCHEMA_VERSION}). Часть данных может не восстановиться — обновите приложение.` };
   }
   return { ok: true, level: "ok", message: "" };
 }
+
 

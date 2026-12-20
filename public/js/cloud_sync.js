@@ -1,4 +1,4 @@
-/* v4.0 Life Hub: единый слой Google Auth + Firebase Sync.
+/* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
    - никаких гонок вида Promise.race с 4-секундным таймаутом;
@@ -28,7 +28,10 @@ export const SYNC_DB_NAME = "hub_cloud_v1";
 export const FORBIDDEN_KEYS = Object.freeze([
   "vault", "vault_docs", "vault_cards", "discount_cards", "secret_notes", "notes_secret",
   "audiobook", "audiobooks", "audio_blob", "book_file", "bookfile", "m4b", "file_blob",
-  "apiKey", "api_key", "apiKeys", "keys", "key", "password", "passphrase", "token", "secret"
+  /* v5.6 (P0-03): одиночный "key" больше не запрещён — это ломало card.key (card:lemma::slug).
+     Секреты перечислены явными именами полей. */
+  "apiKey", "api_key", "apiKeys", "keys", "privateKey", "private_key", "secretKey", "secret_key",
+  "encryptionKey", "fileKey", "password", "passphrase", "token", "secret"
 ]);
 
 const FORBIDDEN = new Set(FORBIDDEN_KEYS);
@@ -251,6 +254,8 @@ export function createCloudSync(app) {
     auth.onAuthStateChanged(next => {
       user = next || null;
       setState(next ? { status: "signed", uid: next.uid, email: next.email || "", message: "Синхронизировано" } : { status: "signedout", uid: "", email: "", message: "Войти в Google" });
+      /* v5.6 (P1-10): вход восстановлен — сразу отправляем то, что накопилось в очереди. */
+      if (next && queue.size) setTimeout(flushSoon, 0);
     });
     return { auth, db };
   }
@@ -324,6 +329,8 @@ export function createCloudSync(app) {
       const remote = await pull(section);
       merged = mergeLastWriteWins(localPayload, remote) || localPayload;
     } catch { /* нет чтения — отправляем локальную версию */ }
+    /* v5.6 (P1-10): удалённая версия новее — не затираем её локальной и отдаём данные вызывающему. */
+    if (merged?._source === "remote") return { ok: true, section, source: "remote", remote: merged, skipped: true };
     const clean = sanitizeSyncPayload(section, merged);
     if (!clean) return { ok: false, reason: "invalid" };
     await db.doc(syncDocPath(user.uid, section)).set(clean, { merge: true });
@@ -400,3 +407,4 @@ export function createCloudSync(app) {
 
   return { init, signIn, signOut, completeRedirect, status, subscribe, push, pull, enqueue, flush, pendingCount, path, get uid() { return user?.uid || ""; } };
 }
+

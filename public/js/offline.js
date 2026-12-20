@@ -1,6 +1,6 @@
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v55-1";
+export const SHELL_CACHE = "ear-shell-v57-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -109,6 +109,13 @@ export const SHELL_PATHS = [
   "./js/playback_controller.js",
   "./js/ui_icons.js",
   "./js/packs.js",
+  "./js/sound_controls.js",
+  "./js/back_nav.js",
+  "./js/inspector.js",
+  "./icons/apple-touch-icon.png",
+  "./icons/favicon-32.png",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
   "./data/library.json"
 ];
 
@@ -600,7 +607,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.5";
+export const APP_RELEASE = "5.7";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
@@ -669,7 +676,7 @@ export function buildMaintenancePanel(app, api, options = {}) {
 
   const row = node("div", undefined, "maintenance-tools");
   const check = node("button", "Проверить обновления", "maintenance-btn"); check.type = "button";
-  const force = node("button", "Обновить принудительно (сброс оболочки)", "maintenance-btn maintenance-btn-secondary"); force.type = "button";
+  const force = node("button", options.forceLabel || "Обновить принудительно (сброс оболочки)", "maintenance-btn maintenance-btn-secondary"); force.type = "button";
   const confirmBox = node("div", undefined, "maintenance-confirm"); confirmBox.hidden = true;
   confirmBox.append(node("p", "Сначала проверяется сеть; без неё ничего не удаляется. Затем оболочка пересобирается, удаляются только устаревшие кэши ear-shell-* и приложение перезагрузится. Словари (ear-data-*, ear-dict-ext-*), книги и .m4b (OPFS), прогресс, карточки SRS, закладки и ключи ИИ НЕ удаляются."));
   const yes = node("button", "Да, обновить", "maintenance-btn"); yes.type = "button";
@@ -718,4 +725,5 @@ export function installOffline(app) {
 function boot(app) { try { installOffline(app); } catch (error) { app.notify("Офлайн-модуль: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
 

@@ -1,4 +1,4 @@
-/* v4.3 Life Hub: модуль «🌍 Новости · 10 сфер».
+/* v4.3 MONOLITH: модуль «🌍 Новости · 10 сфер».
    Спокойный дайджест: десять сфер, ручные заметки и разбор ответа ИИ.
    Никаких внешних запросов и парсеров лент: пользователь сам решает, что сохранить.
    Чистое ядро (DEFAULT_NEWS_SPHERES, parseNewsDigestResponse, buildNewsDigestPrompt,
@@ -25,6 +25,26 @@ export const DEFAULT_NEWS_SPHERES = Object.freeze([
   { id: "culture", title: "Культура / Кино / Игры", hint: "Премьеры, релизы, выставки" },
   { id: "unexpected", title: "Неожиданное", hint: "Странное и удивительное" }
 ]);
+
+/* v5.7 (UI-01): компактные подписи для одной горизонтальной ленты сфер. */
+export const NEWS_SPHERE_SHORT = Object.freeze({
+  world: "Мир", ai: "ИИ", tech: "Техно", science: "Наука", economy: "Экономика",
+  serbia: "Сербия", russia: "Россия", health: "Биотех", culture: "Культура", unexpected: "Неожиданное"
+});
+/* Чистая логика ленты: «Все» → все сферы; тап по сфере при «Все» оставляет только её, иначе переключает. */
+export function toggleNewsSphere(selected, id, allIds) {
+  const all = allIds || Object.keys(NEWS_SPHERE_SHORT);
+  if (id === "all") return [...all];
+  const current = (Array.isArray(selected) ? selected : []).filter(item => all.includes(item));
+  if (current.length === all.length) return [id];
+  const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id];
+  return next.length ? next : [...all];
+}
+/* Деталь для «В Заметки» (шина hub:link). */
+export function buildNewsNoteLink(item) {
+  const lines = [item.summary, item.source ? `Источник: ${item.source}` : "", item.url || ""].filter(Boolean);
+  return { type: "note", payload: { title: item.title, body: lines.join("\n"), folder: "main", tags: ["новости"] }, folder: "main", tags: ["новости"] };
+}
 
 export const NEWS_SPHERE_IDS = Object.freeze(DEFAULT_NEWS_SPHERES.map(sphere => sphere.id));
 
@@ -210,7 +230,7 @@ export async function mount(container, ctx = {}) {
 
   const root = el("div", { class: "news-root", "data-testid": "news-root" });
   const head = el("header", { class: "news-top" });
-  const back = el("button", { type: "button", class: "news-btn news-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const back = el("button", { type: "button", class: "news-btn news-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
@@ -225,62 +245,81 @@ export async function mount(container, ctx = {}) {
     if (!writeJson(NEWS_LS, state.items)) notify("Не удалось сохранить заметку.");
   }
 
+  function runSummary() {
+    if (state.summaryBusy) return;
+    const ai = ctx.app?.aiTutor || ctx.hub?.ai;
+    if (!ai || typeof ai.callGroundedText !== "function") { notify("Сводка недоступна: ИИ-слой не загружен или ключ Gemini не добавлен."); return; }
+    state.summaryBusy = true;
+    paint();
+    void (async () => {
+      try {
+        const prompt = buildNewsDigestPrompt(state.items, "Собери короткую сводку по всем десяти сферам.");
+        const result = await ai.callGroundedText({
+          system: "Ты редактор спокойного новостного дайджеста. Собери сводку по десяти сферам, опираясь на материалы пользователя и свежие данные поиска Google. Пиши по-русски, коротко, без выдумок; если данных нет — так и скажи.",
+          user: prompt,
+          maxTokens: 1400,
+          timeoutMs: 30000
+        });
+        state.summary = String(result?.text || "").trim().slice(0, 4000);
+        if (!state.summary) notify("Сводка пустая: модель не вернула текст.");
+      } catch (error) {
+        const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
+        /* v4.6 (P1-4): 429/403 от поиска Google — объясняем причину (лимит бесплатного поиска или ключ). */
+        if (error?.status === 429 || error?.status === 403) notify(reason);
+        else notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
+      } finally {
+        state.summaryBusy = false;
+        paint();
+      }
+    })();
+  }
+
   function paint() {
     const sphereRow = el("div", { class: "news-spheres", role: "group", "aria-label": "Сферы" });
+    const allOn = state.spheres.length === NEWS_SPHERE_IDS.length;
+    const allChip = el("button", { type: "button", class: "news-sphere", text: "Все", "aria-pressed": String(allOn), "data-testid": "news-sphere-all" });
+    allChip.addEventListener("click", () => { state.spheres = toggleNewsSphere(state.spheres, "all", NEWS_SPHERE_IDS); writeJson(NEWS_PREFS_LS, { spheres: state.spheres }); paint(); });
+    sphereRow.append(allChip);
     for (const sphere of DEFAULT_NEWS_SPHERES) {
-      const on = state.spheres.includes(sphere.id);
+      const on = !allOn && state.spheres.includes(sphere.id);
       const chip = el("button", {
-        type: "button", class: "news-sphere", text: sphere.title,
+        type: "button", class: "news-sphere", text: NEWS_SPHERE_SHORT[sphere.id] || sphere.title,
         "aria-pressed": String(on), "aria-label": `${sphere.title}: ${sphere.hint}`,
         "data-testid": `news-sphere-${sphere.id}`
       });
       chip.addEventListener("click", () => {
-        state.spheres = on ? state.spheres.filter(id => id !== sphere.id) : [...state.spheres, sphere.id];
+        state.spheres = toggleNewsSphere(state.spheres, sphere.id, NEWS_SPHERE_IDS);
         writeJson(NEWS_PREFS_LS, { spheres: state.spheres });
         paint();
       });
       sphereRow.append(chip);
     }
 
-    const toolbar = el("div", { class: "news-toolbar" });
-    const search = el("input", { type: "search", class: "news-search", placeholder: "Поиск по дайджесту", "aria-label": "Поиск по дайджесту", "data-testid": "news-search", value: state.query });
+    const searchRow = el("div", { class: "news-search-row" });
+    const search = el("input", { type: "search", class: "news-search", placeholder: "Поиск по дайджесту…", "aria-label": "Поиск по дайджесту", "data-testid": "news-search", value: state.query });
     search.addEventListener("input", () => { state.query = search.value; paint(); setTimeout(() => search.focus({ preventScroll: true }), 0); });
-    const addBtn = el("button", { type: "button", class: "news-primary", text: "＋ Заметка", "data-testid": "news-add" });
-    addBtn.addEventListener("click", () => openItemDialog());
-    const chatBtn = el("button", { type: "button", class: "news-secondary", text: state.chatOpen ? "Скрыть ИИ-чат" : "✦ ИИ-чат", "data-testid": "news-chat-toggle" });
-    chatBtn.addEventListener("click", () => { state.chatOpen = !state.chatOpen; paint(); });
+    searchRow.append(search);
+    const toolbar = el("div", { class: "news-toolbar" });
+    const sparkle = () => {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "16"); svg.setAttribute("height", "16"); svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"); path.setAttribute("fill", "currentColor");
+      svg.append(path); return svg;
+    };
     /* v4.4 (P1-4): сводка 10 сфер с настоящим поиском Google (Gemini grounding). */
-    const summaryBtn = el("button", { type: "button", class: "news-secondary", text: state.summaryBusy ? "Собираю…" : "✦ Сводка 10 сфер", "data-testid": "news-summary" });
+    const summaryBtn = el("button", { type: "button", class: "news-primary news-tool", "data-testid": "news-summary" });
+    summaryBtn.append(sparkle(), el("span", { text: state.summaryBusy ? "Собираю…" : "Сводка дня" }));
     summaryBtn.disabled = state.summaryBusy;
-    summaryBtn.addEventListener("click", () => {
-      if (state.summaryBusy) return;
-      const ai = ctx.app?.aiTutor || ctx.hub?.ai;
-      if (!ai || typeof ai.callGroundedText !== "function") { notify("Сводка недоступна: ИИ-слой не загружен или ключ Gemini не добавлен."); return; }
-      state.summaryBusy = true;
-      paint();
-      void (async () => {
-        try {
-          const prompt = buildNewsDigestPrompt(state.items, "Собери короткую сводку по всем десяти сферам.");
-          const result = await ai.callGroundedText({
-            system: "Ты редактор спокойного новостного дайджеста. Собери сводку по десяти сферам, опираясь на материалы пользователя и свежие данные поиска Google. Пиши по-русски, коротко, без выдумок; если данных нет — так и скажи.",
-            user: prompt,
-            maxTokens: 1400,
-            timeoutMs: 30000
-          });
-          state.summary = String(result?.text || "").trim().slice(0, 4000);
-          if (!state.summary) notify("Сводка пустая: модель не вернула текст.");
-        } catch (error) {
-          const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
-          /* v4.6 (P1-4): 429/403 от поиска Google — объясняем причину (лимит бесплатного поиска или ключ). */
-          if (error?.status === 429 || error?.status === 403) notify(reason);
-          else notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
-        } finally {
-          state.summaryBusy = false;
-          paint();
-        }
-      })();
-    });
-    toolbar.append(search, addBtn, chatBtn, summaryBtn);
+    summaryBtn.addEventListener("click", () => runSummary());
+    const chatBtn = el("button", { type: "button", class: "news-secondary news-tool", "data-testid": "news-chat-toggle" });
+    chatBtn.append(el("span", { text: "ИИ-чат" }));
+    chatBtn.setAttribute("aria-pressed", String(state.chatOpen));
+    chatBtn.addEventListener("click", () => { state.chatOpen = !state.chatOpen; paint(); });
+    const addBtn = el("button", { type: "button", class: "news-secondary news-tool", "data-testid": "news-add" });
+    addBtn.append(el("span", { text: "+ Заметка" }));
+    addBtn.addEventListener("click", () => openItemDialog());
+    toolbar.append(summaryBtn, chatBtn, addBtn);
 
     const visible = filterNews(state.items, { sphereIds: state.spheres, query: state.query });
     const summaryNodes = [];
@@ -295,13 +334,19 @@ export async function mount(container, ctx = {}) {
     const groups = groupDigestBySphere(visible);
     const list = el("div", { class: "news-list", "data-testid": "news-list" });
     if (!groups.length) {
-      list.append(el("p", { class: "news-empty", text: state.items.length ? "По выбранным сферам пока пусто." : "Добавьте первую заметку — дайджест соберётся здесь." }));
+      const empty = el("div", { class: "news-empty-card", "data-testid": "news-empty" });
+      empty.append(el("p", { class: "news-empty", text: state.items.length ? "По выбранным сферам пока пусто." : "Дайджест пока пуст. Соберите сводку или добавьте первую заметку." }));
+      const cta = el("button", { type: "button", class: "news-primary news-empty-cta", text: "Собрать сводку за 24 ч" });
+      cta.addEventListener("click", () => runSummary());
+      empty.append(cta);
+      list.append(empty);
     }
     for (const group of groups) {
       const section = el("section", { class: "news-group" });
       section.append(el("h3", { class: "news-group-title", text: group.title }));
       for (const item of group.items.slice().sort((a, b) => b.createdAt - a.createdAt)) {
         const card = el("article", { class: "news-card" });
+        card.append(el("span", { class: "news-pill", text: NEWS_SPHERE_SHORT[item.sphereId] || sphereTitle(item.sphereId) }));
         card.append(el("h4", { class: "news-card-title", text: item.title }));
         if (item.summary) card.append(el("p", { class: "news-card-summary", text: item.summary }));
         const meta = [item.source, item.date].filter(Boolean).join(" · ");
@@ -311,6 +356,11 @@ export async function mount(container, ctx = {}) {
           card.append(link);
         }
         const actions = el("div", { class: "news-actions" });
+        const toNote = el("button", { type: "button", class: "news-mini", text: "В Заметки", "data-testid": "news-to-note" });
+        toNote.addEventListener("click", () => {
+          try { window.dispatchEvent(new CustomEvent("hub:link", { detail: buildNewsNoteLink(item) })); notify("Сохранено в Заметки."); } catch { /* шина недоступна */ }
+        });
+        actions.append(toNote);
         const remove = el("button", { type: "button", class: "news-mini", text: "Удалить" });
         remove.addEventListener("click", () => { saveItems(state.items.filter(entry => entry.id !== item.id)); paint(); });
         actions.append(remove);
@@ -441,4 +491,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

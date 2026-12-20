@@ -1,4 +1,4 @@
-/* v4.3 Life Hub: модуль «🔐 Сейф и Карты».
+/* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
    - «Скидочные карты» — без пароля, но с локальным штрихкодом (EAN-13 / Code 128).
@@ -349,7 +349,7 @@ export async function mount(container, ctx = {}) {
   root.addEventListener("pointerdown", onVaultActivity);
   root.addEventListener("keydown", onVaultActivity);
   const head = el("header", { class: "vault-top" });
-  const back = el("button", { type: "button", class: "vault-btn vault-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const back = el("button", { type: "button", class: "vault-btn vault-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
@@ -789,3 +789,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

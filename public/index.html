@@ -8,8 +8,14 @@
   <meta name="color-scheme" content="dark light">
   <meta name="description"
         content="Личный офлайн-комплекс: книги EN/RU, расходы, привычки, заметки, сейф и инструменты">
-  <meta name="apple-mobile-web-app-title" content="Life Hub">
-  <meta name="application-name" content="Life Hub">
+  <meta name="apple-mobile-web-app-title" content="MONOLITH">
+  <meta name="application-name" content="MONOLITH">
+  <!-- v5.6 (P1-09): iPad открывается как приложение, а не как вкладка Safari. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
   <title>MONOLITH</title>
   <link rel="icon" id="app-icon-link" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="manifest" id="app-manifest-link" href="./manifest.webmanifest">
@@ -55,7 +61,7 @@
   <div id="app" data-screen="library">
     <div id="ambient-fog" aria-hidden="true"><span class="ambient-fog-layer ambient-fog-a"></span><span class="ambient-fog-layer ambient-fog-b"></span><span class="ambient-fog-layer ambient-fog-top"></span><span class="ambient-fog-layer ambient-fog-bottom"></span></div>
     <header class="topbar" id="topbar">
-      <button id="btn-open-hub" class="tb-button tb-hub" type="button" aria-label="Открыть Хаб" title="Life Hub" data-icon="home" data-icon-size="22"></button>
+      <button id="btn-open-hub" class="tb-button tb-hub" type="button" aria-label="Открыть Хаб" title="MONOLITH" data-icon="home" data-icon-size="22"></button>
       <button id="library-open" data-tb-role="shelf" class="tb-button tb-shelf" type="button" aria-label="Полка">
         <span class="tb-shelf-icon" data-icon="shelf"></span><span class="tb-shelf-label">Полка</span>
       </button>
@@ -134,6 +140,7 @@
         <button type="button" data-action="play" data-icon="play" data-icon-size="30" aria-label="Воспроизвести"></button>
         <button type="button" class="player-skip" data-action="next-chunk" data-icon="skipnext" data-icon-size="20" aria-label="Следующая фраза"><span class="player-skip-label">Фраза вперёд</span></button>
       </div>
+      <div class="rate-slider-row" data-rate-row><span class="rate-slider-label">Скорость</span><button type="button" class="rate-step" data-rate-step="-1" aria-label="Медленнее на 0.05×">−</button><input type="range" class="rate-slider" data-rate-slider  min="0.70" max="1.25" step="0.05" value="1.00" aria-label="Скорость озвучки"><button type="button" class="rate-step" data-rate-step="1" aria-label="Быстрее на 0.05×">+</button><button type="button" class="rate-readout" data-rate-reset aria-label="Сбросить скорость до 1.00×">1.00×</button></div>
       <div class="player-chips" id="player-chips">
         <button id="rate-indicator" class="chip-button" type="button"
                 aria-label="Настроить скорость">1.00×</button>
@@ -165,8 +172,9 @@
       <h2>Ещё</h2>
       <button type="button" data-close-sheet aria-label="Закрыть">Закрыть</button>
     </div>
+    <div class="rate-slider-row" data-rate-row><span class="rate-slider-label">Скорость</span><button type="button" class="rate-step" data-rate-step="-1" aria-label="Медленнее на 0.05×">−</button><input type="range" class="rate-slider" data-rate-slider  min="0.70" max="1.25" step="0.05" value="1.00" aria-label="Скорость озвучки"><button type="button" class="rate-step" data-rate-step="1" aria-label="Быстрее на 0.05×">+</button><button type="button" class="rate-readout" data-rate-reset aria-label="Сбросить скорость до 1.00×">1.00×</button></div>
     <div class="more-grid" id="more-grid">
-      <button type="button" data-action="forward" data-icon="forward5">Вперёд 5 секунд</button>
+      <button type="button" data-action="forward" data-icon="forward5"><span class="forward-label">Вперёд 5 секунд</span></button>
       <button type="button" id="night-open" data-icon="moon">Ночное подглядывание</button>
       <button type="button" id="more-settings" data-icon="settings">Настройки</button>
       <div id="learning-more-body"></div>
@@ -288,7 +296,7 @@
           </label>
           <label class="check">
             <input id="setting-simplified" type="checkbox">
-            Подчёркивать упрощённые C2-слова
+            Подчёркивать упрощённые C2‑слова
           </label>
           <label class="check">
             <input id="setting-immersiveScroll" type="checkbox">
@@ -300,19 +308,7 @@
       <details class="settings-group" id="settings-group-audio">
         <summary><span data-icon="headphones"></span>Аудио и наушники</summary>
         <div class="settings-body">
-          <label>Скорость
-            <select id="setting-rate">
-              <option value="0.80">0.80×</option>
-              <option value="0.85">0.85×</option>
-              <option value="0.90">0.90×</option>
-              <option value="0.95">0.95×</option>
-              <option value="1.00">1.00×</option>
-              <option value="1.05">1.05×</option>
-              <option value="1.10">1.10×</option>
-              <option value="1.15">1.15×</option>
-              <option value="1.20">1.20×</option>
-            </select>
-          </label>
+          <div class="rate-slider-row" data-rate-row><span class="rate-slider-label">Скорость</span><button type="button" class="rate-step" data-rate-step="-1" aria-label="Медленнее на 0.05×">−</button><input type="range" class="rate-slider" data-rate-slider id="setting-rate" min="0.70" max="1.25" step="0.05" value="1.00" aria-label="Скорость озвучки"><button type="button" class="rate-step" data-rate-step="1" aria-label="Быстрее на 0.05×">+</button><button type="button" class="rate-readout" data-rate-reset aria-label="Сбросить скорость до 1.00×">1.00×</button></div>
           <label>Таймер сна
             <select id="setting-sleep">
               <option value="off">Выключен</option>
@@ -382,3 +378,4 @@
   <noscript>Для работы аудиоридера включите JavaScript.</noscript>
 </body>
 </html>
+

@@ -1,4 +1,4 @@
-/* v4.0 Life Hub: модуль «🗺️ Roadmap».
+/* v4.0 MONOLITH: модуль «🗺️ Roadmap».
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
 
@@ -184,7 +184,7 @@ export function roadmapStartDate(roadmap, fallback = ROADMAP_START_FALLBACK) {
   return normalizeIsoDate(roadmap?.startDate, normalizeIsoDate(fallback, ROADMAP_START_FALLBACK));
 }
 
-/* Дни, которые остались позади, но не закрыты: компактный блок «⏳ Дозакрыть». */
+/* Дни, которые остались позади, но не закрыты: компактный блок «Отложенные дела». */
 export function getOverdueRoadmapTasks(roadmap, todayISO) {
   const today = normalizeIsoDate(todayISO, "");
   if (!today) return { days: [], count: 0 };
@@ -489,6 +489,184 @@ export function buildPlan90Roadmap(startDate) {
   };
 }
 
+
+/* ---------- v5.7: реальный 13-недельный план IELTS Advantage VIP (1 дек 2026 → 1 мар 2027) ---------- */
+export const IELTS_PLAN_START = "2026-12-01";
+export const IELTS_PLAN_EXAM = "2027-03-01";
+export const IELTS_PLAN_TARGET = "Band 7.5 (Writing · Speaking · Reading · Listening)";
+export const IELTS_PLAN_WEEKLY_HOURS = 10;
+export const IELTS_PLAN_TOTAL_HOURS = 130;
+export const IELTS_PLAN_TITLE = "IELTS · Band 7.5 · 13 недель";
+export const IELTS_PLAN_BUTTON = "Загрузить мой план IELTS (1 дек 2026 → 1 мар 2027)";
+export const OVERDUE_LABEL = "Отложенные дела";
+
+const IELTS_SECTIONS = Object.freeze({
+  L: "Listening", R: "Reading", S: "Speaking", W2: "Writing Task 2", W1: "Writing Task 1 Academic",
+  GM: "Grammar Mastery", AVB: "Advanced Vocabulary Builder", GEC: "General English Course", PE: "Pronunciation Enhancement", X: "Итоги"
+});
+/* Задача: «Название ~ раздел ~ пояснение ~ минуты»; задачи дня разделены « ;; ». Все занятия по 60 минут, если не указано иное. */
+const IELTS_WEEKS = [
+  ["Неделя 1 · Listening: основы", [
+    ["2026-12-01", "Listening — Are you ready? (self-assessment) ~ L ;; Reading — Are you ready? (self-assessment) ~ R"],
+    ["2026-12-02", "Summary Completion ~ L ;; Multiple Choice ~ L"],
+    ["2026-12-03", "Table Completion ~ L ;; Sentence Completion ~ L"],
+    ["2026-12-04", "Matching ~ L ;; Labelling Maps or Plans ~ L"],
+    ["2026-12-05", "Short Answer ~ L"]]],
+  ["Неделя 2 · Listening: приёмы", [
+    ["2026-12-07", "Form Filling ~ L"],
+    ["2026-12-08", "Prediction ~ L ;; Synonyms and Paraphrasing ~ L"],
+    ["2026-12-09", "Word Limit ~ L ;; Numbers ~ L"],
+    ["2026-12-10", "Letters ~ L ;; Addresses ~ L"],
+    ["2026-12-11", "Dates ~ L ;; Connected Speech ~ L"],
+    ["2026-12-12", "Signposting ~ L"]]],
+  ["Неделя 3 · Listening → Speaking", [
+    ["2026-12-14", "Vocabulary ~ L"],
+    ["2026-12-15", "Practice ~ L ~ финальный модуль Listening ;; Overview ~ S"],
+    ["2026-12-16", "Think Like an Examiner ~ S ;; Everything You Need to Know About Part 1 ~ S"],
+    ["2026-12-17", "My Unique Part 2 Strategy ~ S ;; Everything You Need to Know About Part 3 ~ S"],
+    ["2026-12-18", "Vocabulary ~ S ;; Grammar ~ S"],
+    ["2026-12-19", "Pronunciation ~ S"]]],
+  ["Неделя 4 · Speaking → Reading", [
+    ["2026-12-21", "Fluency and Coherence ~ S"],
+    ["2026-12-22", "Practice and Final Test Day ~ S ~ финальный модуль Speaking ;; Short Answer ~ R"],
+    ["2026-12-23", "Matching Headings ~ R ;; Multiple Choice ~ R"],
+    ["2026-12-24", "True/False/Not Given ~ R ;; Labelling a Diagram ~ R"],
+    ["2026-12-25", "Matching Names ~ R ;; Matching Information ~ R"],
+    ["2026-12-26", "Table Completion ~ R"]]],
+  ["Неделя 5 · Reading → Writing Task 2", [
+    ["2026-12-28", "Yes/No/Not Given ~ R"],
+    ["2026-12-29", "Summary Completion ~ R ;; Matching Sentences ~ R"],
+    ["2026-12-30", "Sentence Completion ~ R ~ финальный модуль Reading ;; Welcome And Overview ~ W2"],
+    ["2026-12-31", "Understand and Analyse ANY Task 2 Question ~ W2 ;; How to Think Like an Examiner ~ W2"],
+    ["2027-01-01", "Ideas and Reducing Language Errors ~ W2 ;; Introductions ~ W2 ~ формула из двух предложений"],
+    ["2027-01-02", "Main Body Paragraphs ~ W2 ~ Topic → Explanation → Example"]]],
+  ["Неделя 6 · Writing Task 2 → Task 1", [
+    ["2027-01-04", "Conclusions and Review ~ W2"],
+    ["2027-01-05", "Opinion Essays ~ W2 ;; Discussion Essays ~ W2"],
+    ["2027-01-06", "Problems/Causes and Solutions ~ W2 ;; Advantages and Disadvantages ~ W2"],
+    ["2027-01-07", "Double Questions ~ W2 ~ финальный модуль Writing Task 2 ;; Welcome ~ W1"],
+    ["2027-01-08", "Question Types and Marking Criteria ~ W1 ;; Analyse Graphs, Charts and Tables ~ W1"],
+    ["2027-01-09", "Planning, Structure and Identifying Key Features ~ W1"]]],
+  ["Неделя 7 · Writing Task 1 Academic", [
+    ["2027-01-11", "Introductions and Overviews ~ W1"],
+    ["2027-01-12", "Details Paragraphs ~ W1 ;; Line Graphs and Bar Charts ~ W1"],
+    ["2027-01-13", "Pie Charts and Tables ~ W1 ;; Multiple Graphs ~ W1"],
+    ["2027-01-14", "Grammar and Vocabulary Guide ~ W1 ;; Process Questions ~ W1"],
+    ["2027-01-15", "Maps Questions ~ W1 ~ финальный модуль Writing Task 1 Academic ;; ★ Writing Feedback Session 1 — Submit Task 1 Academic ~ W1"],
+    ["2027-01-16", "Marking Criteria, Common Errors and Proofreading ~ GM"]]],
+  ["Неделя 8 · Grammar Mastery", [
+    ["2027-01-18", "Simple vs. Complex Sentences ~ GM"],
+    ["2027-01-19", "Practice — Complex Sentences 1 ~ GM ;; Practice — Complex Sentences 2 ~ GM"],
+    ["2027-01-20", "Relative Clauses ~ GM ;; Practice — Relative Clauses ~ GM"],
+    ["2027-01-21", "Conditionals ~ GM ;; Practice — Conditionals ~ GM"],
+    ["2027-01-22", "Punctuation ~ GM ;; ★ Writing Feedback Session 2 — Submit Task 2 (Opinion or Discussion) ~ W2"],
+    ["2027-01-23", "Practice — Punctuation ~ GM"]]],
+  ["Неделя 9 · Grammar Mastery: приоритет №1", [
+    ["2027-01-25", "Subject-Verb Agreement ~ GM ~ приоритет №1"],
+    ["2027-01-26", "Practice — Subject-Verb Agreement ~ GM ;; Tenses ~ GM"],
+    ["2027-01-27", "Practice — Tenses ~ GM ;; -ing or to + infinitive ~ GM"],
+    ["2027-01-28", "Practice — -ing or to + infinitive ~ GM ;; Passive vs. Active ~ GM"],
+    ["2027-01-29", "Prepositions ~ GM ;; Practice — Prepositions ~ GM"],
+    ["2027-01-30", "Nouns ~ GM"]]],
+  ["Неделя 10 · Vocabulary", [
+    ["2027-02-01", "Practice — Countable and Uncountable Nouns ~ GM"],
+    ["2027-02-02", "Articles ~ GM ;; Practice — Articles ~ GM ~ финальный модуль Grammar Mastery"],
+    ["2027-02-03", "Improvement Plan ~ AVB ;; Vocabulary Habit ~ AVB"],
+    ["2027-02-04", "Paraphrasing ~ AVB ;; Using Higher-Level Vocabulary ~ AVB"],
+    ["2027-02-05", "Accuracy ~ AVB ;; ★ Writing Feedback Session 3 — Submit Task 2 (Problems/Solutions or Adv/Disadv) ~ W2"],
+    ["2027-02-06", "Collocations ~ AVB"]]],
+  ["Неделя 11 · Vocabulary и Speaking", [
+    ["2027-02-08", "Reviewing Vocabulary ~ AVB"],
+    ["2027-02-09", "Synonyms ~ AVB ;; Keeping It Simple ~ AVB"],
+    ["2027-02-10", "★ One-to-One Lesson 1 — Mock Speaking Test ~ S ~ ~ 30 ;; The Environment ~ AVB"],
+    ["2027-02-11", "Health ~ AVB ;; Business ~ AVB"],
+    ["2027-02-12", "★ Writing Feedback Session 4 — Submit Task 1 Academic (hardest type) ~ W1 ;; Describing Feelings ~ AVB"],
+    ["2027-02-13", "Improving Your Vocabulary ~ GEC"]]],
+  ["Неделя 12 · Pronunciation", [
+    ["2027-02-15", "Improving Your Pronunciation ~ GEC"],
+    ["2027-02-16", "Common Mistakes and Useful Resources ~ PE ;; The Individual Sounds of English ~ PE"],
+    ["2027-02-17", "Pronouncing Each Sound Correctly ~ PE ;; Sentences and Pronunciation Features ~ PE"],
+    ["2027-02-18", "Noticing Pronunciation Features ~ PE ;; ★ Writing Feedback Session 5 — Submit Task 2 (final polish) ~ W2"],
+    ["2027-02-19", "Producing Features Accurately ~ PE ;; Grammatical Intonation ~ PE"],
+    ["2027-02-20", "Maintaining Improvements and Test Day ~ PE"]]],
+  ["Неделя 13 · Повторение и финал", [
+    ["2027-02-22", "Paraphrasing in Task 2 Essays ~ GEC"],
+    ["2027-02-23", "Formal vs. Informal Language ~ GEC ;; Sounding More Fluent ~ GEC"],
+    ["2027-02-24", "★ One-to-One Lesson 2 — Final Mock Speaking Test ~ S ~ ~ 30 ;; Improving Your English Every Day ~ GEC"],
+    ["2027-02-25", "Improving Your Speaking ~ GEC ;; Improving Your Writing ~ GEC"],
+    ["2027-02-26", "Improving Your Grammar ~ GEC ;; Sentence Stress ~ GEC"],
+    ["2027-02-27", "Light review of 5 writing feedback reports & 2 mock Speaking notes ~ X"],
+    ["2027-02-28", "День отдыха перед экзаменом (без зубрёжки) ~ X ~ ~ 0"],
+    ["2027-03-01", "★ День экзамена IELTS (цель: Band 7.5) ~ X ~ ~ 0"]]]
+];
+
+/* Куда ведёт тихая ссылка на задаче: IELTS Lab (письмо, лексика, Listening) или Произношение. */
+export function ieltsLinkFor(section, title = "") {
+  if (section === "S" || section === "PE") return "pronunciation";
+  if (section === "GEC" && /pronunciation|stress|fluent|intonation/i.test(title)) return "pronunciation";
+  if (/Connected Speech/i.test(title)) return "pronunciation";
+  if (section === "L" || section === "W1" || section === "W2" || section === "GM" || section === "AVB") return "ielts";
+  return "";
+}
+
+export function parseIeltsTask(raw) {
+  const [titleRaw, sec = "", extra = "", mins = ""] = String(raw).split(" ~ ").map(part => part.trim());
+  const minutes = mins === "" ? 60 : Number(mins);
+  const label = IELTS_SECTIONS[sec] || "";
+  const noteParts = [label, extra, minutes ? `${minutes} мин` : ""].filter(Boolean);
+  return { title: titleRaw, section: sec, note: noteParts.join(" · "), minutes, link: ieltsLinkFor(sec, titleRaw) };
+}
+
+export function buildIeltsRoadmap(previous = null) {
+  const doneKey = new Set();
+  if (previous && Array.isArray(previous.days) && previous.kind === "ielts") {
+    const start = roadmapStartDate(previous, IELTS_PLAN_START);
+    for (const day of previous.days) for (const task of day.tasks || []) if (task.done) doneKey.add(dateForDayIndex(start, day.dayIndex) + "|" + task.title);
+  }
+  const days = [];
+  IELTS_WEEKS.forEach(([phase, weekDays], weekIndex) => {
+    for (const [iso, tasksRaw] of weekDays) {
+      const dayIndex = Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(IELTS_PLAN_START + "T00:00:00Z")) / 86400000) + 1;
+      const [yy, mm, dd] = iso.split("-").map(Number);
+      const wd = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"][new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay()];
+      const mon = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"][mm - 1];
+      days.push({
+        dayIndex, dateLabel: `${wd} ${dd} ${mon}`, phase, week: weekIndex + 1,
+        tasks: tasksRaw.split(" ;; ").map(parseIeltsTask).map(task => ({
+          id: nextId(), title: task.title, note: task.note, url: "", section: task.section, minutes: task.minutes, link: task.link,
+          done: doneKey.has(iso + "|" + task.title), completedAt: doneKey.has(iso + "|" + task.title) ? Date.now() : 0
+        }))
+      });
+    }
+  });
+  return {
+    version: ROADMAP_VERSION, kind: "ielts", title: IELTS_PLAN_TITLE, startDate: IELTS_PLAN_START, examDate: IELTS_PLAN_EXAM,
+    target: IELTS_PLAN_TARGET, weeklyHours: IELTS_PLAN_WEEKLY_HOURS, totalHours: IELTS_PLAN_TOTAL_HOURS,
+    source: "Личный план Dmitrii по курсу IELTS Advantage VIP. Воскресенья — отдых. Без оценок и серий: просто следующий шаг.",
+    days
+  };
+}
+
+/* «До экзамена: N дн. (1 мар 2027)» — спокойно, без давления. */
+export function formatExamChip(todayISO, examISO = IELTS_PLAN_EXAM) {
+  const t = normalizeIsoDate(todayISO, ""), e = normalizeIsoDate(examISO, "");
+  if (!t || !e) return "";
+  const days = Math.round((Date.parse(e + "T00:00:00Z") - Date.parse(t + "T00:00:00Z")) / 86400000);
+  const [y, m, d] = e.split("-").map(Number);
+  const mon = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"][m - 1];
+  const label = `${d} ${mon} ${y}`;
+  if (days < 0) return `Экзамен: ${label}`;
+  if (days === 0) return `Сегодня экзамен (${label})`;
+  return `До экзамена: ${days} дн. (${label})`;
+}
+
+/* Встроенные заготовки без личных отметок можно спокойно заменить настоящим планом. */
+export function isUntouchedBuiltInRoadmap(roadmap) {
+  if (!roadmap || roadmap.kind === "ielts") return false;
+  if (!/B2 → C1/.test(String(roadmap.title || ""))) return false;
+  return !(roadmap.days || []).some(day => (day.tasks || []).some(task => task.done));
+}
+
 /* ---------- Хранилище ---------- */
 function normalizeRoadmap(raw) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.days)) return buildPlan90Roadmap();
@@ -502,7 +680,10 @@ function normalizeRoadmap(raw) {
       note: cleanText(task.note, 300),
       url: safeHttpUrl(task.url),
       done: Boolean(task.done),
-      completedAt: Number(task.completedAt) || 0
+      completedAt: Number(task.completedAt) || 0,
+      section: cleanText(task.section || "", 8),
+      minutes: Number.isFinite(Number(task.minutes)) ? Number(task.minutes) : undefined,
+      link: task.link === "ielts" || task.link === "pronunciation" ? task.link : ""
     })).filter(task => task.title)
   }));
   return {
@@ -510,6 +691,7 @@ function normalizeRoadmap(raw) {
     title: cleanText(raw.title || "Roadmap", 90),
     startDate: normalizeIsoDate(raw.startDate, localDayKey()),
     source: cleanText(raw.source || "", 300),
+    ...(raw.kind === "ielts" ? { kind: "ielts", examDate: normalizeIsoDate(raw.examDate, IELTS_PLAN_EXAM), target: cleanText(raw.target || IELTS_PLAN_TARGET, 120), weeklyHours: Number(raw.weeklyHours) || IELTS_PLAN_WEEKLY_HOURS, totalHours: Number(raw.totalHours) || IELTS_PLAN_TOTAL_HOURS } : {}),
     days
   };
 }
@@ -517,9 +699,10 @@ function normalizeRoadmap(raw) {
 function readRoadmap() {
   try {
     const raw = localStorage.getItem(ROADMAP_LS);
-    if (!raw) return buildPlan90Roadmap();
-    return normalizeRoadmap(JSON.parse(raw));
-  } catch { return buildPlan90Roadmap(); }
+    if (!raw) return buildIeltsRoadmap();
+    const saved = normalizeRoadmap(JSON.parse(raw));
+    return isUntouchedBuiltInRoadmap(saved) ? buildIeltsRoadmap() : saved;
+  } catch { return buildIeltsRoadmap(); }
 }
 
 function writeRoadmap(roadmap) {
@@ -564,12 +747,14 @@ export async function mount(container, ctx = {}) {
 
   const header = () => {
     const bar = el("header", { class: "roadmap-top" });
-    const back = el("button", { type: "button", class: "roadmap-btn roadmap-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+    const back = el("button", { type: "button", class: "roadmap-btn roadmap-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "roadmap-top-title" });
     title.append(el("strong", { text: "Roadmap" }), el("small", { text: roadmap.title }));
+    const examText = roadmap.examDate ? formatExamChip(localDayKey(), roadmap.examDate) : "";
+    if (examText) title.append(el("small", { class: "roadmap-exam-chip", "data-testid": "roadmap-exam-chip", text: examText }));
     const manage = el("button", { type: "button", class: "roadmap-btn ui-icon-btn", "aria-label": "Импорт и редактирование" });
     const manageIcon = createUiIcon("settings", 20); if (manageIcon) manage.append(manageIcon);
     manage.addEventListener("click", () => { view = view === "manage" ? "today" : "manage"; rerender(); });
@@ -598,6 +783,16 @@ export async function mount(container, ctx = {}) {
     if (task.url) {
       const link = el("a", { class: "roadmap-task-link", href: task.url, target: "_blank", rel: "noopener noreferrer", text: "↗ Открыть материал" });
       body.append(link);
+    }
+    if (task.link) {
+      const deep = el("button", { type: "button", class: "roadmap-task-deeplink", "data-testid": "roadmap-deeplink", text: task.link === "pronunciation" ? "→ Произношение" : "→ IELTS Lab" });
+      deep.addEventListener("click", () => {
+        if (task.link === "pronunciation") { if (typeof ctx.openModule === "function") ctx.openModule("pronunciation"); return; }
+        const lab = ctx.app?.ielts;
+        if (lab && typeof lab.open === "function") { try { void ctx.close?.(); } catch { /* модуль уже закрыт */ } setTimeout(() => lab.open(), 120); }
+        else ctx.notify?.("IELTS Lab ещё загружается.");
+      });
+      body.append(deep);
     }
     const actions = el("div", { class: "roadmap-task-actions" });
     const edit = el("button", { type: "button", class: "roadmap-mini", text: "✎", "aria-label": "Изменить задачу" });
@@ -676,7 +871,7 @@ export async function mount(container, ctx = {}) {
     const overdue = getOverdueRoadmapTasks(roadmap, today);
     if (!overdue.count) return null;
     const details = el("details", { class: "roadmap-overdue" });
-    const summary = el("summary", { class: "roadmap-overdue-summary", text: `⏳ Дозакрыть (прошлые дни: ${overdue.count})` });
+    const summary = el("summary", { class: "roadmap-overdue-summary", text: `${OVERDUE_LABEL} (прошлые дни: ${overdue.count})` });
     details.append(summary);
     const list = el("div", { class: "roadmap-overdue-list" });
     for (const entry of overdue.days) {
@@ -954,7 +1149,9 @@ export async function mount(container, ctx = {}) {
     });
     const resetPlan = el("button", { type: "button", class: "roadmap-btn", text: "↻ План B2 → C1 · 90 дней" });
     resetPlan.addEventListener("click", () => { roadmap = buildPlan90Roadmap(startIso()); save(); view = "today"; rerender(); });
-    actions.append(importBtn, fileBtn, exportBtn, addDay, resetPlan, fileInput);
+    const ieltsBtn = el("button", { type: "button", class: "roadmap-btn roadmap-ielts-load", "data-testid": "roadmap-load-ielts", text: IELTS_PLAN_BUTTON });
+    ieltsBtn.addEventListener("click", () => { roadmap = buildIeltsRoadmap(roadmap); save(); view = "today"; rerender(); });
+    actions.append(ieltsBtn, importBtn, fileBtn, exportBtn, addDay, resetPlan, fileInput);
 
     const info = el("p", { class: "roadmap-muted", text: roadmap.source || "Свой маршрут: дни, задачи, заметки и ссылки." });
     wrap.append(mdLabel, actions, info);
@@ -981,3 +1178,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

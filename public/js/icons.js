@@ -6,12 +6,13 @@ import { UI_SHARED_SHAPES, uiIconStrokeWidth } from "./ui_icons.js";
 const NS = "http://www.w3.org/2000/svg";
 
 export const THEMES = Object.freeze([
-  { id: "rammstein", name: "Rammstein", subtitle: "Industrial OLED", short: "Огонь" },
-  { id: "rusty-parchment", name: "Rusty Lake", subtitle: "Пергамент", short: "Пергамент" },
-  { id: "rusty-lake", name: "Rusty Lake", subtitle: "Ночное озеро", short: "Озеро" },
-  { id: "midnight-glow", name: "Midnight Glow", subtitle: "Яндекс", short: "Свечение" },
-  { id: "editorial-light", name: "Editorial", subtitle: "Золотое Яблоко", short: "Лайм" },
-  { id: "stalker-pda", name: "S.T.A.L.K.E.R.", subtitle: "КПК Зоны", short: "Зона" }
+  /* v5.6 (LUX-05): те же русские названия, что в THEME_LABELS — один словарь на всё приложение. */
+  { id: "rammstein", name: "Пепел и сталь", subtitle: "Индустриальный OLED", short: "Огонь" },
+  { id: "rusty-parchment", name: "Архивный пергамент", subtitle: "Тёплая бумага", short: "Пергамент" },
+  { id: "rusty-lake", name: "Изумрудный омут", subtitle: "Ночное озеро", short: "Озеро" },
+  { id: "midnight-glow", name: "Северное сияние", subtitle: "Холодное свечение", short: "Свечение" },
+  { id: "editorial-light", name: "Журнальный лист", subtitle: "Дневная сетка", short: "Лайм" },
+  { id: "stalker-pda", name: "КПК Зоны", subtitle: "Прибор Зоны", short: "Зона" }
 ]);
 export const FONT_STYLES = Object.freeze([
   { id: "serif", name: "Книжный" },

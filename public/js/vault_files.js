@@ -1,4 +1,4 @@
-/* v4.6 Life Hub: локальное зашифрованное хранилище файлов Сейфа документов (P1-1).
+/* v4.6 MONOLITH: локальное зашифрованное хранилище файлов Сейфа документов (P1-1).
    - Файлы (фото/сканы/PDF) шифруются AES-256-GCM (encryptBytes, случайный IV) ДО записи.
    - Шифротекст лежит в IndexedDB `hub_vault_db`, store `encrypted_files` (по одной записи на файл).
      В localStorage файлы НЕ кладутся.
@@ -243,3 +243,4 @@ export async function compressImageFile(file, { maxSide = 1600, quality = 0.82 }
   } catch { return file; }
   finally { try { bitmap?.close?.(); } catch { /* не критично */ } }
 }
+

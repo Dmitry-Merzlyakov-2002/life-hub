@@ -1,4 +1,4 @@
-/* v4.5 Life Hub: глобальный микшер «Atmosphere» + реактивные визуальные эффекты.
+/* v4.5 MONOLITH: глобальный микшер «Atmosphere» + реактивные визуальные эффекты.
    Zero-XSS: только createElement / createElementNS / textContent, без небезопасной вставки HTML.
    Микшер доступен из Хаба, ридера EN/RU и Заметок: любой элемент с атрибутом
    data-ambience-open открывает лист. Звук живёт в SoundEngine (sound.js). */
@@ -11,6 +11,7 @@ import {
 } from "./ambience_catalog.js";
 import { natureVisualMood, createSound } from "./sound.js";
 import { playback } from "./playback_controller.js";
+import { buildMusicControl } from "./sound_controls.js";
 import { createUiIcon } from "./ui_icons.js";
 
 const MIX_KEY = "hub_ambience_mix_v1";
@@ -108,6 +109,7 @@ function node(tag, props = {}, ...children) {
 /* ---------- состояние и сам микшер ---------- */
 const state = {
   mix: [], volume: 0.6, duck: true, sleepMinutes: 0, sleepTimer: null, sleepStartedAt: 0,
+  sleepDeadline: 0, fadeTimer: null, lastUserPresetId: "",
   layerGain: {}, dragging: null, sheet: null, built: false, canvas: null, ctx2d: null,
   raf: 0, lastFrame: 0, effects: true, sound: null, win: null, doc: null
 };
@@ -172,7 +174,7 @@ function buildSheet() {
   const panel = node("div", { class: "ambience-panel" });
   const head = node("div", { class: "ambience-head" });
   const titleWrap = node("div", { class: "ambience-title-wrap" });
-  titleWrap.append(node("p", { class: "ambience-kicker", text: "Atmosphere" }), node("h2", { class: "ambience-title", id: "ambience-title", text: "Звуки природы" }));
+  titleWrap.append(node("p", { class: "ambience-kicker", text: "Atmosphere" }), node("h2", { class: "ambience-title", id: "ambience-title", text: "Звуки и музыка" }));
   const close = node("button", { type: "button", class: "ambience-close", "aria-label": "Закрыть микшер", text: "✕" });
   close.addEventListener("click", () => closeSheet());
   head.append(titleWrap, close);
@@ -180,6 +182,8 @@ function buildSheet() {
   const transport = node("div", { class: "ambience-transport" });
   const play = node("button", { type: "button", class: "ambience-play", "aria-label": "Играть или пауза", "data-testid": "ambience-play" });
   play.addEventListener("click", () => {
+    /* v5.6 (P1-03): во время затухания Play возвращает микс, а не запускает второе затухание. */
+    if (state.fadeTimer) { cancelFade(); pushToEngine(); return; }
     if (state.mix.length) { fadeAndClear(); return; }
     /* v4.8: без выбранных слоёв Play поднимает последний микс или дождь на 60%. */
     const plan = resolvePlayMix({ mix: state.mix, lastMix: state.lastMix || [] });
@@ -256,7 +260,8 @@ function buildSheet() {
 
   const nowPlaying = node("section", { class: "ambience-now-playing", "data-testid": "ambience-now-playing", "aria-label": "Сейчас звучит" });
   nowPlaying.hidden = true;
-  panel.append(head, transport, sleepRow, nowPlaying, tabs, grid, presets, saveRow, saveHint);
+  const music = buildMusicControl({ doc: document, getEngine: () => state.sound, variant: "sheet", testPrefix: "ambience-music" });
+  panel.append(head, music.node, transport, sleepRow, nowPlaying, tabs, grid, presets, saveRow, saveHint);
   sheet.append(panel);
   sheet.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
   document.body.append(sheet);
@@ -397,32 +402,71 @@ function paintPresets() {
     state.lastMix = state.mix.slice();
     applyMix(preset.layers);
     saveHint.textContent = "Микс: " + preset.name;
+    if (preset.user) state.lastUserPresetId = preset.id;
     select.value = "";
   });
   presets.append(select);
+  /* v5.6 (P1-03): свои миксы можно удалять — обещание «мои миксы» больше не односторонее. */
+  if (userPresets.length) {
+    const del = node("button", { type: "button", class: "ambience-preset-del", "data-testid": "ambience-preset-delete", text: "Удалить мой микс" });
+    del.addEventListener("click", () => {
+      const preset = userPresets.find(item => item.id === state.lastUserPresetId) || userPresets[0];
+      if (!preset) return;
+      deleteUserPreset(storage(), preset.id);
+      if (state.lastUserPresetId === preset.id) state.lastUserPresetId = "";
+      saveHint.textContent = "Удалён микс: " + preset.name;
+      paintPresets();
+    });
+    presets.append(del);
+  }
+}
+
+function markSleepTimer(on) {
+  try { if (on) document.documentElement.dataset.sleepTimer = "on"; else delete document.documentElement.dataset.sleepTimer; } catch { /* нет DOM */ }
+}
+
+function fireSleepTimer() {
+  state.sleepTimer = null; state.sleepDeadline = 0; state.sleepMinutes = 0;
+  markSleepTimer(false);
+  fadeAndClear(3);
+  if (state.ui?.sleep) state.ui.sleep.value = "0";
+}
+
+/* v5.6 (P1-03): таймер сна считается по дедлайну, а не по одному setTimeout — вкладка в фоне не съедает минуты. */
+function armSleepTimer() {
+  if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; }
+  if (!state.sleepDeadline) return;
+  state.sleepTimer = setTimeout(fireSleepTimer, Math.max(0, state.sleepDeadline - Date.now()));
+}
+
+export function recheckSleepTimer(now = Date.now()) {
+  if (!state.sleepDeadline) return false;
+  if (now >= state.sleepDeadline) { fireSleepTimer(); return true; }
+  armSleepTimer();
+  return false;
 }
 
 function setSleepTimer(minutes) {
   state.sleepMinutes = Number(minutes) || 0;
-  if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; }
   state.sleepStartedAt = Date.now();
-  const markSleep = on => { try { if (on) document.documentElement.dataset.sleepTimer = "on"; else delete document.documentElement.dataset.sleepTimer; } catch { /* нет DOM */ } };
-  markSleep(Boolean(state.sleepMinutes));
-  if (!state.sleepMinutes) return;
-  state.sleepTimer = setTimeout(() => {
-    state.sleepTimer = null;
-    markSleep(false);
-    fadeAndClear(3);
-    if (state.ui?.sleep) state.ui.sleep.value = "0";
-  }, mixerSleepDelay(state.sleepMinutes));
+  state.sleepDeadline = state.sleepMinutes ? Date.now() + mixerSleepDelay(state.sleepMinutes) : 0;
+  markSleepTimer(Boolean(state.sleepMinutes));
+  if (!state.sleepMinutes) { if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; } return; }
+  armSleepTimer();
+}
+
+function cancelFade() {
+  if (state.fadeTimer) { clearTimeout(state.fadeTimer); state.fadeTimer = null; }
 }
 
 function fadeAndClear(seconds = 3) {
+  cancelFade();
   const engine = sound();
   try {
     if (engine?.natureBus && engine?.ramp && engine.ctx) engine.ramp(engine.natureBus.gain, 0, seconds);
   } catch { /* ignore */ }
-  setTimeout(() => {
+  state.fadeTimer = setTimeout(() => {
+    state.fadeTimer = null;
     applyMix([]);
     state.lastMix = state.mix.slice();
   }, seconds * 1000 + 120);
@@ -584,6 +628,7 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
   doc.addEventListener("keydown", event => {
     if (event.key === "Escape" && state.sheet && !state.sheet.hidden) closeSheet();
   });
+  doc.addEventListener("visibilitychange", () => { if (!doc.hidden) recheckSleepTimer(); });
   startFx();
   paintFx();
   return { open: openSheet, close: closeSheet, state };
@@ -607,4 +652,5 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
 

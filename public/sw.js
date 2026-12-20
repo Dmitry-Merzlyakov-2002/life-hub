@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v55-1";
+const SHELL_CACHE = "ear-shell-v57-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.1: учебные офлайн-пакеты (RU→EN, IELTS, Kokoro, цитаты) — только лениво, отдельным кэшем; в SHELL_PATHS их нет. */
@@ -117,6 +117,13 @@ const SHELL_PATHS = [
   "./js/playback_controller.js",
   "./js/ui_icons.js",
   "./js/packs.js",
+  "./js/sound_controls.js",
+  "./js/back_nav.js",
+  "./js/inspector.js",
+  "./icons/apple-touch-icon.png",
+  "./icons/favicon-32.png",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
   "./data/library.json"
 ];
 const CRITICAL_PATHS = [
@@ -191,7 +198,10 @@ const CRITICAL_PATHS = [
   "./js/time.js",
   "./js/playback_controller.js",
   "./js/ui_icons.js",
-  "./js/packs.js"
+  "./js/packs.js",
+  "./js/sound_controls.js",
+  "./js/back_nav.js",
+  "./js/inspector.js"
 ];
 const scope = new URL(self.registration.scope);
 const scoped = path => new URL(path, scope).href;
@@ -257,6 +267,8 @@ async function navigation(request) {
      открывался ридер). */
   const shell = await caches.open(SHELL_CACHE);
   const url = new URL(request.url);
+  /* v5.6 (P0-01): даже если навигация дошла сюда, вложенное приложение отдаём его обработчиком. */
+  if (isMathPath(url)) return mathApp(request, DATA_CACHE);
   const appDocument = url.pathname === scope.pathname || url.pathname === new URL("./index.html", scope).pathname;
   const cached = appDocument ? (await shell.match(scoped("./index.html")) || await shell.match(scoped("./"))) : null;
   if (cached) return cached;
@@ -335,11 +347,81 @@ function mathApp(request, name) {
   return isEntry ? mathEntry(request, name) : staleWhileRevalidate(request, name);
 }
 
+/* v5.6 (P0-01): навигация больше не перехватывает вложенные приложения.
+   Порядок проверок: Range-медиа → ./apps/math/* → navigate → остальное.
+   v5.6 (P1-04): для закэшированных аудио/пакетов Range-запрос получает настоящий
+   206 Partial Content, иначе iPad Safari не проигрывает файл офлайн. */
+const RANGE_CACHE_NAMES = [PACKS_CACHE, AMBIENCE_CACHE, DATA_CACHE, SHELL_CACHE];
+
+function parseByteRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(header || "").trim());
+  if (!match) return null;
+  const hasStart = match[1] !== "", hasEnd = match[2] !== "";
+  if (!hasStart && !hasEnd) return null;
+  let start, end;
+  if (!hasStart) {
+    const suffix = Number(match[2]);
+    if (!Number.isFinite(suffix) || suffix <= 0) return null;
+    start = Math.max(0, size - suffix); end = size - 1;
+  } else {
+    start = Number(match[1]);
+    end = hasEnd ? Number(match[2]) : size - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+    if (end > size - 1) end = size - 1;
+  }
+  if (!size || start > end || start < 0 || start >= size) return null;
+  return { start, end };
+}
+
+function isRangeablePath(url) {
+  if (url.pathname.startsWith(new URL("./audio/", scope).pathname)) return true;
+  if (packFiles.has(url.pathname) || packPrefixes.some(prefix => url.pathname.startsWith(prefix))) return true;
+  return url.pathname.startsWith(new URL("./data/", scope).pathname);
+}
+
+function isMathPath(url) {
+  return url.pathname.startsWith(new URL("./apps/math/", scope).pathname);
+}
+
+async function cachedRangeResponse(request, header) {
+  for (const name of RANGE_CACHE_NAMES) {
+    let hit = null;
+    try { hit = await (await caches.open(name)).match(request, { ignoreVary: true }); }
+    catch { hit = null; }
+    if (!hit) continue;
+    const buffer = await hit.arrayBuffer();
+    const size = buffer.byteLength;
+    const range = parseByteRange(header, size);
+    const headers = new Headers(hit.headers);
+    headers.set("Accept-Ranges", "bytes");
+    if (!range) {
+      headers.set("Content-Range", `bytes */${size}`);
+      return new Response(null, { status: 416, statusText: "Range Not Satisfiable", headers });
+    }
+    const body = buffer.slice(range.start, range.end + 1);
+    headers.set("Content-Range", `bytes ${range.start}-${range.end}/${size}`);
+    headers.set("Content-Length", String(body.byteLength));
+    return new Response(body, { status: 206, statusText: "Partial Content", headers });
+  }
+  return null;
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
-  if (request.method !== "GET" || request.headers.has("Range")) return;
+  if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (!["http:", "https:"].includes(url.protocol) || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  const rangeHeader = request.headers.get("Range");
+  if (rangeHeader) {
+    if (!isRangeablePath(url)) return;
+    event.respondWith((async () => (await cachedRangeResponse(request, rangeHeader)) || fetch(request))().catch(() => Response.error()));
+    return;
+  }
+  /* v5.6 (P0-01): ./apps/math/* проверяется ДО navigate — иначе iframe-загрузка получала 503 офлайн. */
+  if (isMathPath(url)) {
+    event.respondWith(mathApp(request, DATA_CACHE).catch(() => Response.error()));
+    return;
+  }
   if (request.mode === "navigate") { event.respondWith(navigation(request)); return; }
   const dictRelative = url.pathname.slice(new URL("./data/dict/", scope).pathname.length);
   if (url.pathname.startsWith(new URL("./data/dict/", scope).pathname) &&
@@ -352,10 +434,6 @@ self.addEventListener("fetch", event => {
     event.respondWith(cacheFirst(request, AMBIENCE_CACHE).catch(() => Response.error()));
     return;
   }
-  if (url.pathname.startsWith(new URL("./apps/math/", scope).pathname)) {
-    event.respondWith(mathApp(request, DATA_CACHE).catch(() => Response.error()));
-    return;
-  }
   if (packFiles.has(url.pathname) || packPrefixes.some(prefix => url.pathname.startsWith(prefix))) {
     /* v5.2: лёгкие манифесты пакетов — stale-while-revalidate, тяжёлые файлы — cache-first */
     const light = /(?:^|\/)(?:manifest|index|pack)[^/]*\.json$/i.test(url.pathname);
@@ -363,9 +441,10 @@ self.addEventListener("fetch", event => {
     return;
   }
   if (url.pathname.startsWith(dataPrefix)) {
-    event.respondWith(cacheFirst(request, DATA_CACHE, url.href === scoped("./data/library.json")));
+    event.respondWith(cacheFirst(request, DATA_CACHE, url.href === scoped("./data/library.json")).catch(() => Response.error()));
     return;
   }
-  if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE));
+  if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE).catch(() => Response.error()));
 });
+
 

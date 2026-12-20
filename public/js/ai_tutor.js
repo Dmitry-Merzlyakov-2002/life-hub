@@ -2,8 +2,10 @@
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
 
+import { openInspector } from "./inspector.js";
 import { resolvePath, fetchJSON } from "./storage.js";
 import { findPhraseAudioSlice, pcm16ToWav } from "./audio.js";
+import { playback } from "./playback_controller.js";
 export { findPhraseAudioSlice };
 
 export const AI_KEYS_LS = "ear_ai_keys_v1";
@@ -13,6 +15,19 @@ export const AI_STORES = Object.freeze(["blocks", "phrases", "recaps", "ielts_dr
 export const DRILL_TYPES = Object.freeze(["collocation_cloze", "paraphrase_match", "speaking_prompt", "register_upgrade"]);
 export const CS_TYPES = Object.freeze(["linking", "elision", "assimilation", "weak_form"]);
 export const SLOW_RATE = 0.8;
+/* v5.7: лесенка шэдоуинга Connected Speech: 0.75× → 1.00× → 1.15×. */
+export const CS_SPEED_LADDER = Object.freeze([0.75, 1, 1.15]);
+export function nextCsSpeed(current = 1) {
+  const i = CS_SPEED_LADDER.findIndex(v => Math.abs(v - Number(current)) < 0.001);
+  return CS_SPEED_LADDER[(i + 1) % CS_SPEED_LADDER.length];
+}
+export const PRON_PRELOAD_LS = "hub_pronunciation_preload_v1";
+export function buildPronPreload({ text = "", ipa = "", slice = null, bookId = "", source = "connected-speech" } = {}) {
+  const clean = String(text).replace(/\s+/g, " ").trim().slice(0, 300);
+  if (!clean) return null;
+  const hasSlice = slice && Number.isFinite(Number(slice.start_ms ?? slice.startMs)) && Number.isFinite(Number(slice.end_ms ?? slice.endMs));
+  return { text: clean, ipa: String(ipa || "").slice(0, 120), source, bookId: String(bookId || ""), audio: hasSlice ? { start_ms: Number(slice.start_ms ?? slice.startMs), end_ms: Number(slice.end_ms ?? slice.endMs) } : null, at: Date.now() };
+}
 export const SLOW_TAIL_MS = 80;
 export const LEVELS = Object.freeze(["A1", "A2", "B1", "B2", "C1", "C2"]);
 export const NOTE_TYPES = Object.freeze(["grammar", "collocation", "idiom", "punctuation", "tone", "culture", "false_friend"]);
@@ -100,7 +115,7 @@ export const CONTEXT_CHUNKS = 4;
 export const CONTEXT_AFTER_CHUNKS = 2;
 export const REQUEST_TIMEOUT_MS = 32000;
 /* v1.8: reasoning-модели Gemini получают больше времени в фоне; ping диагностики — короткий и отдельный. */
-export const HOLD_MAX_MS = 90000;
+export const HOLD_MAX_MS = 120000;
 export const PING_TIMEOUT_MS = 30000;
 export const PING_TIMEOUT_GEMINI_MS = 48000;
 export const PING_MAX_OUTPUT_TOKENS = 256;
@@ -206,8 +221,19 @@ export function modelTier(provider, model) {
 }
 export function isHeavyModel(provider, model) { return modelTier(provider, model) === "heavy"; }
 export function readUsage(storage = globalThis.localStorage) {
-  try { const v = JSON.parse(storage.getItem(AI_USAGE_LS) || "null"); if (v && v.date === todayKey()) return { date: v.date, requests: Math.max(0, v.requests | 0), errors: Math.max(0, v.errors | 0), heavy: Math.max(0, v.heavy | 0) }; } catch {}
-  return { date: todayKey(), requests: 0, errors: 0, heavy: 0 };
+  /* v5.6 (P0-05): тяжёлая модель Gemini квотируется по America/Los_Angeles, а не по локальной полуночи. */
+  const local = todayKey(), geminiDay = providerDayKey("gemini");
+  let v = null;
+  try { v = JSON.parse(storage.getItem(AI_USAGE_LS) || "null"); } catch { v = null; }
+  if (!v || typeof v !== "object") return { date: local, heavyDate: geminiDay, requests: 0, errors: 0, heavy: 0 };
+  const sameLocal = v.date === local, sameHeavy = (v.heavyDate || v.date) === geminiDay;
+  return {
+    date: local,
+    heavyDate: geminiDay,
+    requests: sameLocal ? Math.max(0, v.requests | 0) : 0,
+    errors: sameLocal ? Math.max(0, v.errors | 0) : 0,
+    heavy: sameHeavy ? Math.max(0, v.heavy | 0) : 0
+  };
 }
 export function bumpUsage(kind = "requests", storage = globalThis.localStorage) {
   const u = readUsage(storage); const k = kind === "errors" ? "errors" : kind === "heavy" ? "heavy" : "requests"; u[k] += 1;
@@ -398,7 +424,7 @@ export function mergeApiKeys(current, incoming) {
 
 export function apiKeysTemplate() {
   return [
-    "# Life Hub — ключи нейросетей",
+    "# MONOLITH — ключи нейросетей",
     "# По одному ключу на строку. Префикс провайдера можно не писать: он определяется по виду ключа.",
     "# Строки, начинающиеся с #, игнорируются.",
     "GEMINI=AIzaSy...ваш_ключ_Google_AI_Studio",
@@ -841,7 +867,8 @@ export class ProviderChain {
         let detail = ""; try { detail = await response.text(); } catch { /* тело недоступно */ }
         const raw = rawApiError(response.status, detail);
         const authKey = response.status === 400 && link.provider === "gemini" && isAuthKeyError(detail + " " + raw);
-        if (response.status === 400 && link.provider === "gemini" && !authKey && attempt < 2) {
+        /* v5.6 (P0-05): повтор без thinkingConfig только если 400 действительно про thinking. */
+        if (response.status === 400 && link.provider === "gemini" && !authKey && attempt < 2 && isThinkingError(detail + " " + raw)) {
           const had = resolveThinkingConfig(mode, override, link.model);
           if (had) { override = "none"; probing = true; continue; }
         }
@@ -1137,6 +1164,41 @@ export function phraseWordSlug(word) {
 }
 export const phraseCacheChunkId = (chunkId, word) => `${chunkId}~${phraseWordSlug(word)}`;
 
+/* ---------------- v5.7: мост «Говорение ↔ Произношение» — голосовой ответ в конце главы ---------------- */
+export const VOICE_BRIDGE_MIN_SEC = 45, VOICE_BRIDGE_MAX_SEC = 60;
+const voiceNoBand = text => !/\b(?:ielts\s*)?band\b[^.\n]{0,12}\d|\b[4-9](?:\.5)?\s*\/\s*9\b|\bbands?\s+score|(?:оценк[аи]|балл[ао]?в?)\s*[:—-]?\s*[0-9](?:[.,][05])?/i.test(String(text || ""));
+export function buildVoiceBridgePrompts({ question = "", targets = [], level = "B2", explainLang = "ru" } = {}) {
+  const words = (Array.isArray(targets) ? targets : []).map(w => String(w).trim()).filter(Boolean).slice(0, 6);
+  const system = [
+    "You are a calm speaking coach for a Russian-speaking learner (" + level + "). You hear a real 45-60 second spoken answer.",
+    "Give QUALITATIVE feedback only. Do NOT give an IELTS band, grade, percentage or any numeric score.",
+    "Return ONLY JSON: {\"coherence\": string, \"lexical_upgrade\": string, \"pronunciation\": string, \"next_step\": string}.",
+    "coherence: how the ideas connect (1-2 sentences). lexical_upgrade: ONE concrete word or phrase the learner could upgrade, with a better option. pronunciation: 1-2 sounds or stress patterns actually heard. next_step: one small action.",
+    explainLang === "en" ? "Write in English." : "Write the explanations in natural, calm Russian; quote English words as they are."
+  ].join("\n");
+  const user = `Question: ${String(question).slice(0, 300)}\nTarget words: ${words.join(", ") || "none"}\nListen to the attached audio and return the JSON.`;
+  return { system, user };
+}
+export function parseVoiceBridgeFeedback(data) {
+  const o = data && typeof data === "object" ? data : null;
+  if (!o) return null;
+  const pick = key => String(o[key] ?? "").replace(/\s+/g, " ").trim().slice(0, 400);
+  const out = { coherence: pick("coherence"), lexical_upgrade: pick("lexical_upgrade"), pronunciation: pick("pronunciation"), next_step: pick("next_step") };
+  if (!out.coherence && !out.lexical_upgrade && !out.pronunciation) return null;
+  for (const key of Object.keys(out)) if (!voiceNoBand(out[key])) out[key] = "";
+  return out;
+}
+export function voiceBridgeBlobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => { const text = String(reader.result || ""); const i = text.indexOf(","); resolve(i >= 0 ? text.slice(i + 1) : ""); };
+      reader.onerror = () => reject(new Error("Не удалось прочитать запись."));
+      reader.readAsDataURL(blob);
+    } catch (error) { reject(error); }
+  });
+}
+
 /* ---------------- Connected Speech ---------------- */
 export function sanitizeConnected(raw) {
   if (!isObj(raw)) return null;
@@ -1166,6 +1228,7 @@ export function buildConnectedSystemPrompt({ explainLang = "ru" } = {}) {
     "Schema: {\"connected_text\": the sentence with visible markup (pick‿it‿up, nex(t) day, did‿you → /dɪdʒu/), \"items\": [1 to 4 genuine phenomena {type: linking|elision|assimilation|weak_form, fragment, ipa: /.../, note: one short line}], \"stress_words\": [the key content words that carry sentence stress, in order]}.",
     "Never invent assimilation or elision if the sentence is short; only list real Modern RP phenomena. If the sentence has fewer real phenomena, return fewer items.",
     "type meanings: linking = sounds joined across words; elision = a sound dropped; assimilation = a sound changes under a neighbour; weak_form = function word reduced (schwa etc).",
+    "Optional field \"l1_watchout\": at most ONE short line (in the requested language) about a likely Russian-L1 habit in THIS sentence (final devoicing, /θ/ /ð/ /ŋ/ /w/ /r/, aspiration, vowel length). Omit it if nothing applies.",
     explainLang === "en" ? "Write note in English." : "Write note in Russian; connected_text, fragment and ipa stay in English/IPA."
   ].join("\n");
 }
@@ -1260,6 +1323,7 @@ export function buildRecapReviewPrompts({ level, explainLang, digest, question, 
       "Schema: {\"praise\": [1-2 specific things done well], \"native_version\": how a native speaker would say it (natural, not formal), \"fixes\": [0-3 of {original, better, reason}], \"useful_pattern\"?: {template, examples_en: [2 items]}}.",
       ru ? "LANGUAGE: praise and fixes[].reason in Russian; native_version, fixes[].original/better, useful_pattern in English."
         : "LANGUAGE: everything in English.",
+      "Russian-L1 lens: watch for omitted articles (a/the), literal calques (actual, depends from, explain me, make a photo, feel myself), unhedged categorical claims, and filler overload (like, you know, basically). Mention them only if they really appear.",
       "Never invent errors; if the answer is fine, fixes may be empty. Each fixes[].original MUST be an exact, continuous substring of the learner's answer.",
       "Do NOT give any IELTS band score, grade or numeric rating anywhere in the output. Judge word choice, collocations and naturalness; be specific and brief."].join("\n"),
     user: `CHAPTER DIGEST:\n${digest}\n\nQUESTION: ${question}\nTARGETS: ${targets.join(", ")}\nLEARNER ANSWER:\n${answer}\n\nReturn JSON.`
@@ -1275,9 +1339,11 @@ export function sanitizeRecapTask(raw) {
 const BAND_EN_RE = /\b(?:ielts\s*)?band(?:\s*score)?\s*[:—-]?\s*[0-9](?:[.,][05])?/i;
 const BAND_RU_RE = /(?:оценк[аи]|балл[ао]?в?)\s*[:—-]?\s*[0-9](?:[.,][05])?(?:\s*(?:из|\/)\s*9)?/i;
 const hasBandText = s => BAND_EN_RE.test(s) || BAND_RU_RE.test(s);
+const normApos = text => String(text || "").replace(/[’‘]/g, "'");
 export function sanitizeRecapReview(raw, answer = null) {
   if (!isObj(raw)) return null;
-  const haystack = typeof answer === "string" && answer.trim() ? answer.replace(/\s+/g, " ").toLocaleLowerCase() : null;
+  /* v5.6 (P0-05): типографические апострофы не должны ломать поиск цитаты — как в quoteInChunk(). */
+  const haystack = typeof answer === "string" && answer.trim() ? normApos(answer).replace(/\s+/g, " ").toLocaleLowerCase() : null;
   const native_version = str(raw.native_version, 800);
   if (!native_version) return null;
   const praiseSrc = Array.isArray(raw.praise) ? raw.praise : (raw.praise ? [raw.praise] : []);
@@ -1285,7 +1351,7 @@ export function sanitizeRecapReview(raw, answer = null) {
   for (const f of Array.isArray(raw.fixes) ? raw.fixes : []) {
     if (!isObj(f)) continue;
     const original = str(f.original, 300), better = str(f.better, 300);
-    if (original && better && (!haystack || haystack.includes(original.replace(/\s+/g, " ").toLocaleLowerCase()))) { const reason = str(f.reason, 300); fixes.push({ original, better, reason: hasBandText(reason) ? "" : reason }); }
+    if (original && better && (!haystack || haystack.includes(normApos(original).replace(/\s+/g, " ").toLocaleLowerCase()))) { const reason = str(f.reason, 300); fixes.push({ original, better, reason: hasBandText(reason) ? "" : reason }); }
   }
   const review = { praise: praiseSrc.map(p => str(p, 320)).filter(p => p && !hasBandText(p)).slice(0, 2), native_version, fixes: fixes.slice(0, 3) };
   if (isObj(raw.useful_pattern) && str(raw.useful_pattern.template, 140)) {
@@ -1647,6 +1713,7 @@ export function buildPracticePrompts({ level = "B2", explainLang = "ru", templat
       `Learner level: ${level}. The learner wrote ONE own sentence using the frame given. Judge only that sentence.`,
       'Schema: {"verdict": "natural" | "bookish" | "error", "good": "one short line about what works", "fix": "one minimal targeted correction (quote the fragment and the better version) or empty string if natural"}.',
       "Explicitly judge register fit: does the sentence sound natural in speech, or too bookish / bureaucratic (verdict \"bookish\")? A grammatical error means \"error\".",
+      "Russian-L1 lens: article omission (a/the), calques (actual, depends from, explain me, make a photo, feel myself), categorical claims without hedging, filler overload (like, you know, basically). Use it only when visible.",
       "In fix, quote the exact problematic fragment copied verbatim from the learner sentence, then the better version. Do NOT rewrite the whole thought. Do NOT give any IELTS band score or numeric grade.",
       ru ? '"good" and "fix" explanations MUST be in Russian; English fragments stay in English.' : '"good" and "fix" MUST be in English.'
     ].join("\n"),
@@ -1706,7 +1773,12 @@ export function attachDictation(arg1, arg2, arg3 = {}) {
     if (opts.status) opts.status.textContent = text;
     emit("error", { kind, message: text });
   };
-  const paint = active => { btn.textContent = active ? "⏹ Остановить" : label; btn.setAttribute("aria-pressed", String(active)); };
+  const paint = active => {
+    btn.textContent = active ? "⏹ Остановить" : label;
+    btn.setAttribute("aria-pressed", String(active));
+    /* v5.6 (P1-08): Android continuous перезапускается и затирал ручной ввод — на время слушания поле только для чтения. */
+    try { input.readOnly = Boolean(active); } catch { /* поле без readOnly */ }
+  };
   const release = () => {
     on = false; userStop = false; session++;
     clearTimeout(restartTimer); restartTimer = 0; clearTimeout(limitTimer); limitTimer = 0;
@@ -2134,7 +2206,7 @@ export function installAiTutor(app) {
     if (session.wasPlaying) {
       session.pausedByMe = true; session.expectedPause++; app.audio.pause();
     }
-    dialog.showModal();
+    openInspector(dialog);
     body.scrollTop = 0;
   }
   dialog.addEventListener("close", () => {
@@ -2190,12 +2262,13 @@ export function installAiTutor(app) {
       user: buildBlockUserPrompt(chapter.chunks, block), signal,
       validate: text => parseAiJson(text, { allowedIds: allowed, chunkTexts: new Map(block.items.map(i => [i.id, i.chunk.text])) })
     });
-    if (!alive()) return { network: true };
+    if (!alive()) return { network: true, provider: out.provider };
     await cache.putBlock({ bookId, chapterId, blockIndex: block.index, level, notes: out.result, provider: out.provider, model: out.model, revision });
-    if (!alive()) return { network: true };
+    if (!alive()) return { network: true, provider: out.provider };
     state.cachedIdx.add(block.index); state.lastBlockDone = block.index;
     addNotes(out.result); renderDots(); refreshSettings(); paintStatus();
-    return { network: true };
+    /* v5.6 (P0-05): провайдер возвращается наверх — очередь ждёт по его живому лимиту. */
+    return { network: true, provider: out.provider };
   }
   function currentChunkIndex() {
     if (!state.chapter) return -1;
@@ -2252,11 +2325,10 @@ export function installAiTutor(app) {
   document.addEventListener("ear:settingschange", () => { applyAll(); });
   window.addEventListener("online", () => schedule(500));
   window.addEventListener("offline", () => queue.abort());
-  window.addEventListener("resize", placeDots);
-  if (globalThis.ResizeObserver) new ResizeObserver(placeDots).observe(content);
+  /* v5.6 (P1-08): необдуманный resize-слушатель и «вечный» ResizeObserver убраны — точек достаточно при рендере. */
   document.addEventListener("ear:wordtap", e => { state.lastWord = e.detail; });
-  new MutationObserver(() => { if (!dialogHasNightChange()) return; applyAll(); }).observe(document.getElementById("night-peek") || document.body, { attributes: true, attributeFilter: ["hidden"] });
   let lastNight = nightPeek();
+  new MutationObserver(() => { if (!dialogHasNightChange()) return; applyAll(); }).observe(document.getElementById("night-peek") || document.body, { attributes: true, attributeFilter: ["hidden"] });
   function dialogHasNightChange() { const n = nightPeek(); const ch = n !== lastNight; lastNight = n; return ch; }
 
   function applyAll() {
@@ -2382,13 +2454,13 @@ export function installAiTutor(app) {
     road.ctl = new AbortController();
     const signal = road.ctl.signal;
     setRoadBusy(true);
-    let newBlocks = 0, cached = 0, chaptersWithNew = 0, lastNetwork = false;
+    let newBlocks = 0, cached = 0, chaptersWithNew = 0, lastNetwork = false, lastProvider = "";
     try {
       for (let ci = 0; ci < planned.length; ci++) {
         if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });
         if (!online()) throw new Error("Сеть пропала: прогрузка остановлена.");
         const ch = planned[ci];
-        if (lastNetwork) { await delay(QUEUE_GAP_MS, signal); lastNetwork = false; }
+        if (lastNetwork) { await delay(providerGapMs(lastProvider), signal); lastNetwork = false; }
         roadProgress(`Глава ${ci + 1} из ${planned.length} · блок 0 из … (кэшировано: ${cached})`);
         const raw = await fetchJSON(resolvePath(ch.file, metaUrl));
         lastNetwork = true;
@@ -2406,14 +2478,14 @@ export function installAiTutor(app) {
           const block = blocks[bi], key = blockKey(bookId, chapterId, block.index, level);
           roadProgress(`Глава ${ci + 1} из ${planned.length} · блок ${bi + 1} из ${blocks.length} (кэшировано: ${cached})`);
           if (isFreshBlock(await cache.getBlock(key).catch(() => null), revision, chunkIds)) { cached++; continue; }
-          if (lastNetwork) { await delay(QUEUE_GAP_MS, signal); lastNetwork = false; }
+          if (lastNetwork) { await delay(providerGapMs(lastProvider), signal); lastNetwork = false; }
           const allowed = new Set(block.items.map(i => i.id));
           const out = await manualRun({
             system: buildSystemPrompt({ level, explainLang: lang, ignored: store.options.ignoredPatterns }),
             user: buildBlockUserPrompt(chapterData.chunks, block), signal, profile: "fast",
             validate: text => parseAiJson(text, { allowedIds: allowed, chunkTexts: new Map(block.items.map(i => [i.id, i.chunk.text])) })
           });
-          lastNetwork = true;
+          lastNetwork = true; lastProvider = out.provider || "";
           await cache.putBlock({ bookId, chapterId, blockIndex: block.index, level, notes: out.result, provider: out.provider, model: out.model, revision });
           newBlocks++; chapterNew++; cached++;
         }
@@ -2687,7 +2759,7 @@ export function installAiTutor(app) {
         const li = $el("li", r.ok ? "ok" : "bad", `${link.label} · ${link.model}: ${r.label}`);
         if (r.raw) li.append($el("div", "ai-diag-raw", "Ответ API: " + r.raw));
         if (r.hint) li.append($el("div", "muted small", r.hint));
-        if (link.id === "geminiDeep" && !r.ok && (r.status === 404 || r.status === 403)) li.append($el("div", "muted small", "Модель Gemini Deep пока не открыта на этом аккаунте: каскад автоматически использует Gemini Main (gemini-4-hydrogen), пауза Deep — 6 часов."));
+        if (link.id === "geminiDeep" && !r.ok && (r.status === 404 || r.status === 403)) li.append($el("div", "muted small", "Модель Gemini Deep пока не открыта на этом аккаунте: каскад автоматически использует Gemini Main (${o().models.geminiMain}), пауза Deep — 6 часов."));
         if (r.suggestions?.length) li.append($el("div", "muted small", "Доступные flash-модели: " + r.suggestions.join(", ")));
         report.push({ label: link.label, model: link.model, ok: r.ok, text: r.label, raw: r.raw, hint: r.hint, suggestions: r.suggestions });
         items.push(li); result.replaceChildren(...items);
@@ -2870,6 +2942,43 @@ export function installAiTutor(app) {
       holder.replaceChildren(...out);
     }
 
+    /* v5.7: реальная запись голоса → callAudioJson (с согласием). Только качественный разбор, без Band. */
+    async function runVoiceAnswer(button, holder, task) {
+      if (button._rec) { button._rec.stop(); return; }
+      if (!hasAnyKey(keys)) { holder.replaceChildren($el("p", "muted small", "Для разбора голоса нужен ключ Gemini (настройки → ИИ-репетитор).")); return; }
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { holder.replaceChildren($el("p", "muted small", "Запись голоса недоступна в этом браузере.")); return; }
+      let stream = null;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+      catch { holder.replaceChildren($el("p", "muted small", "Нет доступа к микрофону. Его можно включить в настройках сайта.")); return; }
+      const mime = MediaRecorder.isTypeSupported?.("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+      const recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      const chunks = []; const started = Date.now();
+      const idle = button.textContent;
+      const tick = setInterval(() => { const sec = Math.floor((Date.now() - started) / 1000); button.textContent = `Стоп · ${sec} с (достаточно ${VOICE_BRIDGE_MIN_SEC}–${VOICE_BRIDGE_MAX_SEC})`; if (sec >= VOICE_BRIDGE_MAX_SEC) recorder.stop(); }, 500);
+      recorder.addEventListener("dataavailable", event => { if (event.data?.size) chunks.push(event.data); });
+      recorder.addEventListener("stop", async () => {
+        clearInterval(tick); stream.getTracks().forEach(t => t.stop()); button._rec = null; button.textContent = idle;
+        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        if (blob.size < 2000) { holder.replaceChildren($el("p", "muted small", "Запись получилась слишком короткой. Попробуйте ещё раз.")); return; }
+        holder.replaceChildren($el("p", "muted small", "Слушаю запись…"));
+        try {
+          const p = buildVoiceBridgePrompts({ question: task.question, targets: task.target_words, level: store.options.level, explainLang: store.options.explainLang });
+          const res = await api.callAudioJson({ system: p.system, user: p.user, audioBase64: await voiceBridgeBlobToBase64(blob), mimeType: blob.type, maxTokens: 900, timeoutMs: 45000 });
+          const fb = parseVoiceBridgeFeedback(res.data);
+          if (!fb) throw new Error("модель не вернула разбор");
+          const box2 = $el("section", "ai-block ai-voice-feedback");
+          for (const [title, text] of [["Связность", fb.coherence], ["Апгрейд лексики", fb.lexical_upgrade], ["Произношение", fb.pronunciation], ["Следующий шаг", fb.next_step]]) {
+            if (text) box2.append($el("h4", undefined, title), $el("p", undefined, text));
+          }
+          const toPron = $el("button", "ai-add-ielts", "Отработать в Произношении"); toPron.type = "button";
+          toPron.addEventListener("click", () => openPronunciationWith({ text: task.question, source: "voice-bridge" }));
+          box2.append(toPron);
+          holder.replaceChildren(box2);
+        } catch (e) { holder.replaceChildren($el("p", "muted small", "Разбор не выполнен: " + (e?.message || e) + ". Можно ответить письменно выше.")); }
+      });
+      button._rec = recorder; recorder.start(); tick;
+    }
+
     function renderTask() {
       const q = $el("p", "ai-recap-q", rec.task.question); q.lang = "en";
       const chips = $el("div", "ai-recap-chips"); chips.append($el("span", "muted small", "Опорные слова: "));
@@ -2886,8 +2995,11 @@ export function installAiTutor(app) {
       const dict = attachDictation(mic, ta, { status, lang: "en-US", continuous: true });
       box._stopDictation?.(); box._stopDictation = dict.stop;
       const row = $el("div", "button-row"); row.append(mic, check, retry, counter);
-      status.textContent = ""; 
-      body.replaceChildren(q, chips, ta, row, status, result);
+      status.textContent = "";
+      const voice = $el("button", "ai-recap-voice", "Ответить голосом (45–60 с)"); voice.type = "button";
+      const voiceOut = $el("div", "ai-recap-voice-out");
+      voice.addEventListener("click", () => { void runVoiceAnswer(voice, voiceOut, rec.task); });
+      body.replaceChildren(q, chips, ta, row, voice, voiceOut, status, result);
       if (rec.review) renderReview(result, rec.review);
       const run = async () => {
         if (busy) return;
@@ -3002,7 +3114,22 @@ export function installAiTutor(app) {
   window.addEventListener("pagehide", () => slow.stop());
   const CS_LABELS = { linking: "Слияние", elision: "Выпадение звука", assimilation: "Ассимиляция", weak_form: "Редукция слабой формы" };
   /* v3.3: «🎧 Из книги» (отрезок голосом диктора, офлайн) и «🎙 Вариант ИИ» (BYOK TTS, кэш). */
-  const AI_VOICES = ["Kore", "Puck", "Charon", "Aoede", "Fenrir", "Zephyr"], ttsMem = new Map(); let ttsVoiceIdx = 0, ttsAudio = null;
+  const AI_VOICES = ["Kore", "Puck", "Charon", "Aoede", "Fenrir", "Zephyr"], ttsMem = new Map(); let ttsVoiceIdx = 0, ttsAudio = null, ttsUrl = "";
+  /* v5.6 (P1-08): озвучка ИИ — полноценный источник PlaybackController, URL освобождается и при перезаписи, и при ошибке. */
+  let aiTtsSource = null;
+  function ensureAiTtsSource() {
+    if (aiTtsSource) return;
+    aiTtsSource = playback.registerSource("ai_tts", {
+      pause: () => { if (ttsAudio) { try { ttsAudio.pause(); } catch { /* уже на паузе */ } } },
+      getTitle: () => "Озвучка ИИ",
+      getKind: () => "voice"
+    });
+  }
+  function stopTtsAudio() {
+    if (ttsAudio) { try { ttsAudio.pause(); } catch { /* уже на паузе */ } ttsAudio = null; }
+    if (ttsUrl) { try { URL.revokeObjectURL(ttsUrl); } catch { /* уже освобождён */ } ttsUrl = ""; }
+    try { playback.notifyPlaying("ai_tts", false); } catch { /* контроллер ещё не поднят */ }
+  }
   const ttsCacheReq = (voice, text) => "https://ear.local/tts/" + voice + "/" + encodeURIComponent(text.slice(0, 200));
   async function ttsCache() { try { return globalThis.caches ? await caches.open("ear-dict-ext-v7b-1") : null; } catch { return null; } }
   /* v5.2 (DEV-03/04): TTS-превью gemini-2.5-flash-preview-tts отключается (официально 30.01.2027, часть источников называет 18.12.2026),
@@ -3014,6 +3141,9 @@ export function installAiTutor(app) {
     const e = expandKeys(keys), gem = e.gemini[0], groqKey = e.groq[0], groq = null;
     if (!gem) throw new Error(groqKey ? TTS_GROQ_NOTE : "Добавьте ключ Gemini в настройках ИИ.");
     if (!online()) throw new Error("Нет сети: вариант ИИ можно получить только онлайн.");
+    /* v5.6 (P0-05): озвучка не обходит паузу ключа после лимита и считается в дневной расход провайдера. */
+    const gemLink = buildLinks(keys, store.options.models).find(link => link.provider === "gemini" && link.key === gem);
+    if (gemLink && chain.isCoolingKey(gemLink.cooldownKey)) throw new Error("Ключ Gemini на паузе после лимита. Попробуйте позже или голос устройства.");
     let lastErr = null;
     if (gem) {
       for (const model of TTS_MODELS.gemini) {
@@ -3021,9 +3151,18 @@ export function installAiTutor(app) {
           const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: "POST", signal,
             headers: { "Content-Type": "application/json", "x-goog-api-key": gem },
             body: JSON.stringify({ contents: [{ parts: [{ text, speech_metadata: { style: "Natural British English, calm natural pace" } }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } }) });
-          if (!r.ok) { lastErr = new Error("Gemini TTS: HTTP " + r.status); if (r.status === 429) break; continue; }
+          if (!r.ok) {
+            lastErr = new Error("Gemini TTS: HTTP " + r.status);
+            if (r.status === 429) {
+              bumpProviderUsage("gemini", "errors");
+              if (gemLink) chain.setCooldown(gemLink.cooldownKey, Date.now() + COOLDOWN_MS, "minute");
+              break;
+            }
+            continue;
+          }
           const j = await r.json(), part = j?.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data), b64 = part?.inlineData?.data;
           if (!b64) { lastErr = new Error("Gemini TTS не вернул аудио."); continue; }
+          bumpProviderUsage("gemini");
           const bin = atob(b64), pcm = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
           const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType || "")?.[1]) || 24000;
           return new Blob([pcm16ToWav(pcm, rate)], { type: "audio/wav" });
@@ -3043,8 +3182,9 @@ export function installAiTutor(app) {
   }
   async function playAiVoice(text, btn, again) {
     const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 200); if (!clean) return;
-    if (ttsAudio) { try { ttsAudio.pause(); } catch {} ttsAudio = null; }
+    stopTtsAudio(); ensureAiTtsSource();
     slow.stop(); try { app.audio?.pause?.(); } catch {}
+    playback.claimFocus("ai_tts");
     const voice = AI_VOICES[(again ? ++ttsVoiceIdx : ttsVoiceIdx) % AI_VOICES.length], key = voice + "|" + clean, label = btn.textContent;
     btn.disabled = true; btn.textContent = "🎙 Генерирую…";
     try {
@@ -3055,10 +3195,19 @@ export function installAiTutor(app) {
         else { blob = await fetchAiVoice(clean, voice, undefined); try { await c?.put(req, new Response(blob, { headers: { "Content-Type": blob.type || "audio/wav" } })); } catch {} }
         ttsMem.set(key, blob); if (ttsMem.size > 20) ttsMem.delete(ttsMem.keys().next().value);
       }
-      const url = URL.createObjectURL(blob), a = new Audio(url); ttsAudio = a;
-      a.addEventListener("ended", () => { URL.revokeObjectURL(url); if (ttsAudio === a) ttsAudio = null; }, { once: true });
+      const url = URL.createObjectURL(blob), a = new Audio(url); ttsAudio = a; ttsUrl = url;
+      const release = () => {
+        try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ }
+        if (ttsUrl === url) ttsUrl = "";
+        if (ttsAudio === a) ttsAudio = null;
+        try { playback.notifyPlaying("ai_tts", false); } catch { /* контроллер не поднят */ }
+      };
+      a.addEventListener("ended", release, { once: true });
+      a.addEventListener("error", release, { once: true });
       await a.play();
+      playback.notifyPlaying("ai_tts", true);
     } catch (e) {
+      stopTtsAudio();
       if (e?.name === "AbortError") return;
       /* v5.2: мгновенный локальный фолбэк на голос устройства (Web Speech), без краша. */
       const spoke = (() => { try { return typeof app.dictionary?.speak === "function" ? (app.dictionary.speak(clean), true) : false; } catch { return false; } })();
@@ -3066,15 +3215,23 @@ export function installAiTutor(app) {
     }
     finally { btn.disabled = false; btn.textContent = label; }
   }
+  function openPronunciationWith(payload) {
+    const data = buildPronPreload(payload);
+    if (!data) { app.notify("Нет фразы для Произношения."); return; }
+    try { localStorage.setItem(PRON_PRELOAD_LS, JSON.stringify(data)); } catch { /* память переполнена — откроем модуль без подстановки */ }
+    try { if (wordSheet?.open) wordSheet.close(); } catch { /* лист уже закрыт */ }
+    try { window.dispatchEvent(new CustomEvent("hub:open-module", { detail: { id: "pronunciation" } })); } catch { app.notify("Произношение откроется из Хаба."); }
+  }
   function csAudioRow(phrase, slice, chunk) {
-    const row = $el("div", "ai-cs-audio"), book = $el("button", "ai-cs-sub ai-cs-book", "🎧 Из книги"), slowBtn = $el("button", "ai-cs-sub ai-cs-slow", "0.80×"), ai = $el("button", "ai-cs-sub ai-cs-ai", "🎙 Вариант ИИ");
+    const row = $el("div", "ai-cs-audio"), book = $el("button", "ai-cs-sub ai-cs-book", "🎧 Из книги"), slowBtn = $el("button", "ai-cs-sub ai-cs-slow", "1.00×"), ai = $el("button", "ai-cs-sub ai-cs-ai", "🎙 Вариант ИИ");
     for (const b of [book, slowBtn, ai]) b.type = "button";
-    slowBtn.setAttribute("aria-pressed", "false"); slowBtn.title = "Медленнее: 0.80×";
-    slowBtn.addEventListener("click", () => { const on = slowBtn.getAttribute("aria-pressed") !== "true"; slowBtn.setAttribute("aria-pressed", String(on)); });
+    let ladderRate = 1;
+    slowBtn.setAttribute("aria-pressed", "false"); slowBtn.title = "Лесенка скорости: 0.75× → 1.00× → 1.15×"; slowBtn.dataset.rate = "1";
+    slowBtn.addEventListener("click", () => { ladderRate = nextCsSpeed(ladderRate); slowBtn.textContent = ladderRate.toFixed(2) + "×"; slowBtn.dataset.rate = String(ladderRate); slowBtn.setAttribute("aria-pressed", String(ladderRate !== 1)); });
     book.addEventListener("click", async () => {
       if (slow.active) { slow.stop(); book.textContent = "🎧 Из книги"; return; }
       if (ttsAudio) { try { ttsAudio.pause(); } catch {} ttsAudio = null; }
-      const rate = slowBtn.getAttribute("aria-pressed") === "true" ? SLOW_RATE : 1;
+      const rate = ladderRate;
       const src = slice ? { start_ms: slice.startMs, end_ms: slice.endMs, text: phrase } : chunk;
       book.textContent = "⏹ Стоп";
       try { await slow.start(src, { rate, tailMs: 0, ttsText: phrase }); }
@@ -3096,13 +3253,15 @@ export function installAiTutor(app) {
       if (it.ipa) { li.append(document.createTextNode(" ")); const ipa = $el("span", "ai-cs-ipa", it.ipa); ipa.lang = "en"; li.append(ipa); }
       li.append($el("div", "ai-cs-note", it.note)); ul.append(li);
     }
+    const practice = (phrase, ipa, slice) => { const b = $el("button", "ai-cs-practice", "Отработать в Произношении"); b.type = "button"; b.addEventListener("click", () => openPronunciationWith({ text: phrase, ipa, slice, bookId: reader.book?.book_id })); return b; };
     const mkAudio = (phrase, slice) => csAudioRow(phrase, slice, chunk);
     ul.querySelectorAll(".ai-cs-item").forEach((li, n) => {
       const fragText = String(cs.items[n]?.fragment || "").replace(/[…/|]+/g, " ");
-      li.append(mkAudio(fragText, findPhraseAudioSlice(fragText, chunk.words, chunk)));
+      const slice = findPhraseAudioSlice(fragText, chunk.words, chunk);
+      li.append(mkAudio(fragText, slice), practice(fragText, cs.items[n]?.ipa || "", slice));
     });
     const whole = csAudioRow(chunk.text, { startMs: chunk.start_ms, endMs: chunk.end_ms }, chunk);
-    holder.replaceChildren(...[text, stress, ul, whole].filter(Boolean));
+    holder.replaceChildren(...[text, stress, ul, whole, practice(chunk.text, "", { startMs: chunk.start_ms, endMs: chunk.end_ms })].filter(Boolean));
   }
   async function analyseConnected(holder, payload) {
     const out = $el("div", "ai-phrase-out"); holder.replaceChildren(out);
@@ -3165,7 +3324,7 @@ export function installAiTutor(app) {
     }
   }
   if (wordSheet) {
-    new MutationObserver(decorateWordSheet).observe(wordSheet, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+    new MutationObserver(decorateWordSheet).observe(wordSheet, { childList: true, attributes: true, attributeFilter: ["open"] });
     wordSheet.addEventListener("close", () => { state.lastWord = null; slow.stop(); endScope("word"); });
   }
 
@@ -3191,16 +3350,23 @@ export function installAiTutor(app) {
     },
     /* v4.4 (P0-4): честный разбор произношения по РЕАЛЬНОМУ аудио.
        Только Gemini принимает звук (inlineData), поэтому остальные провайдеры здесь не участвуют. */
+    /* v5.7: фрагмент голоса рассказчика для Произношения (start_ms..end_ms) со скоростью лесенки. */
+    async playNarratorSlice(src, rate = 1) { if (slow.active) slow.stop(); return slow.start({ start_ms: Number(src.start_ms), end_ms: Number(src.end_ms), text: String(src.text || "") }, { rate: Number(rate) || 1, tailMs: 0, ttsText: String(src.text || "") }); },
+    stopNarratorSlice() { try { slow.stop(); } catch { /* уже остановлено */ } },
     async callAudioJson({ system, user, audioBase64, mimeType = "audio/webm", timeoutMs = 45000, signal, maxTokens = 1200 } = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       const audio = String(audioBase64 || "").trim();
       if (!audio) throw new AiError("Нет аудиозаписи для разбора.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети.", 0);
+      /* v5.6 (P0-06): отправка аудио требует того же явного согласия, что и текст. */
+      if (!await ensureConsent()) throw new AiError("Без согласия на отправку данных разбор аудио невозможен.", 0);
       const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
       if (!links.length) throw new AiError("Разбор аудио возможен только через Gemini: у других провайдеров нет приёма звука.", 0);
       let lastError = null;
       for (const link of links.slice(0, 3)) {
+        /* v5.6 (P0-05): пауза ключа соблюдается и здесь, а не только в ProviderChain. */
+        if (chain.isCoolingKey(link.cooldownKey)) { lastError = new AiError("Ключ Gemini на паузе после лимита (429).", 429, link.id); continue; }
         const ctl = new AbortController();
         const limit = Math.max(5000, Number(timeoutMs) || 45000);
         const timer = setTimeout(() => ctl.abort(), limit);
@@ -3224,12 +3390,14 @@ export function installAiTutor(app) {
           });
           if (!res.ok) {
             lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id);
+            bumpProviderUsage("gemini", "errors");
+            if (res.status === 429) chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute");
             continue;
           }
           const data = await res.json();
           const text = extractText(link, data);
           const parsed = JSON.parse(extractJsonText(text));
-          bumpUsage("requests");
+          bumpUsage("requests"); bumpProviderUsage("gemini");
           return { data: parsed, provider: "gemini", model: link.model };
         } catch (error) {
           const aborted = error?.name === "AbortError";
@@ -3249,11 +3417,14 @@ export function installAiTutor(app) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети: сводка с поиском недоступна офлайн.", 0);
+      /* v5.6 (P0-06): веб-поиск отправляет запрос наружу — только после согласия. */
+      if (!await ensureConsent()) throw new AiError("Без согласия на отправку данных сводка с поиском недоступна.", 0);
       const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
       if (!links.length) throw new AiError("Для сводки с поиском Google нужен ключ Gemini.", 0);
       /* v4.6 (P1-4): бесплатный Google Search Grounding есть только на 2.5-flash-lite;
          v5.2: цепочка GROUNDING_MODELS с переходом при 403/404. */
       const link = links[0];
+      if (chain.isCoolingKey(link.cooldownKey)) throw new AiError("Ключ Gemini на паузе после лимита (429). Попробуйте позже.", 429, link.id);
       let lastError = null;
       for (const model of GROUNDING_MODELS) {
         const ctl = new AbortController();
@@ -3276,6 +3447,8 @@ export function installAiTutor(app) {
           });
           if (!res.ok) {
             const body = await res.text();
+            bumpProviderUsage("gemini", "errors");
+            if (res.status === 429) { chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute"); }
             if ((res.status === 403 || res.status === 404) && model !== GROUNDING_MODELS[GROUNDING_MODELS.length - 1]) {
               /* v5.2: нет доступа к модели (2.5-flash-lite только для проектов с историей 2.5) — пробуем следующую. */
               lastError = new AiError("Gemini: " + rawApiError(res.status, body), res.status, link.id);
@@ -3291,7 +3464,7 @@ export function installAiTutor(app) {
           }
           const data = await res.json();
           const text = extractText({ ...link, model }, data);
-          bumpUsage("requests");
+          bumpUsage("requests"); bumpProviderUsage("gemini");
           return { text, provider: "gemini", model };
         } catch (error) {
           const aborted = error?.name === "AbortError";
@@ -3378,3 +3551,4 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+

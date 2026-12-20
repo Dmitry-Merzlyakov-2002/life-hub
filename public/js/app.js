@@ -1,3 +1,4 @@
+import { openInspector } from "./inspector.js";
 import {
   storage,
   normalizeSettings,
@@ -10,6 +11,7 @@ import { installVisualViewportSupport } from "./storage.js";
 import { Library } from "./library.js";
 import { Reader, formatChapterLabel } from "./reader.js";
 import { installHub } from "./hub.js";
+import { BackNavigator } from "./back_nav.js";
 import {
   THEMES, FONT_STYLES, FONT_FAMILIES, APP_ICONS, fontPicker, icon, setIcon, mountStaticIcons, mountDecor, installEmojiIcons,
   miniPlayerVisible, extractDominantColors, applyAmbient, streakFromHistory, FALLBACK_AMBIENT
@@ -25,9 +27,21 @@ const writeExtFont = () => { try { localStorage.removeItem(EXT_FONT_LS); } catch
 const fontGrid = (picker) => { picker.style.gridTemplateColumns = FONT_GRID_COLUMNS; return picker; };
 
 
+export const READER_RATE_MIN = 0.7, READER_RATE_MAX = 1.25, READER_RATE_STEP = 0.05;
+export function clampReaderRate(value) {
+  const n = Number(value);
+  const safe = Number.isFinite(n) ? n : 1;
+  return Math.round(Math.min(READER_RATE_MAX, Math.max(READER_RATE_MIN, safe)) * 20) / 20;
+}
+function syncRateSliders(rate) {
+  const value = clampReaderRate(rate);
+  document.querySelectorAll("[data-rate-slider]").forEach(slider => { slider.value = value.toFixed(2); });
+  document.querySelectorAll("[data-rate-reset]").forEach(button => { button.textContent = value.toFixed(2) + "×"; });
+}
+
 export class OverlayHistory {
-  constructor({ win = window, getLayers, closeLayer }) {
-    this.win = win; this.getLayers = getLayers; this.closeLayer = closeLayer;
+  constructor({ win = window, getLayers, closeLayer, onBack = null }) {
+    this.win = win; this.getLayers = getLayers; this.closeLayer = closeLayer; this.onBack = onBack;
     this.owner = "ear_" + Math.random().toString(36).slice(2);
     this.pendingBack = false; this.suppress = false;
     const state = { ...(win.history.state || {}) }; delete state.earOverlay; delete state.earOverlayOwner;
@@ -40,6 +54,8 @@ export class OverlayHistory {
         const layers = this.getLayers();
         const targetIndex = target ? layers.indexOf(target) : -1;
         for (let index = layers.length - 1; index > targetIndex; index--) this.closeLayer(layers[index]);
+        /* v5.7: слоёв не было — это «Назад» самого приложения (модуль → Хаб → выход). */
+        if (layers.length - 1 === targetIndex && typeof this.onBack === "function") this.onBack(event);
       }
       queueMicrotask(() => { this.suppress = false; this.sync(); });
     };
@@ -101,7 +117,10 @@ const make = (tag, text, className) => {
 
 const formatTime = milliseconds => {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
-  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  /* v5.6 (P1-09): для записей длиннее часа — честный H:MM:SS, иначе 75:03 читается как ошибка. */
+  if (seconds >= 3600) return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
   return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
@@ -182,7 +201,17 @@ function dialogBanner(message, options = {}) {
     banner.addEventListener("click", () => { banner.hidden = true; });
     open.prepend(banner);
   }
-  banner.textContent = String(message ?? ""); banner.hidden = false;
+  const text = String(message ?? "");
+  if (options?.kind === "reward") {
+    /* v5.6 (P1-09): у награды в шторке есть спокойная кнопка «Хорошо». */
+    const ok = document.createElement("button");
+    ok.type = "button"; ok.className = "sheet-banner-dismiss"; ok.textContent = "Хорошо";
+    ok.addEventListener("click", event => { event.stopPropagation(); banner.hidden = true; });
+    banner.replaceChildren(document.createTextNode(text), ok);
+  } else {
+    banner.textContent = text;
+  }
+  banner.hidden = false;
   clearTimeout(banner._ear); banner._ear = setTimeout(() => { banner.hidden = true; }, toastDuration(message, options));
   return true;
 }
@@ -195,13 +224,20 @@ function notify(message, options = {}) {
 
 /* v5.3 (USR-21): несколько наград за короткое окно — один спокойный сводный тост. */
 let rewardNames = new Set(), rewardTimer = 0;
+/* v5.6 (P1-09): награда всегда называется по имени — без безымянных счётчиков. */
+export function rewardToastText(names) {
+  const list = [...new Set((Array.isArray(names) ? names : [names]).map(name => String(name || "").trim()).filter(Boolean))];
+  if (!list.length) return "Открыта награда";
+  if (list.length === 1) return `Открыта награда: ${list[0]}`;
+  return `Открыто наград: ${list.length} · ${list[0]} и др.`;
+}
 function notifyReward(name = "") {
   if (name) rewardNames.add(String(name));
   clearTimeout(rewardTimer);
   rewardTimer = setTimeout(() => {
-    const count = rewardNames.size || 1;
+    const names = [...rewardNames];
     rewardNames = new Set();
-    notify(`Открыто наград: ${count}`, { kind: "reward", duration: 3400 });
+    notify(rewardToastText(names), { kind: "reward", duration: 3400 });
   }, 120);
 }
 
@@ -224,7 +260,7 @@ function openSheet(id) {
   if (!(dialog instanceof HTMLDialogElement)) return;
   if (dialog.open) return;
   closeSheets();
-  dialog.showModal();
+  openInspector(dialog);
 }
 
 let lastSheetFocus = null;
@@ -263,6 +299,8 @@ document.querySelectorAll("[data-close-sheet]").forEach(button => {
 });
 
 async function start() {
+  /* v5.6 (P1-06): hubApi объявлен до первого applySettings() — иначе холодный старт падал в TDZ. */
+  let hubApi = null;
   await storage.ready();
 
   let settings = await storage.loadSettings();
@@ -293,10 +331,29 @@ async function start() {
   const overlayHistory = new OverlayHistory({
     getLayers: () => [
       ...(!$("night-peek").hidden ? ["night-peek"] : []),
-      ...[...document.querySelectorAll("dialog[open]")].map(dialog => dialog.id).filter(Boolean)
+      ...[...document.querySelectorAll("dialog[open]")].map(dialog => dialog.id).filter(Boolean),
+      ...(document.getElementById("ambience-sheet") && !document.getElementById("ambience-sheet").hidden ? ["ambience-sheet"] : []),
+      ...(document.getElementById("daily-quote-layer") && !document.getElementById("daily-quote-layer").hidden ? ["daily-quote-layer"] : [])
     ],
-    closeLayer: id => { if (id === "night-peek") closeNight(); else $(id)?.close(); }
+    closeLayer: id => {
+      if (id === "night-peek") closeNight();
+      else if (id === "ambience-sheet") document.querySelector("#ambience-sheet .ambience-close")?.click();
+      else if (id === "daily-quote-layer") { try { hubApi?.closeDailyQuote?.(); } catch { /* цитата уже закрыта */ } }
+      else $(id)?.close();
+    },
+    onBack: () => backNav.handleBack()
   });
+  /* v5.7 (LIVE-05): «Назад» ведёт к Хабу шаг за шагом; на Хабе — двойное нажатие для выхода. */
+  const backNav = new BackNavigator({
+    win: window,
+    getContext: () => ({ layers: 0, moduleOpen: Boolean(hubApi?.moduleId), hubOpen: Boolean(hubApi?.isOpen?.()) }),
+    actions: {
+      toast: message => notify(message, { duration: 2000 }),
+      closeModule: () => { try { void hubApi?.close?.(); } catch { /* модуль уже закрыт */ } },
+      openHub: () => { try { hubApi?.open?.(); } catch { /* Хаб недоступен */ } }
+    }
+  });
+  backNav.installGuard();
   let overlayTimer = 0;
   const overlayFlush = () => { overlayTimer = 0; overlayHistory.sync(); wake.update(); };
   /* v4.6 (P3-2): все MutationObserver сохраняются и отключаются при выгрузке страницы / destroy(). */
@@ -484,10 +541,8 @@ async function start() {
   updateHint.id = "update-hint"; updateHint.type = "button"; updateHint.hidden = true;
   updateHint.addEventListener("click", () => {
     updateHintDismissed = true; updateHint.hidden = true;
-    const gear = document.getElementById("settings-open");
-    if (gear) gear.click(); else document.dispatchEvent(new CustomEvent("ear:opensettings"));
-    const target = document.getElementById("settings-maintenance");
-    if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ behavior: "smooth", block: "center" });
+    /* v5.6 (P1-07): обновление ведёт прямо в «Система и ИИ» → «Обслуживание», без имитации клика. */
+    showSettings("system", "settings-maintenance");
   });
   $("app").append(updateHint);
   document.addEventListener("ear:offlineready", event => bindOfflineIndicator(event.detail));
@@ -637,11 +692,6 @@ async function start() {
     notify
   });
 
-  const LIGHT_THEMES_APP = ["rusty-parchment", "editorial-light"];
-  const THEME_COLORS = {
-    rammstein: "#000000", "rusty-parchment": "#f3ead8", "rusty-lake": "#0f1715",
-    "midnight-glow": "#0b0c10", "editorial-light": "#ffffff", "stalker-pda": "#0b0f0c"
-  };
   let decorTheme = "";
   let badgeShown = null;
   function applyAppIcon() {
@@ -708,7 +758,6 @@ async function start() {
     const activeBg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
     document.documentElement.style.colorScheme = activeMode;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", activeBg || (activeMode === "dark" ? "#0b0c0f" : "#f6f4ef"));
-    root.style.colorScheme = LIGHT_THEMES_APP.includes(settings.theme) ? "light" : "dark";
     if (decorTheme !== settings.theme) {
       decorTheme = settings.theme;
       for (const id of ["view-library", "view-srs", "view-profile"]) mountDecor($(id), settings.theme);
@@ -737,7 +786,7 @@ async function start() {
     $("setting-speakers").checked = settings.speakers;
     $("setting-simplified").checked = settings.simplified;
     $("setting-immersiveScroll").checked = settings.immersiveScroll;
-    $("setting-rate").value = settings.rate.toFixed(2);
+    syncRateSliders(settings.rate);
     $("rate-indicator").textContent = settings.rate.toFixed(2) + "×";
     audio.setRate(settings.rate);
     audio.setSeekStepSec(settings.seekStepSec);
@@ -755,7 +804,12 @@ async function start() {
     {
       const n = settings.seekStepSec;
       document.querySelectorAll('[data-action="back"]').forEach(b => { b.setAttribute("aria-label", "Назад " + n + " секунд"); if (b.closest("#night-peek")) b.textContent = "−" + n + "с"; });
-      document.querySelectorAll('[data-action="forward"]').forEach(b => { b.setAttribute("aria-label", "Вперёд " + n + " секунд"); if (!b.dataset.icon) b.textContent = "Вперёд " + n + " секунд"; });
+      document.querySelectorAll('[data-action="forward"]').forEach(b => {
+        b.setAttribute("aria-label", "Вперёд " + n + " секунд");
+        const label = b.querySelector(".forward-label");
+        if (label) label.textContent = "Вперёд " + n + " сек";
+        else if (!b.dataset.icon) b.textContent = "Вперёд " + n + " секунд";
+      });
     }
     document.documentElement.style.setProperty("--glow-intensity", String(settings.ambientGlowIntensity));
     document.documentElement.style.setProperty("--glow-size", String(settings.ambientGlowSize));
@@ -1042,7 +1096,14 @@ async function start() {
     hold.append(fill, text); overlay.append(hold);
     peek.querySelector(".night-top")?.append(lockBtn); peek.append(overlay);
     let timer = 0;
-    const vibe = p => { try { navigator.vibrate?.(p); } catch {} };
+    /* v5.6 (P1-09): вибрация идёт через общий звуковой слой, который знает про Тихий режим. */
+    const vibe = p => {
+      try {
+        const sound = window.earApp?.sound;
+        if (sound?.vibrate) { sound.vibrate(Number(p) >= 20 ? "dossier" : "pocket"); return; }
+        navigator.vibrate?.(p);
+      } catch { /* вибрация не критична */ }
+    };
     const stop = () => { clearTimeout(timer); timer = 0; fill.classList.remove("filling"); };
     const unlock = () => { stop(); overlay.hidden = true; peek.classList.remove("locked"); vibe(25); };
     const lock = () => { overlay.hidden = false; peek.classList.add("locked"); vibe(15); };
@@ -1186,8 +1247,7 @@ async function start() {
     ["setting-line", "lineHeight", element => Number(element.value)],
     ["setting-karaoke", "karaoke", element => element.checked],
     ["setting-speakers", "speakers", element => element.checked],
-    ["setting-simplified", "simplified", element => element.checked],
-    ["setting-rate", "rate", element => Number(element.value)]
+    ["setting-simplified", "simplified", element => element.checked]
   ];
 
   controls.forEach(([id, key, read]) => {
@@ -1199,6 +1259,16 @@ async function start() {
       persistSettings();
     });
   });
+
+  /* v5.7 (UI-03): три ползунка скорости (плеер, «Ещё», Настройки) всегда синхронны. */
+  const setRateFromUi = value => {
+    settings.rate = clampReaderRate(value);
+    applySettings();
+    persistSettings();
+  };
+  document.querySelectorAll("[data-rate-slider]").forEach(slider => slider.addEventListener("input", () => setRateFromUi(Number(slider.value))));
+  document.querySelectorAll("[data-rate-reset]").forEach(button => button.addEventListener("click", () => setRateFromUi(1)));
+  document.querySelectorAll("[data-rate-step]").forEach(button => button.addEventListener("click", () => setRateFromUi(settings.rate + 0.05 * Number(button.dataset.rateStep))));
 
   $("setting-sleep").addEventListener("change", () => {
     if ($("setting-sleep").value === "chapter" && !audio.chapter) {
@@ -1556,7 +1626,10 @@ async function start() {
     if (scenarioKey(snapshotPrefs()) !== scenarioApplied) { scenarioModified = true; paintScenarios(); }
   }
   document.addEventListener("ear:settingschange", () => setTimeout(checkScenarioModified, 0));
-  document.addEventListener("change", () => setTimeout(checkScenarioModified, 60));
+  /* v5.6 (P1-06): только листы настроек и оглавления, а не любой change на странице. */
+  for (const id of ["bottom-sheet-settings", "bottom-sheet-toc"]) {
+    document.getElementById(id)?.addEventListener("change", () => setTimeout(checkScenarioModified, 60));
+  }
   audio.addEventListener("sleepchange", () => setTimeout(checkScenarioModified, 0));
   const applyScenario = id => queueScenario(() => applyScenarioNow(id));
   const revertScenario = () => queueScenario(() => revertScenarioNow());
@@ -1757,8 +1830,12 @@ async function start() {
     en.addEventListener("click", () => paint("en"));
     ru.addEventListener("click", () => {
       paint("ru");
+      /* v5.6 (P1-07): шторка настроек закрывается ДО перехода, иначе она висела поверх ридера. */
+      const sheet = $("bottom-sheet-settings");
+      if (sheet?.open) sheet.close();
       document.dispatchEvent(new CustomEvent("ear:openmodule", { detail: { moduleId: "reader_ru" } }));
     });
+    $("bottom-sheet-settings")?.addEventListener("close", () => paint("en"));
   }
 
   /* v4.2: «Полка книг» переехала из шапки ридера в верх оглавления — доступ к смене книги в один тап. */
@@ -1783,7 +1860,7 @@ async function start() {
   }
 
   const api = {
-    version: "5.5", appVersion: "5.5",
+    version: "5.6", appVersion: "5.6",
     destroy: disconnectObservers,
     storage,
     audio,
@@ -1871,11 +1948,10 @@ async function start() {
       api.crossTab.last = message;
       document.dispatchEvent(new CustomEvent("lifehub:cross-tab", { detail: message }));
       if (message?.type === "storage" && message.store === "settings") {
-        void storage.loadSettings().then(next => { if (next) settings = next; }).catch(() => {});
+        void storage.loadSettings().then(next => { if (next) { settings = next; applySettings(); } }).catch(() => {});
       }
     });
   } catch { /* шина недоступна — приложение работает как раньше */ }
-  let hubApi = null;
   try { hubApi = installHub(api); } catch (error) { notify("Хаб не запустился: " + error.message); }
   mountFontPreview(); mountScenarioRows();
   initHeaderDeclutter();
@@ -1912,4 +1988,5 @@ start().catch(error => {
 
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
+
 

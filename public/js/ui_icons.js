@@ -1,4 +1,4 @@
-/* v4.8 Life Hub: единый набор тонких монохромных SVG-иконок.
+/* v4.8 MONOLITH: единый набор тонких монохромных SVG-иконок.
    Инварианты:
    - только контурные иконки 24×24, fill="none", stroke="currentColor", stroke-width 1.75;
    - разметка строится исключительно через document.createElementNS (Zero-XSS);
@@ -185,3 +185,4 @@ export function createUiIcon(name, size = 20) {
   }
   return svg;
 }
+

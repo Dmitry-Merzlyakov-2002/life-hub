@@ -541,3 +541,22 @@
   .rur-player-controls { gap: 6px; }
   .rur-play { width: 58px; height: 58px; min-width: 58px; }
 }
+
+
+/* ===== v5.7 (UI-03): ползунок скорости RU-плеера 0.70×–1.25× ===== */
+.rur-selects { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+@media (max-width: 440px) {
+  .rur-selects { grid-template-columns: minmax(0, 1fr); }
+}
+.rur-rate-row { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 44px; }
+.rur-rate-slider { flex: 1 1 auto; min-width: 48px; height: 44px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
+.rur-rate-slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--border-strong, var(--border)); }
+.rur-rate-slider::-moz-range-track { height: 4px; border-radius: 2px; background: var(--border-strong, var(--border)); }
+.rur-rate-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: var(--accent); border: 0; }
+.rur-rate-slider::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 0; }
+.rur-rate-step, .rur-rate-badge {
+  flex: 0 0 auto; min-height: 44px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised, var(--surface));
+  color: var(--text); font: inherit; cursor: pointer;
+}
+.rur-rate-step { width: 40px; font-size: 20px; padding: 0; }
+.rur-rate-badge { min-width: 58px; padding: 0 8px; font-variant-numeric: tabular-nums; font-size: 14px; }

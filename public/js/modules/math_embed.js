@@ -1,4 +1,4 @@
-/* v4.0 Life Hub: «∑ Живая математика».
+/* v4.0 MONOLITH: «∑ Живая математика».
    Модуль — тонкая обёртка: компактная полоса сверху и полноэкранный iframe с офлайн-книгой.
    Никаких CSS/JS-конфликтов с ридером: всё живёт внутри своего контейнера. */
 
@@ -12,6 +12,37 @@ export const MATH_THEME_STYLE_ID = "hub-math-theme";
 export const MATH_LS_PREFIX = "perelman.";
 export const MATH_SYNC_SECTION = "math";
 export const MATH_SYNC_DOC = uid => `users/${String(uid || "").trim()}/hub_sync/${MATH_SYNC_SECTION}`;
+
+/* v5.7: индикатор офлайн-готовности — проверяем Cache API на ./apps/math/index.html. */
+export async function probeMathOffline(cachesApi = globalThis.caches, base = globalThis.location?.href || "http://localhost/") {
+  try {
+    if (!cachesApi || typeof cachesApi.match !== "function") return false;
+    const hit = await cachesApi.match(new URL(MATH_APP_PATH, base).href);
+    return Boolean(hit);
+  } catch { return false; }
+}
+export function extractMathAssets(html, base = "http://localhost/apps/math/index.html") {
+  const out = new Set();
+  const re = /(?:src|href)\s*=\s*["']([^"'#?]+\.(?:js|css|json|svg|png|woff2?))["']/gi;
+  let m;
+  while ((m = re.exec(String(html || "")))) {
+    try { const u = new URL(m[1], base); if (u.origin === new URL(base).origin) out.add(u.href); } catch { /* пропускаем кривой адрес */ }
+  }
+  return [...out];
+}
+export async function saveMathOffline({ fetchFn = globalThis.fetch?.bind(globalThis), cachesApi = globalThis.caches, base = globalThis.location?.href || "http://localhost/" } = {}) {
+  if (!fetchFn || !cachesApi) return false;
+  const indexUrl = new URL(MATH_APP_PATH, base).href;
+  const res = await fetchFn(indexUrl, { cache: "reload" });
+  if (!res.ok) return false;
+  const html = await res.clone().text();
+  const cache = await cachesApi.open("ear-data-math-offline");
+  await cache.put(indexUrl, res);
+  for (const url of extractMathAssets(html, indexUrl)) {
+    try { const r = await fetchFn(url); if (r.ok) await cache.put(url, r); } catch { /* ресурс догрузится при открытии */ }
+  }
+  return true;
+}
 
 const MATH_THEME_VARS = Object.freeze([
   "--bg", "--surface", "--surface-raised", "--text", "--muted",
@@ -217,14 +248,29 @@ export async function mount(container, ctx = {}) {
   root.style.minHeight = "0";
 
   const bar = el("header", { class: "math-top" });
-  const back = el("button", { type: "button", class: "math-btn math-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const back = el("button", { type: "button", class: "math-btn math-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
   const title = el("strong", { class: "math-title", text: "Живая математика" });
   const reload = el("button", { type: "button", class: "math-btn", text: "↻", "aria-label": "Перезагрузить приложение" });
   const titleWrap = el("div", { class: "math-title-wrap" }, buildMathEmblem(), title);
-  bar.append(back, titleWrap, reload);
+  const offline = el("button", { type: "button", class: "math-btn math-offline", "data-testid": "math-offline", text: "…", "aria-live": "polite" });
+  offline.hidden = true;
+  const paintOffline = ready => {
+    offline.hidden = false; offline.dataset.state = ready ? "ready" : "idle";
+    offline.textContent = ready ? "Офлайн готов" : "Сохранить офлайн";
+    offline.disabled = ready;
+  };
+  offline.addEventListener("click", async () => {
+    offline.disabled = true; offline.textContent = "Сохраняю…";
+    let ok = false;
+    try { ok = await saveMathOffline(); } catch { ok = false; }
+    if (ok) { paintOffline(await probeMathOffline()); ctx.notify?.("Живая математика сохранена для работы без сети."); }
+    else { paintOffline(false); ctx.notify?.("Не удалось сохранить: проверьте сеть."); }
+  });
+  void probeMathOffline().then(paintOffline);
+  bar.append(back, titleWrap, offline, reload);
 
   const stage = el("div", { class: "math-stage" });
   root.append(bar, stage);
@@ -376,3 +422,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

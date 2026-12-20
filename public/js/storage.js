@@ -3,7 +3,7 @@ import { ZipArchive, safeZipPath } from "./zip.js";
 const STORES = ["settings", "progress", "bookmarks", "srs_cards"];
 
 /* ---------- v4.4 (P0-7): межвкладочная синхронизация ----------
-   Две вкладки Life Hub раньше расходились: в одной поменяли тему или оценки — вторая
+   Две вкладки MONOLITH раньше расходились: в одной поменяли тему или оценки — вторая
    жила со старым состоянием до перезагрузки. Теперь есть общий канал BroadcastChannel
    с резервным слушателем storage (для браузеров без BroadcastChannel). */
 export const SYNC_CHANNEL_NAME = "life_hub_sync_v1";
@@ -86,7 +86,7 @@ export const PROGRESS_SCOPE_IDS = Object.freeze(["chapter", "book"]);
 export const PROGRESS_UNIT_IDS = Object.freeze(["percent", "pages"]);
 export const APP_ICON_IDS = Object.freeze(["default", "raven", "cube", "monolith", "wave", "editorial", "zone"]);
 
-/* v4.0: Life Hub — декларативный список модулей и независимая тема для каждого модуля.
+/* v4.0: MONOLITH — декларативный список модулей и независимая тема для каждого модуля.
    Карта хранится в settings.app.moduleThemes (бэкапится вместе с настройками) и в localStorage hub_module_themes_v1. */
 export const MODULE_IDS = Object.freeze(["hub", "reader_en", "planner", "roadmap", "expenses", "habits", "reader_ru", "translator", "pronunciation", "notes", "vault", "news", "inspiration", "math"]);
 export const DEFAULT_MODULE_THEMES = Object.freeze({
@@ -245,7 +245,7 @@ export function normalizeSettings(value = {}) {
     speakers: typeof value.speakers === "boolean" ? value.speakers : true,
     simplified: typeof value.simplified === "boolean" ? value.simplified : true,
     immersiveScroll: typeof value.immersiveScroll === "boolean" ? value.immersiveScroll : true,
-    rate: Math.round(number(value.rate, 1, 0.8, 1.2) * 20) / 20,
+    rate: Math.round(number(value.rate, 1, 0.7, 1.25) * 20) / 20,
     keepScreenAwake: typeof value.keepScreenAwake === "boolean" ? value.keepScreenAwake : true,
     bluetoothOffsetMs: Math.round(number(value.bluetoothOffsetMs, 0, -600, 600) / 25) * 25,
     readingSurface: ["theme","paper","night"].includes(value.readingSurface) ? value.readingSurface : "theme",
@@ -938,7 +938,7 @@ export const storage = new Storage();
 /* ---------- v4.6 (P1-3): защита хранилища от автоочистки ---------- */
 export const PERSIST_STATUS_LS = "hub_storage_persist_v1";
 export const SAFARI_BANNER_DISMISS_LS = "hub_a2hs_banner_dismissed_v1";
-export const SAFARI_BANNER_TEXT = "Добавьте Life Hub на экран «Домой», чтобы Safari не очистил локальные книги и данные через 7 дней простоя";
+export const SAFARI_BANNER_TEXT = "Добавьте MONOLITH на экран «Домой», чтобы Safari не очистил локальные книги и данные через 7 дней простоя";
 
 /* Запрашивает persist() не чаще одного раза: результат кешируется в localStorage.
    Вызывается после первого значимого локального сохранения и при старте. */
@@ -1031,3 +1031,4 @@ export function installVisualViewportSupport(doc = globalThis.document, win = gl
   paint();
   return () => { vv?.removeEventListener?.("resize", paint); vv?.removeEventListener?.("scroll", paint); doc.removeEventListener("focusin", onFocus); };
 }
+

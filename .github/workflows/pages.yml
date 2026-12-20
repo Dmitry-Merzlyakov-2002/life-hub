@@ -35,6 +35,13 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      - name: JS syntax (все модули, включая public/apps/math)
+        shell: bash
+        run: |
+          set -euo pipefail
+          find public/js public/apps/math -name '*.js' -print0 | xargs -0 -n1 node --check
+          node --check public/sw.js
+
       - name: Sanity Check (App Shell, Fonts & JS syntax)
         shell: bash
         run: |
@@ -114,7 +121,7 @@ jobs:
                       i += 1
               return "".join(out)
           xss = re.compile(r"\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b")
-          for f in sorted([p for p in pub.glob("js/**/*.js") if p.is_file()] + [pub / "sw.js"]):
+          for f in sorted([p for p in pub.glob("js/**/*.js") if p.is_file()] + [p for p in pub.glob("apps/math/**/*.js") if p.is_file()] + [pub / "sw.js"]):
               if xss.search(strip_js_comments(f.read_text(encoding="utf-8"))):
                   errors.append(f"Zero-XSS: {f.relative_to(pub)} содержит небезопасный HTML/eval")
 
@@ -126,7 +133,7 @@ jobs:
           for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", ai_css):
               if any(s in sel for s in ok_sel) and "var(--accent-2)" in body:
                   errors.append(f"ai_tutor.css: --accent-2 в правиле успеха: {sel.strip()[:60]}")
-          for f in sorted((pub / "css").glob("*.css")):
+          for f in sorted((pub / "css").rglob("*.css")):
               if f.name in ("themes.css", "fonts.css"):
                   continue
               text = strip_css_comments(f.read_text(encoding="utf-8"))
@@ -162,14 +169,16 @@ jobs:
           art_js = (pub / "js/art.js").read_text(encoding="utf-8")
           sound_js = (pub / "js/sound.js").read_text(encoding="utf-8")
           zone_js = (pub / "js/zone.js").read_text(encoding="utf-8")
-          for name, text in (("storage.js", storage_js), ("icons.js", icons_js), ("app.js", app_js), ("profile.js", prof)):
+          # v5.6 (P0-04): app.js больше не хранит THEME_COLORS — тема живёт в icons.js и themes.css.
+          for name, text in (("storage.js", storage_js), ("icons.js", icons_js), ("profile.js", prof)):
               if "stalker-pda" not in text:
                   errors.append(f"{name}: нет шестой темы stalker-pda")
-          for needle in ('id: "stalker-pda"', '"stalker-pda": "#0b0f0c"'):
-              if needle not in icons_js + app_js:
-                  errors.append(f"v3.0: не найден реестровый маркер {needle}")
-          if len(sw_paths) != 104:
-              errors.append(f"v5.0: SHELL_PATHS должен содержать 104 пути, найдено {len(sw_paths)}")
+          if 'id: "stalker-pda"' not in icons_js:
+              errors.append('v3.0: icons.js не содержит id: "stalker-pda"')
+          if "--bg: #0b0f0c" not in (pub / "css/themes.css").read_text(encoding="utf-8"):
+              errors.append("v3.0: themes.css не содержит --bg: #0b0f0c для stalker-pda")
+          if len(sw_paths) != 111:
+              errors.append(f"v5.0: SHELL_PATHS должен содержать 111 путей, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")
@@ -270,7 +279,7 @@ jobs:
           sw_js = (pub / "sw.js").read_text(encoding="utf-8")
           hub_block = re.search(r"export const HUB_MODULES = Object\.freeze\(\[.*?\n\]\);", hub_js, re.S)
           if not hub_block or len(re.findall(r"\{ id: \"", hub_block.group(0))) != 12:
-              errors.append("v4.0: HUB_MODULES должен описывать ровно 12 модулей Хаба")
+              errors.append("v4.0: HUB_MODULES должен описывать 12 плиток; Вдохновение живёт отдельной полосой (13 модулей всего)")
           quote_block = re.search(r"export const DAILY_QUOTES = Object\.freeze\(\[.*?\n\]\)", hub_js, re.S)
           if not quote_block or len(re.findall(r"\{ text: \"", quote_block.group(0))) < 60:
               errors.append("v4.0: «Цитата дня» должна содержать не меньше 60 офлайн-цитат")
@@ -383,8 +392,8 @@ jobs:
                   errors.append(f"v4.2: hub.js не содержит маркер {needle}")
           if "mathEntry" not in sw_js or 'cache: "reload"' not in sw_js:
               errors.append("v4.2: sw.js должен перепроверять ./apps/math/index.html свежим запросом")
-          if "ear-shell-v55-1" not in sw_js or "ear-shell-v55-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
-              errors.append("v5.5: SHELL_CACHE=ear-shell-v55-1 должен быть синхронным в sw.js и offline.js")
+          if "ear-shell-v57-1" not in sw_js or "ear-shell-v57-1" not in (pub / "js/offline.js").read_text(encoding="utf-8"):
+              errors.append("v5.7: SHELL_CACHE=ear-shell-v57-1 должен быть синхронным в sw.js и offline.js")
           for name, text, markers in (
               ("modules/ru_reader.js", rur_js, ("hub_ru_reader_db", "ru_books", "parseFb2Chapters",
                                                  "buildRuFunFactsPrompt", "registerBackupProvider")),
@@ -437,7 +446,7 @@ jobs:
                          '"./css/modules/news.css"', '"./css/modules/inspiration.css"'):
               if needle not in index_html:
                   errors.append(f"v4.3: index.html не содержит {needle}")
-          for needle in ("PBKDF2_ITERATIONS = 250000", "AES-GCM", "CANARY_TEXT", "sealWithPassword",
+          for needle in ("PBKDF2_ITERATIONS = 600000", "LEGACY_PBKDF2_ITERATIONS = 250000", "AES-GCM", "CANARY_TEXT", "sealWithPassword",
                          "openSealed", "unlockVaultHeader"):
               if needle not in crypto_js:
                   errors.append(f"v4.3: crypto_local.js не содержит маркер {needle}")
@@ -463,8 +472,8 @@ jobs:
               errors.append("v4.3: в hub.js не должно остаться заглушек soon — все 12 плиток активны")
           if hub_js.count('state: "active"') < 12:
               errors.append("v4.3: в hub.js должно быть 12 активных плиток")
-          if 'APP_VERSION = "5.5"' not in prof or 'APP_RELEASE = "5.5"' not in offline_js:
-              errors.append("v5.5: APP_VERSION и APP_RELEASE должны быть 5.5")
+          if 'APP_VERSION = "5.7"' not in prof or 'APP_RELEASE = "5.7"' not in offline_js:
+              errors.append("v5.7: APP_VERSION и APP_RELEASE должны быть 5.7")
           # 9e-3) v4.6: новые модули, приватность Сейфа, .m4a
           for new_path in ("./js/backup_registry.js", "./js/vault_files.js", "./js/time.js"):
               if sw_paths.count(new_path) != 1:
@@ -607,7 +616,7 @@ jobs:
               errors.append("v5.0: Планнер должен быть подключён в hub.js и index.html")
           if "unifiedTheme" not in storage_js or "setThemeEverywhere" not in hub_js:
               errors.append("v5.0: нет единой темы unifiedTheme/setThemeEverywhere")
-          for needle in ("MONOLITH v5.5 · © 2026 Дмитрий Мерзляков · Все права защищены", "Войти в MONOLITH"):
+          for needle in ("MONOLITH v5.7 · © 2026 Дмитрий Мерзляков · Все права защищены", "Войти в MONOLITH"):
               if needle not in hub_js:
                   errors.append(f"v5.0: hub.js не содержит {needle}")
           if "</title>" in index_html and "<title>MONOLITH</title>" not in index_html:
@@ -617,7 +626,7 @@ jobs:
                   errors.append(f"v5.0: ambient_fx.js не содержит {needle}")
           if len(re.findall(r'id:\s*"(?:storm|fire|beach|train|zone|coffee|forest|fireplace|waterfall|fog)"', (pub / "js/ambience_catalog.js").read_text(encoding="utf-8"))) < 0:
               errors.append("v5.0: ambience_catalog.js повреждён")
-          for needle in ("settings-group > summary", "min(64dvh, 470px)"):
+          for needle in ("settings-group > summary", "#bottom-sheet-settings .settings-body", "overflow: visible"):
               if needle not in layout_css:
                   errors.append(f"v5.0: layout.css не содержит {needle}")
           if "./data/library.json" != sw_paths[-1]:
@@ -646,10 +655,10 @@ jobs:
               errors.append("v5.2: sw.js не должен использовать атомарный cache.addAll(SHELL_PATHS)")
           if 'name.startsWith("ear-packs-")' in sw_js:
               errors.append("v5.1: activate не должен удалять ear-packs-*")
-          if 'APP_VERSION = "5.5"' not in (pub / "js/backup_usb.js").read_text(encoding="utf-8"):
-              errors.append("v5.5: backup_usb.js APP_VERSION должен быть 5.5")
+          if 'APP_VERSION = "5.7"' not in (pub / "js/backup_usb.js").read_text(encoding="utf-8"):
+              errors.append("v5.7: backup_usb.js APP_VERSION должен быть 5.7")
           guide_v51 = (pub / "js/guide.js").read_text(encoding="utf-8")
-          for needle in ("v5.5", "CC0", "CREDITS", "Адаптивное повторение"):
+          for needle in ("v5.7", "CC0", "CREDITS", "Адаптивное повторение"):
               if needle not in guide_v51:
                   errors.append(f"v5.1: guide.js не содержит {needle}")
           if not re.search(r"loop\s*=\s*true", (pub / "js/sound.js").read_text(encoding="utf-8")):
@@ -903,4 +912,5 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
+
 

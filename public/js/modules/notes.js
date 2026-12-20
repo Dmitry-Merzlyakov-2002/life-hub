@@ -1,4 +1,4 @@
-/* v4.3 Life Hub: модуль «📝 Заметки».
+/* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
    - обычные заметки: живут локально, попадают в облако и в бэкап;
    - «Секретная папка» под Паролем №1: AES-256-GCM (PBKDF2 250 000 итераций),
@@ -196,6 +196,24 @@ export async function importNotesBackup(payload) {
 
 try { registerBackupProvider(NOTES_BACKUP_ID, exportNotesBackup, importNotesBackup); }
 catch { /* реестр бэкапа недоступен — заметки продолжают работать локально */ }
+
+/* v5.6 (P0-02): секретная папка — отдельная секция архива. Наружу уходит только
+   уже зашифрованный контейнер; открыть его можно лишь Паролем №1 на устройстве. */
+export const NOTES_SECRET_BACKUP_ID = "notes_secret";
+
+export function exportNotesSecretBackup() {
+  const container = readSecretContainer();
+  return container && typeof container === "object" ? container : null;
+}
+
+export function importNotesSecretBackup(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return { imported: 0 };
+  if (readSecretContainer()) return { imported: 0 };
+  return { imported: writeSecretContainer(payload) ? 1 : 0 };
+}
+
+try { registerBackupProvider(NOTES_SECRET_BACKUP_ID, exportNotesSecretBackup, importNotesSecretBackup); }
+catch { /* реестр недоступен — секретная папка остаётся локальной */ }
 
 /* ---------- DOM ---------- */
 
@@ -454,7 +472,7 @@ export async function mount(container, ctx = {}) {
   };
   const root = el("div", { class: "notes-root", "data-testid": "notes-root" });
   const head = el("header", { class: "notes-top" });
-  const back = el("button", { type: "button", class: "notes-btn notes-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const back = el("button", { type: "button", class: "notes-btn notes-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
@@ -774,3 +792,4 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+

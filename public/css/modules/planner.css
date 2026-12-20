@@ -440,3 +440,26 @@
 @keyframes planner-pulse { 0% { transform: scale(1); } 40% { transform: scale(1.07); } 100% { transform: scale(1); } }
 .planner-root .is-pulse, .planner-check.is-pulse { animation: planner-pulse 200ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .planner-root .is-pulse, .planner-check.is-pulse { animation: none; } }
+
+/* v5.6 (P1-10): заметка раскрывается под строкой дела, быстрое добавление — внизу списка. */
+.planner-row-wrap { display: grid; gap: 4px; }
+.planner-row-details { margin: -2px 0 8px 44px; }
+.planner-row-details-summary { min-height: 36px; display: flex; align-items: center; color: var(--muted); font: 600 12px var(--font-ui); cursor: pointer; list-style: none; }
+.planner-row-details-summary::-webkit-details-marker { display: none; }
+.planner-row-note { margin: 0; color: var(--muted); font: 400 13px/1.45 var(--font-ui); overflow-wrap: anywhere; white-space: pre-wrap; }
+.planner-quick { position: sticky; bottom: 4px; display: grid; grid-template-columns: 1fr 52px; gap: 8px; margin-top: 12px; padding: 8px; border-radius: var(--radius-card, 16px); background: var(--card-bg, var(--surface)); border: var(--card-border, 1px solid var(--border)); }
+.planner-quick-input { min-height: 44px; }
+.planner-quick-btn { min-height: 44px; font-size: 22px; line-height: 1; }
+
+
+/* ===== v5.7 (LIVE-06): диалог «Главное дело дня уже выбрано» ===== */
+.planner-conflict .planner-form { display: grid; gap: 10px; }
+.planner-conflict h2 { margin: 0; font-size: 17px; }
+.planner-conflict-text { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.planner-conflict-btn, .planner-conflict-cancel {
+  display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; box-sizing: border-box; padding: 10px 14px;
+  border-radius: 14px; border: 1px solid var(--border); background: var(--surface-raised, var(--surface)); color: var(--text); font: inherit; font-size: 15px; cursor: pointer; text-align: center;
+}
+.planner-conflict-btn-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.planner-conflict-btn.is-primary { background: var(--accent-fill, var(--accent)); border-color: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.planner-conflict-cancel { background: transparent; color: var(--muted); }

@@ -1,4 +1,4 @@
-/* v4.2 Life Hub: модуль «🎙️ Произношение» — тренажёр английского произношения.
+/* v4.2 MONOLITH: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
    слуховой разбор — мультимодальный Gemini Audio (BYOK) по реальной записи; Azure Speech в v4.4 не подключён,
@@ -28,8 +28,57 @@ export const PRON_ACCENTS = Object.freeze([
 export const PRON_MODES = Object.freeze([
   { id: "diag", label: "Диагностика" },
   { id: "sound", label: "Звуки" },
-  { id: "srs", label: "Слова SRS" }
+  { id: "srs", label: "Слова SRS" },
+  { id: "ear", label: "Слух · 60 с" }
 ]);
+
+/* ---------- v5.7: 60-секундная слепая тренировка минимальных пар (офлайн, студийный пакет Kokoro) ---------- */
+export const BLIND_PAIR_SECONDS = 60;
+export const BLIND_PAIR_CONTRASTS = Object.freeze([
+  { id: "th-s", ipa: "/θ/ — /s/", pairs: [["think", "sink"], ["thick", "sick"], ["thank", "sank"], ["mouth", "mouse"]] },
+  { id: "dh-z", ipa: "/ð/ — /z/", pairs: [["breathe", "breeze"], ["clothe", "close"], ["teethe", "tease"], ["seethe", "seize"]] },
+  { id: "i-ii", ipa: "/ɪ/ — /iː/", pairs: [["ship", "sheep"], ["sit", "seat"], ["live", "leave"], ["bit", "beat"]] },
+  { id: "w-v", ipa: "/w/ — /v/", pairs: [["wine", "vine"], ["west", "vest"], ["wet", "vet"], ["worse", "verse"]] },
+  { id: "ng-nk", ipa: "/ŋ/ — /ŋk/", pairs: [["sing", "sink"], ["rang", "rank"], ["wing", "wink"], ["bang", "bank"]] }
+]);
+const pickIndex = (rng, n) => Math.min(n - 1, Math.floor((Number(rng()) || 0) * n));
+/* Один раунд: слово звучит вслепую, показаны оба варианта. */
+export function buildBlindPairRound(rng = Math.random, { contrastId = "", exclude = "" } = {}) {
+  const pool = BLIND_PAIR_CONTRASTS.filter(c => !contrastId || c.id === contrastId);
+  const contrast = pool[pickIndex(rng, pool.length)];
+  let pair = contrast.pairs[pickIndex(rng, contrast.pairs.length)];
+  for (let guard = 0; guard < 8 && exclude && pair.join("|") === exclude; guard++) pair = contrast.pairs[pickIndex(rng, contrast.pairs.length)];
+  const targetIndex = (Number(rng()) || 0) >= 0.5 ? 1 : 0;
+  const flip = (Number(rng()) || 0) >= 0.5;
+  const options = flip ? [pair[1], pair[0]] : [pair[0], pair[1]];
+  return { contrastId: contrast.id, ipa: contrast.ipa, pair: [...pair], pairKey: pair.join("|"), target: pair[targetIndex], options };
+}
+export function checkBlindPair(round, choice) {
+  return Boolean(round) && String(choice || "").toLowerCase() === String(round.target).toLowerCase();
+}
+/* Раунды идут по кругу через все пять контрастов, чтобы минута охватывала разные звуки. */
+export function buildBlindPairSession(rng = Math.random, count = 10) {
+  const out = []; let last = "";
+  for (let i = 0; i < count; i++) {
+    const contrastId = BLIND_PAIR_CONTRASTS[i % BLIND_PAIR_CONTRASTS.length].id;
+    const round = buildBlindPairRound(rng, { contrastId, exclude: last });
+    last = round.pairKey; out.push(round);
+  }
+  return out;
+}
+export const PRON_PRELOAD_LS = "hub_pronunciation_preload_v1";
+export function readPronPreload(storage = globalThis.localStorage, now = Date.now()) {
+  try {
+    const raw = storage?.getItem?.(PRON_PRELOAD_LS);
+    if (!raw) return null;
+    storage.removeItem?.(PRON_PRELOAD_LS);
+    const data = JSON.parse(raw);
+    if (!data || typeof data.text !== "string" || !data.text.trim()) return null;
+    if (now - Number(data.at || 0) > 10 * 60 * 1000) return null;
+    return { text: data.text.trim().slice(0, 300), ipa: String(data.ipa || "").slice(0, 120), audio: data.audio && Number.isFinite(data.audio.start_ms) && Number.isFinite(data.audio.end_ms) ? { start_ms: data.audio.start_ms, end_ms: data.audio.end_ms } : null };
+  } catch { return null; }
+}
+
 export const WORD_STATUSES = Object.freeze(["good", "attention", "error"]);
 
 /* ---------- 14 ключевых звуков для русскоязычных ----------
@@ -392,6 +441,7 @@ export async function mount(container, ctx = {}) {
   const root = el("div", { class: "pron-root" });
   let prefs = readPrefs();
   let mode = "diag";
+  const preload = readPronPreload();
   let activeGuide = PHONEME_GUIDES[0];
   let lastFeedback = null;
   let mediaRecorder = null;
@@ -444,7 +494,7 @@ export async function mount(container, ctx = {}) {
 
   const header = () => {
     const bar = el("header", { class: "pron-top" });
-    const back = el("button", { type: "button", class: "pron-btn pron-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+    const back = el("button", { type: "button", class: "pron-btn pron-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { stopRecording(); if (typeof ctx.close === "function") ctx.close(); });
@@ -476,8 +526,26 @@ export async function mount(container, ctx = {}) {
     wrap.append(el("h2", { class: "pron-h2", text: "Диагностика текста" }));
     wrap.append(el("p", { class: "pron-muted", text: "Прочитайте вслух короткую фразу. Запись остаётся на устройстве; разбор — по кнопке." }));
     const input = el("textarea", { class: "pron-text", rows: "3", "data-testid": "pron-text", "aria-label": "Текст для чтения", placeholder: "Think about this thing, then thank the three thinkers." });
-    input.value = "Think about this thing, then thank the three thinkers.";
+    input.value = preload ? preload.text : "Think about this thing, then thank the three thinkers.";
     wrap.append(input);
+    if (preload) {
+      const card = el("div", { class: "pron-preload", "data-testid": "pron-preload" });
+      card.append(el("p", { class: "pron-muted", text: "Из Беглой речи в книге" }));
+      if (preload.ipa) card.append(el("p", { class: "pron-preload-ipa", text: preload.ipa }));
+      if (preload.audio) {
+        const play = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-preload-play", text: "🎧 Голос рассказчика" });
+        let rate = 1;
+        const ladder = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-preload-rate", text: "1.00×", "aria-label": "Скорость: 0.75×, 1.00×, 1.15×" });
+        ladder.addEventListener("click", () => { rate = rate === 0.75 ? 1 : rate === 1 ? 1.15 : 0.75; ladder.textContent = rate.toFixed(2) + "×"; });
+        play.addEventListener("click", () => {
+          const ai = ctx.app?.aiTutor;
+          if (ai && typeof ai.playNarratorSlice === "function") ai.playNarratorSlice({ ...preload.audio, text: preload.text }, rate).catch(() => speakFallback(preload.text));
+          else speakFallback(preload.text);
+        });
+        card.append(el("div", { class: "pron-ref-row" }, play, ladder));
+      }
+      wrap.append(card);
+    }
 
     const controls = el("div", { class: "pron-record-row" });
     const record = el("button", { type: "button", class: "pron-record", "data-testid": "pron-record", text: "🎙 Записать" });
@@ -912,8 +980,69 @@ export async function mount(container, ctx = {}) {
     dialog.showModal();
   }
 
+  /* v5.7: слепая тренировка минимальных пар на 60 секунд. */
+  let earState = null;
+  function earView() {
+    const wrap = el("div", { class: "pron-panel", "data-testid": "pron-ear" });
+    wrap.append(el("h2", { class: "pron-h2", text: "Слух · 60 секунд" }));
+    if (!earState) {
+      wrap.append(el("p", { class: "pron-muted", text: "Слово звучит вслепую. Выберите, какое вы услышали, и сразу увидите ответ. Можно повторить вслух и сравнить." }));
+      const list = el("div", { class: "pron-ear-contrasts" });
+      for (const c of BLIND_PAIR_CONTRASTS) list.append(el("span", { class: "pron-ear-chip", text: c.ipa }));
+      const start = el("button", { type: "button", class: "pron-primary", "data-testid": "pron-ear-start", text: "Начать минуту" });
+      start.addEventListener("click", () => { earState = { rounds: buildBlindPairSession(Math.random, 10), index: 0, score: 0, answered: false, deadline: Date.now() + BLIND_PAIR_SECONDS * 1000, timer: 0 }; paint(); playEarTarget(); });
+      wrap.append(list, start);
+      return wrap;
+    }
+    const st = earState;
+    clearInterval(st.timer);
+    if (st.index >= st.rounds.length || Date.now() >= st.deadline) {
+      wrap.append(el("p", { class: "pron-ear-result", text: `Угадано ${st.score} из ${Math.min(st.index + (st.answered ? 0 : 0), st.rounds.length)}` }), el("p", { class: "pron-muted", text: "Короткие ежедневные минуты работают лучше одной длинной." }));
+      const again = el("button", { type: "button", class: "pron-primary", text: "Ещё минуту" });
+      again.addEventListener("click", () => { earState = null; paint(); });
+      wrap.append(again);
+      return wrap;
+    }
+    const round = st.rounds[st.index];
+    const left = el("p", { class: "pron-muted", role: "timer" });
+    const tick = () => { const sec = Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)); left.textContent = `Осталось ${sec} с · ${st.index + 1} / ${st.rounds.length}`; if (sec <= 0) { clearInterval(st.timer); if (earState === st) paint(); } };
+    tick(); st.timer = setInterval(tick, 1000);
+    const listen = el("button", { type: "button", class: "pron-primary", "data-testid": "pron-ear-listen", text: "▶ Слушать вслепую" });
+    listen.addEventListener("click", playEarTarget);
+    const options = el("div", { class: "pron-ear-options" });
+    const fb = el("div", { class: "pron-ear-feedback", "aria-live": "polite" });
+    for (const word of round.options) {
+      const b = el("button", { type: "button", class: "pron-ear-option", "data-testid": "pron-ear-option", text: word });
+      b.addEventListener("click", () => {
+        if (st.answered) return; st.answered = true;
+        const ok = checkBlindPair(round, word); if (ok) st.score++;
+        for (const o of options.children) { o.disabled = true; if (checkBlindPair(round, o.textContent)) o.classList.add("is-correct"); }
+        if (!ok) b.classList.add("is-wrong");
+        fb.replaceChildren(el("p", { class: "pron-ear-verdict", text: (ok ? "Верно: " : "Звучало: ") + round.target + "  ·  " + round.ipa }));
+        const row = el("div", { class: "pron-ref-row" });
+        const hear = el("button", { type: "button", class: "pron-btn", text: "🔊 " + round.pair[0] + " / " + round.pair[1] });
+        hear.addEventListener("click", () => { speak(round.pair[0]); setTimeout(() => speak(round.pair[1]), 900); });
+        const rec = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-ear-record", text: "🎙 Повторить" });
+        rec.addEventListener("click", () => { if (recording) { stopRecording(); rec.textContent = "🎙 Повторить"; return; } primeAudioContext(); void startRecording(round.target, rec, { style: {} }); });
+        const mine = el("button", { type: "button", class: "pron-btn", text: "🎙 Моя запись" });
+        mine.addEventListener("click", playRecording);
+        const next = el("button", { type: "button", class: "pron-primary", text: "Дальше" });
+        next.addEventListener("click", () => { st.index++; st.answered = false; paint(); if (earState === st && st.index < st.rounds.length && Date.now() < st.deadline) playEarTarget(); });
+        row.append(hear, rec, mine);
+        fb.append(row, next);
+      });
+      options.append(b);
+    }
+    wrap.append(left, listen, options, fb);
+    return wrap;
+  }
+  function playEarTarget() {
+    if (!earState || earState.index >= earState.rounds.length) return;
+    speak(earState.rounds[earState.index].target);
+  }
+
   function paint() {
-    const body = mode === "sound" ? soundView() : mode === "srs" ? srsView() : diagView();
+    const body = mode === "sound" ? soundView() : mode === "srs" ? srsView() : mode === "ear" ? earView() : diagView();
     const studioNote = studioChecked && !pronManifest
       ? el("p", { class: "pron-muted pron-studio-note", "data-testid": "pron-studio-note", role: "status", text: "Студийные эталоны пока не установлены — слова озвучивает системный голос устройства. Всё остальное работает как обычно." })
       : null;
@@ -933,6 +1062,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

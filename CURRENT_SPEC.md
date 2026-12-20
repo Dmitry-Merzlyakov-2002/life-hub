@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.5
+# CURRENT_SPEC — earApp v5.7
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v55-1` (104 пути, `library.json` последним), `APP_RELEASE=5.5`, `APP_VERSION=5.5`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v57-1` (111 путей, `library.json` последним), `APP_RELEASE=5.7`, `APP_VERSION=5.7`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -294,7 +294,7 @@
 
 
 ## v5.1 Офлайн-пакеты данных
-- Версии: `APP_VERSION=APP_RELEASE=5.1`, `SHELL_CACHE=ear-shell-v51-1`; в оболочку добавлен один лёгкий файл `./js/packs.js` (104 пути). Данные и аудио (`data/dict_ru_en`, `data/ielts`, `data/ielts_pro`, `data/dual_coding`, `data/quotes_verified.json`, `audio/pronunciation`, `audio/ielts_listening`) в `SHELL_PATHS` не входят и грузятся лениво.
+- Версии: `APP_VERSION=APP_RELEASE=5.1`, `SHELL_CACHE=ear-shell-v51-1`; в оболочку добавлен один лёгкий файл `./js/packs.js` (111 путей). Данные и аудио (`data/dict_ru_en`, `data/ielts`, `data/ielts_pro`, `data/dual_coding`, `data/quotes_verified.json`, `audio/pronunciation`, `audio/ielts_listening`) в `SHELL_PATHS` не входят и грузятся лениво.
 - `PACKS_CACHE=ear-packs-v1`: cacheFirst-маршруты sw.js для перечисленных путей; `activate` и «Обновить принудительно» его не удаляют. В Настройках → «Память, офлайн и бэкапы» блок «Учебные пакеты офлайн»: выбор групп, прогресс, отмена, счётчик файлов, очистка.
 - `packs.js`: безопасные пути (`safePackPath`), мемоизированная ленивая загрузка (404 запоминается), аудио играет из blob-URL (SW не обслуживает Range). Любая ошибка пакета скрывает блок или включает прежний фолбэк.
 - RU→EN: `lookupRuEn(word, shardMap, formsMap)` — точный ключ, `ё→е`, лемма через `forms.json`, шард по первой букве; автоопределение направления и переключатель EN ↔ RU в Переводчике.
@@ -332,8 +332,29 @@
 - Цитаты: runtime-фильтр `isUsableQuote` отсекает «См.», «:Категория:», ссылки, wiki-разметку, текст короче 30 символов и служебные разделы источника.
 - Версии: `APP_VERSION=APP_RELEASE=5.4`, `SHELL_CACHE=ear-shell-v54-1`, 104 пути.
 
+## v5.7 (MONOLITH, живое устройство и Фаза 4)
+
+- Back (`back_nav.js`, `OverlayHistory.onBack`): слой → модуль → Хаб; на Хабе первое «Назад» показывает `Нажмите «Назад» ещё раз для выхода`, окно 2000 мс; второе выходит. Реализация не пушит второй sentinel на первом нажатии, чтобы выход был настоящим.
+- Расходы: `joinWorkspaceSequence` (проверка документа → `arrayUnion` → `users/{uid}.workspaceId` → снятие подписок → `clearWorkspaceCache` → активное пространство → новые подписки → перерисовка). Схема Firestore не менялась.
+- Переводчик: `swapDirection`, одна кнопка; `+ В слова` через `app.dictionary.saveCard()`. Профиль: «Слов в словаре» → `app.srs.openWordList()`.
+- Планнер: `findPlannerMainConflict` / `resolvePlannerMainConflict`. Новости: `NEWS_SPHERE_SHORT`, `buildNewsNoteLink` (`hub:link` note, папка main, тег «новости»).
+- Скорость ридеров 0.70–1.25 шаг 0.05 (`AudioEngine.setRate` 0.70–1.50); `sound_controls.js` — «Музыка темы».
+- Роадмап: `buildIeltsRoadmap`, `IELTS_PLAN_START=2026-12-01`, `IELTS_PLAN_EXAM=2027-03-01`, `OVERDUE_LABEL="Отложенные дела"`, `buildPlan90Roadmap` сохранён.
+- Фаза 4: голосовой мост (`buildVoiceBridgePrompts`, `callAudioJson`, согласие обязательно, без Band), `CS_SPEED_LADDER=[0.75,1,1.15]`, `hub:open-module` + `hub_pronunciation_preload_v1`, `BLIND_PAIR_CONTRASTS` (60 с), `RUNGLISH_TRAPS`, `inspector.js` (от 768 px, 380–400 px), `probeMathOffline` / `saveMathOffline`, `RECALL_PAUSE_DEFAULT=3` (2–5 с).
+- Иконки: `#000000`, серебро `#e8e6e1`, золото `#d8b46c`, PNG всех вариантов и `apple-touch-icon.png` 180.
+- `SHELL_CACHE=ear-shell-v57-1`, 111 путей в `sw.js` и `offline.js` (идентичные), `library.json` последним.
+
+## v5.6 (MONOLITH, стабилизация и полировка)
+
+- Закрыты 7 P0: маршрут `apps/math/*` и `Response.error()` в SW; полные секции USB-бэкапа (`planner`, `notes_secret`, `vault_docs`, `news`, `inspiration`, `math`), строковый `dailyQuote` и `moduleModes` в `hub_prefs`; `card.key` больше не режется облачной очисткой; `app.js` без `THEME_COLORS`; провайдерский темп и дневной лимит Gemini по Лос-Анджелесу; согласие на аудио и веб-поиск; MIME записи по `file.type`/расширению.
+- Закрыты 10 P1: Настройки доступны в Книге/Словах/Профиле; Пульс без давления; атмосфера с таймером сна и удалением миксов; настоящий 206 для Range; `Гл. N` и сохранение позиции RU-ридера; жизненный цикл Хаба/приложения без TDZ и гонок; прямые обновления и ловушка фокуса; TTS и диктовка без дублей; iPad-мета, `H:MM:SS`, скорости 0.70–1.60; очередь облака, GEL и порционная выдача списков.
+- LUX-01…08: лоток тем 3×2 с русскими названиями, один акцент SRS, скрим нижнего дока, одна прокрутка настроек, состояния Солнца/Луны, узкая кириллица, спокойные контролы.
+- Учёба: радар русскоязычных ошибок (Runglish) в промптах ИИ и произношения; тихие ссылки Пульса на дело дня. Числовых IELTS Band-баллов по-прежнему нет. Мост IELTS → произношение, теневые ступени, Detox и минимальные пары остаются на следующий релиз.
+- Проверки: `node --check` для `public/js/**` и `public/apps/math/**`, Zero-XSS 0 вхождений, баланс скобок CSS, `node --test tests/core.test.mjs` (409 тестов; PNG-иконки не входят в архив), Playwright smoke 360×800 Day/Night и 768×1024.
+
 ## v5.5 (MONOLITH, стабилизация)
 - Закрыты шесть подтверждённых дефектов v5.4: TDZ Переводчика и Русского ридера, минимальная высота тегов Вдохновения, правило `.sr-only`, приветствие Хаба без сиротского переноса, полная статистика SRS без обрезки.
 - Диагностика `DIAG-01..DIAG-10` проверена на 360×800, 768×1024 и 1440×900; добавлены defensive unit/CI проверки.
 - Версии: `APP_VERSION=APP_RELEASE=5.5`, `SHELL_CACHE=ear-shell-v55-1`, 104 пути; `public/data/**` и `public/audio/**` вне оболочки.
 - Свотчи в Хабе, Настройках и общем Ридере — единые радиальные сферы 32 px с контрастной окантовкой 2 px, верхним бликом, нижней тенью и тематическим свечением; активная сфера получает воздушный зазор 2 px цветом `--bg` и свечение 14 px. Тап-зона `.hub-theme-dot` остаётся 44×44, `prefers-reduced-motion` отключает масштабирование и переходы.
+

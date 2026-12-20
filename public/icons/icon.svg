@@ -1,15 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Ночной аудиоридер">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#090b10"/><stop offset="1" stop-color="#020305"/></linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f0d58d"/><stop offset="1" stop-color="#b88735"/></linearGradient>
-  </defs>
-  <rect width="512" height="512" fill="url(#bg)"/>
-  <circle cx="256" cy="256" r="188" fill="#0c0f15"/>
-  <path d="M154 178c0-15 12-27 27-27h150c15 0 27 12 27 27v156c0 15-12 27-27 27H181c-15 0-27-12-27-27z" fill="#111722" stroke="url(#gold)" stroke-width="8"/>
-  <path d="M184 198h144v88H184z" fill="#05080d" stroke="#5b4b2d" stroke-width="4"/>
-  <path d="M207 270c19-40 33-40 49 0s30 40 49 0" fill="none" stroke="#d9b96e" stroke-width="10" stroke-linecap="round"/>
-  <path d="M210 314h92" stroke="#8f7238" stroke-width="7" stroke-linecap="round"/>
-  <path d="M210 334h60" stroke="#8f7238" stroke-width="7" stroke-linecap="round"/>
-  <circle cx="332" cy="316" r="9" fill="#d9b96e"/>
-  <path d="M136 256c-18 0-34-15-34-34M376 256c18 0 34-15 34-34M136 256c-18 0-34 15-34 34M376 256c18 0 34 15 34 34" fill="none" stroke="#9d844b" stroke-width="7" stroke-linecap="round" opacity=".7"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MONOLITH">
+  <rect width="512" height="512" fill="#000000"/>
+  <path d="M208 412 L208 180 L256 100 L256 412 Z" fill="#e8e6e1"/>
+  <path d="M256 412 L256 100 L304 180 L304 412 Z" fill="#a9a7a2"/>
+  <path d="M256.0 100.0 L256.0 412.0" fill="none" stroke="#d8b46c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

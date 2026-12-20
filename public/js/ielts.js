@@ -685,6 +685,67 @@ export class Countdown {
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const btn = (text, cls, fn) => { const b = h("button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
 
+
+/* ================= v5.7: Runglish Detox (2 минуты, офлайн) и 3 приоритета письма ================= */
+/* Контрастные пары: русская калька → естественный английский. Только качественные пояснения, без Band score. */
+export const RUNGLISH_TRAPS = Object.freeze([
+  { id: "sva-biggest-problem", type: "sva", wrong: "One of the biggest problem is traffic.", right: "One of the biggest problems is traffic.", why_ru: "После «one of the» идёт множественное число: problems, а сказуемое остаётся в единственном." },
+  { id: "depends-from", type: "calque", wrong: "The result depends from many factors.", right: "The result depends on many factors.", why_ru: "По-русски «зависит от», но по-английски depends on, не from." },
+  { id: "actual-pressing", type: "calque", wrong: "This is an actual issue for big cities.", right: "This is a pressing issue for big cities.", why_ru: "Actual значит «фактический», а не «актуальный». Для «актуальный» подходят pressing или relevant." },
+  { id: "therapy-counsel", type: "calque", wrong: "Schools should therapy them.", right: "Schools should counsel them.", why_ru: "Therapy — существительное. Для «помогать советом и поддержкой» говорят counsel." },
+  { id: "make-conclusion", type: "calque", wrong: "In conclusion, we can make a conclusion that it helps.", right: "In conclusion, we can draw a conclusion that it helps.", why_ru: "Устойчивое сочетание: draw a conclusion, не make." },
+  { id: "information-are", type: "sva", wrong: "The information are very useful.", right: "The information is very useful.", why_ru: "Information неисчисляемое: нет множественного числа и сказуемое в единственном." },
+  { id: "every-students", type: "sva", wrong: "Every students need support.", right: "Every student needs support.", why_ru: "После every — единственное число и глагол с -s." },
+  { id: "pay-attention-on", type: "calque", wrong: "Governments must pay attention on this problem.", right: "Governments must pay attention to this problem.", why_ru: "Устойчивое сочетание: pay attention to." }
+]);
+export function validateRunglishItem(item) {
+  if (!item || typeof item !== "object") return false;
+  const wrong = String(item.wrong || "").trim(), right = String(item.right || "").trim(), why = String(item.why_ru || "").trim();
+  if (!wrong || !right || !why || wrong.toLowerCase() === right.toLowerCase()) return false;
+  if ([wrong, right, why].some(hasBandScore)) return false;
+  return /[а-яё]/i.test(why);
+}
+/* Колода на 2 минуты: n контрастных пар + (если пакет ielts_pro есть) раунды Register Upgrade. */
+export function buildRunglishDetox(pool = [], rng = Math.random, { traps = 6, upgrades = 2 } = {}) {
+  const bag = RUNGLISH_TRAPS.filter(validateRunglishItem).slice();
+  for (let i = bag.length - 1; i > 0; i--) { const j = Math.min(i, Math.floor((Number(rng()) || 0) * (i + 1))); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+  const out = bag.slice(0, traps).map(item => {
+    const flip = (Number(rng()) || 0) >= 0.5;
+    const options = flip ? [item.right, item.wrong] : [item.wrong, item.right];
+    return { kind: "trap", id: item.id, type: item.type, options, correct: item.right, wrong: item.wrong, why_ru: item.why_ru };
+  });
+  const used = new Set();
+  for (let guard = 0; guard < 12 && out.filter(x => x.kind === "register").length < upgrades && Array.isArray(pool) && pool.length; guard++) {
+    const round = buildUpgradeRound(pool, rng, { excludeBase: [...used].pop() || "" });
+    if (!round || used.has(round.base)) continue;
+    used.add(round.base);
+    out.push({ kind: "register", id: "up-" + round.base, base: round.base, pos: round.pos, options: round.options, accepted: round.accepted, correct: round.correct });
+  }
+  return out;
+}
+export function checkRunglishAnswer(item, answer) {
+  const a = String(answer ?? "").trim().toLowerCase();
+  if (!item || !a) return { ok: false };
+  if (item.kind === "register") return { ok: (item.accepted || []).some(w => String(w).toLowerCase() === a) };
+  return { ok: a === String(item.correct).toLowerCase() };
+}
+export const RUNGLISH_SECONDS = 120;
+
+/* Три приоритета письма от Dmitrii — в чек-листе проверки Writing/Register. Никаких численных Band. */
+export const WRITING_PRIORITY_CHECKPOINTS = Object.freeze([
+  "Вступление из двух предложений, без фоновой фразы о «современном мире».",
+  "Два основных абзаца: Topic Sentence → Explanation → Example.",
+  "Subject-Verb Agreement и точная часть речи у каждого ключевого слова."
+]);
+function writingCheckpointsBlock() {
+  const box = h("div", "ielts-checkpoints");
+  box.append(h("p", "ielts-verdict", "3 приоритета письма"));
+  const ul = h("ul", "ielts-why");
+  for (const line of WRITING_PRIORITY_CHECKPOINTS) ul.append(h("li", "", line));
+  box.append(ul);
+  return box;
+}
+
 export function installIelts(app) {
   if (app.ielts) return app.ielts;
   let snapshot = { total: 0, collocation_cloze: 0, paraphrase_match: 0, speaking_prompt: 0, register_upgrade: 0 };
@@ -732,6 +793,7 @@ export function installIelts(app) {
       ["bank", "Part 2 · банк 60 тем", "8 категорий · шпаргалка C1 · случайная тема", () => startBank()],
       ["ref", "Связки и формулы", "60 discourse markers · академические формулы", () => startRef()],
       ["upgrade", "Register Upgrade B1 → C1", "Офлайн: выбери академичный эквивалент", () => startUpgrade()],
+      ["runglish", "Runglish Detox · 2 мин", "Офлайн: русские кальки и ошибки согласования", () => startRunglish()],
       ["traps", "Listening Traps", "Диктант · омофоны и UK · Self-Correction", () => startTraps()]
     ]) {
       const t = btn("", "ielts-tile", () => { Promise.resolve(fn()).catch(e => app.notify(e?.message || "Раздел недоступен")); });
@@ -1001,7 +1063,7 @@ export function installIelts(app) {
     ta.addEventListener("focus", () => { try { ta.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* ok */ } });
     const note = h("p", "ielts-status", ""); note.setAttribute("aria-live", "polite"); const actions = h("div", "ielts-row"), result = h("div", "ielts-feedback"); result.hidden = true;
     const { mic } = micFor(ta, false); actions.append(mic);
-    const reveal = () => { revealed = true; const nodes = [h("p", "ielts-verdict", "Эталон C1"), h("p", "ielts-anchor", p.model_c1)]; const ul = h("ul", "ielts-why"); for (const c of p.checklist_ru) ul.append(h("li", "", c)); nodes.push(ul); return nodes; };
+    const reveal = () => { revealed = true; const nodes = [h("p", "ielts-verdict", "Эталон C1"), h("p", "ielts-anchor", p.model_c1)]; const ul = h("ul", "ielts-why"); for (const c of p.checklist_ru) ul.append(h("li", "", c)); nodes.push(ul, writingCheckpointsBlock()); return nodes; };
     const finishRow = () => btn(out.index + 1 >= out.items.length ? "Завершить" : "Дальше", "ielts-primary", outputNext);
     const archive = () => archiveOutputButton(() => ({ text: ta.value.trim(), firstAttempt: firstAttempt || ta.value.trim(), source: "IELTS Register Upgrade", note: p.b1_sentence, targetLemmas: [lemma], cardKey: d.card_key }));
     const show = nodes => { result.hidden = false; result.replaceChildren(...nodes, archive()); result.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); };
@@ -1296,6 +1358,45 @@ export function installIelts(app) {
     render();
   }
 
+  /* v5.7: Runglish Detox — 2 минуты контрастных пар, офлайн. */
+  async function startRunglish() {
+    let pool = []; try { pool = registerUpgradePool(await getLexicon()); } catch { /* пакет ielts_pro не загружен — остаются кальки */ }
+    const deck = buildRunglishDetox(pool, Math.random);
+    const st = { index: 0, score: 0, answered: false, deadline: Date.now() + RUNGLISH_SECONDS * 1000, timer: 0 };
+    const finishView = () => {
+      const body = h("div", "ielts-body");
+      body.append(h("span", "ielts-badge", "Runglish Detox"), h("p", "ielts-verdict", `Готово: ${st.score} из ${Math.min(st.index, deck.length)}`), h("p", "ielts-muted", "Разбирайте кальки не спеша: достаточно замечать их в своих текстах."));
+      body.append(btn("Ещё раз", "ielts-primary", () => { void startRunglish(); }), btn("К режимам", "ielts-secondary", () => { out = null; render(); }));
+      return body;
+    };
+    out = { kind: "pack", items: [1], index: 0, view: () => {
+      clearInterval(st.timer);
+      if (st.index >= deck.length || Date.now() >= st.deadline) return finishView();
+      const item = deck[st.index];
+      const body = h("div", "ielts-body"), left = h("p", "ielts-muted", "");
+      const tick = () => { const sec = Math.max(0, Math.ceil((st.deadline - Date.now()) / 1000)); left.textContent = `Осталось ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} · ${st.index + 1} / ${deck.length}`; };
+      tick(); st.timer = setInterval(() => { if (!dlg.open) { clearInterval(st.timer); return; } tick(); }, 1000);
+      body.append(h("span", "ielts-badge", "Runglish Detox · 2 мин"), left);
+      body.append(h("p", "ielts-stem", item.kind === "register" ? item.base : "Какой вариант звучит естественно?"), h("p", "ielts-muted", item.kind === "register" ? `${upgradePosLabel(item.pos)} · выберите более академичный вариант` : "Один из вариантов — русская калька."));
+      const fb = h("div", "ielts-feedback"); fb.setAttribute("aria-live", "polite"); fb.hidden = true;
+      const opts = h("div", "ielts-options");
+      const answer = (value, btnEl) => {
+        if (st.answered) return; st.answered = true;
+        const res = checkRunglishAnswer(item, value); if (res.ok) st.score++;
+        for (const b of opts.children) { b.disabled = true; if (checkRunglishAnswer(item, b.textContent).ok) b.classList.add("is-correct"); }
+        if (btnEl && !res.ok) btnEl.classList.add("is-wrong");
+        fb.hidden = false;
+        fb.replaceChildren(h("p", "ielts-verdict", res.ok ? "Верно." : "Лучше так: " + (item.kind === "register" ? item.accepted.join(", ") : item.correct)));
+        if (item.kind === "trap") fb.append(h("p", "ielts-anchor", item.why_ru));
+        fb.append(btn("Дальше", "ielts-primary", () => { st.index++; st.answered = false; showPack(out.view()); }));
+      };
+      for (const o of item.options) { const b = btn(o, "ielts-option", () => answer(o, b)); opts.append(b); }
+      body.append(opts, btn("Не знаю", "ielts-secondary", () => answer("", null)), fb, btn("К режимам", "ielts-secondary", () => { clearInterval(st.timer); out = null; render(); }));
+      return body;
+    } };
+    render();
+  }
+
   /* Listening Traps */
   let trapAudio = null;
   const stopTrapAudio = () => { try { trapAudio?.pause(); } catch { /* ok */ } trapAudio = null; };
@@ -1398,3 +1499,4 @@ export function installIelts(app) {
 function boot(app) { try { installIelts(app); } catch (error) { app?.notify?.("IELTS Lab: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e.detail || window.earApp), { once: true });
+

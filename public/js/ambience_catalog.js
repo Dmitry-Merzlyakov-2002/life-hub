@@ -1,4 +1,4 @@
-/* v4.6 Life Hub (v4.5 → .m4a): каталог звуков природы «Atmosphere».
+/* v4.6 MONOLITH (v4.5 → .m4a): каталог звуков природы «Atmosphere».
    Чистые данные + чистые функции: без DOM, без AudioContext — поэтому
    каталог импортируется и в браузере, и в Node-тестах.
    18 слоёв в 5 категориях, 5 готовых пресетов и до 6 пользовательских миксов. */
@@ -153,3 +153,4 @@ export function presetSummary(preset) {
   const layers = sanitizeMix(preset?.layers).map(id => AMBIENCE_LAYER_BY_ID[id].name);
   return layers.join(" · ");
 }
+

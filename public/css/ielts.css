@@ -132,3 +132,5 @@
 .ielts-letter-ok { color: var(--ai-ok); }
 .ielts-letter-bad { color: var(--danger); text-decoration: underline; }
 .ielts-ref-list { display: grid; gap: 6px; margin: 8px 0; }
+
+.ielts-checkpoints { margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface-raised); }

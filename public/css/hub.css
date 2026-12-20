@@ -812,3 +812,49 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
   .hub-greeting { overflow: visible; text-overflow: clip; white-space: nowrap; font-size: 11px; }
   .hub-title { font-size: 20px; }
 }
+
+
+/* ===== v5.7 (UI-02): симметричные карточки настроек Хаба ===== */
+.hub-settings-body { gap: 12px; }
+.hub-set-card {
+  display: grid; gap: 0; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 6px 14px 10px;
+  border-radius: 16px; background: var(--card-bg, var(--surface-raised, var(--surface))); border: 1px solid var(--card-border, var(--border));
+}
+.hub-set-card-title, .hub-set-card > h3 {
+  margin: 0; padding: 10px 0 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+}
+.hub-set-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--card-border, var(--border)) 70%, transparent);
+}
+.hub-set-card-title + .hub-set-row, .hub-set-card-title + .music-control { border-top: 0; }
+.hub-set-label { flex: 1 1 auto; min-width: 0; font-size: 14.5px; color: var(--text); overflow-wrap: anywhere; }
+.hub-set-row select { flex: 0 1 190px; min-width: 0; max-width: 55%; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
+.hub-set-row .hub-cloud-chip { flex: 0 0 auto; max-width: 62%; min-height: 36px; }
+.hub-set-help { margin: 4px 0 2px; font-size: 12.5px; }
+.hub-set-card .hub-theme-rows { margin-top: 6px; }
+.hub-switch {
+  appearance: none; -webkit-appearance: none; flex: 0 0 auto; position: relative; width: 50px; height: 30px; margin: 0; border-radius: 999px;
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--muted) 28%, var(--surface)); transition: background .18s ease, border-color .18s ease; cursor: pointer;
+}
+.hub-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--text); transition: transform .18s ease; }
+.hub-switch:checked { background: var(--accent-fill, var(--accent)); border-color: var(--accent-fill, var(--accent)); }
+.hub-switch:checked::after { transform: translateX(20px); background: var(--on-accent, #111); }
+.hub-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hub-set-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px 0 4px; }
+.hub-set-btn, .hub-set-wide {
+  min-height: 48px; min-width: 0; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 14.5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hub-set-wide { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; text-align: left; }
+.hub-set-wide-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-set-wide svg { flex: none; color: var(--muted); }
+.hub-set-card .maintenance-tools { display: grid; gap: 8px; padding: 6px 0 4px; }
+.hub-set-card .maintenance-tools .maintenance-btn { width: 100%; min-height: 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-set-card.maintenance-panel { margin-top: 0; }
+@media (max-width: 380px) { .hub-set-row select { max-width: 50%; } .hub-set-btn { font-size: 13.5px; padding: 8px 6px; } }
+
+/* v5.7: индикатор офлайн-готовности «Живой математики» */
+.math-offline { padding: 0 12px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
+.math-offline[data-state="ready"] { color: var(--muted); border-color: transparent; background: transparent; }
+@media (max-width: 360px) { .math-offline { padding: 0 8px; font-size: 12px; } }

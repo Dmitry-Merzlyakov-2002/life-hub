@@ -1,4 +1,4 @@
-/* v4.3 Life Hub: модуль «🖼️ Вдохновение» — доска личных карточек.
+/* v4.3 MONOLITH: модуль «🖼️ Вдохновение» — доска личных карточек.
    Три настроения: Rammstein (сила и сталь), Rusty Lake (странность и память),
    Zone (тишина и выживание). Всё хранится только на устройстве.
    Чистое ядро (INSPIRATION_TAGS, normalizeInspirationCard, filterInspirationCards,
@@ -196,7 +196,7 @@ export async function mount(container, ctx = {}) {
 
   const root = el("div", { class: "insp-root", "data-testid": "inspiration-root" });
   const head = el("header", { class: "insp-top" });
-  const back = el("button", { type: "button", class: "insp-btn insp-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+  const back = el("button", { type: "button", class: "insp-btn insp-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
@@ -443,3 +443,4 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+

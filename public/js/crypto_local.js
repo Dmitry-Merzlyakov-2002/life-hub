@@ -1,4 +1,4 @@
-/* Локальное шифрование Life Hub: AES-256-GCM + PBKDF2-HMAC-SHA256.
+/* Локальное шифрование MONOLITH: AES-256-GCM + PBKDF2-HMAC-SHA256.
    Только нативный WebCrypto: работает в браузере и в Node 20+ для тестов.
    Пароли нигде не хранятся — в контейнере лежат лишь соль, итерации и canary. */
 
@@ -175,4 +175,5 @@ export async function openSealed(container, password) {
     return null;
   }
 }
+
 

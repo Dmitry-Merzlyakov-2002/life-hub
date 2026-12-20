@@ -1,4 +1,4 @@
-/* v4.2 Life Hub: модуль «📚 Книги RU» — спокойная читалка и аудиоплеер русских книг.
+/* v4.2 MONOLITH: модуль «📚 Книги RU» — спокойная читалка и аудиоплеер русских книг.
    Без словарей, без SRS и без учебных заметок: только чтение, слушание и «Fun Facts».
    Чистое ядро (parseFb2Chapters, buildRuFunFactsPrompt, normalizeGenre, chapterShortLabel)
    не трогает DOM. Разметка — только createElement/textContent. */
@@ -175,11 +175,25 @@ export function buildRuFunFactsPrompt(genre, bookTitle, chapterTitle, excerpt) {
 }
 
 /* «Гл. 2 ▾» — компактный ярлык главы для тесной шапки. */
+const RU_NUMERAL_WORDS = Object.freeze({
+  "первая": 1, "второй": 2, "вторая": 2, "третья": 3, "четвёртая": 4, "четвертая": 4, "пятая": 5,
+  "шестая": 6, "седьмая": 7, "восьмая": 8, "девятая": 9, "десятая": 10, "одиннадцатая": 11, "двенадцатая": 12
+});
+/* v5.7 (UI-03): ползунок скорости RU-плеера 0.70–1.25, шаг 0.05. */
+export const RU_RATE_MIN = 0.7, RU_RATE_MAX = 1.25, RU_RATE_STEP = 0.05;
+export function clampRuRate(value) {
+  const n = Number(value);
+  return Math.round(Math.min(RU_RATE_MAX, Math.max(RU_RATE_MIN, Number.isFinite(n) ? n : 1)) * 20) / 20;
+}
+
 export function chapterShortLabel(title, index = 0, lang = "ru") {
   const raw = String(title ?? "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
   const prefix = lang === "en" ? "Ch. " : "Гл. ";
   const num = raw.match(/(?:глава|гл\.?|chapter|part|часть)\s*([0-9]{1,3})/i);
   if (num) return prefix + num[1];
+  /* v5.6 (P1-05): «Глава первая» и подобные — тоже номер, а не обрезанное слово. */
+  const word = raw.toLowerCase().match(/(?:глава|гл\.?|часть)\s+([а-яё]+)/i);
+  if (word && RU_NUMERAL_WORDS[word[1]]) return prefix + RU_NUMERAL_WORDS[word[1]];
   const roman = raw.match(/^([IVXLC]{1,6})\.?\s/);
   if (roman) return prefix + roman[1];
   if (/пролог|prologue/i.test(raw)) return lang === "en" ? "Prologue" : "Пролог";
@@ -187,8 +201,8 @@ export function chapterShortLabel(title, index = 0, lang = "ru") {
   const bare = raw.match(/^([0-9]{1,3})\b/);
   if (bare) return prefix + bare[1];
   if (!raw) return prefix + String(Number(index) + 1 || 1);
-  if (raw.length <= 8) return raw;
-  return raw.slice(0, 7).trimEnd() + "…";
+  /* v5.6 (P1-05): в тесной шапке RU-плеера всегда «Гл. N», если номера нет в названии. */
+  return prefix + String(Number(index) + 1 || 1);
 }
 
 /* Единый формат времени RU-плеера: часы не растворяются в минутах.
@@ -701,7 +715,7 @@ export function splitRuParagraphs(text) {
 export const RU_DEMO_BOOK = Object.freeze({
   id: "ru-demo",
   title: "Тихие страницы",
-  author: "Демо-книга Life Hub",
+  author: "Демо-книга MONOLITH",
   genre: "fiction",
   chapters: [
     {
@@ -741,7 +755,7 @@ function readPrefs() {
     indent: prefs.indent === true,
     surface: RU_SURFACES.includes(prefs.surface) ? prefs.surface : "theme",
     mode: prefs.mode === "listen" ? "listen" : "read",
-    rate: Math.min(2, Math.max(0.75, Number(prefs.rate) || 1)),
+    rate: clampRuRate(prefs.rate || 1),
     sleepMinutes: Number(prefs.sleepMinutes) || 0,
     bluetoothOffsetMs: normalizeBluetoothOffset(prefs.bluetoothOffsetMs)
   };
@@ -1189,6 +1203,13 @@ export async function mount(container, ctx = {}) {
     writePlaybackProgress(book.id, chapterIndex, seconds, now);
   }
 
+  /* v5.6 (P1-05): позиция сохраняется и при уходе со страницы / сворачивании вкладки, а не только на паузе. */
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "hidden") return;
+    try { savePosition(true); updatePositionState(); } catch { /* плеер ещё не готов */ }
+  });
+  window.addEventListener("pagehide", () => { try { savePosition(true); } catch { /* плеер ещё не готов */ } });
+
   function updatePositionState() {
     if (!playerAudio || !("mediaSession" in navigator)) return;
     const now = Date.now();
@@ -1420,7 +1441,7 @@ export async function mount(container, ctx = {}) {
   function header() {
     const bar = el("header", { class: "rur-top" });
     /* v4.8: кнопка «домой» — 44×44 с центрированной иконкой вместо текста «← Хаб». */
-    const back = iconButton("home", "На главный экран Life Hub", { class: "rur-back" });
+    const back = iconButton("home", "На главный экран MONOLITH", { class: "rur-back" });
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const toc = el("button", { type: "button", class: "rur-btn rur-chapter-label", "data-testid": "rur-chapter", text: chapterShortLabel(chapter().title, chapterIndex) + " ▾", "aria-label": "Оглавление книги: " + (chapter().title || "") });
     toc.addEventListener("click", openToc);
@@ -1611,21 +1632,28 @@ export async function mount(container, ctx = {}) {
 
     /* v5.4: скорость и таймер сна — одна компактная строка из двух <select>. */
     const selects = el("div", { class: "rur-selects" });
-    const rateField = el("label", { class: "rur-select-field" });
+    const rateField = el("div", { class: "rur-select-field rur-rate-field" });
     rateField.append(el("span", { class: "rur-select-label", text: "Скорость" }));
-    const rateSelect = el("select", { class: "rur-select", "data-testid": "rur-rate-select", "aria-label": "Скорость воспроизведения" });
-    for (const rate of [0.75, 1, 1.25, 1.5, 1.75, 2]) {
-      const option = el("option", { value: String(rate), text: rate + "×" });
-      if (Math.abs(rate - prefs.rate) < 0.01) option.selected = true;
-      rateSelect.append(option);
-    }
-    rateSelect.addEventListener("change", () => {
-      const rate = Number(rateSelect.value) || 1;
+    const rateRow = el("div", { class: "rur-rate-row" });
+    const rateSlider = el("input", { type: "range", class: "rur-rate-slider", min: String(RU_RATE_MIN), max: String(RU_RATE_MAX), step: String(RU_RATE_STEP), "data-testid": "rur-rate-slider", "aria-label": "Скорость воспроизведения" });
+    const rateBadge = el("button", { type: "button", class: "rur-rate-badge", "data-testid": "rur-rate-badge", "aria-label": "Сбросить скорость до 1.00×" });
+    const rateMinus = el("button", { type: "button", class: "rur-rate-step", text: "−", "aria-label": "Медленнее на 0.05×" });
+    const ratePlus = el("button", { type: "button", class: "rur-rate-step", text: "+", "aria-label": "Быстрее на 0.05×" });
+    const applyRate = value => {
+      const rate = clampRuRate(value);
+      rateSlider.value = rate.toFixed(2);
+      rateBadge.textContent = rate.toFixed(2) + "×";
       prefs = writePrefs({ rate });
       if (playerAudio) playerAudio.playbackRate = rate;
-      else paint();
-    });
-    rateField.append(rateSelect);
+    };
+    rateSlider.value = clampRuRate(prefs.rate).toFixed(2);
+    rateBadge.textContent = clampRuRate(prefs.rate).toFixed(2) + "×";
+    rateSlider.addEventListener("input", () => applyRate(Number(rateSlider.value)));
+    rateBadge.addEventListener("click", () => applyRate(1));
+    rateMinus.addEventListener("click", () => applyRate(Number(rateSlider.value) - RU_RATE_STEP));
+    ratePlus.addEventListener("click", () => applyRate(Number(rateSlider.value) + RU_RATE_STEP));
+    rateRow.append(rateMinus, rateSlider, ratePlus, rateBadge);
+    rateField.append(rateRow);
 
     const sleepField = el("label", { class: "rur-select-field" });
     sleepField.append(el("span", { class: "rur-select-label", text: "Таймер сна" }));
@@ -2324,4 +2352,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 

@@ -81,7 +81,14 @@ function svg(inner) {
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none');
   s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
   s.setAttribute('aria-hidden', 'true');
-  s.innerHTML = inner;
+  /* v5.6 (Zero-XSS): иконки — статические строки, но собираем узлы парсером,
+     без прямой вставки разметки; чужие данные сюда не попадают. */
+  try {
+    var doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + inner + '</svg>', 'image/svg+xml');
+    Array.prototype.forEach.call(doc.documentElement.childNodes, function (child) {
+      s.appendChild(document.importNode(child, true));
+    });
+  } catch (err) { /* пустая иконка лучше падения приложения */ }
   return s;
 }
 var ICONS = {

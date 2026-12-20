@@ -111,18 +111,39 @@ export function ambientPlan(themeId, weather = "theme") {
 }
 
 /* ---------- pure DSP data helpers ---------- */
+/* v5.7 (LIVE-04): импульс реверберации ограничен по полосе (≈120–2800 Гц), без постоянной составляющей,
+   гладко затухает до точного 0.0 в хвосте — никакого «шипения» белого шума на Bluetooth и динамике. */
+export const REVERB_LOWPASS_HZ = 2800;
+export const REVERB_HIGHPASS_HZ = 120;
+export const WET_SEND_MAX = 0.18;
+export const capWet = amount => clamp(Number(amount) || 0, 0, WET_SEND_MAX);
 export function impulseData(length, sampleRate, random = Math.random, seconds = 2.2) {
   const channels = [new Float32Array(length), new Float32Array(length)];
+  const lp = 1 - Math.exp(-2 * Math.PI * REVERB_LOWPASS_HZ / sampleRate);
+  const hp = 1 - Math.exp(-2 * Math.PI * REVERB_HIGHPASS_HZ / sampleRate);
+  const tail = Math.max(1, Math.min(length - 1, Math.floor(sampleRate * 0.12)));
   for (const data of channels) {
-    let low = 0;
+    let low = 0, slow = 0, sum = 0;
     for (let i = 0; i < length; i++) {
       const t = i / sampleRate, env = Math.exp(-t * 6.2 / seconds) * Math.min(1, t / 0.012 + 0.05);
-      const cutoff = Math.max(0.04, 0.55 * Math.exp(-t * 1.7));
+      const cutoff = Math.min(lp, Math.max(0.03, lp * Math.exp(-t * 1.7)));
       low += cutoff * ((random() * 2 - 1) - low);
-      data[i] = low * env;
+      slow += hp * (low - slow);
+      data[i] = (low - slow) * env;
+      sum += data[i];
     }
+    const mean = sum / length;
+    for (let i = 0; i < length; i++) {
+      const fade = i >= length - tail ? 0.5 + 0.5 * Math.cos(Math.PI * (i - (length - tail)) / tail) : 1;
+      data[i] = (data[i] - mean) * fade;
+    }
+    data[length - 1] = 0;
   }
   return channels;
+}
+/* Целевой уровень шины музыки темы: 0 — шина полностью отключается. */
+export function musicBusTarget({ enabled = true, volume = 0, hidden = false } = {}) {
+  return enabled && !hidden && clamp(Number(volume) || 0, 0, 1) > 0 ? clamp(Number(volume), 0, 1) * AMBIENT_SCALE : 0;
 }
 export function noiseData(length, color = "pink", random = Math.random) {
   const data = new Float32Array(length);
@@ -189,13 +210,21 @@ export class SoundEngine {
     for (let i = 0; i < 2; i++) (buffer.copyToChannel ? buffer.copyToChannel(channels[i], i) : buffer.getChannelData(i).set(channels[i]));
     this.reverb.buffer = buffer;
     this.reverbReturn = c.createGain(); this.reverbReturn.gain.value = 0.55;
-    this.reverb.connect(this.reverbReturn); this.reverbReturn.connect(this.master);
-    this.uiBus.connect(this.master); this.ambientBus.connect(this.master);
+    this.reverbLow = c.createBiquadFilter(); this.reverbLow.type = "lowpass"; this.reverbLow.frequency.value = REVERB_LOWPASS_HZ; this.reverbLow.Q.value = 0.5;
+    this.reverbHigh = c.createBiquadFilter(); this.reverbHigh.type = "highpass"; this.reverbHigh.frequency.value = REVERB_HIGHPASS_HZ; this.reverbHigh.Q.value = 0.5;
+    this.reverb.connect(this.reverbHigh); this.reverbHigh.connect(this.reverbLow); this.reverbLow.connect(this.reverbReturn); this.reverbReturn.connect(this.master);
+    this.uiBus.connect(this.master); this.ambientBus.connect(this.master); this.ambientConnected = true;
     this.uiSend = c.createGain(); this.uiSend.connect(this.reverb); this.ambientSend = c.createGain(); this.ambientSend.connect(this.reverb);
     this.noiseBuffers = new Map();
     this.applyUiVolume();
   }
-  applyUiVolume() { if (this.uiBus) this.uiBus.gain.value = clamp(this.options.uiVolume, 0, 1) * 0.9; }
+  /* v5.6 (P1-03): громкость интерфейса меняется плавно, без щелчка на границе значений. */
+  applyUiVolume() {
+    if (!this.uiBus) return;
+    const target = clamp(this.options.uiVolume, 0, 1) * 0.9;
+    if (this.ctx && this.ctx.state === "running" && typeof this.ramp === "function") this.ramp(this.uiBus.gain, target, 0.25);
+    else this.uiBus.gain.value = target;
+  }
   blocked() { return Boolean(this.isBookActive() || this.isSpeaking() || playback.isBookPlaying()); }
   /* v4.7: PlaybackController сообщает о книге/записи — пересчитываем уровни фона и природы. */
   resyncPlayback() { if (this.disposed || !this.ctx) return; this.syncAmbient(); this.syncNature(); }
@@ -237,7 +266,7 @@ export class SoundEngine {
     if (event.filter) { const f = c.createBiquadFilter(); f.type = event.filter.type; f.frequency.value = event.filter.freq; f.Q.value = event.filter.q ?? 0.7; head.connect(f); head = f; }
     head.connect(env); env.connect(bus);
     let sendGain = null;
-    if (event.reverb > 0) { sendGain = c.createGain(); sendGain.gain.value = event.reverb; env.connect(sendGain); sendGain.connect(send); }
+    if (event.reverb > 0) { sendGain = c.createGain(); sendGain.gain.value = capWet(event.reverb); env.connect(sendGain); sendGain.connect(send); }
     source.start(start); source.stop(end + 0.05);
     source.onended = () => { try { source.disconnect(); env.disconnect(); sendGain?.disconnect(); } catch { /* already detached */ } };
   }
@@ -259,6 +288,19 @@ export class SoundEngine {
     if (this.scene && this.options.weather === "theme" && this.scene.theme !== next) this.startScene(next, true);
     return next;
   }
+  /* v5.7: музыка темы — отдельный явный переключатель; при «выкл.» или нулевой громкости шина мгновенно глушится и отключается. */
+  get musicEnabled() { return Boolean(this.options.ambientEnabled); }
+  setMusicEnabled(on) { return on ? this.startAmbient() : this.stopAmbient(); }
+  muteMusicBus() {
+    if (!this.ctx || !this.ambientBus) return;
+    try { const now = this.ctx.currentTime; this.ambientBus.gain.cancelScheduledValues?.(now); this.ambientBus.gain.setTargetAtTime(0, now, 0.04); } catch { this.ambientBus.gain.value = 0; }
+    const bus = this.ambientBus;
+    this.timers.setTimeout(() => { if (this.ambientBus === bus && this.ambientTarget() <= 0 && this.ambientConnected) { try { bus.disconnect(this.master); this.ambientConnected = false; } catch { /* уже отключена */ } } }, 260);
+  }
+  ensureMusicBusConnected() {
+    if (this.ambientConnected || !this.ambientBus) return;
+    try { this.ambientBus.connect(this.master); this.ambientConnected = true; } catch { /* master ещё не создан */ }
+  }
   ramp(param, value, seconds) {
     const now = this.ctx.currentTime;
     try { param.cancelScheduledValues?.(now); param.setValueAtTime(param.value, now); param.linearRampToValueAtTime(value, now + seconds); } catch { param.value = value; }
@@ -267,6 +309,7 @@ export class SoundEngine {
     if (this.disposed || !this.ctx) return false;
     const target = this.ambientTarget();
     if (target <= 0) {
+      this.muteMusicBus();
       if (this.scene) {
         const soft = this.options.ambientEnabled && !this.hidden;
         this.ramp(this.ambientBus.gain, 0, soft ? 1.2 : FADE_OUT);
@@ -275,6 +318,7 @@ export class SoundEngine {
       return false;
     }
     if (this.teardownTimer) { this.timers.clearTimeout(this.teardownTimer); this.teardownTimer = null; }
+    this.ensureMusicBusConnected();
     if (this.scene?.eventsPaused && !this.hidden) this.resumeWeatherTimers();
     if (this.ctx.state === "suspended") { try { this.ctx.resume?.()?.catch?.(() => {}); } catch { /* ignore */ } }
     if (!this.scene) this.startScene(knownTheme(this.getTheme()), false);
@@ -287,7 +331,7 @@ export class SoundEngine {
     gain.gain.setValueAtTime(0, c.currentTime); gain.gain.linearRampToValueAtTime(1, c.currentTime + fade);
     gain.connect(this.ambientBus);
     const scene = { theme, weather, gain, nodes, weatherTimeouts: new Set(), musicTimeouts: new Set(), musicStarters: [], plan, stopped: false, eventsPaused: false, born: c.currentTime };
-    const connectSend = (node, amount) => { const s = c.createGain(); s.gain.value = amount; node.connect(s); s.connect(this.ambientSend); nodes.push(s); };
+    const connectSend = (node, amount) => { const s = c.createGain(); s.gain.value = capWet(amount); node.connect(s); s.connect(this.ambientSend); nodes.push(s); };
     const osc = (type, freq, detune, dest) => { const o = c.createOscillator(); o.type = type; o.frequency.value = freq; o.detune.value = detune || 0; o.connect(dest); o.start(); nodes.push(o); return o; };
     const lfo = (rate, depth, param, base) => { if (!rate) return; const o = c.createOscillator(); o.type = "sine"; o.frequency.value = rate; const g = c.createGain(); g.gain.value = base * depth; o.connect(g); g.connect(param); o.start(); nodes.push(o, g); };
     for (const layer of plan.layers) {
@@ -399,7 +443,7 @@ export class SoundEngine {
     const out = pan || env; if (pan) env.connect(pan);
     const oscs = [];
     for (const [ratio, wave, level] of partials) { const o = c.createOscillator(); o.type = wave; o.frequency.value = f * ratio; const g = c.createGain(); g.gain.value = level; o.connect(g); g.connect(env); o.start(start); o.stop(start + n.decay + 0.1); oscs.push(o, g); }
-    out.connect(scene.gain); const s = c.createGain(); s.gain.value = n.reverb; out.connect(s); s.connect(this.ambientSend);
+    out.connect(scene.gain); const s = c.createGain(); s.gain.value = capWet(n.reverb); out.connect(s); s.connect(this.ambientSend);
     oscs[0].onended = () => { try { for (const x of oscs) x.disconnect(); env.disconnect(); pan?.disconnect(); s.disconnect(); } catch { /* ok */ } };
   }
   retire(scene, seconds) {
@@ -669,3 +713,4 @@ export function natureVisualMood(ids = [], bookActive = false) {
 }
 
 export function createSound(options) { return new SoundEngine(options); }
+

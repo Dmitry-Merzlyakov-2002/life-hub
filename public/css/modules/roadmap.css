@@ -389,3 +389,10 @@
 .roadmap-cal-day.is-today,.roadmap-cal-day[aria-selected="true"],.roadmap-tab[aria-selected="true"]{outline:2px solid CanvasText;outline-offset:1px}
 .roadmap-error,.roadmap-list .error{outline:2px solid LinkText}
 }
+
+
+/* ===== v5.7: план IELTS, чип экзамена, тихие ссылки ===== */
+.roadmap-exam-chip { display: inline-block; margin-top: 2px; padding: 2px 10px; width: fit-content; border-radius: 999px; font-size: 12px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+.roadmap-task-deeplink { justify-self: start; margin-top: 4px; min-height: 44px; padding: 0 4px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.roadmap-task-deeplink:hover, .roadmap-task-deeplink:focus-visible { color: var(--accent); }
+.roadmap-ielts-load { width: 100%; white-space: normal; min-height: 44px; }

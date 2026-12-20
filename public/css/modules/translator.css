@@ -242,3 +242,17 @@
 .tr-ruen-words { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .tr-ruen-word { display: flex; flex-direction: column; gap: 2px; }
 .tr-ruen-gloss { font-size: 13.5px; color: var(--text); }
+
+
+/* ===== v5.7 (LIVE-02): одна кнопка направления ===== */
+.tr-dir-row .tr-swap {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 6px 16px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--accent); cursor: pointer; touch-action: manipulation;
+  font-size: 14px; font-weight: 650; letter-spacing: .04em;
+}
+.tr-dir-row .tr-swap:active { transform: scale(.985); }
+.tr-swap .tr-dir { flex: none; min-height: 0; padding: 0; border: 0; background: none; font-size: inherit; color: inherit; }
+.tr-swap .tr-swap-arrow { font-size: 18px; line-height: 1; }
+.tr-clear[hidden] { display: none; }
+.tr-dir-row .tr-clear { min-width: 44px; min-height: 44px; }

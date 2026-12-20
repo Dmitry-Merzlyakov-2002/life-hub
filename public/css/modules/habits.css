@@ -349,7 +349,10 @@
   padding: 14px 14px max(16px, env(safe-area-inset-bottom));
   overflow-y: auto;
 }
-.habits-dialog .sheet-heading { display: flex; align-items: center; gap: 10px; }
+/* v5.7 (LIVE-03): дети не сжимаются, шапка липнет сверху — поле «Название» больше не уходит под рамку. */
+.habits-dialog[open] { max-height: calc(100dvh - 24px); padding-top: max(16px, env(safe-area-inset-top)); scroll-padding-top: 64px; overscroll-behavior: contain; }
+.habits-dialog[open] > * { flex-shrink: 0; }
+.habits-dialog .sheet-heading { position: sticky; top: -16px; z-index: 2; margin: -4px -2px 0; padding: 6px 2px 8px; background: var(--surface); display: flex; align-items: center; gap: 10px; }
 .habits-dialog .sheet-heading h2 { margin: 0; flex: 1; font-size: 16px; }
 .habits-field { display: grid; gap: 6px; }
 .habits-label { font-size: 11.5px; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
@@ -582,3 +585,4 @@
 .habits-dates .is-today,.habits-day.is-today,.habits-window-btn[aria-checked="true"]{outline:2px solid CanvasText;outline-offset:1px}
 .habits-error,.habits-list .error{outline:2px solid LinkText}
 }
+

@@ -1,4 +1,4 @@
-/* v4.1 Life Hub: модуль «💳 Расходы» — трекер трат пары.
+/* v4.1 MONOLITH: модуль «💳 Расходы» — трекер трат пары.
    Полностью переписан с нуля (без Alpine.js), совместим с базой Firestore `expense-7f67f`:
    users/{uid} · workspaces/{wid} · workspaces/{wid}/expenses/{id} · workspaces/{wid}/fxTrades/{id}.
    Принципы:
@@ -13,6 +13,7 @@
 import { registerBackupProvider } from "../backup_registry.js";
 import { monthKey, parseDayKey } from "../time.js";
 import { createUiIcon } from "../ui_icons.js";
+import { THEME_LABELS } from "../storage.js";
 
 export const EXPENSES_DB_NAME = "hub_expenses_db";
 export const EXPENSES_DB_VERSION = 3;
@@ -410,11 +411,53 @@ export function localDataSummary(expenses, fx, queue) {
   summary.total = summary.expenses + summary.fx + summary.queue;
   return summary;
 }
+/* v5.7 (LIVE-01): код пространства — это обычный id документа Firestore. Регистр и префикс ws_ не трогаем,
+   срезаем только пробелы/невидимые символы по краям; допускаем буквы, цифры, «-» и «_». */
+export function normalizeWorkspaceCode(raw) {
+  const code = String(raw ?? "").replace(/^[\s\u200b-\u200d\ufeff]+|[\s\u200b-\u200d\ufeff]+$/g, "");
+  return /^[A-Za-z0-9_-]{4,128}$/.test(code) ? code : "";
+}
+
+/* v5.7 (LIVE-01): строгая последовательность входа по коду. Все побочные эффекты — через hooks,
+   поэтому порядок шагов проверяется тестом на поддельном Firestore. */
+export async function joinWorkspaceSequence({ db, uid, email = "", code, arrayUnion, hooks = {}, timeoutMs = 12000 } = {}) {
+  const target = normalizeWorkspaceCode(code);
+  if (!target) throw Object.assign(new Error("Код пространства выглядит неверно."), { joinCode: "badcode" });
+  const ref = db.collection("workspaces").doc(target);
+  /* 1) пространство существует (сеть и «не найдено» различаем по ошибке) */
+  const snap = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "deadline-exceeded" })), timeoutMs);
+    ref.get().then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
+  });
+  if (!snap?.exists) throw Object.assign(new Error("Пространство с таким кодом не найдено."), { joinCode: "notfound" });
+  /* безопасность локальных данных: до любых необратимых шагов */
+  if (hooks.confirmLocal) {
+    const choice = await hooks.confirmLocal();
+    if (choice === "cancel") throw Object.assign(new Error("cancelled"), { joinCode: "cancelled" });
+  }
+  /* 2) members ∪ {uid}; если правила уже открыты/общие — ошибку доступа тихо игнорируем */
+  try { await ref.set({ members: arrayUnion(uid) }, { merge: true }); }
+  catch (error) { if (!/permission/i.test(String(error?.code || error?.message || ""))) throw error; }
+  /* 3) users/{uid}.workspaceId */
+  await db.collection("users").doc(uid).set({ workspaceId: target, email }, { merge: true });
+  /* 4) гасим старые подписки */
+  await hooks.stopLive?.();
+  /* 5) чистим кеш старого пространства */
+  await hooks.clearCache?.();
+  /* 6) активное пространство + хранение, чтобы перезапуск не откатывал */
+  await hooks.setWorkspace?.(target);
+  /* 7) новые подписки и перерисовка (главный экран + настройки) */
+  await hooks.startLive?.(target);
+  hooks.rerender?.(target);
+  return target;
+}
+
 export function classifyJoinError(error, online = true) {
   const code = String(error?.code || "").toLowerCase();
   const text = String(error?.message || "");
   if (error?.joinCode === "notfound") return "notfound";
   if (error?.joinCode === "cancelled") return "cancelled";
+  if (error?.joinCode === "badcode") return "badcode";
   if (!online || /unavailable|deadline|network|timeout|offline|failed-precondition/.test(code) || /network|timeout|offline|Failed to fetch|Load failed/i.test(text)) return "network";
   if (/permission|unauthenticated/.test(code)) return "permission";
   return "other";
@@ -424,6 +467,7 @@ export function joinErrorMessage(kind) {
   if (kind === "notfound") return "Пространство с таким кодом не найдено.";
   if (kind === "permission") return "Нет доступа к этому пространству: войдите в Google заново или проверьте код.";
   if (kind === "cancelled") return "Вход отменён, локальные данные сохранены.";
+  if (kind === "badcode") return "Код может содержать только латинские буквы, цифры, «-» и «_».";
   return "Не удалось войти по коду. Попробуйте ещё раз.";
 }
 
@@ -435,6 +479,7 @@ const IMPORT_CURRENCY_TOKENS = Object.freeze({
   eur: "EUR", "€": "EUR", евро: "EUR",
   usd: "USD", "$": "USD", доллар: "USD",
   rub: "RUB", "₽": "RUB", руб: "RUB",
+  gel: "GEL", "₾": "GEL", лари: "GEL", "ლ": "GEL",
   gbp: "GBP", "£": "GBP"
 });
 
@@ -925,7 +970,9 @@ export async function mount(container, ctx = {}) {
     syncing: false,
     lastSync: 0,
     syncFailed: false,
-    pendingDelete: null
+    pendingDelete: null,
+    /* v5.6 (P1-10): длинный список рисуется порциями — телефон не тонет в тысяче строк. */
+    listLimit: 80
   };
 
   /* v4.4 (P0-9): живые подписки Firestore вместо разового .get(). */
@@ -951,7 +998,10 @@ export async function mount(container, ctx = {}) {
     await saveSyncedIds();
   }
 
+  let liveEpoch = 0;
+  const settingsRefs = { code: null, status: null, input: null, hint: null };
   const stopLiveSync = () => {
+    liveEpoch += 1;
     for (const off of liveUnsubs.splice(0)) { try { if (typeof off === "function") off(); } catch { /* подписка уже закрыта */ } }
   };
 
@@ -1141,7 +1191,8 @@ export async function mount(container, ctx = {}) {
       const userSnap = await db.collection("users").doc(uid).get();
       userData = userSnap && userSnap.exists ? (userSnap.data() || {}) : {};
     } catch { return null; }
-    const known = String(userData.workspaceId || state.prefs.workspaceId || "").trim();
+    /* v5.7: локальный выбор важнее закешированного users/{uid}, иначе вход по коду «откатывался» на старый ws_… */
+    const known = String(state.prefs.workspaceId || userData.workspaceId || "").trim();
     if (known) {
       try {
         const snap = await db.collection("workspaces").doc(known).get();
@@ -1174,51 +1225,74 @@ export async function mount(container, ctx = {}) {
 
   async function joinWorkspace(handle, rawCode) {
     const { db, uid } = handle;
-    const code = String(rawCode || "").trim();
-    if (!code) return "";
-    const snap = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "deadline-exceeded" })), 12000);
-      db.collection("workspaces").doc(code).get().then(
-        value => { clearTimeout(timer); resolve(value); },
-        error => { clearTimeout(timer); reject(error); }
-      );
+    if (!String(rawCode || "").trim()) return "";
+    let confirmed = false;
+    const code = await joinWorkspaceSequence({
+      db, uid, email: cloudStatus().email || "", code: rawCode,
+      arrayUnion: id => firebase.firestore.FieldValue.arrayUnion(id),
+      hooks: {
+        /* v5.2 (DEV-09): локальные траты и офлайн-очередь никогда не стираются молча. */
+        confirmLocal: async () => {
+          const local = localDataSummary(state.expenses, state.fx, state.queue);
+          if (local.total > 0) {
+            const choice = await askJoinReplace(local);
+            if (choice === "csv") downloadExpensesCsv();
+            if (choice !== "cancel") saveJoinSafetySnapshot(state);
+            confirmed = choice !== "cancel";
+            return choice;
+          }
+          return "replace";
+        },
+        stopLive: () => stopLiveSync(),
+        clearCache: async () => {
+          await clearWorkspaceCache();
+          syncedIds.expenses = new Set(); syncedIds.fx = new Set();
+          authoritativeDone.expenses = false; authoritativeDone.fx = false;
+          await saveSyncedIds();
+        },
+        setWorkspace: async id => {
+          await persistPrefs({ workspaceId: id });
+          state.workspaceId = id;
+          state.lastSync = 0; state.syncFailed = false;
+          try { await store.put(EXPENSES_META_STORE, { id: "workspace_id", value: id, at: Date.now() }); } catch { /* запасная копия не критична */ }
+        }
+      }
     });
-    if (!snap?.exists) throw Object.assign(new Error("Пространство с таким кодом не найдено."), { joinCode: "notfound" });
-    /* v5.2 (DEV-09): локальные траты и офлайн-очередь никогда не стираются молча. */
-    const local = localDataSummary(state.expenses, state.fx, state.queue);
-    if (local.total > 0) {
-      const choice = await askJoinReplace(local);
-      if (choice === "cancel") throw Object.assign(new Error("cancelled"), { joinCode: "cancelled" });
-      if (choice === "csv") downloadExpensesCsv();
-    }
-    /* v5.3 (DEV-33): сначала облачные операции и первичное чтение, локальный кеш чистим ТОЛЬКО после успеха. */
-    saveJoinSafetySnapshot(state);
-    await db.collection("workspaces").doc(code).set({
-      members: firebase.firestore.FieldValue.arrayUnion(uid)
-    }, { merge: true });
-    await db.collection("users").doc(uid).set({ workspaceId: code, email: cloudStatus().email || "" }, { merge: true });
-    await persistPrefs({ workspaceId: code });
-    const joinedSnap = await db.collection("workspaces").doc(code).get();
-    await clearWorkspaceCache();
-    await adoptWorkspaceDoc(joinedSnap);
-    const data = joinedSnap && joinedSnap.exists ? (joinedSnap.data() || {}) : {};
-    if (CURRENCIES.includes(data.baseCurrency)) await persistPrefs({ baseCurrency: data.baseCurrency });
+    void confirmed;
+    try {
+      const joinedSnap = await db.collection("workspaces").doc(code).get();
+      await adoptWorkspaceDoc(joinedSnap);
+      const data = joinedSnap && joinedSnap.exists ? (joinedSnap.data() || {}) : {};
+      if (CURRENCIES.includes(data.baseCurrency)) await persistPrefs({ baseCurrency: data.baseCurrency });
+    } catch { /* валюту подтянет живая подписка */ }
     await loadAll();
+    refreshSettingsView();
     return code;
+  }
+
+  /* v5.7 (LIVE-01): окно настроек показывает актуальный код сразу после входа. */
+  function refreshSettingsView() {
+    const id = state.prefs.workspaceId || "";
+    if (settingsRefs.code) settingsRefs.code.textContent = id || "пространство ещё не создано";
+    if (settingsRefs.status) settingsRefs.status.textContent = id ? `Подключено пространство ${id}.` : "Пространство ещё не создано — данные пока только на этом устройстве.";
+    if (settingsRefs.hint) settingsRefs.hint.hidden = true;
+    if (settingsRefs.input) settingsRefs.input.value = "";
   }
 
   /* v5.0.1: единый вход по коду пары — из настроек и с пустого экрана. */
   async function runJoin(rawCode) {
     const code = String(rawCode || "").trim();
     if (!code) { notify("Введите код пространства."); return false; }
+    if (!normalizeWorkspaceCode(code)) { notify(joinErrorMessage("badcode")); return false; }
     try {
       const handle = await cloudHandle();
       if (!handle) { notify("Сначала подключите облако — вход в Google."); return false; }
       const joined = await joinWorkspace(handle, code);
       if (!joined) { notify("Пространство не найдено."); return false; }
-      notify("Пространство подключено.");
-      void startLiveSync();
-      await syncNow(null);
+      notify(`Пространство подключено: ${joined}`);
+      refreshSettingsView();
+      paint();
+      await syncNow(null, { auto: true });
       return true;
     } catch (error) {
       const online = typeof navigator === "undefined" || navigator.onLine !== false;
@@ -1331,15 +1405,18 @@ export async function mount(container, ctx = {}) {
     const handle = await cloudHandle();
     if (!handle || !state.prefs.workspaceId) return;
     const workspaceId = state.prefs.workspaceId;
+    const epoch = liveEpoch;
     try {
       const wsRef = handle.db.collection("workspaces").doc(workspaceId);
-      const offWs = wsRef.onSnapshot(snap => { adoptWorkspaceDoc(snap); paint(); }, () => {});
+      const offWs = wsRef.onSnapshot(snap => { if (epoch !== liveEpoch) return; adoptWorkspaceDoc(snap); paint(); }, () => {});
       if (typeof offWs === "function") liveUnsubs.push(offWs);
       const offExp = wsRef.collection("expenses").onSnapshot(snap => {
+        if (epoch !== liveEpoch) return;
         applyLiveSnapshot("expenses", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: snap?.metadata ? Boolean(snap.metadata.fromCache) : true });
       }, () => {});
       if (typeof offExp === "function") liveUnsubs.push(offExp);
       const offFx = wsRef.collection("fxTrades").onSnapshot(snap => {
+        if (epoch !== liveEpoch) return;
         applyLiveSnapshot("fx", (snap?.docs || []).map(doc => ({ id: doc.id, data: () => doc.data() })), { fromCache: snap?.metadata ? Boolean(snap.metadata.fromCache) : true });
       }, () => {});
       if (typeof offFx === "function") liveUnsubs.push(offFx);
@@ -1880,7 +1957,7 @@ export async function mount(container, ctx = {}) {
       const currentThemes = ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"];
       void themeIds;
       for (const theme of currentThemes) {
-        const option = el("option", { value: theme, text: theme });
+        const option = el("option", { value: theme, text: THEME_LABELS[theme] || theme });
         if (typeof ctx.theme === "function" && ctx.theme() === theme) option.selected = true;
         themeSel.append(option);
       }
@@ -1900,10 +1977,12 @@ export async function mount(container, ctx = {}) {
       }
       const joinInput = el("input", { type: "text", placeholder: "Код партнёра", "aria-label": "Код пространства партнёра", "data-testid": "exp-join-input" });
       const joinBtn = el("button", { type: "button", class: "expenses-secondary expenses-nowrap", text: "Присоединиться", "data-testid": "exp-join" });
-      const wsStatus = el("p", { class: "expenses-muted", "data-testid": "exp-ws-status", text: state.prefs.workspaceId ? "Пространство подключено." : "Пространство ещё не создано — данные пока только на этом устройстве." });
+      const wsStatus = el("p", { class: "expenses-muted", "data-testid": "exp-ws-status", text: state.prefs.workspaceId ? `Подключено пространство ${state.prefs.workspaceId}.` : "Пространство ещё не создано — данные пока только на этом устройстве." });
+      Object.assign(settingsRefs, { code: codeValue, status: wsStatus, input: joinInput, hint: emptyWsHint });
+      dialog.addEventListener("close", () => { settingsRefs.code = settingsRefs.status = settingsRefs.input = settingsRefs.hint = null; }, { once: true });
       joinBtn.addEventListener("click", () => {
         joinBtn.disabled = true;
-        void runJoin(joinInput.value).then(ok => { if (ok) wsStatus.textContent = "Вы присоединились к общему пространству."; }).finally(() => { joinBtn.disabled = false; });
+        void runJoin(joinInput.value).then(ok => { if (ok) refreshSettingsView(); }).finally(() => { joinBtn.disabled = false; });
       });
 
       if (emptyWsHint.textContent) wsStatus.before(emptyWsHint);
@@ -1978,7 +2057,7 @@ export async function mount(container, ctx = {}) {
   /* ---------- Представления ---------- */
   function headerBar() {
     const bar = el("header", { class: "expenses-top" });
-    const back = el("button", { type: "button", class: "expenses-btn expenses-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+    const back = el("button", { type: "button", class: "expenses-btn expenses-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
@@ -2151,12 +2230,21 @@ export async function mount(container, ctx = {}) {
       return body;
     }
     let lastDate = "";
-    for (const item of items) {
+    const limit = Math.max(80, Number(state.listLimit) || 80);
+    let end = Math.min(items.length, limit);
+    /* Границу страницы держим по дню: заголовок даты не повторяется на следующей порции. */
+    if (end < items.length) { const boundaryDate = items[end - 1].date; while (end < items.length && items[end].date === boundaryDate) end += 1; }
+    for (const item of items.slice(0, end)) {
       if (item.date !== lastDate) {
         lastDate = item.date;
         body.append(el("p", { class: "expenses-date", text: formatDateLabel(item.date) }));
       }
       body.append(expenseRow(item));
+    }
+    if (end < items.length) {
+      const more = el("button", { type: "button", class: "expenses-secondary expenses-more", "data-testid": "exp-more", text: `Показать ещё (${items.length - end})` });
+      more.addEventListener("click", () => { state.listLimit = end + 80; paint(); });
+      body.append(more);
     }
     return body;
   }
@@ -2552,3 +2640,4 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+

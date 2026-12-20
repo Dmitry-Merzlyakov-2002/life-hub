@@ -1,4 +1,4 @@
-/* v4.2 Life Hub: модуль «🔤 Переводчик EN ⇄ RU».
+/* v4.2 MONOLITH: модуль «🔤 Переводчик EN ⇄ RU».
    Два слоя: мгновенный 100% офлайн (локальное ядро + словарь приложения) и
    онлайн-усиление через BYOK-слот ИИ для фраз и ненайденных слов.
    Чистое ядро (detectTextLanguage, swapDirection, normalizeQuery, buildTranslatePrompt,
@@ -295,12 +295,12 @@ export async function mount(container, ctx = {}) {
 
   const header = () => {
     const bar = el("header", { class: "tr-top" });
-    const back = el("button", { type: "button", class: "tr-btn tr-back ui-home-btn", "aria-label": "На главный экран Life Hub", title: "На главный экран" });
+    const back = el("button", { type: "button", class: "tr-btn tr-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "tr-title-block" });
-    title.append(el("strong", { class: "tr-title", text: "Переводчик" }), el("small", { class: "tr-sub", text: "EN ⇄ RU · офлайн-ядро и ИИ" }));
+    title.append(el("strong", { class: "tr-title", text: "Переводчик" }), el("small", { class: "tr-sub", text: "EN ⇄ RU · словарь и ИИ" }));
     const theme = el("button", { type: "button", class: "tr-btn tr-theme ui-icon-btn", "aria-label": "Сменить тему Переводчик", "data-testid": "tr-theme-cycle" });
     const themeIcon = createUiIcon("moon", 20); if (themeIcon) theme.append(themeIcon);
     theme.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
@@ -308,14 +308,16 @@ export async function mount(container, ctx = {}) {
     return bar;
   };
 
+  /* v5.7 (LIVE-02): одна тактильная кнопка направления вместо двух «пилюль». */
   const dirPill = el("span", { class: "tr-dir", "data-testid": "tr-direction", text: directionLabel(direction) });
-  const swapBtn = el("button", { type: "button", class: "tr-btn tr-swap", text: "EN ↔ RU", "aria-label": "Поменять направление перевода: EN ↔ RU", "data-testid": "tr-swap" });
+  const swapBtn = el("button", { type: "button", class: "tr-btn tr-swap", "aria-label": "Сменить направление перевода", "aria-live": "polite", "data-testid": "tr-swap" });
+  swapBtn.append(dirPill, el("span", { class: "tr-swap-arrow", "aria-hidden": "true", text: "⇄" }));
   const clearBtn = el("button", { type: "button", class: "tr-btn tr-clear", text: "×", "aria-label": "Очистить поле", "data-testid": "tr-clear" });
   const input = el("textarea", {
     class: "tr-input", rows: "3", placeholder: "Введите слово или фразу…",
     "aria-label": "Текст для перевода", "data-testid": "tr-input", spellcheck: "false", autocapitalize: "off"
   });
-  const status = el("p", { class: "tr-status", "data-testid": "tr-status", "aria-live": "polite", text: "Офлайн-поиск начнётся сразу после ввода." });
+  const status = el("p", { class: "tr-status", "data-testid": "tr-status", "aria-live": "polite", text: "Поиск по словарю начнётся сразу после ввода." });
   const results = el("div", { class: "tr-results", "data-testid": "tr-results" });
   const onlineBtn = el("button", { type: "button", class: "tr-online", "data-testid": "tr-online", text: "✦ Перевести фразу" });
   const historyHost = el("section", { class: "tr-history", "aria-label": "Последние переводы", "data-testid": "tr-history" });
@@ -323,15 +325,20 @@ export async function mount(container, ctx = {}) {
   const setDirection = next => {
     direction = next === "ru-en" ? "ru-en" : "en-ru";
     dirPill.textContent = directionLabel(direction);
-    runSearch(true);
+    swapBtn.setAttribute("aria-label", `Направление перевода: ${directionLabel(direction)}. Нажмите, чтобы сменить`);
+    if (normalizeQuery(input.value)) runSearch(true);
+    else status.textContent = direction === "ru-en" ? "Направление: русский → английский. Введите слово." : "Направление: английский → русский. Введите слово.";
   };
 
   swapBtn.addEventListener("click", () => {
     manualDirection = true;
     setDirection(swapDirection(direction));
   });
+  const syncClear = () => { clearBtn.hidden = !input.value; };
+  clearBtn.hidden = true;
   clearBtn.addEventListener("click", () => {
     input.value = "";
+    syncClear();
     manualDirection = false;
     lastQuery = "";
     results.replaceChildren();
@@ -354,6 +361,22 @@ export async function mount(container, ctx = {}) {
       catch { /* переход не удался — покажем подсказку */ }
     }
     notify("Словарь SRS открывается из Ридера: слово «" + word + "» можно добавить там.");
+  }
+
+  /* v5.7: «+ В слова» — прямое сохранение карточки: EN-лемма и контекст, RU-перевод. */
+  async function addToWords(en, ru, context) {
+    const lemma = String(en || "").trim().toLowerCase().replace(/^to\s+/, "");
+    const dict = ctx.app?.dictionary;
+    if (!lemma || !dict || typeof dict.saveCard !== "function") { notify("Словарь пока недоступен."); return; }
+    try {
+      await dict.saveCard({ lemma, word: lemma, translation: String(ru || "").trim(), context: String(context || "").trim().slice(0, 240), source: "translator" });
+      notify("Слово «" + lemma + "» добавлено в словарь.");
+    } catch { notify("Не удалось сохранить слово."); }
+  }
+  function wordsButton(getPair) {
+    const b = el("button", { type: "button", class: "tr-action", "data-testid": "tr-words", text: "+ В слова" });
+    b.addEventListener("click", () => { const [en, ru, context] = getPair(); void addToWords(en, ru, context); });
+    return b;
   }
 
   function saveToNote(source, translation) {
@@ -405,7 +428,7 @@ export async function mount(container, ctx = {}) {
     srsBtn.addEventListener("click", () => addToSrs(sourceWord, firstSense));
     const noteBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-note", text: "📝 В Заметку" });
     noteBtn.addEventListener("click", () => saveToNote(sourceWord, (Array.isArray(entry.senses) ? entry.senses : []).slice(0, 3).join("; ")));
-    actions.append(say, srsBtn, noteBtn);
+    actions.append(say, srsBtn, wordsButton(() => [sourceWord, firstSense, sourceWord]), noteBtn);
     const senses = Array.isArray(entry.senses) ? entry.senses : [];
     if (senses.length > 3 && !expanded.has(entry.lemma)) {
       const more = el("button", { type: "button", class: "tr-action", "data-testid": "tr-more", text: "Показать ещё (" + (senses.length - 3) + ")" });
@@ -433,7 +456,7 @@ export async function mount(container, ctx = {}) {
     const actions = el("div", { class: "tr-actions" });
     const srsBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-srs", text: "★ В словарь (SRS)" });
     srsBtn.addEventListener("click", () => addToSrs(words[0] || sourceWord, sourceWord));
-    actions.append(srsBtn);
+    actions.append(srsBtn, wordsButton(() => [words[0] || sourceWord, sourceWord, sourceWord]));
     card.append(actions);
     return card;
   }
@@ -500,7 +523,7 @@ export async function mount(container, ctx = {}) {
     srsBtn.addEventListener("click", () => { if (first) addToSrs(first.replace(/^to\s+/i, ""), found.lemma); });
     const noteBtn = el("button", { type: "button", class: "tr-action", "data-testid": "tr-note", text: "📝 В Заметку" });
     noteBtn.addEventListener("click", () => saveToNote(found.lemma, groupRuEnSenses(found.senses).flatMap(g => g.items).slice(0, 4).join("; ")));
-    actions.append(srsBtn, noteBtn);
+    actions.append(srsBtn, wordsButton(() => [first, found.lemma, found.lemma]), noteBtn);
     card.append(actions);
     return card;
   }
@@ -559,7 +582,7 @@ export async function mount(container, ctx = {}) {
     const query = normalizeQuery(input.value);
     if (!query) {
       results.replaceChildren();
-      status.textContent = "Введите слово или фразу — поиск идёт по офлайн-ядру мгновенно.";
+      status.textContent = "Введите слово или фразу — поиск по словарю идёт мгновенно.";
       return;
     }
     lastQuery = query;
@@ -577,7 +600,7 @@ export async function mount(container, ctx = {}) {
       const entry = coreEntry(word);
       if (entry) {
         results.replaceChildren(renderEntry(entry, entry.lemma));
-        status.textContent = "Найдено в офлайн-ядре · без сети";
+        status.textContent = "Найдено в словаре · без сети";
       } else if (phrase) {
         results.replaceChildren(renderMiss(query));
         status.textContent = "Фраза целиком переводится онлайн-слоем.";
@@ -593,17 +616,17 @@ export async function mount(container, ctx = {}) {
               status.textContent = "Найдено в полном офлайн-словаре · без сети";
             } else if (lastQuery === query) {
               results.replaceChildren(renderMiss(query));
-              status.textContent = "Слово не найдено в офлайн-ядре.";
+              status.textContent = "Слово не найдено в словаре.";
             }
           } catch {
             if (lastQuery === query) {
               results.replaceChildren(renderMiss(query));
-              status.textContent = "Слово не найдено в офлайн-ядре.";
+              status.textContent = "Слово не найдено в словаре.";
             }
           }
         } else {
           results.replaceChildren(renderMiss(query));
-          status.textContent = "Слово не найдено в офлайн-ядре.";
+          status.textContent = "Слово не найдено в словаре.";
         }
       }
     } else {
@@ -613,6 +636,8 @@ export async function mount(container, ctx = {}) {
   }
 
   input.addEventListener("input", () => {
+    syncClear();
+    if (!input.value.trim()) manualDirection = false;
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => runSearch(false), TRANSLATOR_DEBOUNCE_MS);
   });
@@ -727,7 +752,7 @@ export async function mount(container, ctx = {}) {
 
   const panel = el("div", { class: "tr-panel" });
   const dirRow = el("div", { class: "tr-dir-row" });
-  dirRow.append(dirPill, swapBtn, clearBtn);
+  dirRow.append(swapBtn, clearBtn);
   panel.append(dirRow, input, status, results, onlineBtn);
 
   root.append(header(), panel, historyHost);
@@ -742,5 +767,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 

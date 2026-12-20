@@ -1,4 +1,4 @@
-/* v4.0 Life Hub — лаунчер личного офлайн-комплекса.
+/* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
    - приложение всегда стартует в Английском Ридере; Хаб — отдельный слой поверх;
    - тяжёлые модули подключаются только динамическим import() по клику, с кэшем экземпляра;
@@ -19,13 +19,14 @@ import {
   buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue,
   shouldRemindUsbBackup, usbBannerPlacement, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
   BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
-  loadAllBackupProviders, getBackupProvider, backupEntryName, BACKUP_SECTIONS, importResultCount,
+  loadAllBackupProviders, getBackupProvider, getBackupProviders, backupEntryName, BACKUP_SECTIONS, importResultCount,
   checkBackupCompat
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 import { createUiIcon } from "./ui_icons.js";
 import { buildMaintenancePanel } from "./offline.js";
 import { createAppFooter } from "./profile.js";
+import { buildMusicControl } from "./sound_controls.js";
 import { PACK_FILES, loadPackJson, normalizeQuotes, pickDailyQuoteAvoiding, dayNumberFromKey } from "./packs.js";
 
 export { getModuleTheme, setModuleTheme, normalizeModuleThemes, shouldRemindUsbBackup, MODULE_IDS, DEFAULT_MODULE_THEMES };
@@ -127,12 +128,12 @@ const MODULE_LOADERS = Object.freeze({
 
 /* Человеческие названия тем — для aria-label и title переключателя в подвале Хаба. */
 export const HUB_THEME_LABELS = Object.freeze({
-  "rammstein": "Rammstein",
-  "rusty-parchment": "Rusty Parchment",
-  "rusty-lake": "Rusty Lake",
-  "midnight-glow": "Midnight Glow",
-  "editorial-light": "Editorial Light",
-  "stalker-pda": "Stalker PDA"
+  "rammstein": "Пепел и сталь",
+  "rusty-parchment": "Архивный пергамент",
+  "rusty-lake": "Изумрудный омут",
+  "midnight-glow": "Северное сияние",
+  "editorial-light": "Журнальный лист",
+  "stalker-pda": "КПК Зоны"
 });
 
 export const DAILY_QUOTE_DATE_LS = "hub_daily_quote_date";
@@ -452,7 +453,7 @@ export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor(), days
 
   const rows = [
     { id: "books", icon: "📖", label: "Книги EN", text: `${words} слов повторено${readingMinutes ? ` · ${readingMinutes} мин чтения` : ""}`, value: words },
-    { id: "habits", icon: "✅", label: "Привычки", text: `${marks} отметок за 7 дней`, value: marks },
+    { id: "habits", icon: "✅", label: "Привычки", text: `${marks} ${span === 1 ? "отметок за сегодня" : "отметок за 7 дней"}`, value: marks },
     { id: "roadmap", icon: "🗺️", label: "Roadmap", text: `${tasks} дел закрыто`, value: tasks },
     { id: "math", icon: "∑", label: "Математика", text: `${math} задач решено`, value: math }
   ];
@@ -495,6 +496,33 @@ function pulseReadStore(dbName, storeName) {
   });
 }
 
+/* v5.6 (P1-06): та же оценка прогресса «Живой математики», но без импорта модуля. */
+function pulseMathLeaf(value, depth = 0) {
+  if (depth > 6 || value == null) return 0;
+  if (typeof value === "number") return Number.isFinite(value) && value > 0 ? value : 0;
+  if (value === true) return 1;
+  if (Array.isArray(value)) return value.reduce((sum, item) => sum + pulseMathLeaf(item, depth + 1), 0);
+  if (typeof value === "object") return Object.values(value).reduce((sum, item) => sum + pulseMathLeaf(item, depth + 1), 0);
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return 0;
+    try { return pulseMathLeaf(JSON.parse(trimmed), depth + 1); } catch { return 0; }
+  }
+  return 0;
+}
+export function pulseMathScore(storage) {
+  let total = 0;
+  const store = storage || (typeof localStorage === "undefined" ? null : localStorage);
+  if (!store || typeof store.length !== "number") return 0;
+  for (let i = 0; i < store.length; i += 1) {
+    const key = store.key(i);
+    if (!key || !key.startsWith("perelman.")) continue;
+    const value = store.getItem(key);
+    if (typeof value === "string" && value.length <= 20000) total += pulseMathLeaf(value);
+  }
+  return total;
+}
+
 export function installHub(app, options = {}) {
   const state = {
     themes: normalizeModuleThemes(options.themes || readJsonLS(MODULE_THEMES_LS, {})),
@@ -526,6 +554,11 @@ export function installHub(app, options = {}) {
   let verifiedLoaded = false;
   let cardQuote = null;
   const quoteCardHosts = new Set();
+  /* v5.6 (P1-06): один AbortController на все глобальные слушатели Хаба + защита от гонок монтирования. */
+  const hubAbort = new AbortController();
+  const globalOpts = extra => ({ ...(extra || {}), signal: hubAbort.signal });
+  let unsubSyncBus = () => {};
+  let mountSeq = 0;
 
   const notify = (message, kind) => {
     if (typeof app?.notify === "function") app.notify(message, kind ? { kind } : undefined);
@@ -541,15 +574,16 @@ export function installHub(app, options = {}) {
     } catch { /* хранилище недоступно */ }
   };
   try {
-    syncBus.subscribe(message => {
+    const off = syncBus.subscribe(message => {
       if (message?.type === "storage" && (message.store === "settings" || message.store === "hub_prefs")) resyncFromOtherTabs();
     });
+    if (typeof off === "function") unsubSyncBus = off;
   } catch { /* шина недоступна */ }
   try {
     window.addEventListener("storage", event => {
       const key = String(event?.key || "");
       if (key === MODULE_THEMES_LS || key === MODULE_MODES_LS) resyncFromOtherTabs();
-    });
+    }, globalOpts());
   } catch { /* окно недоступно */ }
 
   /* v5.2 (DEV-02): при единой теме все модули (включая Планнер и Книгу EN) наследуют тему и режим Хаба;
@@ -739,6 +773,15 @@ export function installHub(app, options = {}) {
       star
     );
   }
+  /* v5.6 (P1-02): смена режима «Цитаты дня» сразу прячет или перерисовывает карточку. */
+  function refreshQuoteCards() {
+    const off = quotePrefMode() === "off";
+    for (const host of [...quoteCardHosts]) {
+      if (!host.isConnected) { quoteCardHosts.delete(host); continue; }
+      host.hidden = off;
+      if (!off) { try { fillQuoteCard(host); } catch { /* карточка не критична */ } }
+    }
+  }
   function buildQuoteCard() {
     if (quotePrefMode() === "off") return null;
     const host = el("section", { class: "hub-quote-card", "data-testid": "hub-quote-card", "aria-label": "Цитата дня" });
@@ -863,8 +906,8 @@ export function installHub(app, options = {}) {
     return syncDot;
   }
   const onNetChange = () => { void refreshSyncChip(); };
-  window.addEventListener("online", onNetChange);
-  window.addEventListener("offline", onNetChange);
+  window.addEventListener("online", onNetChange, globalOpts());
+  window.addEventListener("offline", onNetChange, globalOpts());
   const syncTimer = setInterval(() => { if (state.open) void refreshSyncChip(); }, 6000);
 
   /* ---------- v4.7: «Пульс недели» ---------- */
@@ -875,9 +918,14 @@ export function installHub(app, options = {}) {
     try { out.srsCards = await app?.storage?.all?.("srs_cards") || []; } catch { out.srsCards = []; }
     out.habitLogs = await pulseReadStore("hub_habits_db", "logs");
     out.expenses = await pulseReadStore("hub_expenses_db", "expenses");
+    /* v5.6 (P1-06): без импорта модулей — читаем хранилище Планнера напрямую. */
     try {
-      const planner = await import("./modules/planner.js");
-      out.plannerTasks = await planner.readPlannerTasks();
+      const rows = await pulseReadStore("hub_planner_db", "tasks");
+      if (Array.isArray(rows) && rows.length) out.plannerTasks = rows;
+      else {
+        const mirror = JSON.parse(localStorage.getItem("hub_planner_mirror_v1") || "[]");
+        out.plannerTasks = Array.isArray(mirror) ? mirror : [];
+      }
     } catch { out.plannerTasks = []; }
     try {
       const road = JSON.parse(localStorage.getItem("hub_roadmap_v1") || "null");
@@ -886,8 +934,7 @@ export function installHub(app, options = {}) {
       }
     } catch { out.roadmapTasks = []; }
     try {
-      const mod = await import("./modules/math_embed.js");
-      const score = mod.mathProgressScore();
+      const score = pulseMathScore();
       let snaps = [];
       try { snaps = JSON.parse(localStorage.getItem(PULSE_MATH_LS) || "[]"); } catch { snaps = []; }
       if (!Array.isArray(snaps)) snaps = [];
@@ -955,7 +1002,20 @@ export function installHub(app, options = {}) {
       paintMoney();
       const expensesRow = el("div", { class: "hub-pulse-expenses", "data-pulse": "expenses" },
         el("span", { class: "hub-pulse-label", text: "Расходы" }), money, eye);
-      body.replaceChildren(switchRow, grid, expensesRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? "Спокойный день — это тоже нормально." : "Просто картина дня, без оценок." }));
+      /* v5.6 (Phase 4): 1–2 тихие ссылки — без давления, просто короткий путь в дело дня. */
+      const focusRow = el("div", { class: "hub-pulse-focus" });
+      const plannerPill = el("button", { type: "button", class: "hub-pulse-pill", text: "Тихий фокус: Планнер" });
+      plannerPill.addEventListener("click", () => { void openModule("planner"); });
+      focusRow.append(plannerPill);
+      /* v5.6 (P1-06): счётчик SRS синхронный, но может бросить до инициализации — тихо пропускаем. */
+      let dueWords = 0;
+      try { dueWords = Number(app?.srs?.getDueCount?.("Все")) || 0; } catch { dueWords = 0; }
+      if (dueWords > 0) {
+        const wordsPill = el("button", { type: "button", class: "hub-pulse-pill", text: "Мягкий возврат: Слова" });
+        wordsPill.addEventListener("click", () => { document.querySelector('.bottom-nav [data-view="srs"]')?.click(); closeHub(); });
+        focusRow.append(wordsPill);
+      }
+      body.replaceChildren(switchRow, grid, expensesRow, focusRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? (mode === "week" ? "Спокойная неделя — это тоже нормально." : "Спокойный день — это тоже нормально.") : "Просто картина дня, без оценок." }));
       for (const button of [dayBtn, weekBtn]) {
         const active = (button === dayBtn) === (mode === "day");
         button.setAttribute("aria-selected", String(active));
@@ -1128,7 +1188,7 @@ export function installHub(app, options = {}) {
       dots.append(dot);
     }
     const legal = el("div", { class: "hub-legal" },
-      el("p", { class: "hub-legal-line", text: "MONOLITH v5.5 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
+      el("p", { class: "hub-legal-line", text: "MONOLITH v5.7 · © 2026 Дмитрий Мерзляков · Все права защищены" }),
       el("p", { class: "hub-legal-sub", text: "Офлайн-first · локальные файлы и ключи не покидают устройство" })
     );
     footer.append(dots, legal);
@@ -1244,40 +1304,46 @@ export function installHub(app, options = {}) {
     head.append(el("h2", { text: "Настройки Хаба" }), closeBtn);
 
     const body = el("div", { class: "hub-settings-body" });
-    body.append(el("p", { class: "hub-muted", text: "Тема выбирается отдельно для каждого модуля. Настройка сохраняется в бэкап." }));
-    const pulseLine = el("label", { class: "hub-setting-line" });
-    const pulseToggle = el("input", { type: "checkbox", "data-testid": "hub-pulse-toggle" });
+    /* v5.7 (UI-02): пять симметричных карточек — «подпись | контрол», полноширинные кнопки. */
+    const card = (title, testId) => { const c = el("section", { class: "hub-set-card", "data-testid": testId }); c.append(el("h3", { class: "hub-set-card-title", text: title })); return c; };
+    const row = (label, control, { stack = false } = {}) => { const r = el("div", { class: "hub-set-row" + (stack ? " is-stack" : "") }); r.append(el("span", { class: "hub-set-label", text: label }), control); return r; };
+    const switchEl = (testId, label) => { const i = el("input", { type: "checkbox", role: "switch", class: "hub-switch", "aria-label": label }); if (testId) i.setAttribute("data-testid", testId); return i; };
+    const chevron = () => { const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "18"); svg.setAttribute("height", "18"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true"); const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", "M9 6l6 6-6 6"); svg.append(path); return svg; };
+    const wideRow = (label, testId, onClick) => { const b = el("button", { type: "button", class: "hub-set-wide", "data-testid": testId }); b.append(el("span", { class: "hub-set-wide-text", text: label }), chevron()); b.addEventListener("click", onClick); return b; };
+
+    /* 1. Интерфейс и темы */
+    const uiCard = card("Интерфейс и темы", "hub-set-ui");
+    const startSelect = el("select", { "aria-label": "Стартовый экран", id: "hub-start-view", "data-testid": "hub-start-view" });
+    startSelect.append(el("option", { value: "hub", text: "Хаб" }), el("option", { value: "reader_en", text: "Книги EN" }));
+    startSelect.value = app?.settings?.startView === "reader_en" ? "reader_en" : "hub";
+    startSelect.addEventListener("change", () => { void app?.updateSettings?.({ startView: startSelect.value }); });
+    const pulseToggle = switchEl("hub-pulse-toggle", "Показывать «Пульс» в Хабе");
     pulseToggle.checked = !pulseHidden();
     pulseToggle.addEventListener("change", () => {
       try { localStorage.setItem(PULSE_HIDDEN_LS, pulseToggle.checked ? "0" : "1"); } catch { /* не критично */ }
       if (state.open) buildLauncher();
     });
-    pulseLine.append(pulseToggle, el("span", { text: "Показывать «Пульс недели» в Хабе" }));
-    body.append(pulseLine);
-
-    /* v4.8: выбор стартового экрана — Хаб по умолчанию или сразу «Книги EN». */
-    const startLine = el("label", { class: "hub-setting-line" });
-    const startSelect = el("select", { "aria-label": "Стартовый экран", id: "hub-start-view", "data-testid": "hub-start-view" });
-    startSelect.append(el("option", { value: "hub", text: "Хаб (по умолчанию)" }), el("option", { value: "reader_en", text: "Книги EN" }));
-    startSelect.value = app?.settings?.startView === "reader_en" ? "reader_en" : "hub";
-    startSelect.addEventListener("change", () => { void app?.updateSettings?.({ startView: startSelect.value }); });
-    startLine.append(el("span", { text: "Стартовый экран" }), startSelect);
-    body.append(startLine);
-
-    /* v4.8: аккаунт синхронизации переехал из шапки Хаба в настройки. */
-    const cloudLine = el("div", { class: "hub-setting-line" });
-    cloudLine.append(el("span", { text: "Облачная синхронизация пары" }), cloudChip);
-    body.append(cloudLine);
-    refreshCloudChip();
-    const ownThemeLine = el("label", { class: "hub-setting-line" });
-    const ownThemeToggle = el("input", { type: "checkbox", "data-testid": "hub-own-theme" });
+    const quoteSelect = el("select", { "aria-label": "Показ «Цитаты дня»", id: "hub-quote-pref" });
+    for (const [value, text] of [["open", "При каждом открытии"], ["daily", "1 раз в день"], ["off", "Выкл"]]) quoteSelect.append(el("option", { value, text }));
+    quoteSelect.value = quotePrefMode();
+    quoteSelect.addEventListener("change", () => {
+      writeJsonLS(DAILY_QUOTE_PREF_LS, quoteSelect.value);
+      refreshQuoteCards();
+      if (quoteSelect.value === "off") closeQuote(true);
+    });
+    const fsQuoteToggle = switchEl("hub-fullscreen-quote-toggle", "Полноэкранная цитата при первом входе дня");
+    fsQuoteToggle.checked = fullscreenQuoteOn();
+    fsQuoteToggle.addEventListener("change", () => { try { localStorage.setItem(FULLSCREEN_QUOTE_LS, fsQuoteToggle.checked ? "1" : "0"); } catch { /* не критично */ } });
+    const ownThemeToggle = switchEl("hub-own-theme", "Своя тема для каждого модуля");
     ownThemeToggle.checked = app?.settings?.unifiedTheme === false;
-    ownThemeLine.append(ownThemeToggle, el("span", { text: "Своя тема для каждого модуля" }));
-    body.append(ownThemeLine);
+    const themeHelp = el("p", { class: "hub-muted hub-set-help" });
+    const paintThemeHelp = () => { themeHelp.textContent = ownThemeToggle.checked ? "Тема выбирается отдельно для каждого модуля. Настройка сохраняется в бэкап." : "Одна тема на все модули. Настройка сохраняется в бэкап."; };
     const themeList = el("div", { class: "hub-theme-rows" });
     themeList.hidden = !ownThemeToggle.checked;
+    paintThemeHelp();
     ownThemeToggle.addEventListener("change", () => {
       themeList.hidden = !ownThemeToggle.checked;
+      paintThemeHelp();
       if (ownThemeToggle.checked) {
         /* v5.2: при включении «своей темы» фиксируем текущий вид для всех модулей — ничего не прыгает. */
         const theme = effTheme("hub"), mode = effMode("hub");
@@ -1294,98 +1360,65 @@ export function installHub(app, options = {}) {
         refreshThemeDots();
       }
     });
-    for (const module of [{ id: "hub", title: "Хаб" }, ...HUB_MODULES]) {
-      const row = el("label", { class: "hub-theme-row" });
+    for (const module of [{ id: "hub", title: "Хаб" }, ...HUB_MODULES, HUB_INSPIRATION_MODULE]) {
+      const themeRow = el("label", { class: "hub-theme-row" });
       const select = el("select", { "aria-label": "Тема модуля " + module.title });
-      for (const theme of THEME_IDS) {
-        const option = el("option", { value: theme, text: THEME_LABELS[theme] || theme });
-        select.append(option);
-      }
+      for (const theme of THEME_IDS) select.append(el("option", { value: theme, text: THEME_LABELS[theme] || theme }));
       select.value = getModuleTheme(state.themes, module.id);
       select.addEventListener("change", () => { setTheme(module.id, select.value); refreshThemeDots(); });
       const modeSelect = el("select", { "aria-label": "День или ночь для " + module.title, class: "hub-mode-select" });
       modeSelect.append(el("option", { value: "light", text: "День" }), el("option", { value: "dark", text: "Ночь" }));
       modeSelect.value = getModuleMode(state.modes, module.id);
       modeSelect.addEventListener("change", () => setMode(module.id, modeSelect.value));
-      row.append(el("span", { class: "hub-theme-row-name", text: module.title }), select, modeSelect);
-      themeList.append(row);
+      themeRow.append(el("span", { class: "hub-theme-row-name", text: module.title }), select, modeSelect);
+      themeList.append(themeRow);
     }
-    body.append(themeList);
+    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Цитата дня", quoteSelect), row("Полноэкранная цитата при первом входе дня", fsQuoteToggle), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList);
 
-    const intervalLabel = el("label", { class: "hub-setting-line" });
+    /* 2. Звук */
+    const soundCard = card("Звук", "hub-set-sound");
+    const music = buildMusicControl({ doc: document, getEngine: () => app?.sound || null, variant: "row", testPrefix: "hub-music" });
+    settingsDialog.addEventListener("close", () => music.dispose(), { once: true });
+    const openAtm = el("button", { type: "button", class: "hub-set-wide", "data-ambience-open": "", "data-testid": "hub-open-atmosphere" });
+    openAtm.append(el("span", { class: "hub-set-wide-text", text: "Открыть Atmosphere (звуки природы)" }), chevron());
+    openAtm.addEventListener("click", () => { settingsDialog?.close(); });
+    soundCard.append(music.node, openAtm);
+
+    /* 3. Облако и бэкапы */
+    const cloudCard = card("Облако и бэкапы", "hub-set-cloud");
+    refreshCloudChip();
     const interval = el("select", { "aria-label": "Напоминание о бэкапе" });
-    for (const value of USB_INTERVAL_OPTIONS) {
-      const text = value === 0 ? "Выкл" : `${value} дней`;
-      interval.append(el("option", { value: String(value), text }));
-    }
+    for (const value of USB_INTERVAL_OPTIONS) interval.append(el("option", { value: String(value), text: value === 0 ? "Выкл" : `${value} дней` }));
     interval.value = String(readUsbBackupState().intervalDays);
     interval.addEventListener("change", () => {
       writeUsbBackupState({ intervalDays: Number(interval.value) });
       bannerHost.replaceChildren();
       renderBackupBanner();
     });
-    intervalLabel.append(el("span", { text: "Напоминание о бэкапе на флешку" }), interval);
-
-    /* v4.4: ручной экспорт переехал сюда из шапки Хаба. */
-    const backupLine = el("div", { class: "hub-setting-line" });
-    const backupNow = el("button", { type: "button", class: "hub-quote-primary", text: "Сохранить копию сейчас", "data-testid": "hub-backup-now" });
+    const backupNow = el("button", { type: "button", class: "hub-set-btn", text: "Экспорт .zip", title: "Копия всех 13 модулей и зашифрованных сейфов", "data-testid": "hub-backup-now" });
     backupNow.addEventListener("click", () => { void runUsbExport(backupNow); });
-    backupLine.append(el("span", { text: "Копия всех 12 сфер на флешку" }), backupNow);
-
-    const quoteLabel = el("label", { class: "hub-setting-line" });
-    const quoteSelect = el("select", { "aria-label": "Показ «Цитаты дня»", id: "hub-quote-pref" });
-    for (const [value, text] of [["open", "При каждом открытии"], ["daily", "1 раз в день"], ["off", "Выкл"]]) {
-      quoteSelect.append(el("option", { value, text }));
-    }
-    quoteSelect.value = quotePrefMode();
-    quoteSelect.addEventListener("change", () => writeJsonLS(DAILY_QUOTE_PREF_LS, quoteSelect.value));
-    quoteLabel.append(el("span", { text: "«Цитата дня»" }), quoteSelect);
-
-    const fsQuoteLabel = el("label", { class: "hub-setting-line" });
-    const fsQuoteToggle = el("input", { type: "checkbox", "data-testid": "hub-fullscreen-quote-toggle" });
-    fsQuoteToggle.checked = fullscreenQuoteOn();
-    fsQuoteToggle.addEventListener("change", () => { try { localStorage.setItem(FULLSCREEN_QUOTE_LS, fsQuoteToggle.checked ? "1" : "0"); } catch { /* не критично */ } });
-    fsQuoteLabel.append(fsQuoteToggle, el("span", { text: "Полноэкранная цитата при первом входе дня" }));
-
-    const aiRow = el("div", { class: "hub-setting-line" });
-    const aiBtn = el("button", { type: "button", class: "hub-banner-ghost", text: "Открыть кошелёк ключей ИИ" });
-    aiBtn.addEventListener("click", () => {
-      settingsDialog?.close();
-      document.dispatchEvent(new CustomEvent("ear:opensettings", { detail: { tab: "system" } }));
-    });
-    aiRow.append(el("span", { text: "BYOK-ключи ИИ (Gemini / Groq / OpenRouter) хранятся только на устройстве" }), aiBtn);
-
-    body.append(backupLine, intervalLabel, quoteLabel, fsQuoteLabel, aiRow);
-    const importRow = el("div", { class: "hub-setting-line" });
-    const importBtn = el("button", { type: "button", class: "hub-banner-ghost", text: "Импорт из .zip" });
+    const importBtn = el("button", { type: "button", class: "hub-set-btn", text: "Импорт .zip", title: "Восстановление данных из архива", "data-testid": "hub-import-open" });
     const fileInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true });
     importBtn.addEventListener("click", () => fileInput.click());
     fileInput.addEventListener("change", () => { void previewBackupImport(fileInput.files?.[0]); });
-    importRow.append(el("span", { text: "Восстановление данных из архива" }), importBtn, fileInput);
-    body.append(importRow);
+    const pair = el("div", { class: "hub-set-pair" });
+    pair.append(backupNow, importBtn, fileInput);
+    cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), pair, el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает все 13 модулей и зашифрованные сейфы." }));
 
-    /* v4.6 (P1-3): сколько занято и защищено ли хранилище от автоочистки. */
-    const storageRow = el("div", { class: "hub-setting-line" });
-    const storageText = el("span", { class: "hub-storage-line", "data-testid": "hub-storage-line", text: "Хранилище: проверяю…" });
-    storageRow.append(storageText);
-    body.append(storageRow);
-    readStorageStatus().then(status => { storageText.textContent = status.line; }).catch(() => { storageText.textContent = "Хранилище: нет данных"; });
+    /* 4. ИИ и справка */
+    const aiCard = card("ИИ и справка", "hub-set-ai");
+    aiCard.append(
+      wideRow("Кошелёк ключей ИИ", "hub-ai-wallet", () => { settingsDialog?.close(); document.dispatchEvent(new CustomEvent("ear:opensettings", { detail: { tab: "system" } })); }),
+      wideRow("Справка и форматы (13 модулей)", "hub-help", () => {
+        import("./guide.js").then(guide => guide.openGuide({ trigger: document.activeElement })).catch(() => {});
+      })
+    );
 
-    const helpRow = el("div", { class: "hub-setting-line" });
-    const helpBtn = el("button", { type: "button", class: "hub-banner-ghost", text: "Справка и форматы", "data-testid": "hub-help" });
-    helpBtn.addEventListener("click", () => {
-      helpBtn.disabled = true;
-      import("./guide.js")
-        .then(guide => guide.openGuide({ trigger: helpBtn }))
-        .catch(() => {})
-        .finally(() => { helpBtn.disabled = false; });
-    });
-    helpRow.append(el("span", { text: "12 модулей, форматы книг, keys.txt и правила бэкапа" }), helpBtn);
-    body.append(helpRow);
+    body.append(uiCard, soundCard, cloudCard, aiCard);
 
-    /* v5.4: обслуживание — в самом низу Настроек Хаба, сразу перед футером версии. */
-    const maintenance = buildMaintenancePanel(app, app?.offline, { id: "hub-settings-maintenance" });
-    if (maintenance) body.append(maintenance);
+    /* 5. Обслуживание и версия — строго последняя карточка перед футером. */
+    const maintenance = buildMaintenancePanel(app, app?.offline, { id: "hub-settings-maintenance", forceLabel: "Переустановить оболочку" });
+    if (maintenance) { maintenance.classList.add("hub-set-card"); body.append(maintenance); }
     const settingsFooter = createAppFooter(document);
     settingsFooter.classList.add("hub-settings-footer");
     body.append(settingsFooter);
@@ -1408,7 +1441,20 @@ export function installHub(app, options = {}) {
         let touched = 0;
         if (data?.moduleThemes) { state.themes = normalizeModuleThemes(data.moduleThemes); persistThemes(); touched += 1; }
         if (data?.moduleModes) { state.modes = normalizeModuleModes(data.moduleModes); persistModes(); touched += 1; }
-        if (data?.dailyQuote != null) { writeJsonLS("hub_daily_quote_pref", Boolean(data.dailyQuote)); touched += 1; }
+        /* v5.6 (P0-02): строку "open" | "daily" | "off" восстанавливаем дословно; boolean — только легаси. */
+        if (data?.dailyQuote != null) {
+          const raw = data.dailyQuote;
+          const next = raw === "open" || raw === "daily" || raw === "off" ? raw
+            : (typeof raw === "boolean" ? (raw ? "open" : "off") : null);
+          if (next) { writeJsonLS("hub_daily_quote_pref", next); touched += 1; }
+        }
+        if (typeof data?.fullscreenQuote === "boolean") {
+          try { localStorage.setItem(FULLSCREEN_QUOTE_LS, data.fullscreenQuote ? "1" : "0"); touched += 1; } catch { /* приватный режим */ }
+        }
+        if (typeof data?.pulseHidden === "boolean") {
+          try { localStorage.setItem(PULSE_HIDDEN_LS, data.pulseHidden ? "1" : "0"); touched += 1; } catch { /* приватный режим */ }
+        }
+        refreshQuoteCards();
         applyTheme(state.moduleId || "hub");
         bump(touched);
       } catch { /* повреждённый файл настроек не мешает остальным */ }
@@ -1428,7 +1474,10 @@ export function installHub(app, options = {}) {
         else bump(1);
       } catch { /* данные ридера восстановятся при следующем импорте */ }
     }
-    for (const id of BACKUP_SECTIONS) {
+    /* v5.6 (P0-02): восстанавливаем ВСЕ зарегистрированные провайдеры, а не только из списка секций. */
+    const sectionIds = new Set(BACKUP_SECTIONS);
+    const providerIds = [...sectionIds, ...[...getBackupProviders().keys()].filter(id => !sectionIds.has(id))];
+    for (const id of providerIds) {
       const file = backupEntryName(id);
       if (!names.includes(file)) continue;
       const provider = getBackupProvider(id);
@@ -1554,12 +1603,15 @@ export function installHub(app, options = {}) {
       openModule: async nextId => { await closeModule(); await openModule(nextId); },
       notify
     };
+    const seq = ++mountSeq;
     try {
       const loader = MODULE_LOADERS[module.entry];
       const mod = moduleCache.get(module.entry) || await loader();
       moduleCache.set(module.entry, mod);
       if (typeof mod.mount !== "function") throw new Error("Модуль не экспортирует mount().");
       await mod.mount(container, ctx);
+      /* v5.6 (P1-06): пользователь уже открыл другой модуль — аккуратно снимаем устаревший. */
+      if (seq !== mountSeq) { try { await mod.unmount?.(); } catch { /* модуль не смонтирован */ } return; }
       state.moduleInstance = { mod, container };
     } catch (error) {
       container.replaceChildren(el("div", { class: "hub-module-error" },
@@ -1581,6 +1633,9 @@ export function installHub(app, options = {}) {
     applyTheme("hub");
     state.open = true;
     buildLauncher();
+    /* v5.6 (P1-06): баннеры возвращаются вместе с Хабом, иначе после модуля они исчезали. */
+    renderBackupBanner();
+    renderHomeScreenBanner();
     backdrop.hidden = false;
     backdrop.setAttribute("aria-hidden", "false");
     document.body.classList.add("hub-open");
@@ -1594,6 +1649,7 @@ export function installHub(app, options = {}) {
     open: openHub,
     close: closeHub,
     isOpen: () => state.open,
+    get moduleId() { return state.moduleId || ""; },
     modules: HUB_MODULES,
     groups: HUB_GROUPS,
     getModuleTheme: id => effTheme(id),
@@ -1618,10 +1674,9 @@ export function installHub(app, options = {}) {
       moduleHost.remove();
       settingsDialog?.remove();
       try { unsubNow(); clearInterval(nowTimer); clearInterval(syncTimer); } catch { /* уже снято */ }
-      window.removeEventListener("hub:link", onHubLink);
-      window.removeEventListener("hub:activity", onHubActivity);
-      window.removeEventListener("online", onNetChange);
-      window.removeEventListener("offline", onNetChange);
+      try { unsubSyncBus(); } catch { /* уже снято */ }
+      /* v5.6 (P1-06): все глобальные слушатели Хаба снимаются одним abort(). */
+      try { hubAbort.abort(); } catch { /* окружение без AbortController */ }
     }
   };
 
@@ -1639,7 +1694,7 @@ export function installHub(app, options = {}) {
     else if (!moduleHost.hidden) { event.preventDefault(); void closeModule(); }
     else if (state.open) { event.preventDefault(); closeHub(); }
   };
-  document.addEventListener("keydown", onEscape);
+  document.addEventListener("keydown", onEscape, globalOpts());
 
   let lastSettingsTheme = "";
   const onSettingsChange = event => {
@@ -1652,7 +1707,7 @@ export function installHub(app, options = {}) {
     }
     if (!state.open && !state.moduleId) applyReaderAppearance();
   };
-  document.addEventListener("ear:settingschange", onSettingsChange);
+  document.addEventListener("ear:settingschange", onSettingsChange, globalOpts());
   try { lastSettingsTheme = app?.settings?.theme || ""; } catch { lastSettingsTheme = ""; }
   if (!state.open && !state.moduleId) applyReaderAppearance();
 
@@ -1662,18 +1717,38 @@ export function installHub(app, options = {}) {
     if (!moduleId) return;
     void openModule(moduleId);
   };
-  document.addEventListener("ear:openmodule", onOpenModule);
+  document.addEventListener("ear:openmodule", onOpenModule, globalOpts());
 
   /* Новая книга — повод показать «Цитату дня», если выбран режим «При каждом открытии». */
   const onBookChange = () => {
+    /* v5.6 (P1-06): одно событие ear:bookchange — и цитата, и просьба о постоянном хранилище. */
+    void ensurePersistentStorage().catch(() => {});
     if (state.open) return;
     try { showDailyQuote(); } catch { /* цитата не должна мешать чтению */ }
   };
-  document.addEventListener("ear:bookchange", onBookChange);
+  document.addEventListener("ear:bookchange", onBookChange, globalOpts());
+
+  /* v4.7/v5.6: шина hub:link — модули просят Хаб сохранить цитату или заметку.
+     Обещание кладём в detail.promise, чтобы вызывающий модуль показал честный результат. */
+  const onHubLink = event => {
+    const detail = event?.detail;
+    if (!detail || !detail.type) return;
+    if (detail.type === "inspiration") {
+      detail.promise = import("./modules/inspiration.js")
+        .then(mod => mod.addInspirationFromBook(detail.payload || {}))
+        .catch(() => null);
+    } else if (detail.type === "note") {
+      detail.promise = import("./modules/notes.js")
+        .then(mod => mod.addNoteFromLink(detail.payload || {}, { cloud }))
+        .catch(() => null);
+    }
+  };
+  window.addEventListener("hub:link", onHubLink, globalOpts());
+  /* v5.7: быстрые переходы между модулями (Беглая речь → Произношение, Профиль → SRS). */
+  window.addEventListener("hub:open-module", event => { const id = event?.detail?.id; if (id) void openModule(id); }, globalOpts());
 
   /* v4.6 (P1-3): просим браузер не очищать хранилище — один раз на старте и после смены книги. */
   setTimeout(() => { void ensurePersistentStorage().catch(() => {}); }, 2500);
-  document.addEventListener("ear:bookchange", () => { void ensurePersistentStorage().catch(() => {}); });
 
   /* Первый запуск календарных суток: атмосферная карточка поверх ридера. */
   if (typeof window !== "undefined") {
@@ -1687,4 +1762,5 @@ export function installHub(app, options = {}) {
 
   return api;
 }
+
 

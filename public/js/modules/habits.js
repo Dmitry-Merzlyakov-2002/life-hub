@@ -1,4 +1,4 @@
-/* v4.1 Life Hub: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
+/* v4.1 MONOLITH: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
    Принципы:
    - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
      (`users/{uid}/hub_sync/habits`), без входа всё работает локально;
@@ -964,7 +964,7 @@ export async function mount(container, ctx = {}) {
       iconGrid.replaceChildren();
       const list = query
         ? searchHabitIcons(query)
-        : (activeCat === "all" ? HABIT_ICONS : habitIconsByCategory(activeCat).map(item => item.id));
+        : (activeCat === "all" ? HABIT_ICONS : habitIconsByCategory(activeCat).map(item => (typeof item === "string" ? item : item?.id)).filter(Boolean));
       for (const name of list) {
         const label = HABIT_ICON_LABELS[name] || name;
         const btn = el("button", {
@@ -1143,7 +1143,7 @@ export async function mount(container, ctx = {}) {
   function headerBar() {
     const bar = el("header", { class: "habits-top" });
     /* v4.8: единая шапка — 44×44 с центрированной иконкой дома. */
-    const back = el("button", { type: "button", class: "habits-btn habits-back", "aria-label": "На главный экран Life Hub" });
+    const back = el("button", { type: "button", class: "habits-btn habits-back", "aria-label": "На главный экран MONOLITH" });
     const homeIcon = createUiIcon("home", 20);
     if (homeIcon) back.append(homeIcon);
     back.addEventListener("click", () => {
@@ -1543,3 +1543,4 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+

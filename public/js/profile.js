@@ -5,7 +5,7 @@ import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js
 import { icon } from "./icons.js";
 import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "5.5";
+export const APP_VERSION = "5.7";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";
@@ -788,6 +788,8 @@ Object.assign(ProfileController.prototype, {
     const shelfLabel = h("label", "check"), shelfInput = h("input"); shelfInput.type = "checkbox"; shelfInput.id = "setting-shelf-effects"; shelfInput.checked = this.store.value.shelfEffects; shelfInput.addEventListener("change", () => this.setShelfEffects(shelfInput.checked)); shelfLabel.append(shelfInput, doc.createTextNode("Эффекты атмосферы на Полке")); section.append(shelfLabel); this.shelfInput = shelfInput;
     section.append(h("p", "muted small", "Звуки синтезируются на устройстве, файлов нет. Во время аудиокниги и озвучки слов они молчат."));
     group.append(section); this.syncSoundUi();
+    /* v5.7: «Музыка темы» из листа Atmosphere и Настроек Хаба сохраняется здесь. */
+    if (!this.musicRequestBound) { this.musicRequestBound = true; doc.addEventListener("ear:soundrequest", event => { const d = event.detail; if (d?.patch) { d.handled?.(); void this.setSound(d.patch); } }); }
   },
   syncSoundUi() {
     const o = this.sound?.options || DEFAULT_SOUND, i = this.soundInputs;
@@ -797,6 +799,7 @@ Object.assign(ProfileController.prototype, {
   },
   async setSound(patch) {
     const next = this.sound.setOptions(patch); this.syncSoundUi();
+    try { this.doc.dispatchEvent(new CustomEvent("ear:soundchange", { detail: next })); } catch { /* слушателей нет */ }
     await this.store.update(draft => { draft.sound = normalizeSound({ ...draft.sound, ...next }); }).catch(() => {});
     return next;
   },
@@ -822,7 +825,7 @@ Object.assign(ProfileController.prototype, {
     if (tasks.every(t => t[0])) { const seal = h("div", "wax-seal", "Дело дня закрыто"); seal.setAttribute("role", "img"); dossier.append(seal); }
     const stats = h("section", "cabinet-card stats-card"); stats.append(h("p", "cabinet-eyebrow", "Спокойная статистика"));
     const facts = h("dl", "stats-facts");
-    for (const [k, v] of [["Всего наслушано", formatDuration(p.listenSecTotal)], ["За последние 7 дней", formatDuration(m.week)], ["Слов в словаре", `${m.total} / в изучении ${m.active} / освоено ${m.metrics.mastered}`], ["Пройдено глав", p.chaptersCompleted.length], ["Твой ритм", m.rhythm.label]]) facts.append(h("dt", "", k), h("dd", "", v));
+    for (const [k, v] of [["Всего наслушано", formatDuration(p.listenSecTotal)], ["За последние 7 дней", formatDuration(m.week)], ["Слов в словаре", `${m.total} / в изучении ${m.active} / освоено ${m.metrics.mastered}`], ["Пройдено глав", p.chaptersCompleted.length], ["Твой ритм", m.rhythm.label]]) { const dd = h("dd", "", v); if (k === "Слов в словаре" && this.app.srs?.openWordList) { dd.textContent = ""; const link = h("button", "link-button words-link", v); link.type = "button"; link.setAttribute("data-testid", "profile-words-link"); link.setAttribute("aria-label", "Открыть полный список слов"); link.addEventListener("click", () => { try { this.app.srs.openWordList(); } catch { /* список недоступен */ } }); dd.append(link); } facts.append(h("dt", "", k), dd); }
     stats.append(facts, btn("Подробнее", "link-button", () => this.openStats()));
     const almost = h("section", "cabinet-card almost-card"); /* v1.8: радиус --radius-card, не пилюля */ almost.append(h("p", "cabinet-eyebrow", "Почти открыто"));
     if (m.almost.length) for (const { relic: r, ratio } of m.almost) { const row = h("button", "almost-row"); row.type = "button"; const bar2 = h("progress"); bar2.max = 100; bar2.value = Math.round(ratio * 100); bar2.setAttribute("aria-label", "Приближение к реликвии"); row.append(relicSvg(r.id, { silhouette: true, size: 34 }), h("span", "", ratio > 0 ? "Ещё одна загадка рядом" : "Тишина… пока ничего"), bar2); row.addEventListener("click", () => this.openRelic(r.id)); almost.append(row); }
@@ -1201,4 +1204,5 @@ export async function installProfile(app, options = {}) {
 function boot(app) { installProfile(app).catch(error => app.notify?.("Кабинет памяти: " + error.message)); }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
 

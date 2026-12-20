@@ -2,6 +2,23 @@ import { playback } from "./playback_controller.js";
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+/* v5.6 (P0-07): MIME берём из file.type, иначе — из расширения. Раньше все файлы
+   принудительно шли как "audio/mp4", и .mp3/.wav не играли в Safari/WebKit на iPad. */
+export const AUDIO_MIME_BY_EXT = Object.freeze({
+  mp3: "audio/mpeg", m4a: "audio/mp4", m4b: "audio/mp4", mp4: "audio/mp4",
+  wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg",
+  aac: "audio/aac", flac: "audio/flac", webm: "audio/webm"
+});
+
+export function audioMimeFor(file) {
+  const declared = typeof file?.type === "string" ? file.type.trim() : "";
+  if (declared) return declared;
+  const name = String(file?.name || "").toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const ext = dot >= 0 ? name.slice(dot + 1) : "";
+  return AUDIO_MIME_BY_EXT[ext] || "";
+}
+
 export class AudioEngine extends EventTarget {
   constructor() {
     super();
@@ -155,7 +172,7 @@ export class AudioEngine extends EventTarget {
   async load(file) {
     this.unload();
     const generation = this.loadGeneration;
-    this.url = URL.createObjectURL(file.slice(0, file.size, "audio/mp4"));
+    this.url = URL.createObjectURL(file.slice(0, file.size, audioMimeFor(file)));
     const url = this.url;
     return new Promise((resolve, reject) => {
       let timer;
@@ -284,7 +301,8 @@ export class AudioEngine extends EventTarget {
   }
 
   setRate(rate, { internal = false } = {}) {
-    const value = Math.round(clamp(Number(rate) || 1, 0.8, 1.2) * 20) / 20;
+    /* v5.7 (UI-03): диапазон скорости 0.70×–1.50× (ползунок интерфейса: 0.70–1.25, шаг 0.05). */
+    const value = Math.round(clamp(Number(rate) || 1, 0.7, 1.5) * 20) / 20;
     if (this.chunkLoop.enabled && !internal) this.loopSavedRate = value;
     this.el.playbackRate = this.chunkLoop.enabled && this.chunkLoop.rate && !internal ? this.chunkLoop.rate : value;
     this.el.preservesPitch = true;
@@ -623,3 +641,4 @@ export function pcm16ToWav(pcm, sampleRate = 24000) {
   v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, data.length, true); out.set(data, 44);
   return out;
 }
+

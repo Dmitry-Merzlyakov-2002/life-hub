@@ -264,7 +264,11 @@ details.cab-fold[open] > .cab-fold-summary::after { transform: rotate(-135deg); 
 @media (prefers-reduced-motion: reduce) { .cab-fold-summary::after { transition: none; } }
 
 /* ===== Release v1.7: profile order and "Настроение" in settings ===== */
-#settings-mood .mood-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* v5.6 (LUX-05): ювелирный лоток 3×2 — шесть сфер в сетке, без горизонтальной прокрутки. */
+#settings-mood .mood-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; padding: 6px 2px 2px; overflow: visible; }
+#settings-mood .theme-swatch { width: 100%; min-height: 92px; }
+#settings-mood .theme-swatch > i { width: 40px; height: 40px; }
+@media (max-width: 340px) { #settings-mood .mood-strip { gap: 6px; } #settings-mood .theme-swatch { font-size: 10px; } }
 #settings-quick-learning { display: grid; gap: 8px; }
 .cabinet-body > #profile-root { margin: 0; }
 
