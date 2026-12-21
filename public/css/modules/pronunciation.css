@@ -346,3 +346,163 @@
 .pron-ear-feedback { display: grid; gap: 10px; }
 .pron-preload { margin: 10px 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface-raised, var(--surface)); }
 .pron-preload-ipa { margin: 0 0 8px; font-size: 15px; }
+
+
+/* ===== v5.22: Pronunciation Studio 2.0 — 44 звука и анатомический лист ===== */
+.pron-studio-panel { display: grid; gap: 10px; }
+.pron-studio-filters {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 6px;
+  scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+}
+.pron-studio-filter {
+  flex: 0 0 auto; min-height: 40px; padding: 7px 13px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px;
+  cursor: pointer; touch-action: manipulation;
+}
+.pron-studio-filter.is-active {
+  color: var(--text); border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.pron-studio-count { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pron-studio-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pron-studio-tile {
+  position: relative; min-height: 144px; padding: 7px 5px 9px;
+  display: grid; grid-template-rows: 82px auto auto; align-items: center; gap: 3px;
+  overflow: hidden;
+}
+.pron-studio-tile[hidden] { display: none; }
+.pron-studio-tile .pron-studio-mini { display: grid; place-items: center; width: 100%; height: 82px; overflow: hidden; }
+.pron-studio-mini .vocal-tract { width: 112px; height: 78px; display: block; }
+.pron-studio-anchor { font-size: 11.5px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.pron-studio-voiced-dot {
+  position: absolute; top: 7px; right: 8px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--muted); opacity: .55;
+}
+.pron-studio-voiced-dot[data-voiced="true"] { background: var(--accent); opacity: .95; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* Анатомические классы одного и того же SVG и в плитке, и в листе. */
+.vocal-tract { display: block; width: 100%; height: auto; overflow: visible; }
+.vocal-outline { fill: color-mix(in srgb, var(--surface-raised, var(--surface)) 92%, var(--text) 4%); stroke: color-mix(in srgb, var(--text) 46%, transparent); stroke-width: 1.1; }
+.vocal-lips { fill: none; stroke: color-mix(in srgb, var(--text) 62%, transparent); stroke-width: 1.8; stroke-linecap: round; }
+.vocal-nose { fill: none; stroke: color-mix(in srgb, var(--text) 48%, transparent); stroke-width: 1.2; stroke-linecap: round; }
+.vocal-teeth { fill: color-mix(in srgb, var(--text) 78%, transparent); opacity: .85; }
+.vocal-alveolar { fill: none; stroke: color-mix(in srgb, var(--text) 38%, transparent); stroke-width: 1.3; stroke-dasharray: 2 2; }
+.vocal-palate { fill: none; stroke: color-mix(in srgb, var(--text) 48%, transparent); stroke-width: 1.7; stroke-linecap: round; }
+.vocal-velum { fill: none; stroke: color-mix(in srgb, var(--text) 48%, transparent); stroke-width: 1.7; stroke-linecap: round; }
+.vocal-velum.is-open { stroke: var(--accent); }
+.vocal-tongue { fill: color-mix(in srgb, var(--accent) 24%, var(--surface)); stroke: var(--accent); stroke-width: 1.8; stroke-linejoin: round; }
+.vocal-tongue-tip { fill: var(--accent); }
+.vocal-oral-flow, .vocal-nasal-flow { fill: none; stroke: color-mix(in srgb, var(--accent) 76%, var(--text)); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 4 3; }
+.vocal-air-arrow { fill: none; stroke: color-mix(in srgb, var(--accent) 76%, var(--text)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vocal-larynx { fill: color-mix(in srgb, var(--text) 10%, transparent); stroke: color-mix(in srgb, var(--text) 38%, transparent); stroke-width: 1; }
+.vocal-throat-wave { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.vocal-voiceless-ring { fill: none; stroke: color-mix(in srgb, var(--muted) 78%, transparent); stroke-width: 1.6; stroke-dasharray: 2 2; }
+.vocal-voice-label { fill: var(--muted); font: 600 7px/1 var(--font-ui, sans-serif); text-anchor: middle; }
+
+/* Лист открывается сразу поверх экрана, шапка закреплена, тело прокручивается отдельно. */
+.pron-studio-sheet {
+  position: fixed; inset: 0; z-index: 1450; display: flex; align-items: flex-end; justify-content: center;
+  background: rgb(0 0 0 / 52%); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  overscroll-behavior: contain;
+}
+.pron-studio-sheet-panel {
+  width: 100%; height: min(94dvh, 820px); max-height: 94dvh;
+  display: flex; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--border); border-bottom: 0; border-radius: 24px 24px 0 0;
+  background: var(--bg); color: var(--text);
+  box-shadow: 0 -24px 70px rgb(0 0 0 / 42%);
+}
+.pron-studio-sheet-head {
+  position: sticky; top: 0; z-index: 2; flex: 0 0 auto;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px calc(10px + env(safe-area-inset-top, 0px));
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+}
+.pron-studio-identity { min-width: 0; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.pron-studio-sheet-ipa { font-size: 28px; line-height: 1; color: var(--accent); letter-spacing: -.02em; }
+.pron-studio-sheet-title { flex: 1 1 130px; min-width: 0; font-size: 13px; font-weight: 650; line-height: 1.25; }
+.pron-studio-voice-pill, .pron-audio-badge {
+  display: inline-flex; align-items: center; min-height: 22px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 10.5px; line-height: 1.1; white-space: nowrap;
+  color: var(--muted); background: var(--surface);
+}
+.pron-studio-voice-pill[data-voiced="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 44%, var(--border)); }
+.pron-audio-badge[data-source="studio"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 44%, var(--border)); }
+.pron-studio-sheet-controls { display: flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.pron-studio-nav, .pron-studio-close {
+  width: 40px; height: 40px; display: inline-grid; place-items: center;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text);
+  font: inherit; font-size: 18px; cursor: pointer; touch-action: manipulation;
+}
+.pron-studio-close { font-size: 15px; }
+.pron-studio-sheet-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 14px 16px calc(28px + env(safe-area-inset-bottom, 0px));
+  display: grid; gap: 14px;
+}
+.pron-studio-sheet-art {
+  display: grid; gap: 8px; padding: 12px 12px 10px; border: 1px solid var(--border); border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+.pron-studio-sheet-art .vocal-tract { max-width: 330px; width: 100%; margin: 0 auto; }
+.pron-studio-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: center; font-size: 11.5px; color: var(--muted); }
+.pron-studio-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.pron-studio-legend-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.pron-studio-legend-item.is-tongue .pron-studio-legend-dot { background: var(--accent); }
+.pron-studio-legend-item.is-air .pron-studio-legend-dot { background: color-mix(in srgb, var(--accent) 58%, var(--text)); }
+.pron-studio-legend-item.is-voice .pron-studio-legend-dot { background: color-mix(in srgb, var(--text) 52%, transparent); }
+.pron-studio-h3 { margin: 0 0 6px; font-size: 13px; font-weight: 700; letter-spacing: .01em; }
+.pron-studio-guide { display: grid; gap: 6px; }
+.pron-studio-guide-text { margin: 0; font-size: 14px; line-height: 1.45; }
+.pron-studio-mistake { margin: 0; padding: 9px 11px; border-left: 3px solid var(--warning, var(--accent)); border-radius: 9px; background: var(--surface); font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.pron-studio-anatomy { display: grid; gap: 0; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.pron-studio-anatomy-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; padding: 7px 10px; font-size: 12.5px; }
+.pron-studio-anatomy-row + .pron-studio-anatomy-row { border-top: 1px solid var(--border); }
+.pron-studio-anatomy-label { color: var(--muted); }
+.pron-studio-anatomy-value { color: var(--text); line-height: 1.35; }
+.pron-studio-words, .pron-studio-pairs { display: grid; gap: 7px; }
+.pron-studio-word-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.pron-studio-word {
+  min-height: 40px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer;
+  touch-action: manipulation;
+}
+.pron-studio-word.is-playing, .pron-studio-pair-word.is-playing { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent); }
+.pron-studio-pair {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0; align-items: stretch; min-height: 44px;
+  border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface);
+}
+.pron-studio-pair-word {
+  min-width: 0; min-height: 44px; padding: 8px 9px; border: 0; background: transparent; color: var(--text);
+  font: inherit; font-size: 13.5px; text-align: center; cursor: pointer; touch-action: manipulation;
+}
+.pron-studio-pair-word.is-left { border-right: 1px solid var(--border); }
+.pron-studio-pair-word.is-right { border-right: 1px solid var(--border); }
+.pron-studio-pair-word:hover { background: var(--active); }
+.pron-studio-pair-contrast {
+  display: inline-flex; align-items: center; justify-content: center; align-self: stretch;
+  padding: 0 9px; color: var(--muted); font-size: 10.5px; white-space: nowrap; background: color-mix(in srgb, var(--surface-raised, var(--surface)) 76%, var(--accent) 4%);
+}
+.pron-studio-phrase {
+  width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; line-height: 1.4;
+  text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.pron-studio-drill { width: 100%; min-height: 48px; }
+.pron-offline-row { display: grid; gap: 6px; }
+@media (min-width: 430px) {
+  .pron-studio-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 620px) {
+  .pron-studio-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .pron-studio-sheet-panel { max-width: 620px; height: min(88dvh, 820px); border-radius: 24px 24px 0 0; }
+  .pron-studio-sheet { align-items: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pron-studio-sheet, .pron-studio-sheet-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}

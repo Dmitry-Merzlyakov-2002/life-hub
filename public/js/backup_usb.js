@@ -13,7 +13,7 @@ import { localDayKey } from "./time.js";
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.21";
+export const APP_VERSION = "5.23";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -407,7 +407,11 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
     dailyQuote: readJsonLS("hub_daily_quote_pref", "open"),
     fullscreenQuote: flag("hub_fullscreen_quote_v1"),
     pulseHidden: flag("hub_pulse_hidden_v1"),
-    usb: readUsbBackupState()
+    usb: readUsbBackupState(),
+    ambience: {
+      customMixes: readJsonLS("hub_ambient_custom_mixes_v1", []),
+      studioMix: readJsonLS("hub_ambient_studio_mix_v1", [])
+    }
   };
   push("hub_prefs.json", JSON.stringify(prefs, null, 2), "prefs");
   for (const [id, provider] of getBackupProviders()) {
@@ -451,6 +455,7 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
 
 
 

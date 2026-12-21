@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.21
+# English Audio Reader (`earApp`) · MONOLITH v5.23
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -187,6 +187,14 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.23
+
+Atmosphere Pro expands the studio mixer to 32 channels across five categories: water and rain, nature, home and comfort, city and road, and focus. Six channels can play together, the active-mix dock sits directly above the channel grid with per-channel sliders and one-tap removal, and ten curated scenes cover reading, focus, storms, travel, a cat by the fire, a library and meditation. Two channels — brown and pink noise — are pure 48 kHz Web Audio and never request an MP3. The other 30 keep IndexedDB custom loops, cached MP3s and the 2.5-second equal-power dual-deck crossfade. The zero-dependency CC0 downloader now searches 30 acoustic channels with curated fallbacks and HQ scoring, then uses FFmpeg for a steady trim, a 3-second equal-power loop seam, `loudnorm` and stereo 44100 Hz 96 kbps MP3. Version 5.23 / `ear-shell-v523-1`; all audio and data remain lazy and outside `SHELL_PATHS`.
+
+## MONOLITH v5.22
+
+Studio audio release. The Atmosphere sheet is rebuilt as a 12-channel mixer: rain on glass, thunderstorm, fireplace, ocean surf, night forest, morning birds, cafe, night train, mountain wind, forest stream, vinyl and a Tibetan singing bowl. Up to four channels play at once, each with an inline 0–100% slider, a click-free 2.5 s equal-power dual-deck crossfade and a distinct procedural event model when no recording is present. Six scenes and custom mixes persist locally, a sleep timer offers 15/30/45/60 minutes with a live countdown and a final 15-second master fade, and the Hub mini-player reads `Атмосфера · Дождь + Камин` with clear air above «Пульс дня». A zero-dependency CC0 downloader fills `public/audio/ambient/<id>.mp3`, while personal loops stay in IndexedDB. Pronunciation Studio 2.0 adds all 44 British RP phonemes with top-14, vowels, diphthongs and consonants filters, an immediate full-height sheet, hand-built anatomical vocal-tract SVG with tongue, airflow and voiced/voiceless throat marks, 6–8 words and minimal pairs per sound, UK dictionary audio with offline blob cache and en-GB TTS fallback. Version 5.22 / `ear-shell-v522-1`. All audio and data stay lazy and outside `SHELL_PATHS`.
+
 ## MONOLITH v5.21
 
 Luxury interaction release. Planner «Сферы» now has three distinct shapes — frosted manual circles, champagne Roadmap rounded triangles and frosted habit rounded squares — each with a real 3000 ms inline-SVG perimeter hold, a short-tap action, and immediate pop-out on completion. Habits add mini-fireworks on every check, collision-free weekday labels and a flush luxury editor. Hub cards and the top bar use duotone fine-line SVG icons, cards, inputs, pills and modals carry a 1.5px contrast rim across all 12 Day/Night palettes, and the atmosphere pill no longer touches «Пульс дня». Loyalty cards are recognised from a photo with local BarcodeDetector plus Gemini Vision strict JSON, then shown as a searchable wallet stack with a high-contrast checkout pass. Notes gain a balanced 3×2 folder grid, a scrollable editor and live checklists; Secret Folder shows separate cards. A new «Диагностика данных и бэкапа» reports account, workspace, module cloud/device counts, USB timestamp and approximate storage without any key or password. Version 5.21 / `ear-shell-v521-1`.
@@ -202,6 +210,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 

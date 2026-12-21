@@ -1,6 +1,6 @@
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v521-1";
+export const SHELL_CACHE = "ear-shell-v523-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -89,6 +89,7 @@ export const SHELL_PATHS = [
   "./js/modules/ru_reader.js",
   "./js/modules/translator.js",
   "./js/modules/pronunciation.js",
+  "./js/modules/pronunciation_data.js",
   "./js/crypto_local.js",
   "./js/modules/notes.js",
   "./js/modules/vault.js",
@@ -104,6 +105,7 @@ export const SHELL_PATHS = [
   "./js/habit_icons.js",
   "./js/ambience_catalog.js",
   "./js/ambient_fx.js",
+  "./js/ambient.js",
   "./js/backup_registry.js",
   "./js/vault_files.js",
   "./js/time.js",
@@ -613,7 +615,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.21";
+export const APP_RELEASE = "5.23";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
@@ -731,6 +733,7 @@ export function installOffline(app) {
 function boot(app) { try { installOffline(app); } catch (error) { app.notify("Офлайн-модуль: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
 
 
 

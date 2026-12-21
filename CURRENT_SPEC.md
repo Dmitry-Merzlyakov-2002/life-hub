@@ -1,4 +1,23 @@
-# CURRENT_SPEC — earApp v5.21
+# CURRENT_SPEC — earApp v5.23
+
+## v5.23 — Atmosphere Pro: 32 студийных канала, 5 категорий и CC0-мастеринг
+
+- Версии: `APP_VERSION=APP_RELEASE=5.23`, `SHELL_CACHE=ear-shell-v523-1`; `SHELL_PATHS` идентичен в `sw.js` и `offline.js` (116 путей), `./data/library.json` последним; аудио в оболочку не входит.
+- Атмосфера: 32 канала в 5 категориях (`water`, `nature`, `cozy`, `city`, `focus`), 12 старых ID сохранены; `AMBIENT_MAX_ACTIVE=6`, кроссфейд 2,5 с, финальное затухание сна 15 с.
+- `brown_noise` и `pink_noise` — `synthOnly` Web Audio 48 кГц (velvet brown / Paul Kellet pink), без запросов MP3. Остальные 30 идут через IndexedDB `hub_ambient_custom_v1`, `./audio/ambient/<id>.mp3` и кэш `ear-ambient-v1`.
+- Интерфейс: вкладки `Все (32)` и 5 категорий, Active-Mix Dock «Сейчас играет (N)» над сеткой, 10 сцен, свои миксы и импорт лупов без изменений.
+- Загрузчик `scripts/download_ambient_cc0.mjs`: без npm-зависимостей, 30 curated queries, повтор 429/5xx, FFmpeg-мастеринг с `acrossfade=d=3:c1=tri:c2=tri`, `loudnorm=I=-18:TP=-1.5:LRA=11`, stereo 44,1 кГц 96 kbps и fallback без FFmpeg.
+
+## v5.22 — Studio-Grade Atmosphere на 12 каналов и Pronunciation Studio 2.0 на 44 фонемы RP
+- Версии: `APP_VERSION=APP_RELEASE=5.22`, `SHELL_CACHE=ear-shell-v522-1`; `SHELL_PATHS` идентичен в `sw.js` и `offline.js` (116 путей), `./data/library.json` последним; новые пути — `./js/modules/pronunciation_data.js` и `./js/ambient.js`; аудио в оболочку не входит.
+- Атмосфера: 12 каналов `rain_window`, `thunderstorm`, `fireplace`, `ocean_waves`, `night_forest`, `morning_birds`, `cafe_ambience`, `night_train`, `mountain_wind`, `forest_stream`, `vinyl_crackle`, `singing_bowl`; не больше 4 активных, громкость 0–100% в карточке, мастер-громкость, Play/Pause, «Очистить микс».
+- Звук: `AudioBufferSourceNode`, две деки с equal-power кроссфейдом 2,5 с (`cos`/`sin`), ленивый кэш `ear-ambient-v1`, пользовательский луп в IndexedDB `hub_ambient_custom_v1`; без файла — различимая процедурная модель с дискретными событиями для каждого канала. `scripts/download_ambient_cc0.mjs` наполняет `public/audio/ambient/<id>.mp3` CC0-записями.
+- Сцены: «Ночное чтение» 65/45, «Глубокий фокус» 50/35, «Гроза за окном» 70/40, «Поезд в ночи» 65/30, «Сон у моря» 65/30, «Медитация» 55/40. Свои миксы — `hub_ambient_custom_mixes_v1`, текущий микс — `hub_ambient_studio_mix_v1`.
+- Сон: `Выкл/15/30/45/60 м`, живой обратный отсчёт, финальные 15 секунд `master-gain` fade, затем пауза без потери выбранного микса.
+- Pronunciation Studio 2.0: 44 фонемы British RP (12 гласных, 8 дифтонгов, 24 согласных), `topRu` ровно 14, фильтры `Топ-14 (RU)`, `Все (44)`, `Гласные (12)`, `Дифтонги (8)`, `Согласные (24)`; у каждой 6–8 слов, 2–4 минимальные пары, фраза и русские подсказки.
+- Анатомия: `renderVocalTractSvg()` только `createElementNS`, `viewBox="0 0 180 124"`, профиль влево с носом, губами, зубами, альвеолами, нёбом, велумом и силуэтом языка; oral/nasal поток, voiced-волна и `Голос` против пустого кольца и `Без голоса`. `/θ/` и `/ð/` различаются, `/ŋ/` показывает носовой поток.
+- Аудио слов: сначала IndexedDB `hub_pron_audio_v1`, затем `api.dictionaryapi.dev`; приоритет `-uk.mp3`, только валидный `https://`, офлайн-кэш блоба, бейдж `UK · студия` или `TTS`, запасной `en-GB` голос (`Emma`/`George`/`Google UK English`). В настройках — «Скачать аудио слов офлайн» с прогрессом `Скачано: X / Y слов`.
+- Тесты: 12 разных каналов, лимит 4, сцены и свои миксы, профиль сна, 44 фонемы и 14 `topRu`, слова и пары, разные SVG `/θ/` и `/ð/`, носовой `/ŋ/`, приоритет `-uk.mp3` и запрет не-`https`.
 
 ## v5.21 — три формы Планнера, удержание периметра, мини-фейерверки, duotone-Хаб, AI-карты, заметки и диагностика
 - Версии: `APP_VERSION=APP_RELEASE=5.21`, `SHELL_CACHE=ear-shell-v521-1`; `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним.
@@ -466,6 +485,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

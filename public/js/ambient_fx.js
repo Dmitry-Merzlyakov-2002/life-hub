@@ -10,9 +10,16 @@ import {
   deleteUserPreset, AMBIENCE_LAYER_BY_ID
 } from "./ambience_catalog.js";
 import { natureVisualMood, createSound } from "./sound.js";
+import {
+  AMBIENT_CATEGORIES, AMBIENT_CHANNELS, AMBIENT_CHANNEL_BY_ID, AMBIENT_SCENES, AMBIENT_MAX_ACTIVE,
+  AMBIENT_SLEEP_FADE_SECONDS, sanitizeAmbientMix, ambientMixIds, toggleAmbientChannel,
+  setAmbientChannelGain, ambientSnapshotLabel, resolveAmbientPlayMix, ambientSleepPlan,
+  sleepCountdownLabel, readAmbientMixes, saveAmbientMix, deleteAmbientMix,
+  readStudioMix, writeStudioMix, saveAmbientCustomLoop, createAmbientStudio
+} from "./ambient.js";
 import { playback } from "./playback_controller.js";
 import { buildMusicControl } from "./sound_controls.js";
-import { createUiIcon } from "./ui_icons.js";
+import { createUiIcon, createHubIcon, hasUiIcon } from "./ui_icons.js";
 
 const MIX_KEY = "hub_ambience_mix_v1";
 const VOLUME_KEY = "hub_ambience_volume_v1";
@@ -71,10 +78,25 @@ const GLYPHS = {
   forest: ["M12 3l4 6h-2.6l3 5H14v4h-4v-4H7.6l3-5H8z", "M12 18v3"],
   fire: ["M12 3c2.4 3 4.4 5.2 4.4 8.2A4.4 4.4 0 0 1 12 15.6a4.4 4.4 0 0 1-4.4-4.4C7.6 8.2 9.6 6 12 3z", "M12 21v-3.4"],
   road: ["M4 21L9 3", "M20 21L15 3", "M12 5v2.4", "M12 11v2.4", "M12 17v3"],
-  mixer: ["M4 7h10", "M18 7h2", "M4 12h4", "M12 12h8", "M4 17h9", "M17 17h3", "M16 5v4", "M10 10v4", "M15 15v4"]
+  mixer: ["M4 7h10", "M18 7h2", "M4 12h4", "M12 12h8", "M4 17h9", "M17 17h3", "M16 5v4", "M10 10v4", "M15 15v4"],
+  rain_forest: ["M7 13.8a3.6 3.6 0 0 1 .5-7.2A4.6 4.6 0 0 1 16.8 7a3 3 0 0 1 .6 6.8z", "M8 16.5l-.8 2.4M12 16.5l-.8 2.4M16 16.5l-.8 2.4", "M6 20.5l2.5-4M17 20.5l-2.5-4"],
+  winter_blizzard: ["M4 8h11a2.2 2.2 0 1 0-2.2-2.2", "M4 12h14a2.4 2.4 0 1 1-2.4 2.4", "M4 16h8", "M17.5 17.5v3M16 19h3"],
+  night_owls: ["M6 9l1.8-4 3.1 2.5h2.2L16.2 5 18 9v4a6 6 0 0 1-12 0z", "M9 11.2h.01M15 11.2h.01", "M10.5 16c.9.8 2.1.8 3 0"],
+  cat: ["M5 9l1-5 4 3h4l4-3 1 5v5a7 7 0 0 1-14 0z", "M9 11h.01M15 11h.01", "M10 15c1.2 1 2.8 1 4 0", "M12 15v1.5"],
+  wall_clock: ["M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z", "M12 7.5V12l3 2", "M12 2.5v2M12 19.5v2"],
+  keyboard: ["M3 7h18v10H3z", "M6 10h2M10 10h2M14 10h2M18 10h1", "M6 13h9M17 13h2"],
+  fan: ["M12 12a2 2 0 1 0 0 .1z", "M12 10c-3.8-1-5-4.8-2.5-6.5C12 1.8 13 5 12 10z", "M14 12c1-3.8 4.8-5 6.5-2.5C22.2 12 19 13 14 12z", "M12 14c3.8 1 5 4.8 2.5 6.5C12 22.2 11 19 12 14z", "M10 12c-1 3.8-4.8 5-6.5 2.5C1.8 12 5 11 10 12z"],
+  airplane: ["M3 13l18-6-6 6 1.5 6-3.5-4.5L8 17l1-5z", "M9 12l4-2"],
+  car: ["M4 15l2-5h12l2 5v4H4z", "M7 10l1.5-3h7L17 10", "M7 19v1.5M17 19v1.5", "M7.5 15h2M14.5 15h2"],
+  city: ["M4 20V9h5v11M9 20V4h6v16M15 20v-8h5v8", "M11 7h2M11 10h2M11 13h2M17 14h1M17 17h1", "M3 20h18"],
+  library: ["M4 5h5v15H4zM9 5h5v15H9zM15 5l4 1-3 14-4-1z", "M6 8h1M6 11h1M11 8h1M11 11h1"],
+  chimes: ["M5 4h14", "M7 4v2M12 4v1M17 4v2", "M7 6l-1.5 12h3zM12 5l-1.3 14h2.6zM17 6l-1.5 12h3z", "M4 20h16"],
+  noise_brown: ["M3 12c2-3 3-3 5 0s3 3 5 0 3-3 5 0 2 2 3 0", "M3 16c2-2.4 3-2.4 5 0s3 2.4 5 0 3-2.4 5 0 2 1.6 3 0", "M3 8c2-2.4 3-2.4 5 0s3 2.4 5 0 3-2.4 5 0 2 1.6 3 0"],
+  noise_soft: ["M3 10c2-2 3-2 5 0s3 2 5 0 3-2 5 0 2 1.4 3 0", "M3 14c2-1.4 3-1.4 5 0s3 1.4 5 0 3-1.4 5 0 2 1 3 0", "M7 19h10"],
+  temple_bell: ["M12 3c1.2 1.8 1.4 3.2 1.4 4.6 3 .8 4.6 3.2 4.6 7.4H6c0-4.2 1.6-6.6 4.6-7.4C10.6 6.2 10.8 4.8 12 3z", "M9 17c.4 2 1.4 3 3 3s2.6-1 3-3", "M12 21v1"]
 };
 
-function glyph(name, { size = 24, strokeWidth = 1.6 } = {}) {
+function glyph(name, { size = 24, strokeWidth = 1.6, duotone = false } = {}) {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("width", String(size));
@@ -85,9 +107,15 @@ function glyph(name, { size = 24, strokeWidth = 1.6 } = {}) {
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
-  for (const d of GLYPHS[name] || GLYPHS.mixer) {
+  if (duotone) {
+    svg.setAttribute("class", "ui-icon ambience-duotone-icon");
+    svg.dataset.duotone = "true";
+  }
+  const shapes = GLYPHS[name] || GLYPHS.mixer;
+  for (const [index, d] of shapes.entries()) {
     const path = document.createElementNS(NS, "path");
     path.setAttribute("d", d);
+    if (duotone && index === 0) { path.setAttribute("fill", "currentColor"); path.setAttribute("fill-opacity", "0.13"); }
     svg.append(path);
   }
   return svg;
@@ -111,7 +139,9 @@ const state = {
   mix: [], volume: 0.6, duck: true, sleepMinutes: 0, sleepTimer: null, sleepStartedAt: 0,
   sleepDeadline: 0, fadeTimer: null, lastUserPresetId: "",
   layerGain: {}, dragging: null, sheet: null, built: false, canvas: null, ctx2d: null,
-  raf: 0, lastFrame: 0, effects: true, sound: null, win: null, doc: null
+  raf: 0, lastFrame: 0, effects: true, sound: null, win: null, doc: null,
+  ambient: null, sceneId: "", customId: "", paused: false, sleepFadeTimer: null,
+  sleepTickTimer: null, sleepFading: false, lastMixLayers: [], category: "all"
 };
 
 function storage() {
@@ -120,6 +150,14 @@ function storage() {
 
 function sound() {
   return state.sound || state.win?.earApp?.sound || null;
+}
+
+function layersFromMix(mix = state.mix) {
+  return sanitizeAmbientMix(mix.map(id => ({ id, gain: state.layerGain[id] ?? 1 })));
+}
+
+function syncGainsFromLayers(layers) {
+  for (const row of sanitizeAmbientMix(layers)) state.layerGain[row.id] = row.gain;
 }
 
 function readNumbers() {
@@ -136,28 +174,46 @@ function persist(key, value) {
   try { storage()?.setItem?.(key, JSON.stringify(value)); } catch { /* приватный режим */ }
 }
 
-function pushToEngine() {
-  const engine = sound();
-  if (!engine?.setNature) return;
+function ambient() {
+  if (state.ambient) return state.ambient;
   try {
-    engine.unlock?.();
-    engine.setNature(state.mix);
-    if (typeof engine.setNatureVolume === "function") engine.setNatureVolume(state.volume);
-    for (const id of state.mix) if (typeof engine.setNatureLayerGain === "function") engine.setNatureLayerGain(id, state.layerGain[id] ?? 1);
-    engine.setOptions?.({ duckDuringBook: state.duck });
+    state.ambient = createAmbientStudio({ win: state.win || globalThis });
+  } catch { state.ambient = null; }
+  return state.ambient;
+}
+
+function pushToEngine() {
+  const engine = ambient();
+  if (!engine) return;
+  try {
+    engine.sync(layersFromMix());
+    engine.setVolume(state.volume);
   } catch { /* звук недоступен — интерфейс остаётся рабочим */ }
 }
 
 function applyMix(next) {
-  state.mix = sanitizeMix(next);
+  const rows = sanitizeAmbientMix(next);
+  syncGainsFromLayers(rows);
+  state.mix = rows.map(row => row.id);
+  state.paused = false;
+  writeStudioMix(storage(), rows);
   writeStoredMix(storage(), state.mix);
   pushToEngine();
+  try {
+    if (state.sleepFading && state.sleepMinutes) {
+      const plan = ambientSleepPlan(state.sleepMinutes, state.sleepStartedAt, Date.now());
+      ambient()?.fadeMaster?.(Math.max(0.05, plan.remainingMs / 1000));
+    } else {
+      ambient()?.cancelFade?.();
+    }
+  } catch { /* ok */ }
   paintMix();
+  paintSleep();
   paintFx();
 }
 
 function saveMix(name) {
-  const result = saveUserPreset(storage(), name, state.mix);
+  const result = saveAmbientMix(storage(), name, layersFromMix());
   if (!result.ok) return false;
   paintPresets();
   return true;
@@ -167,14 +223,16 @@ function saveMix(name) {
 function buildSheet() {
   if (state.built) return state.sheet;
   readNumbers();
-  state.mix = readStoredMix(storage());
+  const initial = readStudioMix(storage());
+  syncGainsFromLayers(initial);
+  state.mix = ambientMixIds(initial);
   const sheet = node("div", { class: "ambience-sheet", id: "ambience-sheet", role: "dialog", "aria-modal": "true", "aria-labelledby": "ambience-title", "data-testid": "ambience-sheet" });
   sheet.hidden = true;
 
   const panel = node("div", { class: "ambience-panel" });
   const head = node("div", { class: "ambience-head" });
   const titleWrap = node("div", { class: "ambience-title-wrap" });
-  titleWrap.append(node("p", { class: "ambience-kicker", text: "Atmosphere" }), node("h2", { class: "ambience-title", id: "ambience-title", text: "Звуки и музыка" }));
+  titleWrap.append(node("p", { class: "ambience-kicker", text: "Atmosphere · Studio" }), node("h2", { class: "ambience-title", id: "ambience-title", text: "Звуки и музыка" }));
   const close = node("button", { type: "button", class: "ambience-close", "aria-label": "Закрыть микшер", text: "✕" });
   close.addEventListener("click", () => closeSheet());
   head.append(titleWrap, close);
@@ -182,69 +240,95 @@ function buildSheet() {
   const transport = node("div", { class: "ambience-transport" });
   const play = node("button", { type: "button", class: "ambience-play", "aria-label": "Играть или пауза", "data-testid": "ambience-play" });
   play.addEventListener("click", () => {
-    /* v5.6 (P1-03): во время затухания Play возвращает микс, а не запускает второе затухание. */
-    if (state.fadeTimer) { cancelFade(); pushToEngine(); return; }
-    if (state.mix.length) { fadeAndClear(); return; }
-    /* v4.8: без выбранных слоёв Play поднимает последний микс или дождь на 60%. */
-    const plan = resolvePlayMix({ mix: state.mix, lastMix: state.lastMix || [] });
-    if (plan.volume && typeof plan.volume === "number") {
-      state.volume = clampLayerGain(plan.volume);
-      persist(VOLUME_KEY, state.volume);
-      if (state.ui?.volume) state.ui.volume.value = String(Math.round(state.volume * 100));
+    if (state.mix.length && !state.paused) {
+      try { ambient()?.pause?.(); } catch { /* ok */ }
+      state.paused = true;
+      paintMix();
+      return;
     }
+    if (state.mix.length && state.paused) {
+      try { ambient()?.resume?.(); ambient()?.cancelFade?.(); } catch { /* ok */ }
+      state.paused = false;
+      paintMix();
+      return;
+    }
+    const plan = resolveAmbientPlayMix({ mix: layersFromMix(), lastMix: state.lastMixLayers });
     applyMix(plan.mix);
   });
-  const volume = node("input", { type: "range", min: "0", max: "100", value: String(Math.round(state.volume * 100)), class: "ambience-volume", "aria-label": "Общая громкость природы", "data-testid": "ambience-volume" });
+  const volume = node("input", { type: "range", min: "0", max: "100", value: String(Math.round(state.volume * 100)), class: "ambience-volume", "aria-label": "Общая громкость микса", "data-testid": "ambience-volume" });
   volume.addEventListener("input", () => {
     state.volume = clampLayerGain(Number(volume.value) / 100);
     persist(VOLUME_KEY, state.volume);
-    const engine = sound();
-    try { engine?.setNatureVolume?.(state.volume); } catch { /* ignore */ }
+    try { ambient()?.setVolume?.(state.volume); } catch { /* ok */ }
   });
   const duck = node("label", { class: "ambience-duck" });
   const duckInput = node("input", { type: "checkbox", "data-testid": "ambience-duck" });
   duckInput.checked = state.duck;
-  duckInput.addEventListener("change", () => { state.duck = duckInput.checked; persist(DUCK_KEY, state.duck); pushToEngine(); });
+  duckInput.addEventListener("change", () => { state.duck = duckInput.checked; persist(DUCK_KEY, state.duck); });
   duck.append(duckInput, node("span", { text: "Приглушать под аудиокнигу" }));
   transport.append(play, volume, duck);
 
   const sleepRow = node("div", { class: "ambience-sleep" });
   const sleepLabel = node("span", { class: "ambience-sleep-label", text: "Таймер сна" });
-  const sleep = node("select", { class: "ambience-sleep-select", "aria-label": "Таймер сна", "data-testid": "ambience-sleep" });
-  for (const minutes of SLEEP_TIMER_MINUTES) {
-    const option = node("option", { value: String(minutes), text: minutes ? sleepTimerLabel(minutes) : "Выкл" });
-    sleep.append(option);
+  const pills = node("div", { class: "ambience-sleep-pills", role: "group", "aria-label": "Таймер сна" });
+  for (const minutes of [0, 15, 30, 45, 60]) {
+    const pill = node("button", {
+      type: "button", class: "ambience-sleep-pill", "aria-pressed": "false",
+      "data-minutes": String(minutes), "data-testid": "ambience-sleep-" + minutes,
+      text: minutes ? minutes + " м" : "Выкл"
+    });
+    pill.addEventListener("click", () => setSleepTimer(minutes));
+    pills.append(pill);
   }
-  sleep.value = "0";
-  sleep.addEventListener("change", () => setSleepTimer(Number(sleep.value)));
-  const reset = node("button", { type: "button", class: "ambience-reset", "data-testid": "ambience-reset", text: "Сбросить все" });
+  const sleepCountdown = node("span", { class: "ambience-sleep-countdown", "data-testid": "ambience-sleep-countdown", "aria-live": "polite", text: "" });
+  const reset = node("button", { type: "button", class: "ambience-reset", "data-testid": "ambience-reset", text: "Очистить микс" });
   reset.addEventListener("click", () => {
-    /* v4.8: «Сбросить все» мгновенно гасит слои, UI и полотно. */
     state.layerGain = {}; persist(LAYER_GAIN_KEY, state.layerGain);
-    setSleepTimer(0); sleep.value = "0";
-    for (const id of state.mix.slice()) { try { sound()?.stopNatureLayer?.(id); } catch { /* слой уже остановлен */ } }
+    setSleepTimer(0);
+    try { ambient()?.clear?.(); } catch { /* ok */ }
     applyMix([]);
     stopFx();
   });
-  sleepRow.append(sleepLabel, sleep, reset);
+  sleepRow.append(sleepLabel, pills, sleepCountdown, reset);
 
-  const tabs = node("div", { class: "ambience-tabs", role: "tablist", "aria-label": "Категории звуков" });
-  const grid = node("div", { class: "ambience-grid", "data-testid": "ambience-grid" });
-  let activeCat = AMBIENCE_CATEGORIES[0].id;
-  const paintGrid = () => {
-    grid.replaceChildren();
-    for (const layer of ambienceByCategory(activeCat)) grid.append(buildLayerCard(layer));
-    for (const category of AMBIENCE_CATEGORIES) {
-      const tab = tabs.querySelector(`[data-cat="${category.id}"]`);
-      if (tab) tab.setAttribute("aria-selected", String(category.id === activeCat));
-    }
-  };
-  for (const category of AMBIENCE_CATEGORIES) {
-    const tab = node("button", { type: "button", class: "ambience-tab", role: "tab", "aria-selected": "false", "data-cat": category.id, "data-testid": "ambience-cat-" + category.id }, category.name);
-    tab.addEventListener("click", () => { activeCat = category.id; paintGrid(); });
-    tabs.append(tab);
+  const scenes = node("div", { class: "ambience-scenes", "aria-label": "Сцены" });
+  const sceneTitle = node("p", { class: "ambience-section-title", text: "Сцены" });
+  const sceneRow = node("div", { class: "ambience-scene-row", "data-testid": "ambience-scenes" });
+  for (const scene of AMBIENT_SCENES) {
+    const button = node("button", { type: "button", class: "ambience-scene", "data-scene": scene.id, "data-testid": "ambience-scene-" + scene.id, text: scene.name });
+    button.addEventListener("click", () => {
+      state.lastMixLayers = layersFromMix();
+      state.sceneId = scene.id; state.customId = "";
+      applyMix(scene.layers);
+      if (state.ui?.saveHint) state.ui.saveHint.textContent = "Сцена: " + scene.name;
+      paintMix(); paintPresets();
+    });
+    sceneRow.append(button);
   }
-  paintGrid();
+  scenes.append(sceneTitle, sceneRow);
+
+  const findRow = node("div", { class: "ambience-find" });
+  const count = node("p", { class: "ambience-count", "aria-live": "polite", text: state.mix.length + " / " + AMBIENT_MAX_ACTIVE });
+  findRow.append(node("p", { class: "ambience-section-title", text: "32 канала · 5 категорий" }), count);
+
+  const categoryTabs = node("div", { class: "ambience-tabs ambience-category-tabs", role: "tablist", "aria-label": "Категории атмосферы", "data-testid": "ambience-category-tabs" });
+  const categoryButtons = [];
+  const filters = [{ id: "all", name: "Все (" + AMBIENT_CHANNELS.length + ")" }, ...AMBIENT_CATEGORIES.map(category => ({ id: category.id, name: category.name }))];
+  for (const filter of filters) {
+    const tab = node("button", {
+      type: "button", class: "ambience-tab ambience-category-tab", role: "tab",
+      "aria-selected": String(filter.id === state.category), "data-category": filter.id,
+      "data-testid": "ambience-category-" + filter.id, text: filter.name
+    });
+    tab.addEventListener("click", () => {
+      state.category = filter.id;
+      paintCategory();
+    });
+    categoryButtons.push(tab);
+    categoryTabs.append(tab);
+  }
+  const grid = node("div", { class: "ambience-grid ambience-channel-grid", "data-testid": "ambience-grid" });
+  for (const channel of AMBIENT_CHANNELS) grid.append(buildLayerCard(channel));
 
   const presets = node("div", { class: "ambience-presets", "data-testid": "ambience-presets" });
   const saveRow = node("div", { class: "ambience-save" });
@@ -252,63 +336,98 @@ function buildSheet() {
   const saveBtn = node("button", { type: "button", class: "ambience-save-btn", "data-testid": "ambience-save", text: "+ Сохранить микс" });
   const saveHint = node("p", { class: "ambience-save-hint", text: "" });
   saveBtn.addEventListener("click", () => {
-    const name = nameInput.value.trim() || `Микс ${readUserPresets(storage()).length + 1}`;
-    saveHint.textContent = saveMix(name) ? `Сохранено: ${name}` : "Добавьте хотя бы один звук в микс.";
+    const name = nameInput.value.trim() || "Мой микс " + (readAmbientMixes(storage()).length + 1);
+    saveHint.textContent = saveMix(name) ? "Сохранено: " + name : "Добавьте хотя бы один звук в микс.";
     if (saveHint.textContent.startsWith("Сохранено")) nameInput.value = "";
   });
   saveRow.append(nameInput, saveBtn);
 
-  const nowPlaying = node("section", { class: "ambience-now-playing", "data-testid": "ambience-now-playing", "aria-label": "Сейчас звучит" });
+  const nowPlaying = node("section", { class: "ambience-now-playing", id: "ambience-active-dock", "data-testid": "ambience-active-dock", "aria-label": "Сейчас звучит · активный микс" });
   nowPlaying.hidden = true;
   const music = buildMusicControl({ doc: document, getEngine: () => state.win?.earApp?.sound || state.sound, variant: "sheet", testPrefix: "ambience-music" });
-  panel.append(head, music.node, transport, sleepRow, nowPlaying, tabs, grid, presets, saveRow, saveHint);
+  panel.append(head, music.node, transport, sleepRow, scenes, findRow, categoryTabs, nowPlaying, grid, presets, saveRow, saveHint);
   sheet.append(panel);
   sheet.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
   document.body.append(sheet);
 
   state.sheet = sheet;
-  state.ui = { play, volume, duckInput, sleep, tabs, grid, presets, saveHint, panel, nowPlaying };
+  state.ui = { play, volume, duckInput, sleepPills: pills, sleepCountdown, grid, presets, saveHint, panel, nowPlaying, count, categoryTabs, categoryButtons };
   state.built = true;
   paintPresets();
+  paintCategory();
   paintMix();
+  paintSleep();
   return sheet;
 }
 
-function buildLayerCard(layer) {
-  const active = state.mix.includes(layer.id);
-  const card = node("div", { class: "ambience-card" + (active ? " is-active" : ""), "data-layer": layer.id, "data-testid": "ambience-layer-" + layer.id });
-  const button = node("button", { type: "button", class: "ambience-layer-btn", "aria-pressed": String(active), title: layer.name });
-  /* v4.8: у каждого из 18 слоёв свой узнаваемый контурный SVG (раньше было 4 облака). */
-  const icon = createUiIcon(layer.id, 26) || createUiIcon(layer.cat, 26) || glyph(layer.cat, { size: 26 });
-  button.append(icon, node("span", { class: "ambience-layer-name", text: layer.name }));
+function channelGlyph(channel, size = 26) {
+  const name = channel.icon || channel.id;
+  if (hasUiIcon(name)) return createHubIcon(name, size);
+  const catGlyph = { water: "water", nature: "forest", cozy: "fire", city: "road", focus: "mixer" };
+  return glyph(name, { size, duotone: true }) || glyph(catGlyph[channel.category] || "mixer", { size, duotone: true });
+}
+
+function buildLayerCard(channel) {
+  const active = state.mix.includes(channel.id);
+  const card = node("div", { class: "ambience-card" + (active ? " is-active" : ""), "data-layer": channel.id, "data-category": channel.category, "data-testid": "ambience-layer-" + channel.id });
+  const button = node("button", { type: "button", class: "ambience-layer-btn", "aria-pressed": String(active), title: channel.name });
+  button.append(channelGlyph(channel), node("span", { class: "ambience-layer-name", text: channel.name }));
   button.addEventListener("click", () => {
-    state.lastMix = state.mix.slice();
-    const willStart = !state.mix.includes(layer.id);
-    if (willStart) markLayerLoading(layer.id);
-    applyMix(toggleMix(state.mix, layer.id));
+    state.lastMixLayers = layersFromMix();
+    const before = state.mix.length;
+    const next = toggleAmbientChannel(layersFromMix(), channel.id);
+    if (!state.mix.includes(channel.id) && next.length === before) {
+      if (state.ui?.saveHint) state.ui.saveHint.textContent = "В миксе уже " + AMBIENT_MAX_ACTIVE + " каналов — сначала уберите один.";
+      return;
+    }
+    if (!state.mix.includes(channel.id)) markLayerLoading(channel.id);
+    state.sceneId = ""; state.customId = "";
+    applyMix(next);
   });
   card.append(button);
   const slider = node("input", {
     type: "range", min: "0", max: "100",
-    value: String(Math.round((state.layerGain[layer.id] ?? 1) * 100)),
-    class: "ambience-layer-slider", "aria-label": "Громкость: " + layer.name,
-    "data-testid": "ambience-slider-" + layer.id
+    value: String(Math.round((state.layerGain[channel.id] ?? 1) * 100)),
+    class: "ambience-layer-slider", "aria-label": "Громкость: " + channel.name,
+    "data-testid": "ambience-slider-" + channel.id
   });
-  /* v4.8: ползунок живёт в карточке постоянно — input обновляет только свой слой, без перерисовки листа. */
   slider.hidden = !active;
   slider.addEventListener("input", () => {
     const value = clampLayerGain(Number(slider.value) / 100);
-    state.layerGain[layer.id] = value;
+    state.layerGain[channel.id] = value;
+    const rows = setAmbientChannelGain(layersFromMix(), channel.id, value);
+    writeStudioMix(storage(), rows);
     scheduleLayerGainPersist();
-    try { sound()?.setNatureLayerGain?.(layer.id, value); } catch { /* звук недоступен */ }
+    try { ambient()?.setLayerGain?.(channel.id, value); } catch { /* ok */ }
+    const nowSlider = state.ui?.nowPlaying?.querySelector('[data-layer="' + channel.id + '"] .ambience-now-slider');
+    if (nowSlider && nowSlider !== slider) nowSlider.value = slider.value;
   });
   card.append(slider);
+  const customRow = node("label", { class: "ambience-custom-loop", title: "Свой луп хранится только на этом устройстве" });
+  const customInput = node("input", { type: "file", accept: ".mp3,.ogg,.wav,audio/mpeg,audio/ogg,audio/wav", "aria-label": "Свой луп для " + channel.name, "data-testid": "ambience-custom-" + channel.id });
+  const customText = node("span", { text: "Свой луп" });
+  customInput.addEventListener("change", async () => {
+    const file = customInput.files?.[0];
+    if (!file) return;
+    customText.textContent = "Сохраняю…";
+    try {
+      await saveAmbientCustomLoop(channel.id, file, { win: state.win || window });
+      customText.textContent = "Свой луп ✓";
+      if (state.mix.includes(channel.id)) try { ambient()?.reloadLoop?.(channel.id); } catch { /* ok */ }
+    } catch {
+      customText.textContent = "Не удалось";
+    } finally {
+      customInput.value = "";
+    }
+  });
+  customRow.append(customInput, customText);
+  card.append(customRow);
   return card;
 }
 
 /* v4.8: тонкий индикатор загрузки .m4a — только класс на конкретной плитке. */
 function markLayerLoading(id) {
-  const card = state.ui?.grid?.querySelector(`[data-layer="${id}"]`);
+  const card = state.ui?.grid?.querySelector('[data-layer="' + id + '"]');
   if (!card) return;
   card.dataset.loading = "true";
   setTimeout(() => { if (card.isConnected) delete card.dataset.loading; }, 1600);
@@ -320,12 +439,26 @@ function scheduleLayerGainPersist() {
   layerGainTimer = setTimeout(() => { layerGainTimer = null; persist(LAYER_GAIN_KEY, state.layerGain); }, 200);
 }
 
+function paintCategory() {
+  if (!state.ui) return;
+  const active = state.category || "all";
+  for (const card of state.ui.grid?.children || []) {
+    card.hidden = active !== "all" && card.dataset.category !== active;
+  }
+  for (const tab of state.ui.categoryButtons || []) {
+    const selected = tab.dataset.category === active;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.classList.toggle("is-active", selected);
+  }
+}
+
 function paintMix() {
   if (!state.ui) return;
   const { play, grid } = state.ui;
-  const icon = createUiIcon(state.mix.length ? "pause" : "play", 20);
+  const icon = createUiIcon(state.mix.length && !state.paused ? "pause" : "play", 20);
   if (icon) play.replaceChildren(icon);
-  play.setAttribute("aria-pressed", String(state.mix.length > 0));
+  play.setAttribute("aria-pressed", String(state.mix.length > 0 && !state.paused));
+  play.setAttribute("aria-label", state.mix.length && !state.paused ? "Пауза" : "Играть");
   for (const card of grid.children) {
     const id = card.dataset.layer;
     const active = state.mix.includes(id);
@@ -333,54 +466,54 @@ function paintMix() {
     const button = card.querySelector(".ambience-layer-btn");
     button?.setAttribute("aria-pressed", String(active));
     const slider = card.querySelector(".ambience-layer-slider");
-    /* Никаких replaceWith: ползунок просто появляется/скрывается, карточка остаётся той же. */
-    if (slider) slider.hidden = !active;
+    if (slider) {
+      slider.hidden = !active;
+      if (active) slider.value = String(Math.round((state.layerGain[id] ?? 1) * 100));
+    }
   }
   const counter = state.sheet?.querySelector(".ambience-count");
-  if (counter) counter.textContent = `${state.mix.length} / ${AMBIENCE_MAX_LAYERS}`;
-  paintNowPlaying();
-  for (const category of AMBIENCE_CATEGORIES) {
-    const tab = state.ui?.tabs?.querySelector(`[data-cat="${category.id}"]`);
-    if (!tab) continue;
-    const hasActive = state.mix.some(id => AMBIENCE_LAYER_BY_ID[id]?.cat === category.id);
-    tab.classList.toggle("has-active", hasActive);
-    tab.dataset.active = hasActive ? "true" : "false";
+  if (counter) counter.textContent = state.mix.length + " / " + AMBIENT_MAX_ACTIVE;
+  for (const scene of AMBIENT_SCENES) {
+    const button = state.sheet?.querySelector('[data-scene="' + scene.id + '"]');
+    if (button) button.classList.toggle("is-active", state.sceneId === scene.id);
   }
+  paintNowPlaying();
 }
 
-/* v5.0: стеклянная полоса «Сейчас звучит» — все активные слои из всех категорий. */
+/* v5.0: стеклянная полоса «Сейчас звучит» — все активные слои. */
 function paintNowPlaying() {
   const host = state.ui?.nowPlaying;
   if (!host) return;
   host.replaceChildren();
   host.hidden = state.mix.length === 0;
   if (!state.mix.length) return;
-  host.append(node("span", { class: "ambience-now-title", text: "Сейчас звучит" }));
+  host.dataset.count = String(state.mix.length);
+  host.append(node("span", { class: "ambience-now-title", text: "Сейчас играет (" + state.mix.length + ")" }), node("span", { class: "ambience-now-hint", text: "Активный микс · громкость каждого канала" }));
   for (const id of state.mix) {
-    const layer = ambienceLayer(id);
-    if (!layer) continue;
+    const channel = AMBIENT_CHANNEL_BY_ID[id];
+    if (!channel) continue;
     const row = node("div", { class: "ambience-now-layer", "data-layer": id });
     const top = node("div", { class: "ambience-now-top" });
-    const glyph = createUiIcon(layer.id, 18) || createUiIcon(layer.cat, 18);
-    if (glyph) top.append(glyph);
-    top.append(node("span", { class: "ambience-now-name", text: layer.name }));
+    const icon = channelGlyph(channel, 18);
+    if (icon) top.append(icon);
+    top.append(node("span", { class: "ambience-now-name", text: channel.name }));
     const slider = node("input", {
       type: "range", min: "0", max: "100",
       value: String(Math.round((state.layerGain[id] ?? 1) * 100)),
-      class: "ambience-now-slider", "aria-label": "Громкость: " + layer.name,
+      class: "ambience-now-slider", "aria-label": "Громкость: " + channel.name,
       "data-testid": "ambience-now-slider-" + id
     });
     slider.addEventListener("input", () => {
       const value = clampLayerGain(Number(slider.value) / 100);
       state.layerGain[id] = value;
+      writeStudioMix(storage(), layersFromMix());
       scheduleLayerGainPersist();
-      /* Точечно, без перерисовки DOM: setTargetAtTime внутри движка. */
-      try { sound()?.setNatureLayerGain?.(id, value); } catch { /* звук недоступен */ }
-      const cardSlider = state.ui?.grid?.querySelector(`[data-layer="${id}"] .ambience-layer-slider`);
+      try { ambient()?.setLayerGain?.(id, value); } catch { /* ok */ }
+      const cardSlider = state.ui?.grid?.querySelector('[data-layer="' + id + '"] .ambience-layer-slider');
       if (cardSlider && cardSlider !== slider) cardSlider.value = slider.value;
     });
-    const remove = node("button", { type: "button", class: "ambience-now-remove", "aria-label": "Убрать слой: " + layer.name, text: "×" });
-    remove.addEventListener("click", () => { state.lastMix = state.mix.slice(); applyMix(toggleMix(state.mix, id)); });
+    const remove = node("button", { type: "button", class: "ambience-now-remove", "aria-label": "Убрать слой: " + channel.name, text: "×" });
+    remove.addEventListener("click", () => { state.lastMixLayers = layersFromMix(); state.sceneId = ""; state.customId = ""; applyMix(toggleAmbientChannel(layersFromMix(), id)); });
     top.append(remove);
     row.append(top, slider);
     host.append(row);
@@ -391,69 +524,137 @@ function paintPresets() {
   if (!state.ui) return;
   const { presets, saveHint } = state.ui;
   presets.replaceChildren();
-  const userPresets = readUserPresets(storage());
-  const select = node("select", { class: "ambience-preset-select", "data-testid": "ambience-preset-select", "aria-label": "Готовый микс" });
-  select.append(node("option", { value: "", text: "Готовый микс (" + AMBIENCE_PRESETS.length + ") + мои миксы…" }));
-  for (const preset of AMBIENCE_PRESETS) select.append(node("option", { value: preset.id, text: preset.name }));
-  for (const preset of userPresets) select.append(node("option", { value: preset.id, text: "★ " + preset.name }));
+  const custom = readAmbientMixes(storage());
+  const select = node("select", { class: "ambience-preset-select", "data-testid": "ambience-preset-select", "aria-label": "Готовый микс или мой микс" });
+  select.append(node("option", { value: "", text: "Готовый микс (" + AMBIENT_SCENES.length + ") + мои миксы…" }));
+  for (const scene of AMBIENT_SCENES) select.append(node("option", { value: "scene:" + scene.id, text: scene.name }));
+  for (const mix of custom) select.append(node("option", { value: "mix:" + mix.id, text: "★ " + mix.name }));
   select.addEventListener("change", () => {
-    const id = select.value;
-    if (!id) return;
-    const preset = AMBIENCE_PRESETS.find(item => item.id === id) || userPresets.find(item => item.id === id);
-    if (!preset) return;
-    state.lastMix = state.mix.slice();
-    applyMix(preset.layers);
-    saveHint.textContent = "Микс: " + preset.name;
-    if (preset.user) state.lastUserPresetId = preset.id;
+    const value = select.value;
+    if (!value) return;
+    state.lastMixLayers = layersFromMix();
+    if (value.startsWith("scene:")) {
+      const scene = AMBIENT_SCENES.find(item => item.id === value.slice(6));
+      if (!scene) return;
+      state.sceneId = scene.id; state.customId = "";
+      applyMix(scene.layers);
+      saveHint.textContent = "Сцена: " + scene.name;
+    } else if (value.startsWith("mix:")) {
+      const mix = custom.find(item => item.id === value.slice(4));
+      if (!mix) return;
+      state.sceneId = ""; state.customId = mix.id;
+      applyMix(mix.layers);
+      saveHint.textContent = "Микс: " + mix.name;
+    }
+    paintPresets();
     select.value = "";
   });
   presets.append(select);
-  /* v5.6 (P1-03): свои миксы можно удалять — обещание «мои миксы» больше не односторонее. */
-  if (userPresets.length) {
+  if (custom.length) {
     const del = node("button", { type: "button", class: "ambience-preset-del", "data-testid": "ambience-preset-delete", text: "Удалить мой микс" });
     del.addEventListener("click", () => {
-      const preset = userPresets.find(item => item.id === state.lastUserPresetId) || userPresets[0];
-      if (!preset) return;
-      deleteUserPreset(storage(), preset.id);
-      if (state.lastUserPresetId === preset.id) state.lastUserPresetId = "";
-      saveHint.textContent = "Удалён микс: " + preset.name;
+      const mix = custom.find(item => item.id === state.customId) || custom[0];
+      if (!mix) return;
+      deleteAmbientMix(storage(), mix.id);
+      if (state.customId === mix.id) state.customId = "";
+      saveHint.textContent = "Удалён микс: " + mix.name;
       paintPresets();
     });
     presets.append(del);
   }
 }
 
+function paintSleep() {
+  if (!state.ui) return;
+  const now = Date.now();
+  const plan = state.sleepMinutes ? ambientSleepPlan(state.sleepMinutes, state.sleepStartedAt, now) : null;
+  for (const pill of state.ui.sleepPills?.children || []) {
+    const active = Boolean(plan && Number(pill.dataset.minutes) === plan.minutes);
+    pill.classList.toggle("is-active", active);
+    pill.setAttribute("aria-pressed", String(active));
+  }
+  const countdown = state.ui.sleepCountdown;
+  if (!countdown) return;
+  countdown.hidden = !plan;
+  if (!plan) countdown.textContent = "";
+  else if (state.sleepFading) countdown.textContent = "Затухание · " + sleepCountdownLabel(plan.remainingMs);
+  else countdown.textContent = "Осталось " + sleepCountdownLabel(plan.remainingMs);
+}
+
 function markSleepTimer(on) {
   try { if (on) document.documentElement.dataset.sleepTimer = "on"; else delete document.documentElement.dataset.sleepTimer; } catch { /* нет DOM */ }
 }
 
-function fireSleepTimer() {
-  state.sleepTimer = null; state.sleepDeadline = 0; state.sleepMinutes = 0;
-  markSleepTimer(false);
-  fadeAndClear(3);
-  if (state.ui?.sleep) state.ui.sleep.value = "0";
+function clearSleepTimers() {
+  if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; }
+  if (state.sleepFadeTimer) { clearTimeout(state.sleepFadeTimer); state.sleepFadeTimer = null; }
+  if (state.sleepTickTimer) { clearInterval(state.sleepTickTimer); state.sleepTickTimer = null; }
 }
 
-/* v5.6 (P1-03): таймер сна считается по дедлайну, а не по одному setTimeout — вкладка в фоне не съедает минуты. */
+function fireSleepTimer() {
+  clearSleepTimers();
+  try { ambient()?.pause?.(); } catch { /* ok */ }
+  state.paused = true; state.sleepFading = false;
+  state.sleepTimer = null; state.sleepDeadline = 0; state.sleepMinutes = 0; state.sleepStartedAt = 0;
+  markSleepTimer(false);
+  paintMix();
+  paintSleep();
+}
+
+/* v5.22: финальные 15 секунд — master-gain fade, затем пауза; микс остаётся выбранным. */
+function startSleepFade() {
+  state.sleepFadeTimer = null;
+  if (!state.sleepMinutes || !state.mix.length || state.paused) return;
+  state.sleepFading = true;
+  try { ambient()?.fadeMaster?.(AMBIENT_SLEEP_FADE_SECONDS); } catch { /* ok */ }
+  paintSleep();
+}
+
+/* v5.6: таймер сна считается по дедлайну, а не по одному setTimeout. */
 function armSleepTimer() {
   if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; }
+  if (state.sleepFadeTimer) { clearTimeout(state.sleepFadeTimer); state.sleepFadeTimer = null; }
+  if (state.sleepTickTimer) { clearInterval(state.sleepTickTimer); state.sleepTickTimer = null; }
   if (!state.sleepDeadline) return;
-  state.sleepTimer = setTimeout(fireSleepTimer, Math.max(0, state.sleepDeadline - Date.now()));
+  const now = Date.now();
+  const plan = ambientSleepPlan(state.sleepMinutes, state.sleepStartedAt, now);
+  const fadeDelay = plan.fadeAt - now;
+  if (plan.fading) startSleepFade();
+  else if (fadeDelay > 0) state.sleepFadeTimer = setTimeout(startSleepFade, fadeDelay);
+  state.sleepTimer = setTimeout(fireSleepTimer, Math.max(0, state.sleepDeadline - now));
+  state.sleepTickTimer = setInterval(() => {
+    const live = ambientSleepPlan(state.sleepMinutes, state.sleepStartedAt, Date.now());
+    if (!state.sleepFading && live.fading) startSleepFade();
+    paintSleep();
+  }, 1000);
+  paintSleep();
 }
 
 export function recheckSleepTimer(now = Date.now()) {
   if (!state.sleepDeadline) return false;
   if (now >= state.sleepDeadline) { fireSleepTimer(); return true; }
+  if (!state.sleepFading) {
+    const plan = ambientSleepPlan(state.sleepMinutes, state.sleepStartedAt, now);
+    if (plan.fading) startSleepFade();
+  }
   armSleepTimer();
   return false;
 }
 
 function setSleepTimer(minutes) {
-  state.sleepMinutes = Number(minutes) || 0;
-  state.sleepStartedAt = Date.now();
-  state.sleepDeadline = state.sleepMinutes ? Date.now() + mixerSleepDelay(state.sleepMinutes) : 0;
-  markSleepTimer(Boolean(state.sleepMinutes));
-  if (!state.sleepMinutes) { if (state.sleepTimer) { clearTimeout(state.sleepTimer); state.sleepTimer = null; } return; }
+  const value = [0, 15, 30, 45, 60].includes(Number(minutes)) ? Number(minutes) : 0;
+  state.sleepMinutes = value;
+  state.sleepStartedAt = value ? Date.now() : 0;
+  state.sleepDeadline = value ? Date.now() + value * 60 * 1000 : 0;
+  state.sleepFading = false;
+  clearSleepTimers();
+  markSleepTimer(Boolean(value));
+  if (!value) {
+    try { ambient()?.cancelFade?.(); } catch { /* ok */ }
+    paintSleep();
+    return;
+  }
+  try { ambient()?.cancelFade?.(); } catch { /* ok */ }
   armSleepTimer();
 }
 
@@ -463,10 +664,7 @@ function cancelFade() {
 
 function fadeAndClear(seconds = 3) {
   cancelFade();
-  const engine = sound();
-  try {
-    if (engine?.natureBus && engine?.ramp && engine.ctx) engine.ramp(engine.natureBus.gain, 0, seconds);
-  } catch { /* ignore */ }
+  try { ambient()?.fadeMaster?.(seconds); } catch { /* ok */ }
   state.fadeTimer = setTimeout(() => {
     state.fadeTimer = null;
     applyMix([]);
@@ -572,7 +770,7 @@ function drawFx(time) {
   const accent = cssVar("--accent", "#7fd8d0");
   const text = cssVar("--text", "#ffffff");
   const mood = state.canvas.dataset.mood || "aura";
-  const level = (() => { try { return sound()?.natureLevel?.() || 0; } catch { return 0; } })();
+  const level = (() => { try { return ambient()?.level?.() || sound()?.natureLevel?.() || 0; } catch { return 0; } })();
   ctx.save();
   if (mood === "rain" || mood === "storm") {
     ctx.strokeStyle = accent;
@@ -612,14 +810,16 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
      при переходе между Хабом, ридером EN/RU и Заметками. */
   state.sound = engine || createSound({ win, doc });
   readNumbers();
-  state.mix = readStoredMix(win?.localStorage || null);
+  const stored = readStudioMix(win?.localStorage || null);
+  syncGainsFromLayers(stored);
+  state.mix = ambientMixIds(stored);
   /* v4.7: PlaybackController знает об Атмосфере: пилюля в шапке Хаба показывает её и умеет ставить на паузу. */
   playback.registerAmbience({
     setBookActive: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } },
     setSuppressed: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } },
-    isActive: () => state.mix.length > 0,
+    isActive: () => state.mix.length > 0 && !state.paused,
     pause: () => pauseAmbience(),
-    getTitle: () => "Атмосфера"
+    getTitle: () => ambientSnapshotLabel(layersFromMix())
   });
   doc.addEventListener("click", event => {
     const trigger = event.target?.closest?.("[data-ambience-open]");
@@ -645,24 +845,35 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
 /* v4.7: мгновенная пауза Атмосферы (микс запоминается в lastMix и возвращается из листа). */
 export function pauseAmbience() {
   if (!state.mix.length) return false;
+  state.lastMixLayers = layersFromMix();
   state.lastMix = state.mix.slice();
   applyMix([]);
+  state.paused = true;
   return true;
 }
 /* v5.20: возврат в Хаб по Back/Home не должен гасить Атмосферу.
    Возобновляем ровно тот микс, который играл до навигации. */
 export function resumeAmbience(mix = null) {
-  const next = Array.isArray(mix)
-    ? mix.filter(id => typeof id === "string" && id)
-    : (Array.isArray(state.lastMix) ? state.lastMix.slice() : []);
+  const source = Array.isArray(mix)
+    ? mix.map(row => typeof row === "string" ? { id: row, gain: state.layerGain[row] ?? 1 } : row)
+    : state.lastMixLayers;
+  const next = sanitizeAmbientMix(source);
   if (!next.length) return false;
+  state.lastMixLayers = [];
   state.lastMix = [];
   applyMix(next);
   return true;
 }
 export function openAmbience() { return openSheet(); }
 export function closeAmbience() { return closeSheet(); }
-export function ambienceSnapshot() { return { mix: state.mix.slice(), volume: state.volume, duck: state.duck, sleepMinutes: state.sleepMinutes }; }
+export function ambienceSnapshot() {
+  const layers = layersFromMix();
+  return {
+    mix: state.mix.slice(), layers, label: ambientSnapshotLabel(layers),
+    volume: state.volume, duck: state.duck, sleepMinutes: state.sleepMinutes,
+    sceneId: state.sceneId, paused: state.paused
+  };
+}
 export { AMBIENCE_LAYERS, AMBIENCE_CATEGORIES, AMBIENCE_PRESETS, AMBIENCE_MAX_LAYERS, AMBIENCE_LAYER_BY_ID };
 
 /* Мягкая автоинициализация в браузере; в Node модуль остаётся чистым. */
@@ -682,6 +893,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
 
 
 

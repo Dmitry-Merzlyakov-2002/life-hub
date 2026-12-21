@@ -1,8 +1,10 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v521-1";
+const SHELL_CACHE = "ear-shell-v523-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
+/* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
+const AMBIENT_CACHE = "ear-ambient-v1";
 /* v5.1: учебные офлайн-пакеты (RU→EN, IELTS, Kokoro, цитаты) — только лениво, отдельным кэшем; в SHELL_PATHS их нет. */
 /* v5.2: версия пакетов растёт только при несовместимой смене формата; при активации удаляются лишь УСТАРЕВШИЕ ear-packs-v*. */
 const PACKS_VERSION = 2;
@@ -97,6 +99,7 @@ const SHELL_PATHS = [
   "./js/modules/ru_reader.js",
   "./js/modules/translator.js",
   "./js/modules/pronunciation.js",
+  "./js/modules/pronunciation_data.js",
   "./js/crypto_local.js",
   "./js/modules/notes.js",
   "./js/modules/vault.js",
@@ -112,6 +115,7 @@ const SHELL_PATHS = [
   "./js/habit_icons.js",
   "./js/ambience_catalog.js",
   "./js/ambient_fx.js",
+  "./js/ambient.js",
   "./js/backup_registry.js",
   "./js/vault_files.js",
   "./js/time.js",
@@ -182,6 +186,7 @@ const CRITICAL_PATHS = [
   "./js/modules/ru_reader.js",
   "./js/modules/translator.js",
   "./js/modules/pronunciation.js",
+  "./js/modules/pronunciation_data.js",
   "./js/crypto_local.js",
   "./js/modules/notes.js",
   "./js/modules/vault.js",
@@ -197,6 +202,7 @@ const CRITICAL_PATHS = [
   "./js/habit_icons.js",
   "./js/ambience_catalog.js",
   "./js/ambient_fx.js",
+  "./js/ambient.js",
   "./js/backup_registry.js",
   "./js/vault_files.js",
   "./js/time.js",
@@ -251,7 +257,8 @@ self.addEventListener("activate", event => {
     await Promise.all(names
       .filter(name => (name.startsWith("ear-shell-") && name !== SHELL_CACHE)
         || (name.startsWith("ear-data-") && name !== DATA_CACHE)
-        || (name.startsWith("ear-ambience-") && name !== AMBIENCE_CACHE))
+        || (name.startsWith("ear-ambience-") && name !== AMBIENCE_CACHE)
+        || (name.startsWith("ear-ambient-") && name !== AMBIENT_CACHE))
       /* ear-packs-*: текущий PACKS_CACHE не трогаем (пакеты переживают апдейт оболочки), удаляем только старые версии */
       .map(name => caches.delete(name)));
     await Promise.all(names
@@ -357,7 +364,7 @@ function mathApp(request, name) {
    Порядок проверок: Range-медиа → ./apps/math/* → navigate → остальное.
    v5.6 (P1-04): для закэшированных аудио/пакетов Range-запрос получает настоящий
    206 Partial Content, иначе iPad Safari не проигрывает файл офлайн. */
-const RANGE_CACHE_NAMES = [PACKS_CACHE, AMBIENCE_CACHE, DATA_CACHE, SHELL_CACHE];
+const RANGE_CACHE_NAMES = [PACKS_CACHE, AMBIENCE_CACHE, AMBIENT_CACHE, DATA_CACHE, SHELL_CACHE];
 
 function parseByteRange(header, size) {
   const match = /^bytes=(\d*)-(\d*)$/.exec(String(header || "").trim());
@@ -441,6 +448,11 @@ self.addEventListener("fetch", event => {
     event.respondWith(cacheFirst(request, AMBIENCE_CACHE).catch(() => Response.error()));
     return;
   }
+  if (url.pathname.startsWith(new URL("./audio/ambient/", scope).pathname) &&
+      /\.(?:mp3|ogg|wav)$/i.test(url.pathname)) {
+    event.respondWith(cacheFirst(request, AMBIENT_CACHE).catch(() => Response.error()));
+    return;
+  }
   if (packFiles.has(url.pathname) || packPrefixes.some(prefix => url.pathname.startsWith(prefix))) {
     /* v5.2: лёгкие манифесты пакетов — stale-while-revalidate, тяжёлые файлы — cache-first */
     const light = /(?:^|\/)(?:manifest|index|pack)[^/]*\.json$/i.test(url.pathname);
@@ -453,6 +465,7 @@ self.addEventListener("fetch", event => {
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE).catch(() => Response.error()));
 });
+
 
 
 

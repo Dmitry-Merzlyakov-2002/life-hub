@@ -37,6 +37,7 @@ const SAFE_LOCAL_KEYS = Object.freeze([
   "hub_pulse_money_v1", "hub_pulse_mode_v1", "hub_pulse_math_v1",
   "hub_ambience_presets_v1", "hub_ambience_mix_v1", "hub_ambience_volume_v1",
   "hub_ambience_duck_v1", "hub_ambience_layer_gain_v1",
+  "hub_ambient_custom_mixes_v1", "hub_ambient_studio_mix_v1",
   "hub_inspiration_board_v1", "hub_habits_datemode_v1",
   "hub_pronunciation_progress_v1", "hub_pronunciation_prefs_v1",
   "hub_ru_reader_prefs_v1", "hub_ru_shelf_v1", "hub_ru_progress_v1",
@@ -672,7 +673,7 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
         if (merged.dailyQuotePref !== undefined) mark(writeLS(store, "hub_daily_quote_pref", merged.dailyQuotePref));
         if (merged.inspiration !== undefined) mark(writeLS(store, "hub_inspiration_board_v1", merged.inspiration));
         if (plain(merged.ambience)) {
-          for (const [key, target] of [["presets", "hub_ambience_presets_v1"], ["mix", "hub_ambience_mix_v1"], ["volume", "hub_ambience_volume_v1"], ["duck", "hub_ambience_duck_v1"], ["layerGain", "hub_ambience_layer_gain_v1"]]) {
+          for (const [key, target] of [["presets", "hub_ambience_presets_v1"], ["mix", "hub_ambience_mix_v1"], ["volume", "hub_ambience_volume_v1"], ["duck", "hub_ambience_duck_v1"], ["layerGain", "hub_ambience_layer_gain_v1"], ["customMixes", "hub_ambient_custom_mixes_v1"], ["studioMix", "hub_ambient_studio_mix_v1"]]) {
             if (merged.ambience[key] !== undefined) mark(writeLS(store, target, merged.ambience[key]));
           }
         }
@@ -798,7 +799,9 @@ export async function collectLocalSection(section, { storage = null } = {}) {
         mix: readLS(store, "hub_ambience_mix_v1", null),
         volume: readLS(store, "hub_ambience_volume_v1", null),
         duck: readLS(store, "hub_ambience_duck_v1", null),
-        layerGain: readLS(store, "hub_ambience_layer_gain_v1", null)
+        layerGain: readLS(store, "hub_ambience_layer_gain_v1", null),
+        customMixes: readLS(store, "hub_ambient_custom_mixes_v1", null),
+        studioMix: readLS(store, "hub_ambient_studio_mix_v1", null)
       },
       habitsDateMode: readLS(store, "hub_habits_datemode_v1", null)
     };
@@ -858,4 +861,5 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
+
 

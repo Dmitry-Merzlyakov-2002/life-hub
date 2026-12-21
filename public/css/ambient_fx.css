@@ -322,3 +322,120 @@ body.ambience-open { overflow: hidden; }
 .ambience-now-name { flex: 1 1 auto; max-width: none; min-width: 0; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 .ambience-now-slider { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; }
 .ambience-sheet .ambience-now-remove { flex: 0 0 32px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-left: auto; }
+
+
+/* ===== v5.22: Studio-Grade Atmosphere — 12 каналов, 4 слоя, сцены и сон ===== */
+.ambience-channel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.ambience-channel-grid .ambience-card {
+  min-height: 154px; padding: 7px 7px 8px; gap: 5px;
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.ambience-channel-grid .ambience-card.is-active {
+  border-color: var(--accent-fill, var(--accent));
+  box-shadow: inset 0 0 0 1px var(--accent-fill, var(--accent)), 0 0 18px color-mix(in srgb, var(--accent) 13%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface, var(--bg)));
+}
+.ambience-channel-grid .ambience-layer-btn { min-height: 92px; padding: 6px 4px 2px; font-size: 12px; }
+.ambience-channel-grid .ambience-layer-btn svg { width: 27px; height: 27px; }
+.ambience-channel-grid .ambience-layer-slider { min-height: 28px; }
+.ambience-layer-slider[hidden] { display: none; }
+.ambience-custom-loop {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: 28px; padding: 3px 6px; border: 1px dashed color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 8px; color: var(--muted); font-size: 10.5px; line-height: 1.1;
+  text-align: center; cursor: pointer; touch-action: manipulation;
+}
+.ambience-custom-loop:hover { color: var(--text); border-color: var(--accent); }
+.ambience-custom-loop input {
+  position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
+.ambience-custom-loop:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.ambience-sleep-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.ambience-sleep-pill {
+  min-height: 38px; padding: 5px 11px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  font: inherit; font-size: 12px; cursor: pointer; touch-action: manipulation;
+}
+.ambience-sleep-pill.is-active {
+  color: var(--text); border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.ambience-sleep-countdown {
+  min-width: 102px; font-variant-numeric: tabular-nums; color: var(--accent); font-size: 12px;
+}
+.ambience-sleep-countdown[hidden] { display: none; }
+.ambience-reset { margin-left: auto; }
+
+.ambience-scenes { display: grid; gap: 5px; }
+.ambience-section-title { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
+.ambience-scene-row { display: flex; gap: 7px; overflow-x: auto; padding: 1px 0 5px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.ambience-scene {
+  flex: 0 0 auto; min-height: 40px; padding: 7px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font: inherit; font-size: 12px; cursor: pointer; touch-action: manipulation;
+}
+.ambience-scene.is-active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.ambience-find { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ambience-count { margin: 0; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.ambience-open .ambience-panel { overscroll-behavior: contain; }
+
+@media (min-width: 620px) {
+  .ambience-channel-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 360px) {
+  .ambience-channel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .ambience-channel-grid .ambience-layer-btn { font-size: 11.5px; }
+  .ambience-sleep-countdown { min-width: 0; }
+}
+
+/* ===== v5.23: Atmosphere Pro — 32 канала, 5 категорий и Active-Mix Dock ===== */
+.ambience-category-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 0 3px;
+  padding: 0 0 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.ambience-sheet .ambience-category-tabs .ambience-category-tab {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: max-content;
+  min-height: 36px;
+  height: auto;
+  padding: 5px 12px;
+  line-height: 1.15;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.ambience-category-tab.is-active {
+  background: var(--accent-fill, var(--accent));
+  border-color: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+}
+.ambience-channel-grid .ambience-card[hidden] { display: none; }
+#ambience-active-dock { margin: 0 0 8px; }
+#ambience-active-dock .ambience-now-title { font-weight: 700; color: var(--text); }
+.ambience-now-hint {
+  flex: 0 0 100%;
+  margin-top: -3px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+@media (max-width: 360px) {
+  .ambience-now-hint { display: none; }
+  .ambience-sheet .ambience-category-tabs .ambience-category-tab { padding: 5px 10px; font-size: 12px; }
+}

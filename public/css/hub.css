@@ -1122,3 +1122,8 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .hub-diagnostics-table th { color: var(--muted); font-weight: 600; }
 .hub-diagnostics-table td:nth-child(2), .hub-diagnostics-table td:nth-child(3) { white-space: nowrap; }
 .hub-diagnostics-copy { width: 100%; min-height: 44px; border: 1.5px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font: inherit; font-weight: 600; }
+
+
+/* v5.22: мини-плеер Атмосферы держит чистый воздух над «Пульс дня». */
+.hub-now-pill:not([hidden]) { margin: 0 0 18px; }
+.hub-now-pill:not([hidden]) ~ .hub-pulse { margin-top: 8px; }
