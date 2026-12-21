@@ -790,6 +790,20 @@ export function resolveThinkingConfig(mode = "balanced", override = null, model 
 export const isAuthKeyError = text => /API_KEY_INVALID|INVALID_API_KEY|API key not valid|key not valid|permission[\s_]denied/i.test(String(text || ""));
 export const isThinkingError = text => /thinking(?:config|budget)?/i.test(String(text || ""));
 
+/* v5.16: payload для Gemini с google_search. responseMimeType здесь запрещён:
+   grounding и строгий JSON-режим несовместимы, иначе API отвечает 400 INVALID_ARGUMENT. */
+export function buildGroundedGeminiPayload({ system = "", user = "", search = true, maxTokens = 1200, temperature = 0.3 } = {}) {
+  return {
+    systemInstruction: { parts: [{ text: String(system || "") }] },
+    contents: [{ role: "user", parts: [{ text: String(user || "") }] }],
+    ...(search ? { tools: [{ google_search: {} }] } : {}),
+    generationConfig: {
+      temperature: Number.isFinite(temperature) ? Math.min(2, Math.max(0, temperature)) : 0.3,
+      maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200))
+    }
+  };
+}
+
 export function buildRequest(link, system, user, opts = {}) {
   if (link.provider === "gemini") {
     const temperature = Number.isFinite(opts.temperature) ? Math.min(2, Math.max(0, opts.temperature)) : DEFAULT_TEMPERATURE;
@@ -3484,12 +3498,7 @@ export function installAiTutor(app) {
               method: "POST",
               signal: ctl.signal,
               headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
-              body: JSON.stringify({
-                systemInstruction: { parts: [{ text: system }] },
-                contents: [{ role: "user", parts: [{ text: user }] }],
-                ...(search ? { tools: [{ google_search: {} }] } : {}),
-                generationConfig: { temperature: 0.3, maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)) }
-              })
+              body: JSON.stringify(buildGroundedGeminiPayload({ system, user, search, maxTokens }))
             } : {
               method: "POST",
               signal: ctl.signal,
@@ -3613,6 +3622,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.15");
+  assert.equal(release, version); assert.equal(release, "5.16");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.15"); assert.equal(profile30.PROFILE_META.version, "5.15");
+  assert.equal(profile30.APP_VERSION, "5.16"); assert.equal(profile30.PROFILE_META.version, "5.16");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v515-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v515-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.15"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.15"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v516-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v516-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.16"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.16"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.15"/);
+  assert.match(hub, /text: "MONOLITH v5\.16"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.15");
+  assert.equal(usb.APP_VERSION, "5.16");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v515-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v516-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v515-1/);
+    assert.match(text, /ear-shell-v516-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.15"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.15"/);
+  assert.match(off, /APP_RELEASE = "5\.16"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.16"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -4295,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v515-1/);
+  assert.match(sw, /ear-shell-v516-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4677,12 +4677,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v515-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v515-1"/);
-  assert.match(off, /APP_RELEASE = "5\.15"/);
-  assert.match(prof, /APP_VERSION = "5\.15"/);
-  assert.match(usb, /APP_VERSION = "5\.15"/);
-  assert.match(hub, /MONOLITH v5\.15/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v516-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v516-1"/);
+  assert.match(off, /APP_RELEASE = "5\.16"/);
+  assert.match(prof, /APP_VERSION = "5\.16"/);
+  assert.match(usb, /APP_VERSION = "5\.16"/);
+  assert.match(hub, /MONOLITH v5\.16/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4695,13 +4695,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("515"));
+  assert.ok(cache.includes("516"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.15/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.15"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.16/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.16"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v515-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.15"'));
+  assert.ok(workflow.includes("ear-shell-v516-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.16"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4748,7 +4748,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.15"/);
+  assert.match(hub, /text: "MONOLITH v5\.16"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4831,25 +4831,25 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v515-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v516-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.15"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.15"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v515-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v515-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.15"/);
-  assert.match(files.hub, /MONOLITH v5\.15/);
+  assert.match(files.profile, /APP_VERSION = "5\.16"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.16"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v516-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v516-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.16"/);
+  assert.match(files.hub, /MONOLITH v5\.16/);
   assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.15/);
+  assert.match(spec, /APP_RELEASE=5\.16/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.15/);
+  assert.match(readme, /MONOLITH v5\.16/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v515-1/);
-  assert.match(wf, /APP_VERSION = "5\.15"/);
+  assert.match(wf, /ear-shell-v516-1/);
+  assert.match(wf, /APP_VERSION = "5\.16"/);
 });
 
 
@@ -5144,23 +5144,23 @@ test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и 
   assert.ok(scheduled.interval_days <= 3650);
 });
 
-test("v5.15: версия 5.15 и ear-shell-v515-1 во всех точках синхронизации", async () => {
+test("v5.16: версия 5.16 и ear-shell-v516-1 во всех точках синхронизации", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
-  assert.match(read("js/profile.js"), /APP_VERSION = "5\.15"/);
-  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.15"/);
-  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v515-1"/);
-  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v515-1"/);
-  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.15"/);
-  assert.match(read("js/hub.js"), /MONOLITH v5\.15/);
-  assert.match(read("js/guide.js"), /v5\.15/);
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.16"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.16"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v516-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v516-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.16"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.16/);
+  assert.match(read("js/guide.js"), /v5\.16/);
   const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /v5\.15/);
+  assert.match(spec, /v5\.16/);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.15/);
+  assert.match(readme, /MONOLITH v5\.16/);
   const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v515-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.15"'));
+  assert.ok(workflow.includes("ear-shell-v516-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.16"'));
   const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const swPaths = grab(read("sw.js"));
   const offPaths = grab(read("js/offline.js"));
@@ -5317,12 +5317,14 @@ test("v5.15 EXPENSES CSS: диалог и категории не выходят
   assert.match(css, /\.expenses-dialog\s*\{[^}]*width:\s*min\(520px,\s*calc\(100vw - 16px\)\)/s);
   assert.match(css, /\.expenses-dialog\s*\{[^}]*max-width:\s*calc\(100vw - 16px\)/s);
   assert.match(css, /\.expenses-dialog\s*\{[^}]*overflow-x:\s*hidden/s);
-  assert.match(css, /\.expenses-dialog\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(css, /\.expenses-dialog\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(css, /\.expenses-dialog-scroll\s*\{[^}]*overflow-y:\s*auto/s);
   assert.match(css, /\.expenses-dialog \.expenses-cats\s*\{\s*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(css, /\.expenses-dialog \.expenses-cat-name\s*\{[^}]*font-size:\s*12px/s);
+  assert.match(css, /\.expenses-dialog \.expenses-cat-name\s*\{[^}]*font-size:\s*11\.5px/s);
   assert.match(css, /\.expenses-dialog \.expenses-cat-name\s*\{[^}]*overflow-wrap:\s*anywhere/s);
-  assert.match(css, /\.expenses-quick-delete\s*\{[^}]*min-width:\s*36px/s);
-  assert.match(css, /\.expenses-quick-delete\s*\{[^}]*min-height:\s*36px/s);
+  assert.match(css, /\.expenses-root \.expenses-row-card\s*\{[^}]*grid-template-columns:\s*40px minmax\(0,\s*1fr\) auto 34px/s);
+  assert.match(css, /\.expenses-row-card \.expenses-quick-delete\s*\{[^}]*min-width:\s*34px/s);
+  assert.match(css, /\.expenses-row-card \.expenses-quick-delete\s*\{[^}]*min-height:\s*34px/s);
 });
 
 test("v5.15 PLANNER: плотность поля и призмы Roadmap 0/1/2", async () => {
@@ -5411,4 +5413,73 @@ test("v5.15 NEWS: grounding-ссылки, https-only sanitizer и живые с�
   assert.match(news.NEWS_HN_URL, /hn\.algolia\.com\/api\/v1\/search_by_date/);
   assert.match(news.buildGdeltUrl("Serbia"), /timespan=48h/);
   assert.match(news.NEWS_SPACEFLIGHT_URL, /spaceflightnewsapi\.net\/v4\/articles/);
+});
+
+
+/* ===== v5.16: единые карточки, иконки, покрытие 10/10 и grounding без JSON-режима ===== */
+test("v5.16 EXPENSES: resolveCategoryIcon подбирает свои иконки и не трогает явные", async () => {
+  const expenses = await import("../public/js/modules/expenses.js");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Свадьба" }), "rings");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Одежда" }), "clothes");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Бытовая химия" }), "household");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Кафе и кофе" }), "coffee");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Питомцы" }), "pet");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Налоги" }), "finance");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Что-то своё", icon: "plane" }), "plane");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Что-то своё", icon: "dots" }), "dots");
+  assert.equal(expenses.resolveCategoryIcon({ name: "Без правил" }), "dots");
+  for (const name of ["rings", "household", "clothes", "entertainment", "coffee", "gift", "sport", "beauty", "pet", "education", "finance"]) {
+    assert.ok(expenses.CATEGORY_ICON_CHOICES.includes(name), name);
+  }
+});
+
+test("v5.16 NEWS: одна карточка на сферу, замена автокарточек и сохранение ручных заметок", async () => {
+  const news = await import("../public/js/modules/news.js");
+  const item = (sphere, url, origin, title = url) => ({ sphere, sphereId: sphere, url, origin, title, source: "test", id: url });
+  const manual = item("ai", "https://manual.example/note", "manual", "Ручная заметка");
+  const oldAuto = item("ai", "https://old.example/a", "gemini-search", "Старая автокарточка");
+  const fresh = [
+    item("ai", "https://new.example/a", "live-feed", "Свежая ИИ"),
+    item("ai", "https://new.example/b", "gemini-search", "Вторая ИИ"),
+    item("world", "https://new.example/w", "live-feed", "Мир")
+  ];
+  assert.equal(news.capNewsPerSphere(fresh).length, 2);
+  assert.equal(news.capNewsPerSphere(fresh).filter(card => card.sphere === "ai").length, 1);
+  const replaced = news.replaceAutoNewsDigest([manual, oldAuto], fresh, ["ai", "world"]);
+  assert.ok(replaced.some(card => card.url === manual.url));
+  assert.equal(replaced.some(card => card.url === oldAuto.url), false);
+  assert.equal(replaced.filter(card => card.sphere === "ai" && news.isAutoNewsItem(card)).length, 1);
+  assert.equal(replaced.filter(card => card.sphere === "world").length, 1);
+});
+
+test("v5.16 NEWS: «+ Ещё 2 новости» не повторяет ссылки и заголовки и даёт максимум две", async () => {
+  const news = await import("../public/js/modules/news.js");
+  const card = (sphere, url, title) => ({ sphere, sphereId: sphere, url, title, origin: "live-feed" });
+  const existing = [card("serbia", "https://shown.example/a", "Показанная")];
+  const incoming = [
+    card("serbia", "https://shown.example/a", "Другая"),
+    card("serbia", "https://fresh.example/b", "Показанная"),
+    card("serbia", "https://fresh.example/c", "Новая один"),
+    card("serbia", "https://fresh.example/d", "Новая два"),
+    card("serbia", "https://fresh.example/e", "Новая три"),
+    card("world", "https://fresh.example/w", "Чужая сфера")
+  ];
+  const extras = news.appendNewsExtras(existing, incoming, "serbia", 2);
+  assert.equal(extras.length, 2);
+  assert.deepEqual(extras.map(card => card.title), ["Новая один", "Новая два"]);
+  assert.equal(extras.some(card => card.url === "https://shown.example/a"), false);
+  assert.equal(extras.some(card => card.title === "Показанная"), false);
+});
+
+test("v5.16 AI: grounded-запрос не включает responseMimeType application/json", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const grounded = ai.buildGroundedGeminiPayload({ system: "s", user: "u", search: true });
+  const raw = JSON.stringify(grounded);
+  assert.equal(raw.includes("responseMimeType"), false);
+  assert.equal(raw.includes("application/json"), false);
+  assert.equal(Array.isArray(grounded.tools), true);
+  assert.ok(grounded.tools.some(tool => tool && tool.google_search));
+  const plain = ai.buildGroundedGeminiPayload({ system: "s", user: "u", search: false });
+  assert.equal("tools" in plain, false);
+  assert.equal(JSON.stringify(plain).includes("responseMimeType"), false);
 });

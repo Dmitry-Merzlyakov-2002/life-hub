@@ -861,6 +861,61 @@ const ICON_PATHS = Object.freeze({
   calendar: ["M4 6h16v14H4z", "M8 3v4", "M16 3v4", "M4 10h16"]
 });
 
+/* v5.16: уточнённый штриховой набор категорий и собственные эмблемы.
+   Все пути рисуются через createElementNS, без HTML-разметки. */
+const CATEGORY_ICON_PATHS = Object.freeze({
+  doc: ["M14.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V8.5z", "M14.5 3.5v5h5", "M8.5 13h7", "M8.5 16.5h5"],
+  plane: ["M21 3.8c-.3-1.1-1.7-1.5-2.6-.7l-4.8 4.2-7.8-2.1c-.6-.2-1.2.1-1.5.6l-.6 1.1c-.3.6-.1 1.3.4 1.7l6.1 4.2-3.1 3.4-3.5-.4-.9 1.1 3.1 2.5 2.5 3.1 1.1-.9-.4-3.5 3.4-3.1 4.2 6.1c.4.5 1.1.7 1.7.4l1.1-.6c.5-.3.8-.9.6-1.5l-2.1-7.8 4.2-4.8c.9-.9.5-2.3-.6-2.6z"],
+  home: ["M4 10.5 12 4l8 6.5", "M5.5 9.5v9.25A1.25 1.25 0 0 0 6.75 20h10.5a1.25 1.25 0 0 0 1.25-1.25V9.5", "M9.5 20v-5.5h5V20"],
+  cart: ["M3 4h2l2.2 10.1a1.8 1.8 0 0 0 1.8 1.4h8.3a1.8 1.8 0 0 0 1.75-1.4L20.5 7H6", "M9 19.5h.01", "M18 19.5h.01"],
+  sofa: ["M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11", "M5 11H4.5A1.5 1.5 0 0 0 3 12.5v4A1.5 1.5 0 0 0 4.5 18h15a1.5 1.5 0 0 0 1.5-1.5v-4a1.5 1.5 0 0 0-1.5-1.5H19", "M5 11h14", "M6 18v2", "M18 18v2"],
+  wifi: ["M4.5 10.5a12 12 0 0 1 15 0", "M7.5 13.8a7.2 7.2 0 0 1 9 0", "M10.5 17a2.8 2.8 0 0 1 3 0", "M12 20h.01"],
+  heart: ["M20.6 5.4a5.2 5.2 0 0 0-7.4 0L12 6.6l-1.2-1.2a5.2 5.2 0 0 0-7.4 7.4L12 21l8.6-8.2a5.2 5.2 0 0 0 0-7.4z", "M7.5 12h2.2l1.1-2.2 2.2 4.4 1.1-2.2h2.4"],
+  car: ["M4 13.5 5.4 9A2.2 2.2 0 0 1 7.5 7.5h9A2.2 2.2 0 0 1 18.6 9L20 13.5", "M4 13.5h16v4.25A1.25 1.25 0 0 1 18.75 19h-1.5a1.25 1.25 0 0 1-1.25-1.25V17h-8v.75A1.25 1.25 0 0 1 6.75 19h-1.5A1.25 1.25 0 0 1 4 17.75z", "M7.5 16.5h.01", "M16.5 16.5h.01", "M4 13.5 5.5 16h13l1.5-2.5"],
+  dots: ["M5 5h5v5H5z", "M14 5h5v5h-5z", "M5 14h5v5H5z", "M14 14h5v5h-5z"],
+  rings: ["M9.5 16.5a5 5 0 1 0 0-10 5 5 0 0 0 0 10z", "M14.5 16.5a5 5 0 1 0 0-10 5 5 0 0 0 0 10z", "M9.5 6.5 12 10l2.5-3.5"],
+  household: ["M4 20l6.5-6.5", "M9.5 12.5 8 11l3.2-3.2 1.5 1.5z", "M14.5 7.5 17 5l2 2-2.5 2.5z", "M15.5 12.5l.8.8", "M18.5 9.5l.8.8"],
+  clothes: ["M9 4.5 5 7l2 4 2-1v9h6v-9l2 1 2-4-4-2.5", "M9 4.5a3 3 0 0 0 6 0"],
+  entertainment: ["M4 6.5h16v11H4z", "M8 6.5v11", "M16 6.5v11", "M11 10l4 2-4 2z"],
+  coffee: ["M5 8h11v6.5A4.5 4.5 0 0 1 11.5 19h-2A4.5 4.5 0 0 1 5 14.5z", "M16 10h1.5a2.5 2.5 0 0 1 0 5H16", "M7.5 4.5c0 1-1 1-1 2", "M11.5 4.5c0 1-1 1-1 2"],
+  gift: ["M4 10h16v9.5H4z", "M3 6.5h18V10H3z", "M12 6.5V20", "M12 6.5H8.8A2.3 2.3 0 1 1 11.1 4z", "M12 6.5h3.2A2.3 2.3 0 1 0 12.9 4z"],
+  sport: ["M6.5 8.5 8.5 6.5", "M15.5 17.5l2-2", "M4 10l6-6 2 2-6 6z", "M12 18l6-6 2 2-6 6z", "M8 14l2 2", "M14 8l2 2"],
+  beauty: ["M9 3.5h6l.8 3.5H8.2z", "M8 7h8v13H8z", "M10 11h4", "M17.5 4.5l.4 1.1 1.1.4-1.1.4-.4 1.1-.4-1.1-1.1-.4 1.1-.4z"],
+  pet: ["M8 10.5a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z", "M16 10.5a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z", "M5 15a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 5 15z", "M19 15a1.6 1.6 0 1 0 0-3.2A1.6 1.6 0 0 0 19 15z", "M12 20c-3 0-5-2.1-5-4.2 0-1.8 1.6-3.3 3.4-3l1.6.5 1.6-.5c1.8-.3 3.4 1.2 3.4 3C17 17.9 15 20 12 20z"],
+  education: ["M3.5 9 12 5l8.5 4L12 13z", "M7 11v5.2c2.8 2 7.2 2 10 0V11", "M20.5 9v6"],
+  finance: ["M3.5 9.5 12 4l8.5 5.5", "M5 10h14", "M6 10v7", "M10 10v7", "M14 10v7", "M18 10v7", "M4 19.5h16"]
+});
+
+export const CATEGORY_ICON_CHOICES = Object.freeze([
+  "doc", "plane", "home", "cart", "sofa", "wifi", "heart", "car", "dots",
+  "rings", "household", "clothes", "entertainment", "coffee", "gift", "sport",
+  "beauty", "pet", "education", "finance"
+]);
+
+const CATEGORY_ICON_RULES = Object.freeze([
+  Object.freeze({ icon: "rings", re: /свадьб|кольц|брак|wedding/i }),
+  Object.freeze({ icon: "household", re: /бытов|хоз|уборк|посуд|чист|мыл|household/i }),
+  Object.freeze({ icon: "clothes", re: /одежд|обув|вещ|шоп|гардероб|clothes/i }),
+  Object.freeze({ icon: "entertainment", re: /развлеч|кино|театр|игр|концерт|досуг|отдых|entertain/i }),
+  Object.freeze({ icon: "coffee", re: /кафе|кофе|рестор|бар|доставк|cafe|coffee/i }),
+  Object.freeze({ icon: "gift", re: /подар|праздн|цвет|gift/i }),
+  Object.freeze({ icon: "sport", re: /спорт|зал|фитнес|трен|gym|sport/i }),
+  Object.freeze({ icon: "beauty", re: /красот|стрижк|космет|салон|beauty/i }),
+  Object.freeze({ icon: "pet", re: /питом|кот|кошк|собак|животн|pet/i }),
+  Object.freeze({ icon: "education", re: /учеб|учёб|курс|книг|обуч|educat/i }),
+  Object.freeze({ icon: "finance", re: /налог|банк|комисс|штраф|страхов|tax|bank/i })
+]);
+
+/* v5.16: иконка категории подбирается локально, без записи в Firestore.
+   Явная нестандартная иконка всегда остаётся как есть. */
+export function resolveCategoryIcon(cat) {
+  const icon = typeof cat?.icon === "string" ? cat.icon.trim() : "";
+  if (icon && icon !== "dots" && icon !== "other") return icon;
+  const name = String(cat?.name || cat?.title || "").toLowerCase();
+  for (const rule of CATEGORY_ICON_RULES) if (rule.re.test(name)) return rule.icon;
+  return "dots";
+}
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function svgIcon(name, { size = 20, className = "" } = {}) {
@@ -870,13 +925,13 @@ function svgIcon(name, { size = 20, className = "" } = {}) {
   svg.setAttribute("height", String(size));
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-width", "1.75");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
   if (className) svg.setAttribute("class", className);
-  const paths = ICON_PATHS[name] || ICON_PATHS.dots;
+  const paths = CATEGORY_ICON_PATHS[name] || ICON_PATHS[name] || ICON_PATHS.dots;
   for (const d of paths) {
     const path = document.createElementNS(SVG_NS, "path");
     path.setAttribute("d", d);
@@ -1886,6 +1941,11 @@ export async function mount(container, ctx = {}) {
   function openDialog(build) {
     const dialog = el("dialog", { class: "expenses-dialog", "aria-label": "Расходы" });
     build(dialog);
+    /* v5.16: шапка остаётся на месте, всё остальное живёт в одном scroll-контейнере. */
+    const heading = [...dialog.children].find(child => child.classList?.contains("sheet-heading")) || null;
+    const body = el("div", { class: "expenses-dialog-scroll" });
+    for (const child of [...dialog.children]) if (child !== heading) body.append(child);
+    dialog.append(body);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.addEventListener("cancel", () => { setTimeout(() => dialog.remove(), 0); });
@@ -1950,7 +2010,7 @@ export async function mount(container, ctx = {}) {
         "data-testid": "exp-cat-" + cat.id
       });
       const badge = el("span", { class: "expenses-cat-icon" });
-      badge.append(svgIcon(cat.icon, { size: 22 }));
+      badge.append(svgIcon(resolveCategoryIcon(cat), { size: 22 }));
       btn.append(badge, el("span", { class: "expenses-cat-name", text: cat.name }));
       btn.addEventListener("click", () => {
         for (const other of grid.children) other.setAttribute("aria-checked", "false");
@@ -2393,11 +2453,48 @@ export async function mount(container, ctx = {}) {
       const fxBtn = el("button", { type: "button", class: "expenses-secondary", text: "Курсы обмена", "data-testid": "exp-fx-open" });
       fxBtn.addEventListener("click", () => { dialog.close(); openFxDialog(); });
 
+      /* v5.16: необязательная своя категория с компактным выбором иконки.
+         Категория остаётся в локальных настройках MONOLITH и не пишется в корень workspaces/{wid}. */
+      const customName = el("input", { type: "text", placeholder: "Название категории", "aria-label": "Название своей категории", "data-testid": "exp-custom-cat-name", maxlength: "40" });
+      const customIconPicker = el("div", { class: "expenses-icon-picker", role: "radiogroup", "aria-label": "Иконка своей категории" });
+      let customIcon = "dots";
+      for (const iconName of CATEGORY_ICON_CHOICES) {
+        const choice = el("button", {
+          type: "button", class: "expenses-icon-choice", role: "radio",
+          "aria-checked": String(iconName === customIcon), "aria-label": `Иконка ${iconName}`,
+          "data-icon": iconName
+        });
+        choice.append(svgIcon(iconName, { size: 18 }));
+        choice.addEventListener("click", () => {
+          customIcon = iconName;
+          for (const other of customIconPicker.children) other.setAttribute("aria-checked", String(other === choice));
+        });
+        customIconPicker.append(choice);
+      }
+      const customAdd = el("button", { type: "button", class: "expenses-secondary", text: "Добавить категорию", "data-testid": "exp-custom-cat-add" });
+      customAdd.addEventListener("click", () => {
+        const name = String(customName.value || "").trim().slice(0, 40);
+        if (!name) { notify("Введите название категории."); customName.focus(); return; }
+        const id = `custom_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
+        void persistPrefs({ categories: [...categories(), { id, name, icon: customIcon }] });
+        customName.value = "";
+        notify("Своя категория добавлена на этом устройстве.");
+      });
+      const customCat = el("details", { class: "expenses-custom-cat" },
+        el("summary", { text: "Своя категория" }),
+        el("div", { class: "expenses-custom-cat-body" },
+          customName,
+          customIconPicker,
+          customAdd
+        )
+      );
+
       dialog.append(
         head,
         el("p", { class: "expenses-muted", text: "Настройки хранятся только на устройстве. Данные пары синхронизируются через ваше пространство." }),
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Базовая валюта" }), baseSel),
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Тема модуля" }), themeSel),
+        customCat,
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Код пространства" }), el("div", { class: "expenses-code-row" }, codeValue, copyBtn)),
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Присоединиться по коду" }), el("div", { class: "expenses-code-row" }, joinInput, joinBtn)),
         wsStatus,
@@ -2519,19 +2616,29 @@ export async function mount(container, ctx = {}) {
 
   function expenseRow(item) {
     const cat = catById(item.catId);
-    const wrap = el("div", { class: "expenses-row-wrap" });
-    const row = el("button", { type: "button", class: "expenses-row", "data-testid": "exp-row", "data-id": item.id });
+    const card = el("div", {
+      class: "expenses-row-card", "data-testid": "exp-row", "data-id": item.id,
+      role: "button", tabindex: "0", "aria-label": `${cat.name}: ${formatMoney(item.amountCents, item.currency)}`
+    });
     const badge = el("span", { class: "expenses-row-icon" });
-    badge.append(svgIcon(cat.icon, { size: 20 }));
+    badge.append(svgIcon(resolveCategoryIcon(cat), { size: 21 }));
     const main = el("span", { class: "expenses-row-main" });
     main.append(
       el("span", { class: "expenses-row-title", text: cat.name }),
       el("span", { class: "expenses-row-meta", text: [item.date, item.method === "cash" ? "наличные" : "карта", item.comment].filter(Boolean).join(" · ") })
     );
+    const amounts = el("span", { class: "expenses-row-amounts" });
     const amount = el("span", { class: "expenses-row-amount", text: formatMoney(item.amountCents, item.currency) });
     if (item.type === "recurring") amount.dataset.recurring = "true";
-    row.append(badge, main, amount);
-    row.addEventListener("click", () => openEditor(item));
+    amounts.append(amount);
+    const converted = convertExpenseToBaseCents(item.amountCents, item.currency, state.prefs.baseCurrency, graph());
+    if (converted === null) {
+      const hint = el("button", { type: "button", class: "expenses-row-fx", text: "+ Курс", "data-testid": "exp-need-fx" });
+      hint.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); openFxDialog(); });
+      amounts.append(hint);
+    } else if (item.currency !== state.prefs.baseCurrency) {
+      amounts.append(el("span", { class: "expenses-row-base", text: `≈ ${formatMoney(converted, state.prefs.baseCurrency)}` }));
+    }
     const quick = el("button", {
       type: "button", class: "expenses-quick-delete", text: "✕",
       "aria-label": "Удалить расход", title: "Удалить расход",
@@ -2542,18 +2649,16 @@ export async function mount(container, ctx = {}) {
       event.stopPropagation();
       void removeExpense(item);
     });
-    const line = el("div", { class: "expenses-row-line" });
-    line.append(row, quick);
-    wrap.append(line);
-    const converted = convertExpenseToBaseCents(item.amountCents, item.currency, state.prefs.baseCurrency, graph());
-    if (converted === null) {
-      const hint = el("button", { type: "button", class: "expenses-row-fx", text: "+ Добавить курс", "data-testid": "exp-need-fx" });
-      hint.addEventListener("click", () => openFxDialog());
-      wrap.append(hint);
-    } else if (item.currency !== state.prefs.baseCurrency) {
-      wrap.append(el("p", { class: "expenses-row-base", text: `≈ ${formatMoney(converted, state.prefs.baseCurrency)}` }));
-    }
-    return wrap;
+    card.append(badge, main, amounts, quick);
+    card.addEventListener("click", () => openEditor(item));
+    card.addEventListener("keydown", event => {
+      if (event.target !== card) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openEditor(item);
+      }
+    });
+    return card;
   }
 
   /* v5.0.1: на пустом экране — код пространства или быстрый вход по коду партнёра. */
@@ -2890,7 +2995,7 @@ export async function mount(container, ctx = {}) {
       const card = el("section", { class: "expenses-card" });
       const head = el("div", { class: "expenses-card-head" });
       const badge = el("span", { class: "expenses-row-icon" });
-      badge.append(svgIcon(cat.icon, { size: 18 }));
+      badge.append(svgIcon(resolveCategoryIcon(cat), { size: 18 }));
       head.append(badge, el("h2", { class: "expenses-h2", text: cat.name }));
       card.append(head);
       for (const item of items.slice(0, 4)) {
@@ -3044,6 +3149,7 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
 
 
 
