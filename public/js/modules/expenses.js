@@ -26,6 +26,8 @@ export const EXPENSES_META_STORE = "meta";
 export const EXPENSES_SYNCED_META_ID = "synced_ids";
 export const EXPENSES_PREFS_LS = "hub_expenses_prefs_v1";
 export const EXPENSES_QUEUE_LS = "hub_expenses_queue_v1";
+/* v5.15: окно отмены быстрого удаления — ровно 5 секунд, без confirm(). */
+export const QUICK_DELETE_UNDO_MS = 5000;
 /* v5.10 (ECO-03): черновик расхода из Планнера. Схема Firestore не меняется — только поля формы. */
 export const EXPENSES_PREFILL_LS = "hub_expenses_prefill_v1";
 /* v5.10 (HARD-02): явная локальная метка «вышли из пространства» — тихого возврата больше нет. */
@@ -1819,25 +1821,34 @@ export async function mount(container, ctx = {}) {
     return item;
   }
 
+  /* v5.15: отложенное физическое удаление. Пока идёт окно Undo, Firestore-документ
+     не трогаем; после истечения, второй отменяемой траты, pagehide или unmount —
+     удаляем локальную запись и workspaces/{wid}/expenses/{id}. Tombstone-полей нет. */
+  async function commitPendingDelete() {
+    const pending = state.pendingDelete;
+    if (!pending) return false;
+    if (pending.timer) clearTimeout(pending.timer);
+    state.pendingDelete = null;
+    hideToast();
+    try { await store.remove("expenses", pending.item.id); } catch { /* запись уже удалена */ }
+    rememberExpenseZombie(pending.item.id);
+    const done = await deleteRemote("expense", pending.item.id);
+    if (done) await dequeue(`delete-expense:${pending.item.id}`);
+    paint();
+    return done;
+  }
+
   async function removeExpense(item) {
+    /* Второй быстрый ✕ фиксирует предыдущее удаление, а не теряет его таймер. */
+    if (state.pendingDelete) await commitPendingDelete();
     state.expenses = state.expenses.filter(expense => expense.id !== item.id);
     await store.remove("expenses", item.id);
-    /* Надгробие в очереди ставим сразу: если вкладку закрыть офлайн, удаление не воскреснет. */
     await enqueue("delete-expense", { id: item.id, deletedAt: Date.now() });
     rememberExpenseZombie(item.id);
-    state.pendingDelete = { item, timer: 0 };
+    state.pendingDelete = { item, timer: 0, startedAt: Date.now() };
     paint();
-    showUndoToast(item);
-    state.pendingDelete.timer = setTimeout(() => {
-      void (async () => {
-        const handle = await cloudHandle();
-        if (handle) {
-          const done = await deleteRemote("expense", item.id);
-          if (done) await dequeue(`delete-expense:${item.id}`);
-        }
-        state.pendingDelete = null;
-      })();
-    }, 5000);
+    showUndoToast();
+    state.pendingDelete.timer = setTimeout(() => { void commitPendingDelete(); }, QUICK_DELETE_UNDO_MS);
   }
 
   async function undoDelete() {
@@ -1855,15 +1866,15 @@ export async function mount(container, ctx = {}) {
     notify("Трата восстановлена.");
   }
 
-  function showUndoToast(item) {
+  function showUndoToast() {
     hideToast();
     toastNode = el("div", { class: "expenses-toast", role: "status", "data-testid": "exp-undo-toast" });
     toastNode.append(
-      el("span", { text: `Удалено: ${formatMoney(item.amountCents, item.currency)}` }),
-      el("button", { type: "button", class: "expenses-toast-btn", text: "Вернуть", "data-testid": "exp-undo", onclick: () => { void undoDelete(); } })
+      el("span", { text: "Расход удалён" }),
+      el("button", { type: "button", class: "expenses-toast-btn", text: "Отменить", "data-testid": "exp-undo", onclick: () => { void undoDelete(); } })
     );
     root.append(toastNode);
-    toastTimer = setTimeout(() => { hideToast(); }, 5200);
+    toastTimer = setTimeout(() => { hideToast(); }, QUICK_DELETE_UNDO_MS);
   }
 
   function hideToast() {
@@ -2521,7 +2532,19 @@ export async function mount(container, ctx = {}) {
     if (item.type === "recurring") amount.dataset.recurring = "true";
     row.append(badge, main, amount);
     row.addEventListener("click", () => openEditor(item));
-    wrap.append(row);
+    const quick = el("button", {
+      type: "button", class: "expenses-quick-delete", text: "✕",
+      "aria-label": "Удалить расход", title: "Удалить расход",
+      "data-testid": "exp-quick-delete", "data-id": item.id
+    });
+    quick.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      void removeExpense(item);
+    });
+    const line = el("div", { class: "expenses-row-line" });
+    line.append(row, quick);
+    wrap.append(line);
     const converted = convertExpenseToBaseCents(item.amountCents, item.currency, state.prefs.baseCurrency, graph());
     if (converted === null) {
       const hint = el("button", { type: "button", class: "expenses-row-fx", text: "+ Добавить курс", "data-testid": "exp-need-fx" });
@@ -2899,7 +2922,6 @@ export async function mount(container, ctx = {}) {
   }
 
   function paint() {
-    hideToast();
     const shell = el("div", { class: "expenses-shell" });
     let content;
     if (state.tab === "stats") content = statsView();
@@ -2915,6 +2937,8 @@ export async function mount(container, ctx = {}) {
     footer.append(addButton());
     shell.append(footer);
     root.replaceChildren(shell);
+    /* Тост Undo переживает фоновые перерисовки и живёт ровно своё окно. */
+    if (state.pendingDelete && toastNode) root.append(toastNode);
   }
 
   paint();
@@ -2922,9 +2946,11 @@ export async function mount(container, ctx = {}) {
 
   const onOnline = () => paint();
   const onOffline = () => paint();
+  const onPageHide = () => { void commitPendingDelete(); };
   if (typeof window !== "undefined") {
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("pagehide", onPageHide);
   }
   mounted = {
     root,
@@ -2932,10 +2958,12 @@ export async function mount(container, ctx = {}) {
       if (typeof window !== "undefined") {
         window.removeEventListener("online", onOnline);
         window.removeEventListener("offline", onOffline);
+        window.removeEventListener("pagehide", onPageHide);
       }
       if (toastTimer) clearTimeout(toastTimer);
       if (rerenderTimer) clearTimeout(rerenderTimer);
-      if (state.pendingDelete?.timer) clearTimeout(state.pendingDelete.timer);
+      /* Уход из модуля фиксирует отменяемое удаление; очередь остаётся страховкой. */
+      if (state.pendingDelete) void commitPendingDelete();
       stopLiveSync();
     }
   };
@@ -3016,6 +3044,7 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
 
 
 

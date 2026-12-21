@@ -157,6 +157,29 @@ export function roadmapWidgetLayout(count = 0) {
   return { count: n, columns, template: columns === 2 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)" };
 }
 
+/* v5.15: плотность поля сфер. Считаем видимые дела, привычки и призмы Roadmap;
+   при 9+ не скрываем и не сжимаем дела — поле становится вертикально прокручиваемым. */
+export function plannerDensity(itemCount = 0) {
+  const n = Math.max(0, Math.floor(Number(itemCount) || 0));
+  if (n >= 9) return "dense";
+  if (n >= 5) return "balanced";
+  return "airy";
+}
+
+/* v5.15: 0 призм — ничего, 1 — одна 130 px, 2 — пара 126 px без наложения. */
+export function roadmapPrismPlan(count = 0) {
+  const requested = Math.max(0, Math.floor(Number(count) || 0));
+  const n = Math.min(2, requested);
+  return {
+    count: n,
+    requested,
+    columns: n,
+    template: n === 2 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
+    size: n === 2 ? 126 : 130,
+    truncated: requested > 2
+  };
+}
+
 export function plannerDayTitle(iso, todayIso) {
   if (iso === todayIso) return "Сегодня";
   if (iso === plannerAddDays(todayIso, -1)) return "Вчера";
@@ -655,53 +678,83 @@ export async function mount(container, ctx = {}) {
     return row;
   }
 
-  /* v5.14: визуальный день Roadmap вместо плоской пилюли. Каждая задача — тактильная
-     карточка с геометрическим маркером; вся карточка ведёт в Roadmap. */
-  function roadmapDayWidget(day) {
-    const layout = roadmapWidgetLayout(day?.tasks?.length || 0);
-    if (!day || !layout.count) return null;
-    const section = el("section", {
-      class: "planner-roadmap-day",
-      "data-testid": "planner-roadmap-widget",
-      "data-count": String(layout.count),
-      "data-columns": String(layout.columns),
+  /* v5.15: день Roadmap — мягкие треугольные призмы внутри поля сфер.
+     Чистый SVG, без HTML-строк и внешних картинок; текст лежит ниже вершины. */
+  function roadmapPrism(task, pair = false, index = 0) {
+    const button = el("button", {
+      type: "button",
+      class: "planner-prism" + (pair ? " is-pair" : "") + (task.done ? " is-done" : ""),
+      "data-testid": "planner-roadmap-prism",
+      "data-shape": task.shape || "triangle",
+      "data-done": String(Boolean(task.done)),
       "data-legacy-testid": "planner-roadmap-anchor",
-      "aria-label": `Roadmap: ${day.label}`
+      "aria-label": `${task.title}: ${task.done ? "готово" : "открыть в Roadmap"}`
     });
-    const head = el("div", { class: "planner-roadmap-head" });
-    head.append(
-      el("span", { class: "planner-roadmap-kicker", text: "Roadmap · IELTS" }),
-      el("span", { class: "planner-roadmap-count", text: `${day.done}/${day.total}` })
-    );
-    const grid = el("div", { class: "planner-roadmap-cards" });
-    for (const task of day.tasks) {
-      const card = el("button", {
-        type: "button",
-        class: "planner-roadmap-card" + (task.done ? " is-done" : ""),
-        "data-testid": "planner-roadmap-card",
-        "data-shape": task.shape,
-        "aria-label": `${task.title}: ${task.done ? "готово" : "открыть в Roadmap"}`
-      });
-      const badge = el("span", { class: "planner-roadmap-shape", "data-shape": task.shape, "aria-hidden": "true" });
-      const text = el("span", { class: "planner-roadmap-card-text" });
-      text.append(
-        el("span", { class: "planner-roadmap-card-title", text: task.title }),
-        el("span", { class: "planner-roadmap-card-state", text: task.done ? "Готово" : "Открыть в Roadmap →" })
-      );
-      card.append(badge, text);
-      card.addEventListener("click", () => openModule("roadmap"));
-      grid.append(card);
+    const SVG = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(SVG, "svg");
+    svg.setAttribute("class", "planner-prism-svg");
+    svg.setAttribute("viewBox", "0 0 140 132");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const defs = document.createElementNS(SVG, "defs");
+    const gradient = document.createElementNS(SVG, "linearGradient");
+    const gid = `plannerPrismGrad${Date.now().toString(36)}${index}`;
+    gradient.setAttribute("id", gid);
+    gradient.setAttribute("x1", "0");
+    gradient.setAttribute("y1", "0");
+    gradient.setAttribute("x2", "0.72");
+    gradient.setAttribute("y2", "1");
+    const stops = [
+      ["0", "planner-prism-stop-top"],
+      [".5", "planner-prism-stop-mid"],
+      ["1", "planner-prism-stop-base"]
+    ];
+    for (const [offset, cls] of stops) {
+      const stop = document.createElementNS(SVG, "stop");
+      stop.setAttribute("offset", offset);
+      stop.setAttribute("class", cls);
+      gradient.append(stop);
     }
-    section.append(head, grid);
-    return section;
+    defs.append(gradient);
+    const shape = document.createElementNS(SVG, "path");
+    shape.setAttribute("class", "planner-prism-shape");
+    shape.setAttribute("d", "M70 9 C76 9 81 12 85 19 L128 95 C133 104 127 118 116 121 L24 121 C13 118 7 104 12 95 L55 19 C59 12 64 9 70 9 Z");
+    shape.setAttribute("fill", `url(#${gid})`);
+    const sheen = document.createElementNS(SVG, "path");
+    sheen.setAttribute("class", "planner-prism-sheen");
+    sheen.setAttribute("d", "M61 19 C68 14 78 17 81 24 C71 26 62 32 54 44 C52 34 55 25 61 19 Z");
+    svg.append(defs, shape, sheen);
+    if (task.done) {
+      const badge = document.createElementNS(SVG, "g");
+      badge.setAttribute("class", "planner-prism-check");
+      const disc = document.createElementNS(SVG, "circle");
+      disc.setAttribute("cx", "70");
+      disc.setAttribute("cy", "108");
+      disc.setAttribute("r", "9");
+      const tick = document.createElementNS(SVG, "path");
+      tick.setAttribute("d", "M65.8 108.2 L68.8 111.1 L74.4 105.2");
+      badge.append(disc, tick);
+      svg.append(badge);
+    }
+    const body = el("span", { class: "planner-prism-text" });
+    body.append(
+      el("span", { class: "planner-prism-kicker", text: "IELTS · Roadmap" }),
+      el("span", { class: "planner-prism-title", text: task.title })
+    );
+    button.append(svg, body);
+    button.addEventListener("click", () => openModule("roadmap"));
+    return button;
+  }
+
+  function roadmapPrisms(day) {
+    const plan = roadmapPrismPlan(day?.tasks?.length || 0);
+    if (!day || !plan.count) return [];
+    return day.tasks.slice(0, plan.count).map((task, index) => roadmapPrism(task, plan.count === 2, index));
   }
 
   /* Тихие строки дня: виджет Roadmap, долг по подписке, срок Сейфа. Никаких счётчиков и вины. */
   function quietRows(iso) {
     const rows = [];
-    const roadmapDay = roadmapAnchorFor(iso);
-    const roadmapNode = roadmapDayWidget(roadmapDay);
-    if (roadmapNode) rows.push(roadmapNode);
     for (const reminder of subsFor(iso)) {
       const label = plannerSubscriptionLabel(reminder);
       if (!label) continue;
@@ -953,8 +1006,10 @@ export async function mount(container, ctx = {}) {
     const active = getPlannerTasksForDate(tasks, cursorISO).filter((task) => !task.done);
     const done = getPlannerTasksForDate(tasks, cursorISO).filter((task) => task.done);
     const linked = habitsFor(cursorISO);
-    const field = el("div", { class: "planner-sphere-field" });
-    if (!active.length && !linked.length) {
+    const prisms = roadmapPrisms(roadmapAnchorFor(cursorISO));
+    const density = plannerDensity(active.length + linked.length + prisms.length);
+    const field = el("div", { class: "planner-sphere-field", "data-density": density });
+    if (!active.length && !linked.length && !prisms.length) {
       const empty = el("button", { type: "button", class: "planner-empty-sphere" });
       empty.append(el("span", { class: "planner-empty-mark", text: "+" }), el("span", { text: "Добавить первое дело на этот день" }));
       empty.addEventListener("click", () => openDialog({ date: cursorISO }));
@@ -965,6 +1020,7 @@ export async function mount(container, ctx = {}) {
       for (const task of active.filter((item) => !item.main)) field.append(sphere(task));
     }
     for (const projection of linked) field.append(habitBubble(projection));
+    for (const prism of prisms) field.append(prism);
     wrap.append(nav, field);
     const quiet = quietRows(cursorISO);
     if (quiet) wrap.append(quiet);
@@ -1281,6 +1337,7 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 
 

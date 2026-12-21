@@ -54,22 +54,157 @@ export function sphereTitle(id) {
 
 const clampText = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 
+export function sanitizeNewsUrl(value, { httpsOnly = false } = {}) {
+  const url = String(value ?? "").trim();
+  if (!url || /[\u0000-\u001f\u007f]/.test(url)) return "";
+  if (httpsOnly ? !/^https:\/\//i.test(url) : !/^https?:\/\//i.test(url)) return "";
+  return url.slice(0, 500);
+}
+export function sanitizeNewsUrlHttps(value) { return sanitizeNewsUrl(value, { httpsOnly: true }); }
+
+export function newsSourceDomain(url) {
+  const clean = sanitizeNewsUrl(url);
+  if (!clean) return "";
+  const match = clean.match(/^https?:\/\/([^/?#]+)/i);
+  return match ? match[1].replace(/^www\./i, "").slice(0, 80) : "";
+}
+
+export function newsSphereId(value) {
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (!raw) return "";
+  const direct = DEFAULT_NEWS_SPHERES.find(sphere => sphere.id.toLowerCase() === raw);
+  if (direct) return direct.id;
+  const byTitle = DEFAULT_NEWS_SPHERES.find(sphere => sphere.title.toLowerCase() === raw);
+  if (byTitle) return byTitle.id;
+  const byShort = Object.entries(NEWS_SPHERE_SHORT).find(([, short]) => short.toLowerCase() === raw);
+  return byShort ? byShort[0] : "";
+}
+
+export function normalizeNewsDate(value) {
+  const raw = String(value ?? "").trim();
+  const iso = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (iso) return iso[1];
+  const compact = raw.match(/^(\d{4})(\d{2})(\d{2})/);
+  return compact ? `${compact[1]}-${compact[2]}-${compact[3]}` : "";
+}
+
+export function isOutdatedNewsDate(value) {
+  const date = normalizeNewsDate(value);
+  return /^20(22|23|24)-/.test(date);
+}
+
+const NEWS_REFUSAL_PHRASES = Object.freeze([
+  "к сожалению", "нет информации", "нет актуальных", "невозможно составить",
+  "предоставить исходные данные", "сводка остаётся пустой", "не обнаружено значимых",
+  "i don't have access to real-time", "i do not have access to real-time",
+  "unable to access real-time", "no relevant information", "as an ai"
+]);
+export function isRefusalText(value) {
+  const text = String(value ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (NEWS_REFUSAL_PHRASES.some(phrase => text.includes(phrase))) return true;
+  /* v5.15: для главных новостей 2022–2024 — заведомо устаревшая выдача. */
+  return /\b20(?:22|23|24)\b/.test(text);
+}
+
 export function normalizeNewsItem(raw) {
   if (!raw || typeof raw !== "object") return null;
   const title = clampText(raw.title || raw.headline, 160);
   if (!title) return null;
-  const sphereId = NEWS_SPHERE_IDS.includes(raw.sphereId) ? raw.sphereId : (NEWS_SPHERE_IDS.includes(raw.sphere) ? raw.sphere : "world");
-  const url = String(raw.url || "").trim();
+  const sphereId = NEWS_SPHERE_IDS.includes(raw.sphereId)
+    ? raw.sphereId
+    : (newsSphereId(raw.sphere) || "world");
+  const summary = clampText(raw.summary || raw.text || "", 600);
+  const details = clampText(raw.details || raw.description || "", 2000);
+  const publishedAt = normalizeNewsDate(raw.publishedAt || raw.date);
+  const origin = raw.origin === "gemini-search" || raw.origin === "live-feed" ? raw.origin : "";
+  const url = sanitizeNewsUrl(raw.url || "");
   return {
     id: String(raw.id || `news_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`),
     sphereId,
+    sphere: sphereId,
     title,
-    summary: clampText(raw.summary || raw.text || "", 600),
-    source: clampText(raw.source || "", 80),
-    url: /^https?:\/\//i.test(url) ? url.slice(0, 500) : "",
-    date: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || "")) ? raw.date : "",
+    summary,
+    details,
+    source: clampText(raw.source || newsSourceDomain(url), 80),
+    url,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || "")) ? raw.date : publishedAt,
+    publishedAt,
+    origin,
+    direct: Boolean(raw.direct),
     createdAt: Number(raw.createdAt || 0) || Date.now()
   };
+}
+
+/* v5.15: строгий разбор карточек. Отбрасываем отказной текст, устаревшие даты,
+   неизвестные сферы и ссылки, которых нет среди настоящих статей/grounding. */
+export function parseNewsCardsResponse(raw, groundingChunks = [], options = {}) {
+  let data = raw;
+  if (typeof raw === "string") {
+    try { data = JSON.parse(stripCodeFence(raw)); } catch { return []; }
+  }
+  const rows = Array.isArray(data) ? data : Array.isArray(data?.cards) ? data.cards : Array.isArray(data?.items) ? data.items : [];
+  const links = [];
+  for (const chunk of Array.isArray(groundingChunks) ? groundingChunks : []) {
+    const uri = sanitizeNewsUrl(chunk?.web?.uri || chunk?.uri || chunk?.url || "");
+    if (uri && !links.includes(uri)) links.push(uri);
+  }
+  const allowed = options?.allowedUrls instanceof Set
+    ? options.allowedUrls
+    : Array.isArray(options?.allowedUrls) ? new Set(options.allowedUrls.map(url => sanitizeNewsUrl(url)).filter(Boolean)) : null;
+  const defaultOrigin = options?.defaultOrigin === "live-feed" ? "live-feed" : "gemini-search";
+  let linkCursor = 0;
+  const out = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const sphere = newsSphereId(row.sphere || row.sphereId);
+    if (!sphere) continue;
+    const title = clampText(row.title || row.headline, 160);
+    const summary = clampText(row.summary || "", 600);
+    const details = clampText(row.details || "", 2000);
+    if (!title || isRefusalText(title) || isRefusalText(summary) || isRefusalText(details)) continue;
+    const date = normalizeNewsDate(row.publishedAt || row.date);
+    if (date && isOutdatedNewsDate(date)) continue;
+    let url = sanitizeNewsUrl(row.url || "");
+    if (allowed && url && !allowed.has(url)) url = "";
+    if (!url) {
+      while (linkCursor < links.length && !links[linkCursor]) linkCursor += 1;
+      if (linkCursor < links.length) url = links[linkCursor++];
+    }
+    if (allowed && url && !allowed.has(url)) url = "";
+    if (!url) continue;
+    const origin = row.origin === "gemini-search" || row.origin === "live-feed" ? row.origin : defaultOrigin;
+    out.push({
+      id: String(row.id || `card_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`),
+      sphere,
+      sphereId: sphere,
+      title,
+      summary,
+      details,
+      source: clampText(row.source || newsSourceDomain(url), 80),
+      url,
+      publishedAt: date,
+      date,
+      origin,
+      direct: false,
+      createdAt: Number(row.createdAt || 0) || Date.now()
+    });
+    if (out.length >= NEWS_MAX_ITEMS) break;
+  }
+  return out;
+}
+
+export function mergeNewsCards(existing, incoming) {
+  const out = [];
+  const seen = new Set();
+  for (const item of [...(Array.isArray(incoming) ? incoming : []), ...(Array.isArray(existing) ? existing : [])]) {
+    if (!item) continue;
+    const key = item.url ? `url:${item.url}` : `id:${item.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out.slice(0, NEWS_MAX_ITEMS);
 }
 
 function stripCodeFence(text) {
@@ -156,7 +291,8 @@ export function buildNewsDigestPrompt(items, question, sphereIds = null) {
   for (const group of groups.slice(0, 10)) {
     lines.push(`\n[${group.title}]`);
     for (const item of group.items.slice(0, NEWS_ITEMS_PER_SPHERE)) {
-      lines.push(`- ${item.title}${item.summary ? `: ${item.summary}` : ""}${item.source ? ` (${item.source})` : ""}`);
+      const body = item.summary || item.details || "";
+      lines.push(`- ${item.title}${body ? `: ${body}` : ""}${item.source ? ` (${item.source})` : ""}`);
     }
   }
   if (!groups.length) lines.push("(пусто)");
@@ -194,6 +330,148 @@ export function newsStatusText({
   if (sphereIndex > 0 && batchSize === 1) return `${label} · сфера ${sphereIndex}/${total} · ${sec}`;
   if (all) return `${label} · все ${total} сфер · ${sec}`;
   return `${label} · блок ${batchIndex}/${batchCount} (${batchSize} сфер) · ${sec}`;
+}
+
+/* v5.15: Track A — только Gemini с google_search, модели от дешёвой к сильной.
+   Размеры блоков идут 10 → 5 → 2; каждый блок меньше при следующей модели. */
+export const NEWS_TRACK_A_MODELS = Object.freeze([
+  Object.freeze({ provider: "gemini", model: "gemini-2.5-flash", label: "Gemini Flash", batchSize: 10 }),
+  Object.freeze({ provider: "gemini", model: "gemini-2.5-flash-lite", label: "Gemini Flash-Lite", batchSize: 5 }),
+  Object.freeze({ provider: "gemini", model: "gemini-2.5-pro", label: "Gemini Pro", batchSize: 2 })
+]);
+export function newsTrackAPlan(total = 10) {
+  const count = Math.max(1, Math.floor(Number(total) || 10));
+  return NEWS_TRACK_A_MODELS.map(level => ({ ...level, total: count, batches: Math.ceil(count / level.batchSize) }));
+}
+export function newsSearchStatusText({ model = "Gemini Flash", total = 10, seconds = 0, phase = "поиск Google" } = {}) {
+  const sec = `${Math.max(0, Math.floor(Number(seconds) || 0))} с`;
+  return `${model} · ${phase} · ${Math.max(0, Math.floor(Number(total) || 0))} сфер · ${sec}`;
+}
+export function newsLiveStatusText({ phase = "loading", model = "", seconds = 0 } = {}) {
+  const sec = `${Math.max(0, Math.floor(Number(seconds) || 0))} с`;
+  if (phase === "curating") return `${model || "Flash-Lite / Groq"} · отбираем и переводим на русский · ${sec}`;
+  if (phase === "direct") return `Прямая лента · без ИИ-перевода · ${sec}`;
+  return `Лимит поиска Gemini — загружаем живые ленты · ${sec}`;
+}
+
+export function buildNewsCardsPrompt(sphereIds = NEWS_SPHERE_IDS) {
+  const ids = (Array.isArray(sphereIds) ? sphereIds : []).filter(id => NEWS_SPHERE_IDS.includes(id));
+  const titles = DEFAULT_NEWS_SPHERES.filter(sphere => ids.includes(sphere.id)).map(sphere => `${sphere.title} (${sphere.id})`);
+  return [
+    "Найди 1–2 свежие главные новости для каждой сферы через поиск Google.",
+    `Сферы: ${titles.join(", ")}.`,
+    "Верни ТОЛЬКО JSON-массив без markdown и без пояснений.",
+    "Каждый объект строго: {\"id\":\"...\",\"sphere\":\"world|ai|tech|science|economy|serbia|russia|health|culture|unexpected\",\"title\":\"...\",\"summary\":\"2 строки\",\"details\":\"3–5 предложений\",\"source\":\"...\",\"url\":\"https://...\",\"publishedAt\":\"YYYY-MM-DD\",\"origin\":\"gemini-search\"}.",
+    "Заголовок, summary и details — по-русски. URL — точный адрес первоисточника из поиска, не выдумывай.",
+    "Не пиши отказы, извинения и фразы вроде «нет информации». Не используй новости 2022–2024 годов."
+  ].join("\n");
+}
+
+export const NEWS_LIVE_FEEDS = Object.freeze([
+  Object.freeze({ kind: "gdelt", sphere: "world", query: "world news OR Europe" }),
+  Object.freeze({ kind: "gdelt", sphere: "economy", query: "economy OR finance OR markets" }),
+  Object.freeze({ kind: "gdelt", sphere: "serbia", query: "Serbia OR Belgrade" }),
+  Object.freeze({ kind: "gdelt", sphere: "russia", query: "Russia" }),
+  Object.freeze({ kind: "gdelt", sphere: "health", query: "medicine OR biotech OR health" }),
+  Object.freeze({ kind: "gdelt", sphere: "culture", query: "culture OR cinema OR games" }),
+  Object.freeze({ kind: "hn", sphere: "ai", query: "" }),
+  Object.freeze({ kind: "spaceflight", sphere: "science", query: "" })
+]);
+export function buildGdeltUrl(query) {
+  return `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(String(query || "news"))}&mode=artlist&maxrecords=30&timespan=48h&format=json`;
+}
+export const NEWS_HN_URL = "https://hn.algolia.com/api/v1/search_by_date?tags=story&numericFilters=points>40";
+export const NEWS_SPACEFLIGHT_URL = "https://api.spaceflightnewsapi.net/v4/articles/?limit=12";
+export function buildLiveFeedRequests() {
+  return NEWS_LIVE_FEEDS.map(feed => ({
+    ...feed,
+    url: feed.kind === "gdelt" ? buildGdeltUrl(feed.query) : feed.kind === "hn" ? NEWS_HN_URL : NEWS_SPACEFLIGHT_URL
+  }));
+}
+
+function liveArticle(row, sphere, fallbackSource = "") {
+  const title = clampText(row?.title || "", 180);
+  const url = sanitizeNewsUrl(row?.url || row?.link || "");
+  if (!title || !url || isRefusalText(title)) return null;
+  const publishedAt = normalizeNewsDate(row?.publishedAt || row?.seendate || row?.published_at || row?.created_at);
+  if (publishedAt && isOutdatedNewsDate(publishedAt)) return null;
+  return {
+    sphere,
+    title,
+    url,
+    summary: clampText(row?.summary || row?.description || "", 600),
+    details: clampText(row?.details || row?.description || row?.summary || "", 1200),
+    source: clampText(row?.source || row?.domain || fallbackSource || newsSourceDomain(url), 80),
+    publishedAt
+  };
+}
+
+export function parseGdeltPayload(payload, sphere) {
+  const rows = Array.isArray(payload?.articles) ? payload.articles : [];
+  const out = [];
+  for (const row of rows) {
+    const item = liveArticle({ ...row, source: row?.domain || newsSourceDomain(row?.url) }, sphere);
+    if (item) out.push(item);
+  }
+  return out;
+}
+
+export function parseHnPayload(payload) {
+  const rows = Array.isArray(payload?.hits) ? payload.hits : [];
+  const out = [];
+  for (const row of rows) {
+    const title = String(row?.title || "");
+    const sphere = /\b(ai|llm|gpt|gemini|model|agent|neural|machine learning)\b/i.test(title) ? "ai" : "tech";
+    const url = row?.url || (row?.objectID ? `https://news.ycombinator.com/item?id=${encodeURIComponent(String(row.objectID))}` : "");
+    const summary = String(row?.story_text || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    const item = liveArticle({ ...row, url, summary, source: "news.ycombinator.com", publishedAt: row?.created_at }, sphere);
+    if (item) out.push(item);
+  }
+  return out;
+}
+
+export function parseSpaceflightPayload(payload) {
+  const rows = Array.isArray(payload?.results) ? payload.results : Array.isArray(payload?.articles) ? payload.articles : [];
+  const out = [];
+  for (const row of rows) {
+    const item = liveArticle({ ...row, source: row?.news_site || "spaceflightnewsapi.net" }, "science");
+    if (item) out.push(item);
+  }
+  return out;
+}
+
+export function directLiveCards(articles, perSphere = 2) {
+  const counts = new Map();
+  const out = [];
+  for (const article of Array.isArray(articles) ? articles : []) {
+    if (!article || !NEWS_SPHERE_IDS.includes(article.sphere)) continue;
+    const used = counts.get(article.sphere) || 0;
+    if (used >= perSphere) continue;
+    const item = normalizeNewsItem({ ...article, id: article.id || `live_${out.length}_${Date.now().toString(36)}`, origin: "live-feed", direct: true, date: article.publishedAt });
+    if (!item || !item.url) continue;
+    counts.set(article.sphere, used + 1);
+    out.push(item);
+  }
+  return out;
+}
+
+export function buildLiveCurationPrompt(articles, sphereIds = null) {
+  const allowed = Array.isArray(sphereIds) && sphereIds.length ? new Set(sphereIds) : null;
+  const rows = (Array.isArray(articles) ? articles : [])
+    .filter(article => article && (!allowed || allowed.has(article.sphere)))
+    .slice(0, 30)
+    .map((article, index) => ({
+      i: index, sphere: article.sphere, title: article.title, source: article.source,
+      publishedAt: article.publishedAt || "", url: article.url, summary: article.summary || ""
+    }));
+  return [
+    "Ниже — реальные статьи из открытых лент. Не используй память и не придумывай новости.",
+    "Отбери 1–2 материала на каждую сферу, переведи на русский и сделай редакционную карточку.",
+    "URL копируй ТОЧНО из поля url, не меняй и не сокращай.",
+    "Верни только JSON-массив: {\"sphere\",\"title\",\"summary\",\"details\",\"source\",\"url\",\"publishedAt\",\"origin\":\"live-feed\"}.",
+    "summary — 2 строки, details — 3–5 предложений. Без отказов и без выдуманных фактов.",
+    JSON.stringify(rows)
+  ].join("\n");
 }
 
 export function filterNews(items, { sphereIds = null, query = "" } = {}) {
@@ -283,72 +561,156 @@ export async function mount(container, ctx = {}) {
     if (!writeJson(NEWS_LS, state.items)) notify("Не удалось сохранить заметку.");
   }
 
+  function statusLine() {
+    if (!state.summaryStatus) return "";
+    if (state.summaryStatus.mode === "live") return newsLiveStatusText({ ...state.summaryStatus, seconds: state.summaryStatus.seconds });
+    return newsSearchStatusText({ ...state.summaryStatus, seconds: state.summaryStatus.seconds });
+  }
+
+  function mergeUniqueCards(target, incoming, allowedSpheres = null) {
+    const allow = allowedSpheres ? new Set(allowedSpheres) : null;
+    const seen = new Set(target.map(item => item.url).filter(Boolean));
+    for (const item of Array.isArray(incoming) ? incoming : []) {
+      if (!item || !item.url || seen.has(item.url)) continue;
+      if (allow && !allow.has(item.sphereId)) continue;
+      seen.add(item.url);
+      target.push(item);
+    }
+    return target;
+  }
+
+  async function fetchJson(url, timeoutMs = 12000) {
+    if (typeof fetch !== "function") return null;
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: ctl.signal, headers: { Accept: "application/json" } });
+      if (!res.ok) return null;
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+
+  function balancedArticles(articles, perSphere = 3) {
+    const groups = new Map();
+    for (const article of Array.isArray(articles) ? articles : []) {
+      if (!article) continue;
+      if (!groups.has(article.sphere)) groups.set(article.sphere, []);
+      groups.get(article.sphere).push(article);
+    }
+    const out = [];
+    for (let round = 0; round < perSphere; round += 1) {
+      for (const list of groups.values()) if (list[round]) out.push(list[round]);
+    }
+    return out;
+  }
+
+  async function runTrackA(active, ai, elapsed) {
+    const cards = [];
+    if (!ai || typeof ai.callGroundedText !== "function") return cards;
+    const system = "Ты выпускающий редактор новостного дайджеста. Используй поиск Google и верни только строгий JSON-массив карточек. Никаких отказов, извинений и выдуманных ссылок; только свежие новости 2025–2026.";
+    let pending = [...active];
+    for (const level of newsTrackAPlan(active.length)) {
+      if (!pending.length) break;
+      for (let index = 0; index < Math.ceil(pending.length / level.batchSize); index += 1) {
+        const ids = pending.slice(index * level.batchSize, (index + 1) * level.batchSize);
+        if (!ids.length) break;
+        state.summaryStatus = { mode: "search", model: level.label, total: active.length, seconds: elapsed() };
+        paint();
+        try {
+          const result = await ai.callGroundedText({
+            system,
+            user: buildNewsCardsPrompt(ids),
+            maxTokens: 3200,
+            timeoutMs: 30000,
+            provider: level.provider,
+            model: level.model,
+            search: true
+          });
+          const parsed = parseNewsCardsResponse(result?.text || "", result?.groundingChunks || [], { defaultOrigin: "gemini-search" });
+          mergeUniqueCards(cards, parsed, ids);
+          pending = active.filter(id => !cards.some(card => card.sphereId === id));
+        } catch {
+          /* 429/лимит одной модели не должен блокировать следующую. */
+          break;
+        }
+      }
+    }
+    return cards;
+  }
+
+  async function runTrackB(active, ai, elapsed) {
+    state.summaryStatus = { mode: "live", phase: "loading", seconds: elapsed() };
+    paint();
+    const feeds = buildLiveFeedRequests().filter(feed => active.includes(feed.sphere));
+    const settled = await Promise.allSettled(feeds.map(async feed => {
+      const data = await fetchJson(feed.url, 12000);
+      if (!data) return [];
+      if (feed.kind === "gdelt") return parseGdeltPayload(data, feed.sphere);
+      if (feed.kind === "hn") return parseHnPayload(data);
+      return parseSpaceflightPayload(data);
+    }));
+    const articles = balancedArticles(settled.flatMap(result => result.status === "fulfilled" ? result.value : []), 3);
+    if (!articles.length) return [];
+
+    if (ai && typeof ai.callGroundedText === "function") {
+      const allowedUrls = new Set(articles.map(article => article.url).filter(Boolean));
+      for (const level of [{ provider: "groq", label: "Groq" }, { provider: "openrouter", label: "OpenRouter" }]) {
+        state.summaryStatus = { mode: "live", phase: "curating", model: `Flash-Lite / ${level.label}`, seconds: elapsed() };
+        paint();
+        try {
+          const result = await ai.callGroundedText({
+            system: "Ты переводишь и редактируешь только переданные реальные статьи. Не добавляй факты из памяти. Верни только JSON-массив.",
+            user: buildLiveCurationPrompt(articles, active),
+            maxTokens: 3200,
+            timeoutMs: 30000,
+            provider: level.provider,
+            search: false
+          });
+          const parsed = parseNewsCardsResponse(result?.text || "", [], { defaultOrigin: "live-feed", allowedUrls })
+            .filter(card => active.includes(card.sphereId));
+          if (parsed.length) return parsed;
+        } catch { /* следующий бесплатный провайдер */ }
+      }
+    }
+    state.summaryStatus = { mode: "live", phase: "direct", seconds: elapsed() };
+    paint();
+    return directLiveCards(articles, 2);
+  }
+
   function runSummary() {
     if (state.summaryBusy) return;
-    const ai = ctx.app?.aiTutor || ctx.hub?.ai;
-    if (!ai || typeof ai.callGroundedText !== "function") { notify("Сводка недоступна: ИИ-слой не загружен или ключ Gemini не добавлен."); return; }
     state.summaryBusy = true;
     state.summaryStartedAt = Date.now();
-    state.summaryStatus = { model: "Gemini 2.5 Pro", all: true, total: NEWS_SPHERE_IDS.length, seconds: 0 };
+    state.summaryStatus = { mode: "search", model: "Gemini Flash", total: NEWS_SPHERE_IDS.length, seconds: 0 };
     paint();
+    const started = Date.now();
+    const elapsed = () => (Date.now() - started) / 1000;
     const statusTimer = setInterval(() => {
       try {
         const node = root.querySelector('[data-testid="news-summary-status"]');
         if (!node || !state.summaryStatus) return;
-        node.textContent = newsStatusText({ ...state.summaryStatus, seconds: (Date.now() - state.summaryStartedAt) / 1000 });
+        state.summaryStatus.seconds = elapsed();
+        node.textContent = statusLine();
       } catch { /* статус не должен ломать сводку */ }
     }, 1000);
     void (async () => {
-      const started = Date.now();
-      const elapsed = () => (Date.now() - started) / 1000;
-      const sphereIds = DEFAULT_NEWS_SPHERES.map(sphere => sphere.id).filter(id => state.spheres.includes(id));
-      const active = sphereIds.length ? sphereIds : [...NEWS_SPHERE_IDS];
-      const question = "Собери короткую сводку по всем десяти сферам.";
-      const system = "Ты редактор спокойного новостного дайджеста. Собери сводку по десяти сферам, опираясь на материалы пользователя и свежие данные поиска Google. Пиши по-русски, коротко, без выдумок; если данных нет — так и скажи.";
-      const plan = newsCascadePlan(active.length);
-      let previous = null, lastError = null, finalText = "";
-      for (const level of plan) {
-        const chunks = [];
-        for (let index = 0; index < level.batches; index++) {
-          const ids = active.slice(index * level.batchSize, (index + 1) * level.batchSize);
-          if (!ids.length) break;
-          const first = index === 0;
-          state.summaryStatus = {
-            model: level.label, short: level.short, total: active.length, batchSize: level.batchSize,
-            batchIndex: index + 1, batchCount: level.batches,
-            limitFrom: first && previous ? previous.short : "", nextModel: first && previous ? level.short : "",
-            all: level.batchSize >= active.length,
-            sphereIndex: level.batchSize === 1 ? index + 1 : 0
-          };
-          paint();
-          try {
-            const result = await ai.callGroundedText({
-              system,
-              user: buildNewsDigestPrompt(state.items, level.batchSize === 1 ? `${question} Сфера: ${sphereTitle(ids[0])}.` : question, ids),
-              maxTokens: level.batchSize === 1 ? 500 : 1400,
-              timeoutMs: level.batchSize === 1 ? 20000 : 30000,
-              provider: level.provider,
-              model: level.model
-            });
-            const text = String(result?.text || "").trim();
-            if (text) chunks.push(text);
-          } catch (error) {
-            lastError = error;
-            chunks.length = 0;
-            break;
-          }
-        }
-        if (chunks.length) { finalText = chunks.join("\n\n"); break; }
-        previous = level;
+      const ai = ctx.app?.aiTutor || ctx.hub?.ai;
+      const active = state.spheres.length ? [...state.spheres] : [...NEWS_SPHERE_IDS];
+      let cards = await runTrackA(active, ai, elapsed);
+      if (!cards.length) cards = await runTrackB(active, ai, elapsed);
+      if (!cards.length) {
+        notify("Свежие карточки не собраны: поиск и живые ленты не дали материалов.");
+        return;
       }
-      if (!finalText && lastError) throw lastError;
-      state.summary = finalText.slice(0, 4000);
-      if (!state.summary) notify("Сводка пустая: модель не вернула текст.");
+      saveItems(mergeNewsCards(state.items, cards));
+      for (const card of cards) {
+        if (!state.spheres.includes(card.sphereId)) state.spheres = [...state.spheres, card.sphereId];
+      }
+      writeJson(NEWS_PREFS_LS, { spheres: state.spheres });
+      notify(`Новых карточек: ${cards.length}.`);
     })().catch(error => {
       const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
-      /* v4.6 (P1-4): 429/403 от поиска Google — объясняем причину (лимит бесплатного поиска или ключ). */
-      if (error?.status === 429 || error?.status === 403) notify(reason);
-      else notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
+      notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
     }).finally(() => {
       clearInterval(statusTimer);
       state.summaryBusy = false;
@@ -408,16 +770,9 @@ export async function mount(container, ctx = {}) {
     const summaryNodes = [];
     if (state.summaryBusy && state.summaryStatus) {
       const statusCard = el("p", { class: "news-summary-status", "data-testid": "news-summary-status", "aria-live": "polite" });
-      statusCard.textContent = newsStatusText({ ...state.summaryStatus, seconds: (Date.now() - state.summaryStartedAt) / 1000 });
+      state.summaryStatus.seconds = (Date.now() - state.summaryStartedAt) / 1000;
+      statusCard.textContent = statusLine();
       summaryNodes.push(statusCard);
-    }
-    if (state.summary) {
-      const summaryCard = el("section", { class: "news-group", "data-testid": "news-summary-card" });
-      summaryCard.append(
-        el("h3", { class: "news-group-title", text: "Сводка 10 сфер · поиск Google" }),
-        el("p", { class: "news-card-summary", text: state.summary })
-      );
-      summaryNodes.push(summaryCard);
     }
     const groups = groupDigestBySphere(visible);
     const list = el("div", { class: "news-list", "data-testid": "news-list" });
@@ -433,25 +788,39 @@ export async function mount(container, ctx = {}) {
       const section = el("section", { class: "news-group" });
       section.append(el("h3", { class: "news-group-title", text: group.title }));
       for (const item of group.items.slice().sort((a, b) => b.createdAt - a.createdAt)) {
-        const card = el("article", { class: "news-card" });
-        card.append(el("span", { class: "news-pill", text: NEWS_SPHERE_SHORT[item.sphereId] || sphereTitle(item.sphereId) }));
+        const card = el("article", {
+          class: "news-card", "data-testid": "news-card",
+          "data-origin": item.origin || "", "data-sphere": item.sphereId
+        });
+        const top = el("div", { class: "news-card-top" });
+        top.append(el("span", { class: "news-pill", text: NEWS_SPHERE_SHORT[item.sphereId] || sphereTitle(item.sphereId) }));
+        if (item.direct) top.append(el("span", { class: "news-direct-badge", text: "Прямая лента · без ИИ-перевода" }));
+        const domain = newsSourceDomain(item.url) || item.source;
+        const meta = [domain, item.publishedAt || item.date].filter(Boolean).join(" · ");
+        if (meta) top.append(el("span", { class: "news-meta", text: meta }));
+        card.append(top);
         card.append(el("h4", { class: "news-card-title", text: item.title }));
         if (item.summary) card.append(el("p", { class: "news-card-summary", text: item.summary }));
-        const meta = [item.source, item.date].filter(Boolean).join(" · ");
-        if (meta) card.append(el("p", { class: "news-meta", text: meta }));
-        if (item.url) {
-          const link = el("a", { class: "news-link", href: item.url, text: "Открыть источник", rel: "noopener noreferrer", target: "_blank" });
-          card.append(link);
+        if (item.details) {
+          const details = el("details", { class: "news-details", "data-testid": "news-details" });
+          details.append(
+            el("summary", { class: "news-details-summary", text: "Подробнее ⌄" }),
+            el("p", { class: "news-details-body", text: item.details })
+          );
+          card.append(details);
         }
         const actions = el("div", { class: "news-actions" });
-        const toNote = el("button", { type: "button", class: "news-mini", text: "В Заметки", "data-testid": "news-to-note" });
+        if (item.url) {
+          actions.append(el("a", {
+            class: "news-action news-source-link", href: item.url, text: "Первоисточник ↗",
+            rel: "noopener noreferrer", target: "_blank", "data-testid": "news-source-link"
+          }));
+        }
+        const toNote = el("button", { type: "button", class: "news-action news-mini", text: "В заметки", "data-testid": "news-to-note" });
         toNote.addEventListener("click", () => {
-          try { window.dispatchEvent(new CustomEvent("hub:link", { detail: buildNewsNoteLink(item) })); notify("Сохранено в Заметки."); } catch { /* шина недоступна */ }
+          try { window.dispatchEvent(new CustomEvent("hub:link", { detail: buildNewsNoteLink(item) })); notify("Сохранено в заметки."); } catch { /* шина недоступна */ }
         });
         actions.append(toNote);
-        const remove = el("button", { type: "button", class: "news-mini", text: "Удалить" });
-        remove.addEventListener("click", () => { saveItems(state.items.filter(entry => entry.id !== item.id)); paint(); });
-        actions.append(remove);
         card.append(actions);
         section.append(card);
       }
@@ -493,7 +862,7 @@ export async function mount(container, ctx = {}) {
         try {
           const prompt = buildNewsDigestPrompt(state.items, question);
           const { data } = await ai.callJson({
-            system: "Ты отвечаешь на вопрос по личному дайджесту пользователя. Опирайся только на материалы дайджеста, не выдумывай факты. Отвечай по-русски, коротко.",
+            system: "Ты отвечаешь только по карточкам личного дайджеста пользователя. Не используй внешние знания и не выдумывай факты; если в карточках нет ответа, скажи «В карточках нет данных». Отвечай по-русски, коротко.",
             user: prompt,
             profile: "fast",
             maxTokens: 900,
@@ -579,6 +948,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

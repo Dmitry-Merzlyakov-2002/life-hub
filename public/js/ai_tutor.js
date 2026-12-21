@@ -3453,7 +3453,7 @@ export function installAiTutor(app) {
        v5.14: один вызов = один уровень каскада (provider/model). Внутри уровня
        перебираются ВСЕ ключи, а 429 ставит на паузу только пару (ключ, модель).
        Отдаёт обычный текст, а не JSON: grounding и строгий JSON-режим несовместимы. */
-    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "" } = {}) {
+    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "", search = true } = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети: сводка с поиском недоступна офлайн.", 0);
@@ -3487,7 +3487,7 @@ export function installAiTutor(app) {
               body: JSON.stringify({
                 systemInstruction: { parts: [{ text: system }] },
                 contents: [{ role: "user", parts: [{ text: user }] }],
-                tools: [{ google_search: {} }],
+                ...(search ? { tools: [{ google_search: {} }] } : {}),
                 generationConfig: { temperature: 0.3, maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)) }
               })
             } : {
@@ -3520,8 +3520,12 @@ export function installAiTutor(app) {
               throw Object.assign(new AiError("Ответ обрезан", 0, link.id), { truncated: true });
             }
             const text = extractText({ ...link, model: modelId }, data);
+            /* v5.15: настоящие ссылки поиска Google нужны карточкам Новостей. */
+            const groundingChunks = gemini
+              ? (Array.isArray(data?.candidates?.[0]?.groundingMetadata?.groundingChunks) ? data.candidates[0].groundingMetadata.groundingChunks : [])
+              : [];
             bumpUsage("requests"); bumpProviderUsage(link.provider);
-            return { text, provider: link.provider, model: modelId };
+            return { text, provider: link.provider, model: modelId, groundingChunks, searched: Boolean(gemini && search) };
           } catch (error) {
             const aborted = error?.name === "AbortError";
             lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
@@ -3609,6 +3613,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

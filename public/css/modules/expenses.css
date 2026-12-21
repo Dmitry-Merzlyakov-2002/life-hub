@@ -665,3 +665,89 @@
 .expenses-ws-choice { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; }
 .expenses-ws-choice-title { margin: 0; font-weight: 650; font-size: 14px; }
 .expenses-ws-choice .expenses-code-row input { min-width: 0; flex: 1 1 120px; }
+
+
+/* ===== v5.15: «Новый расход» без левого клипа и быстрый ✕ с Undo ===== */
+.expenses-dialog {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  margin: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.expenses-dialog[open] {
+  box-sizing: border-box;
+  width: min(520px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  margin: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.expenses-dialog,
+.expenses-dialog * { box-sizing: border-box; }
+.expenses-dialog > *,
+.expenses-dialog .expenses-form,
+.expenses-dialog .expenses-field,
+.expenses-dialog .expenses-amount-row,
+.expenses-dialog .expenses-cur,
+.expenses-dialog .expenses-cats,
+.expenses-dialog .expenses-cur > *,
+.expenses-dialog .expenses-cats > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.expenses-dialog .sheet-heading { min-width: 0; max-width: 100%; }
+.expenses-dialog .sheet-heading h2 {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.expenses-dialog input,
+.expenses-dialog select,
+.expenses-dialog textarea,
+.expenses-dialog button {
+  min-width: 0;
+  max-width: 100%;
+}
+.expenses-dialog .expenses-cur { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.expenses-dialog .expenses-cats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.expenses-dialog .expenses-cat-name {
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+.expenses-row-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  gap: 4px;
+  align-items: stretch;
+  min-width: 0;
+}
+.expenses-row-line .expenses-row { min-width: 0; }
+.expenses-root .expenses-quick-delete {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  align-self: center;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 17px/1 var(--font-ui);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.expenses-root .expenses-quick-delete:hover,
+.expenses-root .expenses-quick-delete:active,
+.expenses-root .expenses-quick-delete:focus-visible {
+  color: var(--danger, #b3261e);
+  border-color: color-mix(in srgb, var(--danger, #b3261e) 44%, var(--border));
+  background: color-mix(in srgb, var(--danger, #b3261e) 9%, transparent);
+}
+.expenses-root .expenses-quick-delete:focus-visible { outline: 2px solid var(--danger, #b3261e); outline-offset: 2px; }

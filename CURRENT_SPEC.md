@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.14
+# CURRENT_SPEC — earApp v5.15
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v514-1` (113 путей, `library.json` последним), `APP_RELEASE=5.14`, `APP_VERSION=5.14`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v515-1` (113 путей, `library.json` последним), `APP_RELEASE=5.15`, `APP_VERSION=5.15`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -397,8 +397,15 @@
 - Гидратация uid, защита владельца очереди, слияние перед записью, лимиты 850/980 КБ.
 - Сейф, карты и фото карт восстанавливаются из архива; приватные данные не уходят в Firebase.
 
+## v5.15 — люксовые призмы Планнера, диалог и быстрое удаление Расходов, полные карточки Новостей
+- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (113 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
+- Расходы: `.expenses-dialog` с `box-sizing`, `width/max-width: min(520px, calc(100vw - 16px))`, `overflow-x: hidden`; сетка категорий `repeat(3, minmax(0, 1fr))`, подписи 12 px с `overflow-wrap:anywhere`; строка с быстрым `✕` (`aria-label="Удалить расход"`, 36×36), тост «Расход удалён» / «Отменить» на 5 секунд, отмена без записи в Firestore, затем физический `.delete()` без надгробий.
+- Планнер: призмы Roadmap внутри `.planner-sphere-field` (SVG `viewBox="0 0 140 132"`, скруглённый путь, текст ниже вершины), 0/1/2 без наложений; `data-density="airy|balanced|dense"` по сумме дел, привычек и призм, dense-режим прокручивается и не скрывает дела.
+- Новости: `isRefusalText`, `parseNewsCardsResponse`, `sanitizeNewsUrl`, grounding-ссылки, Track A только Gemini с `google_search` (Flash → Flash-Lite → Pro, блоки 10 → 5 → 2), Track B — GDELT DOC 2.0 / Hacker News Algolia / Spaceflight News и бесплатный ИИ, при полном лимите — прямые карточки `Прямая лента · без ИИ-перевода`.
+- Карточки: бейдж сферы и домен/дата, заголовок 16/1.3, summary 14 px в 2–3 строки, `Подробнее ⌄`, `Первоисточник ↗` (`target="_blank" rel="noopener noreferrer"`) и `В заметки`; сырой текст сводки не выводится, ИИ-чат отвечает только по карточкам.
+
 ## v5.14 — доступ к Расходам, умная сводка новостей и полировка UI
-- Версии: `APP_VERSION=APP_RELEASE=5.14`, `SHELL_CACHE=ear-shell-v514-1` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
 - Расходы: `cloudHandle()` ждёт `authReady()` из `cloud_sync.js`; автоподключение к `users/{uid}.workspaceId`; маркер `hub_expenses_left_ws_v1` дополнен uid и не блокирует другой аккаунт; `joinWorkspaceSequence` пробрасывает исходный код ошибки, а `permission` показывается только для `permission-denied` (код в скобках).
 - Новости: `cooldownKey` включает модель; 429 ставит на паузу только пару (ключ, модель); каскад `10 → 5 → 2 → 1` сфера и живая строка `newsStatusText` (модель, блок, секунды).
 - Планнер: `roadmapPlannerTasks` отдаёт задачи дня, `roadmapWidgetLayout` — раскладку 1×1 / 2×1; карточки с квадратным, ромбовым и треугольным маркером.
@@ -413,4 +420,5 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
