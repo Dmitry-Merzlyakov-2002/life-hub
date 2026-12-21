@@ -577,3 +577,9 @@
 /* ===== v5.11 (POL-07): заголовки секций в настройках RU-ридера ===== */
 .rur-settings .settings-section-title { margin: 4px 0 0; }
 .rur-settings { border-radius: inherit; }
+
+
+/* v5.14: строки настроек RU-Ридера не сжимают соседний блок ИИ-репетитора. */
+.rur-settings { align-content: start; }
+.rur-settings-row { align-items: center; }
+.rur-settings-row > * { min-width: 0; }

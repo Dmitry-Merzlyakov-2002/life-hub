@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.13
+# CURRENT_SPEC — earApp v5.14
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v513-3` (113 путей, `library.json` последним), `APP_RELEASE=5.13`, `APP_VERSION=5.13`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v514-1` (113 путей, `library.json` последним), `APP_RELEASE=5.14`, `APP_VERSION=5.14`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -397,6 +397,13 @@
 - Гидратация uid, защита владельца очереди, слияние перед записью, лимиты 850/980 КБ.
 - Сейф, карты и фото карт восстанавливаются из архива; приватные данные не уходят в Firebase.
 
+## v5.14 — доступ к Расходам, умная сводка новостей и полировка UI
+- Версии: `APP_VERSION=APP_RELEASE=5.14`, `SHELL_CACHE=ear-shell-v514-1` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+- Расходы: `cloudHandle()` ждёт `authReady()` из `cloud_sync.js`; автоподключение к `users/{uid}.workspaceId`; маркер `hub_expenses_left_ws_v1` дополнен uid и не блокирует другой аккаунт; `joinWorkspaceSequence` пробрасывает исходный код ошибки, а `permission` показывается только для `permission-denied` (код в скобках).
+- Новости: `cooldownKey` включает модель; 429 ставит на паузу только пару (ключ, модель); каскад `10 → 5 → 2 → 1` сфера и живая строка `newsStatusText` (модель, блок, секунды).
+- Планнер: `roadmapPlannerTasks` отдаёт задачи дня, `roadmapWidgetLayout` — раскладку 1×1 / 2×1; карточки с квадратным, ромбовым и треугольным маркером.
+- UI: `.hub-signout-dialog` (рамка, радиус 18, равные кнопки), точные тексты облака и USB-бэкапа без дубля, общие высоты карточек Ридера/ИИ-репетитора.
+
 ## v5.13 — стабильность продакшена, паритет синхронизации и совместимость расходов пары
 - Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-3` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
 - Гидратация привязана к uid (`hydratingPromise` по uid, проверки `activeUser?.uid`), первый вход без владельца усыновляет `user.uid` без предупреждения о чужом аккаунте.
@@ -406,3 +413,4 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+

@@ -1220,3 +1220,17 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   .settings-group > summary::after { transition: none; }
 }
+
+
+/* v5.14: карточки настроек Ридера (включая ИИ-репетитора) и соседние блоки
+   выравниваются по одной высоте, без «прыгающих» нижних краёв. */
+.settings-grid,
+.settings-btn-grid,
+.settings-btn-stack { align-items: stretch; }
+.settings-grid > *,
+.settings-btn-grid > *,
+.settings-btn-stack > * { align-self: stretch; }
+#ai-tutor-settings,
+.ai-settings { align-content: start; min-width: 0; }
+#settings-group-ai-reading > .settings-body,
+#settings-group-ai > .settings-body { align-content: start; }

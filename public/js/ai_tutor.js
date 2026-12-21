@@ -711,7 +711,7 @@ export function loadCooldowns(storage = globalThis.localStorage, now = Date.now(
   const out = new Map(), kinds = new Map();
   try {
     const data = JSON.parse(storage?.getItem(COOLDOWN_STORAGE_KEY) || "{}");
-    for (const [k, v] of Object.entries(data || {})) if (/^[a-zA-Z]+:[\w-]+$/.test(k) && Number.isFinite(v?.until) && v.until > now) { out.set(k, v.until); kinds.set(k, String(v.kind || "")); }
+    for (const [k, v] of Object.entries(data || {})) if (/^[a-zA-Z]+:[\w-]+(?::[\w-]+)*$/.test(k) && Number.isFinite(v?.until) && v.until > now) { out.set(k, v.until); kinds.set(k, String(v.kind || "")); }
   } catch { /* повреждённое хранилище игнорируем */ }
   return { out, kinds };
 }
@@ -722,11 +722,18 @@ export const linkOrderFor = profile => (profile === "deep" ? LINK_ORDER_DEEP : L
 /* v3.3: две явные скорости разбора. «Быстро» — Groq / Flash-Lite первыми; «Качественно» — Deep → Main. */
 export const LINK_ORDER_SPEED_FAST = Object.freeze(["groq", "geminiLite", "gemini", "openrouter"]);
 export const speedLinkOrder = speed => (speed === "fast" ? LINK_ORDER_SPEED_FAST : LINK_ORDER_DEEP);
+/* v5.14: пауза 429 относится к паре (ключ, модель), а не ко всему ключу.
+   Другая модель того же ключа продолжает работать. */
+export function modelCooldownKey(group = "", keyHashValue = "", model = "") {
+  const prefix = String(group || "provider").trim();
+  return `${prefix}:${String(keyHashValue || "")}:${keyHash(model)}`;
+}
 export function buildLinks(keys, models) {
   const e = expandKeys(keys), links = [];
   const add = (id, provider, model, list) => list.forEach((key, index) => {
     const hash = keyHash(key);
-    links.push({ id, provider, model, key, index, keyHash: hash, cooldownKey: `${id === "geminiLite" || id === "geminiDeep" ? id : provider}:${hash}` });
+    const group = id === "geminiLite" || id === "geminiDeep" ? id : provider;
+    links.push({ id, provider, model, key, index, keyHash: hash, cooldownKey: modelCooldownKey(group, hash, model) });
   });
   /* geminiDeep: тот же пул ключей, но отдельный cooldownKey; при совпадении модели с geminiMain дубль не создаётся. */
   const deep = String(models.geminiDeep || "").trim();
@@ -736,6 +743,21 @@ export function buildLinks(keys, models) {
   add("openrouter", "openrouter", models.openrouterMain, e.openrouter);
   add("geminiLite", "gemini", models.geminiLite, e.gemini);
   return links;
+}
+
+/* v5.14: каскад сводки новостей — от сильной модели к лёгкой.
+   batchSize — сколько сфер уходит в один запрос на этом уровне. */
+export const NEWS_CASCADE_TIERS = Object.freeze([
+  Object.freeze({ id: "pro", provider: "gemini", model: "gemini-2.5-pro", batchSize: 10, label: "Gemini 2.5 Pro", short: "Pro" }),
+  Object.freeze({ id: "flash", provider: "gemini", model: "gemini-3.8-flash", batchSize: 5, label: "Flash", short: "Flash" }),
+  Object.freeze({ id: "lite", provider: "gemini", model: "gemini-2.5-flash-lite", batchSize: 2, label: "Flash-Lite", short: "Flash-Lite" }),
+  Object.freeze({ id: "groq", provider: "groq", model: "", batchSize: 2, label: "Groq", short: "Groq" }),
+  Object.freeze({ id: "openrouter", provider: "openrouter", model: "", batchSize: 2, label: "OpenRouter", short: "OpenRouter" }),
+  Object.freeze({ id: "single", provider: "gemini", model: "gemini-2.5-flash-lite", batchSize: 1, label: "Одна сфера", short: "Flash-Lite" })
+]);
+export function newsCascadeSteps(total = 10) {
+  const count = Math.max(1, Math.floor(Number(total) || 10));
+  return NEWS_CASCADE_TIERS.map(tier => ({ ...tier, batches: Math.ceil(count / tier.batchSize) }));
 }
 
 /* v1.9: краткая сырая причина ошибки API: «HTTP 401 · API_KEY_INVALID» / «HTTP 400 · thinkingBudget not supported». Ключи вырезаются. */
@@ -3428,67 +3450,87 @@ export function installAiTutor(app) {
       throw lastError || new AiError("Разбор аудио не удался.", 0);
     },
     /* v4.4 (P1-4): настоящий веб-поиск Google для сводки новостей.
+       v5.14: один вызов = один уровень каскада (provider/model). Внутри уровня
+       перебираются ВСЕ ключи, а 429 ставит на паузу только пару (ключ, модель).
        Отдаёт обычный текст, а не JSON: grounding и строгий JSON-режим несовместимы. */
-    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200 } = {}) {
+    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "" } = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети: сводка с поиском недоступна офлайн.", 0);
       /* v5.6 (P0-06): веб-поиск отправляет запрос наружу — только после согласия. */
       if (!await ensureConsent()) throw new AiError("Без согласия на отправку данных сводка с поиском недоступна.", 0);
-      const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
-      if (!links.length) throw new AiError("Для сводки с поиском Google нужен ключ Gemini.", 0);
-      /* v4.6 (P1-4): бесплатный Google Search Grounding есть только на 2.5-flash-lite;
-         v5.2: цепочка GROUNDING_MODELS с переходом при 403/404. */
-      const link = links[0];
-      if (chain.isCoolingKey(link.cooldownKey)) throw new AiError("Ключ Gemini на паузе после лимита (429). Попробуйте позже.", 429, link.id);
+      const links = buildLinks(keys, store.options.models).filter(link => link.provider === provider);
+      if (!links.length) throw new AiError(provider === "gemini" ? "Для сводки с поиском Google нужен ключ Gemini." : `Нет ключа ${provider}.`, 0);
+      const wanted = String(model || "").trim();
+      const models = wanted ? [wanted] : (provider === "gemini" ? [...GROUNDING_MODELS] : [""]);
       let lastError = null;
-      for (const model of GROUNDING_MODELS) {
-        const ctl = new AbortController();
-        const limit = Math.max(5000, Number(timeoutMs) || 30000);
-        const timer = setTimeout(() => ctl.abort(), limit);
-        const relay = () => ctl.abort();
-        try {
-          if (signal) { if (signal.aborted) throw new AiError("Запрос отменён.", 0); signal.addEventListener("abort", relay, { once: true }); }
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-          const res = await fetch(url, {
-            method: "POST",
-            signal: ctl.signal,
-            headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: system }] },
-              contents: [{ role: "user", parts: [{ text: user }] }],
-              tools: [{ google_search: {} }],
-              generationConfig: { temperature: 0.3, maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)) }
-            })
-          });
-          if (!res.ok) {
-            const body = await res.text();
-            bumpProviderUsage("gemini", "errors");
-            if (res.status === 429) { chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute"); }
-            if ((res.status === 403 || res.status === 404) && model !== GROUNDING_MODELS[GROUNDING_MODELS.length - 1]) {
-              /* v5.2: нет доступа к модели (2.5-flash-lite только для проектов с историей 2.5) — пробуем следующую. */
-              lastError = new AiError("Gemini: " + rawApiError(res.status, body), res.status, link.id);
+      for (const currentModel of models) {
+        for (const link of links) {
+          const modelId = currentModel || link.model;
+          if (!modelId) continue;
+          const ck = modelCooldownKey(link.provider, link.keyHash, modelId);
+          if (chain.isCoolingKey(ck)) { lastError = lastError || new AiError("Пара ключ+модель на паузе после лимита (429).", 429, link.id); continue; }
+          const ctl = new AbortController();
+          const limit = Math.max(5000, Number(timeoutMs) || 30000);
+          const timer = setTimeout(() => ctl.abort(), limit);
+          const relay = () => ctl.abort();
+          try {
+            if (signal) { if (signal.aborted) throw new AiError("Запрос отменён.", 0); signal.addEventListener("abort", relay, { once: true }); }
+            const gemini = link.provider === "gemini";
+            const url = gemini
+              ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`
+              : (link.provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions");
+            const init = gemini ? {
+              method: "POST",
+              signal: ctl.signal,
+              headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: system }] },
+                contents: [{ role: "user", parts: [{ text: user }] }],
+                tools: [{ google_search: {} }],
+                generationConfig: { temperature: 0.3, maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)) }
+              })
+            } : {
+              method: "POST",
+              signal: ctl.signal,
+              headers: { "Content-Type": "application/json", Authorization: `Bearer ${link.key}` },
+              body: JSON.stringify({
+                model: modelId,
+                temperature: 0.3,
+                max_tokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)),
+                messages: [{ role: "system", content: system }, { role: "user", content: user }]
+              })
+            };
+            const res = await fetch(url, init);
+            if (!res.ok) {
+              const body = await res.text();
+              bumpProviderUsage(link.provider, "errors");
+              if (res.status === 429) {
+                const c = classify429(body, res.headers?.get?.("Retry-After") || null, Date.now(), link.provider);
+                chain.setCooldown(ck, Date.now() + c.ms, c.kind);
+              }
+              lastError = new AiError((gemini ? "Gemini: " : link.provider + ": ") + rawApiError(res.status, body), res.status, link.id);
+              /* Следующий ключ того же уровня может быть свободен. */
               continue;
             }
-            if (res.status === 429 || res.status === 403) {
-              /* Лимит или ключ — другая модель не поможет, перебор бесполезен. */
-              lastError = new AiError(GROUNDING_FREE_NOTE + ". " + groundingErrorMessage(res.status, rawApiError(res.status, body)), res.status, link.id);
-              break;
+            const data = await res.json();
+            if (gemini) {
+              if (data?.candidates?.[0]?.finishReason === "MAX_TOKENS") throw Object.assign(new AiError("Ответ обрезан", 0, link.id), { truncated: true });
+            } else if (data?.choices?.[0]?.finish_reason === "length") {
+              throw Object.assign(new AiError("Ответ обрезан", 0, link.id), { truncated: true });
             }
-            lastError = new AiError("Gemini: " + rawApiError(res.status, body), res.status, link.id);
-            continue;
+            const text = extractText({ ...link, model: modelId }, data);
+            bumpUsage("requests"); bumpProviderUsage(link.provider);
+            return { text, provider: link.provider, model: modelId };
+          } catch (error) {
+            const aborted = error?.name === "AbortError";
+            lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
+            if (aborted) break;
+            if (error?.truncated) throw error;
+          } finally {
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener("abort", relay);
           }
-          const data = await res.json();
-          const text = extractText({ ...link, model }, data);
-          bumpUsage("requests"); bumpProviderUsage("gemini");
-          return { text, provider: "gemini", model };
-        } catch (error) {
-          const aborted = error?.name === "AbortError";
-          lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
-          if (aborted) break;
-        } finally {
-          clearTimeout(timer);
-          if (signal) signal.removeEventListener("abort", relay);
         }
       }
       bumpUsage("errors");
@@ -3567,5 +3609,6 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 

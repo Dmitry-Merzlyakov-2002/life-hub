@@ -13,7 +13,7 @@ import {
   syncBus, ensurePersistentStorage, isIosLike, isStandaloneDisplay, shouldShowHomeScreenBanner,
   readStorageStatus, resolveModuleLook, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT
 } from "./storage.js";
-import { createCloudSync, unifiedSyncStatus, CLOUD_SYNCED_LABELS, LOCAL_ONLY_LABELS } from "./cloud_sync.js";
+import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
 import { collectLocalSection, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
 import { playback } from "./playback_controller.js";
 import {
@@ -1134,11 +1134,15 @@ export function installHub(app, options = {}) {
 
   function openSignOutDialog() {
     if (signOutDialog) return;
-    const dialog = el("dialog", { class: "hub-sheet", "aria-label": "Выйти из аккаунта", "data-testid": "hub-signout-dialog" });
+    const dialog = el("dialog", { class: "hub-sheet hub-signout-dialog", "aria-label": "Выйти из аккаунта", "data-testid": "hub-signout-dialog" });
+    const title = el("h2", { class: "hub-signout-title", text: "Выйти из аккаунта?" });
     const wipe = el("input", { type: "checkbox", class: "hub-switch", "data-testid": "hub-signout-wipe" });
-    const wipeRow = el("label", { class: "hub-sync-pause-row" }, el("span", { text: "Также очистить локальные данные и AI-ключи…" }), wipe);
-    const out = el("button", { type: "button", class: "hub-banner-primary", text: "Выйти" });
-    const cancel = el("button", { type: "button", class: "hub-banner-ghost", text: "Отмена" });
+    const wipeRow = el("label", { class: "hub-sync-pause-row hub-signout-note" },
+      el("span", { class: "hub-signout-note-text", text: "Также очистить локальные данные и AI-ключи…" }), wipe);
+    const out = el("button", { type: "button", class: "hub-banner-primary hub-signout-btn", text: "Выйти" });
+    const cancel = el("button", { type: "button", class: "hub-banner-ghost hub-signout-btn", text: "Отмена" });
+    const actions = el("div", { class: "hub-signout-actions" });
+    actions.append(out, cancel);
     out.addEventListener("click", () => {
       void (async () => {
         try {
@@ -1151,7 +1155,7 @@ export function installHub(app, options = {}) {
       })();
     });
     cancel.addEventListener("click", () => dialog.close());
-    dialog.append(el("h2", { text: "Выйти из аккаунта?" }), wipeRow, out, cancel);
+    dialog.append(title, wipeRow, actions);
     dialog.addEventListener("close", () => { signOutDialog = null; dialog.remove(); });
     document.body.append(dialog);
     signOutDialog = dialog;
@@ -1166,12 +1170,11 @@ export function installHub(app, options = {}) {
     syncPopover = el("div", { class: "hub-sync-popover", hidden: true, role: "dialog", "aria-label": "Синхронизация", "data-testid": "hub-sync-popover" },
       el("p", { class: "hub-sync-popover-text", text: "Локально" }),
       el("p", { class: "hub-sync-account hub-muted", text: "" }),
-      el("p", { class: "hub-sync-note", text: "В облаке Firebase: " + CLOUD_SYNCED_LABELS.join(", ") + "." }),
-      el("p", { class: "hub-sync-note", text: "Только на устройстве и в USB-бэкапе: " + LOCAL_ONLY_LABELS.join(", ") + "." }),
+      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-cloud-note", text: "В облаке Firebase: Планнер, Привычки, Заметки (обычные), Расходы, Roadmap, Математика, Словарь SRS, Прогресс и закладки EN/RU, Произношение, Темы и Вдохновение." }),
+      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-usb-note", text: "В USB-бэкапе (всё, кроме тяжёлых файлов): все разделы выше + Сейф (документы и .enc-файлы), Скидочные карты и Секретная папка заметок (в зашифрованном виде). Не входят только тяжёлые файлы книг/аудио (.m4b, .epub, .fb2) и ключи ИИ." }),
       el("button", { type: "button", class: "hub-sync-flush", text: "Синхронизировать сейчас" }),
       pauseRow,
-      el("button", { type: "button", class: "hub-sync-auth", "data-testid": "hub-sync-auth", text: "Войти через Google" }),
-      el("p", { class: "hub-sync-note hub-muted", text: "Сейф, секретные заметки и ключи ИИ остаются только на устройстве." })
+      el("button", { type: "button", class: "hub-sync-auth", "data-testid": "hub-sync-auth", text: "Войти через Google" })
     );
     syncPopover.querySelector(".hub-sync-flush").addEventListener("click", async () => {
       if (!cloud.uid) return;
@@ -1510,7 +1513,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.13" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.14" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -2126,6 +2129,7 @@ export function installHub(app, options = {}) {
 
   return api;
 }
+
 
 
 

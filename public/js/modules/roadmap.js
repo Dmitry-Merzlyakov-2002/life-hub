@@ -192,8 +192,10 @@ export function roadmapPlannerEnabled(raw) {
   return String(raw ?? "1") !== "0";
 }
 
-/* Один тихий якорь дня: первое незакрытое дело, счётчик и общий статус дня. */
-export function roadmapPlannerAnchor(roadmap, isoDate, fallbackStart = ROADMAP_START_FALLBACK) {
+/* v5.14: полная проекция активных задач дня Roadmap для визуального виджета Планнера.
+   Форма маркера стабильна по порядку задачи: квадрат → ромб → треугольник. */
+export const ROADMAP_TASK_SHAPES = Object.freeze(["square", "diamond", "triangle"]);
+export function roadmapPlannerTasks(roadmap, isoDate, fallbackStart = ROADMAP_START_FALLBACK) {
   const day0 = normalizeIsoDate(isoDate, "");
   if (!day0) return null;
   const days = Array.isArray(roadmap?.days) ? roadmap.days : [];
@@ -201,19 +203,39 @@ export function roadmapPlannerAnchor(roadmap, isoDate, fallbackStart = ROADMAP_S
   const start = roadmapStartDate(roadmap, fallbackStart);
   const day = days.find(item => item && Array.isArray(item.tasks) && dateForDayIndex(start, item.dayIndex) === day0);
   if (!day) return null;
-  const tasks = day.tasks.filter(task => task && typeof task === "object");
-  const total = tasks.length;
-  if (!total) return null;
-  const done = tasks.filter(task => task.done).length;
-  const pendingTask = tasks.find(task => !task.done) || null;
-  const allDone = done === total;
+  const items = day.tasks
+    .filter(task => task && typeof task === "object")
+    .map((task, index) => ({
+      id: String(task.id || `rm_${index}`).slice(0, 80),
+      title: String(task.title || task.dateLabel || "Дело Roadmap").slice(0, 140),
+      done: Boolean(task.done),
+      shape: ROADMAP_TASK_SHAPES[index % ROADMAP_TASK_SHAPES.length]
+    }));
+  if (!items.length) return null;
+  const done = items.filter(task => task.done).length;
   return {
     dayIndex: Number(day.dayIndex) || 0,
     date: day0,
+    label: String(day.dateLabel || `День ${Number(day.dayIndex) || 1}`).slice(0, 80),
+    tasks: items,
     done,
-    total,
-    allDone,
-    pending: allDone ? "" : String(pendingTask?.title || "").slice(0, 120)
+    total: items.length,
+    allDone: done === items.length
+  };
+}
+
+/* Один тихий якорь дня: первое незакрытое дело, счётчик и общий статус дня. */
+export function roadmapPlannerAnchor(roadmap, isoDate, fallbackStart = ROADMAP_START_FALLBACK) {
+  const view = roadmapPlannerTasks(roadmap, isoDate, fallbackStart);
+  if (!view) return null;
+  const pendingTask = view.tasks.find(task => !task.done) || null;
+  return {
+    dayIndex: view.dayIndex,
+    date: view.date,
+    done: view.done,
+    total: view.total,
+    allDone: view.allDone,
+    pending: view.allDone ? "" : String(pendingTask?.title || "").slice(0, 120)
   };
 }
 
@@ -1282,6 +1304,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

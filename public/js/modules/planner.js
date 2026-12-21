@@ -10,7 +10,7 @@ import { registerBackupProvider } from "../backup_registry.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
 import { readPlannerLinkedHabits, setHabitDoneForDate } from "./habits.js";
 /* v5.10 (ECO-02): тихий якорь дня Roadmap. */
-import { readRoadmapForProjection, roadmapPlannerAnchor, roadmapAnchorLabel, ROADMAP_PLANNER_LS } from "./roadmap.js";
+import { readRoadmapForProjection, roadmapPlannerTasks, ROADMAP_PLANNER_LS } from "./roadmap.js";
 
 export const PLANNER_TAGS = Object.freeze(["Личное", "Работа", "Учёба", "Дом", "Покупки"]);
 export const PLANNER_VIEWS = Object.freeze(["spheres", "list", "calendar"]);
@@ -147,6 +147,14 @@ export function getPlannerTasksForDate(tasks, dateISO) {
   const list = (Array.isArray(tasks) ? tasks : [])
     .filter((task) => task && !task.deleted && task.date === dateISO);
   return sortPlannerTasks(list);
+}
+
+/* v5.14: раскладка виджета Roadmap. Одна задача — одна широкая карточка,
+   две — ровно 2×1 без сжатия текста. */
+export function roadmapWidgetLayout(count = 0) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  const columns = n === 2 ? 2 : 1;
+  return { count: n, columns, template: columns === 2 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)" };
 }
 
 export function plannerDayTitle(iso, todayIso) {
@@ -491,7 +499,7 @@ export async function mount(container, ctx = {}) {
       try { flag = localStorage.getItem(ROADMAP_PLANNER_LS); } catch { flag = "1"; }
       if (String(flag ?? "1") === "0") return null;
       if (!quietRoadmap) quietRoadmap = readRoadmapForProjection();
-      return roadmapPlannerAnchor(quietRoadmap, iso);
+      return roadmapPlannerTasks(quietRoadmap, iso);
     } catch { return null; }
   }
 
@@ -647,18 +655,53 @@ export async function mount(container, ctx = {}) {
     return row;
   }
 
-  /* Тихие строки дня: якорь Roadmap, долг по подписке, срок Сейфа. Никаких счётчиков и вины. */
+  /* v5.14: визуальный день Roadmap вместо плоской пилюли. Каждая задача — тактильная
+     карточка с геометрическим маркером; вся карточка ведёт в Roadmap. */
+  function roadmapDayWidget(day) {
+    const layout = roadmapWidgetLayout(day?.tasks?.length || 0);
+    if (!day || !layout.count) return null;
+    const section = el("section", {
+      class: "planner-roadmap-day",
+      "data-testid": "planner-roadmap-widget",
+      "data-count": String(layout.count),
+      "data-columns": String(layout.columns),
+      "data-legacy-testid": "planner-roadmap-anchor",
+      "aria-label": `Roadmap: ${day.label}`
+    });
+    const head = el("div", { class: "planner-roadmap-head" });
+    head.append(
+      el("span", { class: "planner-roadmap-kicker", text: "Roadmap · IELTS" }),
+      el("span", { class: "planner-roadmap-count", text: `${day.done}/${day.total}` })
+    );
+    const grid = el("div", { class: "planner-roadmap-cards" });
+    for (const task of day.tasks) {
+      const card = el("button", {
+        type: "button",
+        class: "planner-roadmap-card" + (task.done ? " is-done" : ""),
+        "data-testid": "planner-roadmap-card",
+        "data-shape": task.shape,
+        "aria-label": `${task.title}: ${task.done ? "готово" : "открыть в Roadmap"}`
+      });
+      const badge = el("span", { class: "planner-roadmap-shape", "data-shape": task.shape, "aria-hidden": "true" });
+      const text = el("span", { class: "planner-roadmap-card-text" });
+      text.append(
+        el("span", { class: "planner-roadmap-card-title", text: task.title }),
+        el("span", { class: "planner-roadmap-card-state", text: task.done ? "Готово" : "Открыть в Roadmap →" })
+      );
+      card.append(badge, text);
+      card.addEventListener("click", () => openModule("roadmap"));
+      grid.append(card);
+    }
+    section.append(head, grid);
+    return section;
+  }
+
+  /* Тихие строки дня: виджет Roadmap, долг по подписке, срок Сейфа. Никаких счётчиков и вины. */
   function quietRows(iso) {
     const rows = [];
-    const anchor = roadmapAnchorFor(iso);
-    if (anchor) {
-      const row = el("button", {
-        type: "button", class: "planner-quiet-row is-roadmap" + (anchor.allDone ? " is-done" : ""),
-        "data-testid": "planner-roadmap-anchor", text: roadmapAnchorLabel(anchor)
-      });
-      row.addEventListener("click", () => openModule("roadmap"));
-      rows.push(row);
-    }
+    const roadmapDay = roadmapAnchorFor(iso);
+    const roadmapNode = roadmapDayWidget(roadmapDay);
+    if (roadmapNode) rows.push(roadmapNode);
     for (const reminder of subsFor(iso)) {
       const label = plannerSubscriptionLabel(reminder);
       if (!label) continue;
@@ -1238,6 +1281,7 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 
 

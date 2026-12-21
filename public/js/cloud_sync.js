@@ -314,6 +314,33 @@ export function createCloudSync(app) {
   const persist = () => savePersistedQueue(queue);
   let timer = 0, flushing = false, queuePending = 0;
   let hydratedUid = "", accountMismatch = false, lastWarning = "";
+  /* v5.14: Firebase восстанавливает сессию асинхронно. Расходы ждут этот сигнал,
+     иначе первый запрос уходит без uid/токена и выглядит как отказ в доступе. */
+  let authSettled = false, resolveAuthReady = null;
+  const authReadyPromise = new Promise(resolve => { resolveAuthReady = resolve; });
+  /* v5.14: ожидание входа ограничено. Сломанный SDK не должен вечно блокировать
+     Расходы, но при живом Firebase сигнал onAuthStateChanged придёт раньше таймаута. */
+  async function waitForAuth(ms = 5000) {
+    if (!authSettled) {
+      const settled = await new Promise(resolve => {
+        let finished = false;
+        const finish = value => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          resolve(value);
+        };
+        const timer = setTimeout(() => finish(false), Math.max(0, Number(ms) || 5000));
+        authReadyPromise.then(() => finish(true), () => finish(false));
+      });
+      if (!settled) return false;
+    }
+    if (!user) return false;
+    /* v5.14: getIdToken обновляет истёкший токен до первого чтения workspace.
+       Сетевую ошибку refresh не выдаём за отказ в доступе — её классифицирует Firestore. */
+    try { await user.getIdToken?.(); } catch { /* запрос сам вернёт network/auth код */ }
+    return true;
+  }
   /* v5.13 (B-02): гидратация привязана к uid, а не одна на всех. */
   const hydrating = new Map();
   let ownerUid = (() => { try { return String(globalThis.localStorage?.getItem(CLOUD_OWNER_LS) || ""); } catch { return ""; } })();
@@ -357,6 +384,7 @@ export function createCloudSync(app) {
     auth.onAuthStateChanged(next => {
       user = next || null;
       hydratedUid = "";
+      if (!authSettled) { authSettled = true; try { resolveAuthReady?.(true); } catch { /* подписчик не критичен */ } }
       if (!next) {
         accountMismatch = false;
         setState({ status: "signedout", uid: "", email: "", message: "Войти в Google" });
@@ -661,9 +689,11 @@ export function createCloudSync(app) {
     init, syncNow, setPaused, isPaused: () => isCloudPaused(), signIn, signOut, completeRedirect,
     status, subscribe, push, pull, enqueue, flush, pendingCount, path, hydrate: () => establishSession(user),
     adoptAccount, discardQueue,
+    authReady: () => waitForAuth(5000),
     get uid() { return user?.uid || ""; },
     get ownerUid() { return ownerUid; },
     get hydratedUid() { return hydratedUid; },
     get accountMismatch() { return accountMismatch; }
   };
 }
+

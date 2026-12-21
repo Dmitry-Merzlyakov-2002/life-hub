@@ -277,3 +277,12 @@
 :root[data-reading-surface="night"] .bottom-nav .dock-label { color: #cfd6e0; }
 :root[data-reading-surface="night"] .bottom-nav [aria-current="page"],
 :root[data-reading-surface="night"] .bottom-nav [aria-current="page"] .dock-label { color: #04141a; }
+
+
+/* v5.14: панели и кнопки Ридера держат общую высоту с блоком ИИ-репетитора. */
+.reader-toolbar,
+.reader-actions,
+.reader-controls { align-items: stretch; }
+.reader-toolbar > *,
+.reader-actions > *,
+.reader-controls > * { align-self: stretch; min-height: 44px; box-sizing: border-box; }

@@ -145,9 +145,14 @@ export function groupDigestBySphere(items) {
     .map(sphere => ({ id: sphere.id, title: sphere.title, items: map.get(sphere.id) }));
 }
 
-export function buildNewsDigestPrompt(items, question) {
-  const groups = groupDigestBySphere(items);
+export function buildNewsDigestPrompt(items, question, sphereIds = null) {
+  const allowed = Array.isArray(sphereIds) && sphereIds.length ? new Set(sphereIds) : null;
+  const groups = groupDigestBySphere(items).filter(group => !allowed || allowed.has(group.id));
   const lines = ["Дайджест пользователя (только эти материалы, ничего не выдумывай):"];
+  if (allowed) {
+    const names = DEFAULT_NEWS_SPHERES.filter(sphere => allowed.has(sphere.id)).map(sphere => sphere.title);
+    lines.push(`Сферы этого блока: ${names.join(", ")}.`);
+  }
   for (const group of groups.slice(0, 10)) {
     lines.push(`\n[${group.title}]`);
     for (const item of group.items.slice(0, NEWS_ITEMS_PER_SPHERE)) {
@@ -158,6 +163,37 @@ export function buildNewsDigestPrompt(items, question) {
   lines.push(`\nВопрос: ${clampText(question, 500) || "Что здесь важно и что стоит проверить?"}`);
   lines.push("Ответь по-русски, 3–5 предложений, без списков и без выдуманных фактов.");
   return lines.join("\n");
+}
+
+/* v5.14: каскад 10 → 5 → 2 → 1 сфера. Уровни идут от сильной модели к лёгкой,
+   внутри уровня перебираются все ключи; 429 не глушит остальные модели ключа. */
+export const NEWS_CASCADE_LEVELS = Object.freeze([
+  Object.freeze({ provider: "gemini", model: "gemini-2.5-pro", batchSize: 10, label: "Gemini 2.5 Pro", short: "Pro" }),
+  Object.freeze({ provider: "gemini", model: "gemini-3.8-flash", batchSize: 5, label: "Flash", short: "Flash" }),
+  Object.freeze({ provider: "gemini", model: "gemini-2.5-flash-lite", batchSize: 2, label: "Flash-Lite", short: "Flash-Lite" }),
+  Object.freeze({ provider: "groq", model: "", batchSize: 2, label: "Groq", short: "Groq" }),
+  Object.freeze({ provider: "openrouter", model: "", batchSize: 2, label: "OpenRouter", short: "OpenRouter" }),
+  Object.freeze({ provider: "gemini", model: "gemini-2.5-flash-lite", batchSize: 1, label: "Flash-Lite", short: "Flash-Lite" })
+]);
+export const NEWS_CASCADE_BATCHES = Object.freeze([10, 5, 2, 2, 2, 1]);
+export function newsCascadePlan(total = 10) {
+  const count = Math.max(1, Math.floor(Number(total) || 10));
+  return NEWS_CASCADE_LEVELS.map(level => ({ ...level, total: count, batches: Math.ceil(count / level.batchSize) }));
+}
+/* Одна живая строка статуса. Примеры:
+   «Gemini 2.5 Pro · все 10 сфер · 4 с»
+   «Лимит Pro, переходим на Flash · блок 1/2 (5 сфер) · 9 с»
+   «Flash-Lite · сфера 3/10 · 14 с» */
+export function newsStatusText({
+  model = "", short = "", all = false, total = 10, seconds = 0,
+  limitFrom = "", nextModel = "", batchIndex = 1, batchCount = 1, batchSize = 0, sphereIndex = 0
+} = {}) {
+  const label = String(model || short || "ИИ");
+  const sec = `${Math.max(0, Math.floor(Number(seconds) || 0))} с`;
+  if (limitFrom && nextModel) return `Лимит ${limitFrom}, переходим на ${nextModel} · блок ${batchIndex}/${batchCount} (${batchSize} сфер) · ${sec}`;
+  if (sphereIndex > 0 && batchSize === 1) return `${label} · сфера ${sphereIndex}/${total} · ${sec}`;
+  if (all) return `${label} · все ${total} сфер · ${sec}`;
+  return `${label} · блок ${batchIndex}/${batchCount} (${batchSize} сфер) · ${sec}`;
 }
 
 export function filterNews(items, { sphereIds = null, query = "" } = {}) {
@@ -225,7 +261,9 @@ export async function mount(container, ctx = {}) {
     chatOpen: false,
     chatLog: [],
     summary: "",
-    summaryBusy: false
+    summaryBusy: false,
+    summaryStatus: null,
+    summaryStartedAt: 0
   };
 
   const root = el("div", { class: "news-root", "data-testid": "news-root" });
@@ -250,28 +288,73 @@ export async function mount(container, ctx = {}) {
     const ai = ctx.app?.aiTutor || ctx.hub?.ai;
     if (!ai || typeof ai.callGroundedText !== "function") { notify("Сводка недоступна: ИИ-слой не загружен или ключ Gemini не добавлен."); return; }
     state.summaryBusy = true;
+    state.summaryStartedAt = Date.now();
+    state.summaryStatus = { model: "Gemini 2.5 Pro", all: true, total: NEWS_SPHERE_IDS.length, seconds: 0 };
     paint();
-    void (async () => {
+    const statusTimer = setInterval(() => {
       try {
-        const prompt = buildNewsDigestPrompt(state.items, "Собери короткую сводку по всем десяти сферам.");
-        const result = await ai.callGroundedText({
-          system: "Ты редактор спокойного новостного дайджеста. Собери сводку по десяти сферам, опираясь на материалы пользователя и свежие данные поиска Google. Пиши по-русски, коротко, без выдумок; если данных нет — так и скажи.",
-          user: prompt,
-          maxTokens: 1400,
-          timeoutMs: 30000
-        });
-        state.summary = String(result?.text || "").trim().slice(0, 4000);
-        if (!state.summary) notify("Сводка пустая: модель не вернула текст.");
-      } catch (error) {
-        const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
-        /* v4.6 (P1-4): 429/403 от поиска Google — объясняем причину (лимит бесплатного поиска или ключ). */
-        if (error?.status === 429 || error?.status === 403) notify(reason);
-        else notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
-      } finally {
-        state.summaryBusy = false;
-        paint();
+        const node = root.querySelector('[data-testid="news-summary-status"]');
+        if (!node || !state.summaryStatus) return;
+        node.textContent = newsStatusText({ ...state.summaryStatus, seconds: (Date.now() - state.summaryStartedAt) / 1000 });
+      } catch { /* статус не должен ломать сводку */ }
+    }, 1000);
+    void (async () => {
+      const started = Date.now();
+      const elapsed = () => (Date.now() - started) / 1000;
+      const sphereIds = DEFAULT_NEWS_SPHERES.map(sphere => sphere.id).filter(id => state.spheres.includes(id));
+      const active = sphereIds.length ? sphereIds : [...NEWS_SPHERE_IDS];
+      const question = "Собери короткую сводку по всем десяти сферам.";
+      const system = "Ты редактор спокойного новостного дайджеста. Собери сводку по десяти сферам, опираясь на материалы пользователя и свежие данные поиска Google. Пиши по-русски, коротко, без выдумок; если данных нет — так и скажи.";
+      const plan = newsCascadePlan(active.length);
+      let previous = null, lastError = null, finalText = "";
+      for (const level of plan) {
+        const chunks = [];
+        for (let index = 0; index < level.batches; index++) {
+          const ids = active.slice(index * level.batchSize, (index + 1) * level.batchSize);
+          if (!ids.length) break;
+          const first = index === 0;
+          state.summaryStatus = {
+            model: level.label, short: level.short, total: active.length, batchSize: level.batchSize,
+            batchIndex: index + 1, batchCount: level.batches,
+            limitFrom: first && previous ? previous.short : "", nextModel: first && previous ? level.short : "",
+            all: level.batchSize >= active.length,
+            sphereIndex: level.batchSize === 1 ? index + 1 : 0
+          };
+          paint();
+          try {
+            const result = await ai.callGroundedText({
+              system,
+              user: buildNewsDigestPrompt(state.items, level.batchSize === 1 ? `${question} Сфера: ${sphereTitle(ids[0])}.` : question, ids),
+              maxTokens: level.batchSize === 1 ? 500 : 1400,
+              timeoutMs: level.batchSize === 1 ? 20000 : 30000,
+              provider: level.provider,
+              model: level.model
+            });
+            const text = String(result?.text || "").trim();
+            if (text) chunks.push(text);
+          } catch (error) {
+            lastError = error;
+            chunks.length = 0;
+            break;
+          }
+        }
+        if (chunks.length) { finalText = chunks.join("\n\n"); break; }
+        previous = level;
       }
-    })();
+      if (!finalText && lastError) throw lastError;
+      state.summary = finalText.slice(0, 4000);
+      if (!state.summary) notify("Сводка пустая: модель не вернула текст.");
+    })().catch(error => {
+      const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
+      /* v4.6 (P1-4): 429/403 от поиска Google — объясняем причину (лимит бесплатного поиска или ключ). */
+      if (error?.status === 429 || error?.status === 403) notify(reason);
+      else notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
+    }).finally(() => {
+      clearInterval(statusTimer);
+      state.summaryBusy = false;
+      state.summaryStatus = null;
+      paint();
+    });
   }
 
   function paint() {
@@ -323,6 +406,11 @@ export async function mount(container, ctx = {}) {
 
     const visible = filterNews(state.items, { sphereIds: state.spheres, query: state.query });
     const summaryNodes = [];
+    if (state.summaryBusy && state.summaryStatus) {
+      const statusCard = el("p", { class: "news-summary-status", "data-testid": "news-summary-status", "aria-live": "polite" });
+      statusCard.textContent = newsStatusText({ ...state.summaryStatus, seconds: (Date.now() - state.summaryStartedAt) / 1000 });
+      summaryNodes.push(statusCard);
+    }
     if (state.summary) {
       const summaryCard = el("section", { class: "news-group", "data-testid": "news-summary-card" });
       summaryCard.append(
@@ -491,5 +579,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 

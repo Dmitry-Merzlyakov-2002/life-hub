@@ -396,8 +396,17 @@ export function resolveWorkspaceAdoption({ local = "", left = "", remote = "" } 
   return String(remote || "").trim();
 }
 
+/* v5.14: метка «вышли» привязана к аккаунту. Иначе после смены Google-аккаунта
+   она блокировала автоподключение к users/{uid}.workspaceId нового пользователя. */
+export const EXPENSES_LEFT_UID_LS = "hub_expenses_left_uid_v1";
+
 export function readLeftWorkspaceId() {
   try { return String(localStorage.getItem(EXPENSES_LEFT_WS_LS) || "").trim(); }
+  catch { return ""; }
+}
+
+export function readLeftWorkspaceUid() {
+  try { return String(localStorage.getItem(EXPENSES_LEFT_UID_LS) || "").trim(); }
   catch { return ""; }
 }
 
@@ -408,9 +417,31 @@ export function writeLeftWorkspaceId(workspaceId) {
   catch { return false; }
 }
 
-export function clearLeftWorkspaceId() {
-  try { localStorage.removeItem(EXPENSES_LEFT_WS_LS); return true; }
+export function writeLeftWorkspaceUid(uid) {
+  const id = String(uid || "").trim();
+  try { if (id) localStorage.setItem(EXPENSES_LEFT_UID_LS, id); else localStorage.removeItem(EXPENSES_LEFT_UID_LS); return true; }
   catch { return false; }
+}
+
+/* Чистое решение об автоподключении: локальный выбор главнее; явный «выход»
+   блокирует только то же пространство и только для того же uid. */
+export function shouldAdoptRemoteWorkspace({ local = "", remote = "", leftId = "", leftUid = "", uid = "" } = {}) {
+  if (String(local || "").trim()) return false;
+  const target = String(remote || "").trim();
+  if (!target) return false;
+  const markerId = String(leftId || "").trim();
+  const markerUid = String(leftUid || "").trim();
+  const me = String(uid || "").trim();
+  if (markerId && markerId === target && markerUid && markerUid === me) return false;
+  return true;
+}
+
+export function clearLeftWorkspaceId() {
+  try {
+    localStorage.removeItem(EXPENSES_LEFT_WS_LS);
+    localStorage.removeItem(EXPENSES_LEFT_UID_LS);
+    return true;
+  } catch { return false; }
 }
 
 /* v5.10 (ECO-03): что подставить в форму «+ Расход». Ничего, кроме комментария и даты. */
@@ -565,20 +596,31 @@ export async function joinWorkspaceSequence({ db, uid, email = "", code, arrayUn
     const timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "deadline-exceeded" })), timeoutMs);
     ref.get().then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
   });
-  const isPermission = error => /permission|unauthenticated/i.test(String(error?.code || error?.message || ""));
+  /* v5.14: только настоящий permission-denied считается отказом в доступе.
+     unauthenticated — это про вход, а unavailable/timeout/TypeError — про сеть или код. */
+  const isPermission = error => /permission-denied|permission/i.test(String(error?.code || ""));
   /* 1) пространство существует. Старое пространство из couple-expenses.html может не пускать на чтение до вступления:
         при permission-denied пробуем добавить себя в members и читаем повторно. Ложный «успех» исключён. */
   let snap;
   try { snap = await readWithTimeout(); }
   catch (error) {
     if (!isPermission(error)) throw error;
-    let joinedByUpdate = false;
+    let joinedByUpdate = false, membershipError = null;
     try {
       if (typeof ref.update === "function") { await ref.update({ members: arrayUnion(uid) }); joinedByUpdate = true; }
       else { await ref.set({ members: arrayUnion(uid) }, { merge: true }); joinedByUpdate = true; }
-    } catch { /* правила не пускают — объясним ниже */ }
-    if (!joinedByUpdate) throw Object.assign(new Error("Нет доступа к этому пространству."), { code: "permission-denied" });
-    snap = await readWithTimeout();
+    } catch (error2) { membershipError = error2; }
+    if (!joinedByUpdate) {
+      /* Не маскируем сеть/тип/состояние под «нет доступа»: пробрасываем исходный код. */
+      if (membershipError && !isPermission(membershipError)) throw membershipError;
+      const detail = String(membershipError?.code || error?.code || "permission-denied");
+      throw Object.assign(new Error("Нет доступа к этому пространству."), { code: detail === "permission-denied" ? "permission-denied" : detail });
+    }
+    try { snap = await readWithTimeout(); }
+    catch (error3) {
+      if (!isPermission(error3)) throw error3;
+      throw Object.assign(new Error("Нет доступа к этому пространству."), { code: "permission-denied" });
+    }
   }
   if (!snap?.exists) throw Object.assign(new Error("Пространство с таким кодом не найдено."), { joinCode: "notfound" });
   /* безопасность локальных данных: до любых необратимых шагов */
@@ -616,14 +658,16 @@ export function classifyJoinError(error, online = true) {
   if (error?.joinCode === "cancelled") return "cancelled";
   if (error?.joinCode === "badcode") return "badcode";
   if (error?.joinCode === "mismatch") return "other";
+  if (code === "permission-denied" || code === "permission") return "permission";
+  if (code === "unauthenticated" || code === "auth") return "auth";
   if (!online || /unavailable|deadline|network|timeout|offline|failed-precondition/.test(code) || /network|timeout|offline|Failed to fetch|Load failed/i.test(text)) return "network";
-  if (/permission|unauthenticated/.test(code)) return "permission";
   return "other";
 }
-export function joinErrorMessage(kind) {
+export function joinErrorMessage(kind, code = "") {
   if (kind === "network") return "Нет связи с облаком — попробуйте позже. Локальные данные не тронуты.";
   if (kind === "notfound") return "Пространство с таким кодом не найдено.";
-  if (kind === "permission") return "Нет доступа к этому пространству: войдите в Google заново или проверьте код.";
+  if (kind === "permission") return `Нет доступа к этому пространству: проверьте код и состав members (${String(code || "permission-denied")}).`;
+  if (kind === "auth") return "Сессия Google истекла: войдите в Google заново. Локальные данные не тронуты.";
   if (kind === "cancelled") return "Вход отменён, локальные данные сохранены.";
   if (kind === "badcode") return "Код может содержать только латинские буквы, цифры, «-» и «_».";
   return "Не удалось войти по коду. Попробуйте ещё раз.";
@@ -1344,16 +1388,33 @@ export async function mount(container, ctx = {}) {
     if (!cloud) return null;
     try {
       const { db } = await cloud.init();
-      const uid = cloud.uid;
+      /* v5.14: onAuthStateChanged восстанавливает пользователя асинхронно. Без ожидания
+         uid пустой, а Firestore-запрос уходит без токена и получает permission-denied. */
+      try {
+        /* v5.14: authReady() в cloud_sync сам ограничивает ожидание пятью секундами. */
+        const ready = cloud.authReady?.();
+        if (ready) await Promise.resolve(ready).catch(() => false);
+      } catch { /* вход не обязателен для локального режима */ }
+      const uid = String(cloud.uid || "").trim();
       if (!db || !uid) return null;
-      /* v5.10 (HARD-02): после «Выйти» метка hub_expenses_left_ws_v1 блокирует тихую привязку. */
-      if (!state.prefs.workspaceId && !state.prefs.workspaceLeft && !readLeftWorkspaceId()) {
+      const localId = String(state.prefs.workspaceId || "").trim();
+      if (!localId) {
         const userSnap = await db.collection("users").doc(uid).get();
         const data = userSnap?.exists ? userSnap.data() : null;
-        if (data?.workspaceId) await persistPrefs({ workspaceId: String(data.workspaceId) });
+        const remoteId = String(data?.workspaceId || "").trim();
+        if (shouldAdoptRemoteWorkspace({
+          local: localId, remote: remoteId,
+          leftId: readLeftWorkspaceId(), leftUid: readLeftWorkspaceUid(), uid
+        })) {
+          await persistPrefs({ workspaceId: remoteId, workspaceLeft: false });
+        }
       }
       return { db, uid, cloud };
-    } catch { return null; }
+    } catch (error) {
+      /* Не притворяемся, что облака нет: точная причина нужна в диагностике. */
+      state.cloudError = String(error?.code || error?.message || "cloud-unavailable");
+      return null;
+    }
   }
 
   /* ВАЖНО: само по себе открытие модуля НИКОГДА не создаёт пространство и не перезаписывает
@@ -1407,10 +1468,13 @@ export async function mount(container, ctx = {}) {
     } catch { return null; }
     /* v5.7: локальный выбор важнее закешированного users/{uid}, иначе вход по коду «откатывался» на старый ws_…
        v5.10 (HARD-02): плюс явная метка «вышли из пространства» — loadWorkspace не привязывается обратно. */
+    const markerId = readLeftWorkspaceId();
+    const markerUid = readLeftWorkspaceUid();
+    const leftForMe = markerId && markerUid && markerUid === String(uid || "") ? markerId : "";
     const known = resolveWorkspaceAdoption({
       local: state.prefs.workspaceId,
-      left: readLeftWorkspaceId(),
-      remote: state.prefs.workspaceLeft ? "" : String(userData.workspaceId || "")
+      left: leftForMe,
+      remote: String(userData.workspaceId || "")
     });
     if (known) {
       try {
@@ -1497,7 +1561,7 @@ export async function mount(container, ctx = {}) {
   async function leaveWorkspace() {
     /* v5.10 (HARD-02): запоминаем, из какого пространства вышли, чтобы не привязаться обратно молча. */
     const leftId = String(state.prefs.workspaceId || state.workspaceId || "").trim();
-    if (leftId) writeLeftWorkspaceId(leftId); else clearLeftWorkspaceId();
+    if (leftId) { writeLeftWorkspaceId(leftId); writeLeftWorkspaceUid(ctx.hub?.cloud?.uid || ""); } else clearLeftWorkspaceId();
     stopLiveSync();
     await clearWorkspaceCache();
     syncedIds.expenses = new Set(); syncedIds.fx = new Set();
@@ -1539,7 +1603,9 @@ export async function mount(container, ctx = {}) {
       return true;
     } catch (error) {
       const online = typeof navigator === "undefined" || navigator.onLine !== false;
-      notify(joinErrorMessage(classifyJoinError(error, online)));
+      const kind = classifyJoinError(error, online);
+      const code = kind === "permission" ? String(error?.code || "permission-denied") : "";
+      notify(joinErrorMessage(kind, code));
       return false;
     } finally {
       paint();
@@ -1673,15 +1739,18 @@ export async function mount(container, ctx = {}) {
   /* v5.0.1: auto=true — тихая синхронизация при открытии модуля: без тостов об успехе и без перехода в настройки. */
   async function syncNow(trigger, { auto = false } = {}) {
     if (state.syncing) return;
-    const status = cloudStatus();
-    if (status.status !== "signed") { if (!auto) { notify("Сначала подключите облако в настройках расходов."); openSettings(); } return; }
     if (!online()) { if (!auto) notify("Нет сети: данные останутся в очереди."); return; }
     state.syncing = true;
     if (trigger) trigger.disabled = true;
     paint();
     try {
+      /* v5.14: не полагаемся на уже отрисованный статус. onAuthStateChanged приходит
+         асинхронно, поэтому ждём гидратацию и берём uid напрямую из cloudHandle. */
       const handle = await cloudHandle();
-      if (!handle) throw new Error("нет доступа к облаку");
+      if (!handle) {
+        if (!auto) { notify("Сначала подключите облако в настройках расходов."); openSettings(); }
+        return;
+      }
       const workspaceId = await ensureWorkspace(handle);
       if (!workspaceId) {
         state.syncFailed = false;
@@ -2875,8 +2944,9 @@ export async function mount(container, ctx = {}) {
   paint();
   /* v4.4 (P0-9): живые подписки на expenses/fxTrades/workspace — как в couple-expenses.html. */
   void pullSubsFromCloud();
-  if (cloudStatus().status === "signed") void startLiveSync();
-  if (cloudStatus().status === "signed" && online()) void syncNow(null, { auto: true });
+  /* v5.14: всегда пробуем автоподключение после гидратации входа. syncNow сам
+     подождёт authReady, прочитает users/{uid}.workspaceId и загрузит workspace. */
+  if (online()) void syncNow(null, { auto: true });
 
   /* v5.10 (ECO-03): если пришли из Планнера («Записать»), сразу открываем форму с подсказкой. */
   let prefill = null;
@@ -2946,6 +3016,7 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
 
 
 
