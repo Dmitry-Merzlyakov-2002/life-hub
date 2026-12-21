@@ -22,10 +22,10 @@ import {
   shouldRemindUsbBackup, usbBannerPlacement, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
   BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
   loadAllBackupProviders, getBackupProvider, getBackupProviders, backupEntryName, BACKUP_SECTIONS, importResultCount,
-  checkBackupCompat
+  checkBackupCompat, USB_LAST_TS_LS, buildDataDiagnostics, dataDiagnosticsSummary
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
-import { createUiIcon } from "./ui_icons.js";
+import { createUiIcon, createHubIcon } from "./ui_icons.js";
 import { getDailyC1PhraseForDate } from "./daily_phrases.js";
 import { buildMaintenancePanel } from "./offline.js";
 import { createAppFooter } from "./profile.js";
@@ -1027,12 +1027,14 @@ export function installHub(app, options = {}) {
     const pauseHost = el("span", { class: "hub-now-pause", "aria-hidden": "true" });
     const pause = createUiIcon("pause", 16);
     if (pause) pauseHost.append(pause);
+    const soundTitle = info.title || (info.kind === "ambience" ? "Атмосфера" : "Звучит");
+    const displayTitle = info.kind === "ambience" && !String(soundTitle).startsWith("Атмосфера") ? `Атмосфера · ${soundTitle}` : soundTitle;
     nowPill.replaceChildren(
       iconHost,
-      el("span", { class: "hub-now-title", text: info.title || (info.kind === "ambience" ? "Атмосфера" : "Звучит") }),
+      el("span", { class: "hub-now-title", text: displayTitle }),
       pauseHost
     );
-    nowPill.setAttribute("aria-label", `Сейчас играет: ${info.title || "аудио"}. Поставить на паузу`);
+    nowPill.setAttribute("aria-label", `Сейчас играет: ${displayTitle}. Поставить на паузу`);
   }
   function buildNowPill() {
     nowPill = el("button", { type: "button", class: "hub-now-pill", "data-testid": "hub-now-pill", hidden: true });
@@ -1360,7 +1362,7 @@ export function installHub(app, options = {}) {
     const tile = el("button", { type: "button", class: "hub-tile", id: "hub-tile-" + module.id, "data-module-id": module.id, "aria-label": module.title });
     tile.dataset.state = module.state;
     const iconHost = el("span", { class: "hub-tile-icon", "aria-hidden": "true" });
-    const icon = createUiIcon(module.icon, 24);
+    const icon = createHubIcon(module.icon, 24);
     if (icon) iconHost.append(icon);
     tile.append(
       iconHost,
@@ -1459,7 +1461,7 @@ export function installHub(app, options = {}) {
     const headActions = el("div", { class: "hub-head-actions" });
     const syncBtn = buildSyncChip();
     const chestBtn = el("button", { type: "button", class: "hub-icon-btn hub-chest-btn-open", id: "hub-chest-open", "data-testid": "hub-chest-open", "aria-label": "Сундучок дня: цитата и фраза", title: "Сундучок дня" });
-        const chestIcon = createUiIcon("chest", 22);
+        const chestIcon = createHubIcon("chest", 24);
         if (chestIcon) chestBtn.append(chestIcon);
         chestBtn.addEventListener("click", () => openChest());
     ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы" });
@@ -1514,7 +1516,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.20" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.21" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1648,6 +1650,124 @@ export function installHub(app, options = {}) {
     for (let n = target; n && n !== settingsDialog; n = n.parentElement) if (n.tagName === "DETAILS") n.open = true;
     requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
   }
+  function hubLocalCount(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return 0;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.length;
+      if (parsed && typeof parsed === "object") {
+        if (Array.isArray(parsed.tasks)) return parsed.tasks.length;
+        if (Array.isArray(parsed.items)) return parsed.items.length;
+        if (Array.isArray(parsed.notes)) return parsed.notes.length;
+        if (Array.isArray(parsed.days)) return parsed.days.reduce((sum, day) => sum + (Array.isArray(day?.tasks) ? day.tasks.length : 0), 0);
+        return Object.keys(parsed).length;
+      }
+      return 0;
+    } catch { return 0; }
+  }
+
+  function hubDataDiagnosticsInput(storage = {}) {
+    let info = {};
+    try { info = cloud.status() || {}; } catch { info = {}; }
+    let workspaceId = "";
+    try {
+      const prefs = JSON.parse(localStorage.getItem("hub_expenses_prefs_v1") || "{}");
+      workspaceId = String(prefs?.workspaceId || "");
+    } catch { /* локальный кошелёк */ }
+    let usbLastTs = 0;
+    try { usbLastTs = Number(localStorage.getItem(USB_LAST_TS_LS) || localStorage.getItem("hub_last_usb_backup_at")) || 0; } catch { /* ещё не было */ }
+    let aiKeyCount = 0;
+    try {
+      const keys = JSON.parse(localStorage.getItem("ear_ai_keys_v1") || "{}");
+      aiKeyCount = keys && typeof keys === "object" ? Object.values(keys).filter(value => typeof value === "string" && value.trim()).length : 0;
+    } catch { aiKeyCount = 0; }
+    const signed = info.status === "signed";
+    const modules = [
+      ["Planner", true, "hub_planner_mirror_v1"],
+      ["Habits", true, "hub_habits_cache_habits"],
+      ["Notes", true, "hub_notes_v1"],
+      ["Expenses", true, "hub_expenses_queue_v1"],
+      ["Roadmap", true, "hub_roadmap_v1"],
+      ["SRS/Dictionary", false, ""],
+      ["Reading progress", false, ""],
+      ["News", true, "hub_news_digest_v1"],
+      ["Pronunciation", false, "hub_pronunciation_progress_v1"],
+      ["Themes", true, "hub_module_themes_v1"]
+    ].map(([name, cloudEnabled, key]) => ({
+      name,
+      cloud: signed && cloudEnabled,
+      localCount: key ? hubLocalCount(key) : 0,
+      lastSync: signed ? Number(localStorage.getItem("hub_last_cloud_sync_ts")) || 0 : 0
+    }));
+    return {
+      account: { signed, email: info.email || "", status: info.status || "signedout" },
+      workspaceId,
+      modules,
+      usbLastTs,
+      storage,
+      aiKeyCount
+    };
+  }
+
+  function openDataDiagnostics() {
+    const existing = document.getElementById("hub-data-diagnostics-dialog");
+    if (existing) { existing.remove(); }
+    const dialog = el("dialog", { class: "hub-settings-dialog bottom-sheet hub-diagnostics-dialog", id: "hub-data-diagnostics-dialog", "data-testid": "data-diagnostics-dialog", "aria-label": "Диагностика данных и бэкапа" });
+    const head = el("div", { class: "sheet-heading sheet-head hub-settings-head" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    head.append(el("h2", { text: "Диагностика данных и бэкапа" }), close);
+    const body = el("div", { class: "hub-set-body hub-diagnostics-body", "data-testid": "data-diagnostics-body" });
+    const copy = el("button", { type: "button", class: "hub-diagnostics-copy", text: "Скопировать сводку", "data-testid": "data-diagnostics-copy" });
+    body.append(copy);
+    dialog.append(head, body);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+
+    const paint = async () => {
+      let storage = {};
+      try {
+        const estimate = await navigator.storage?.estimate?.();
+        storage = { usage: Number(estimate?.usage) || 0, quota: Number(estimate?.quota) || 0 };
+      } catch { storage = {}; }
+      const diag = buildDataDiagnostics(hubDataDiagnosticsInput(storage));
+      body.replaceChildren(copy);
+      const grid = el("div", { class: "hub-diagnostics-grid" });
+      const card = (title, lines) => {
+        const box = el("section", { class: "hub-diagnostics-card" });
+        box.append(el("h3", { text: title }));
+        for (const line of lines) box.append(el("p", { text: line }));
+        return box;
+      };
+      grid.append(
+        card("Аккаунт", [`Google: ${diag.account.email}`, `Sync: ${diag.account.sync}`]),
+        card("Расходы", [`Общий кошелёк: ${diag.expenses.label}`])
+      );
+      const table = el("table", { class: "hub-diagnostics-table", "data-testid": "data-diagnostics-table" });
+      table.append(el("thead", {}, el("tr", {}, el("th", { text: "Модуль" }), el("th", { text: "Облако" }), el("th", { text: "Локально" }))));
+      const tbody = el("tbody");
+      for (const item of diag.modules) {
+        tbody.append(el("tr", { "data-module": item.name }, el("td", { text: item.name }), el("td", { text: item.cloud ? "Облако ✓" : "Только устройство" }), el("td", { text: String(item.localCount) })));
+      }
+      table.append(tbody);
+      const usb = card("Локальное хранилище и USB", [
+        `Последний USB-бэкап: ${diag.usb.lastLabel}`,
+        `В USB: ${diag.usb.includes.join(", ")}`,
+        `Только на устройстве: ${diag.usb.deviceOnly.join(", ")}`,
+        `Приблизительно занято: ${diag.storage.usage} Б из ${diag.storage.quota} Б`,
+        `Ключи ИИ: ${diag.ai.keyCount} (только количество)`
+      ]);
+      body.append(grid, table, usb);
+      copy.onclick = () => {
+        const text = dataDiagnosticsSummary(diag);
+        void navigator.clipboard?.writeText?.(text).catch(() => {});
+      };
+    };
+    void paint();
+  }
+
   function openHubSettings(section) {
     const wanted = typeof section === "string" ? section : "";
     if (settingsDialog?.open) { if (wanted) scrollHubSettingsTo(wanted); else settingsDialog.close(); return; }
@@ -1795,7 +1915,11 @@ export function installHub(app, options = {}) {
 
     /* 6. Обслуживание и версия — строго последняя карточка перед футером. */
     const maintHost = el("section", { class: "hub-set-card hub-set-maint", "data-section": "hub-sec-maint" });
-    if (adopt("settings-maintenance", maintHost)) body.append(maintHost);
+    adopt("settings-maintenance", maintHost);
+    const diagBtn = el("button", { type: "button", class: "hub-diagnostics-open", text: "Диагностика данных и бэкапа", "data-testid": "hub-data-diagnostics" });
+    diagBtn.addEventListener("click", () => openDataDiagnostics());
+    maintHost.append(el("h3", { text: "Данные и бэкап" }), diagBtn);
+    body.append(maintHost);
     const settingsFooter = createAppFooter(document);
     settingsFooter.classList.add("hub-settings-footer");
     body.append(settingsFooter);
@@ -2168,5 +2292,6 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
 
 

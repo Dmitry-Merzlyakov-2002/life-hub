@@ -906,6 +906,33 @@ function writeRoadmap(roadmap) {
   catch { return false; }
 }
 
+/* v5.21: завершение дела Roadmap из «Сфер» Планнера.
+   Ищем по id, затем по названию (встроенный план без сохранения получает новые id). */
+export function completeRoadmapTask(taskOrId, { done = true } = {}) {
+  const roadmap = readRoadmapForProjection();
+  const wantedId = typeof taskOrId === "string" ? taskOrId : String(taskOrId?.id || "");
+  const wantedTitle = typeof taskOrId === "object" ? String(taskOrId?.title || "").trim() : "";
+  let hit = null;
+  for (const day of roadmap.days || []) {
+    for (const task of day.tasks || []) {
+      if ((wantedId && task.id === wantedId) || (!wantedId && wantedTitle && task.title === wantedTitle) || (wantedId && wantedTitle && task.title === wantedTitle)) {
+        hit = task;
+        if (task.id === wantedId) break;
+      }
+    }
+    if (hit?.id === wantedId) break;
+  }
+  if (!hit) return false;
+  hit.done = Boolean(done);
+  hit.completedAt = done ? Date.now() : 0;
+  const ok = writeRoadmap(roadmap);
+  if (ok) {
+    try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "roadmap" } })); } catch { /* шина */ }
+    try { globalThis.__monolithCloud?.requestSync?.("roadmap"); } catch { /* облако недоступно */ }
+  }
+  return ok;
+}
+
 /* ---------- UI ---------- */
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -1468,6 +1495,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

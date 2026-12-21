@@ -967,13 +967,40 @@ export async function mount(container, ctx = {}) {
     paint();
   }
 
-  async function toggleHabit(habit, dateISO) {
+  /* v5.21: мини-фейерверк из отмеченной ячейки — 16 искр в цвете привычки. */
+  function triggerHabitFirework(anchor, color = "#d8b46a") {
+    try {
+      if (!anchor?.getBoundingClientRect) return null;
+      if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return null;
+      const rect = anchor.getBoundingClientRect();
+      const host = el("span", { class: "habits-firework", "aria-hidden": "true", "data-testid": "habit-firework" });
+      host.style.left = `${rect.left + rect.width / 2}px`;
+      host.style.top = `${rect.top + rect.height / 2}px`;
+      for (let i = 0; i < 16; i += 1) {
+        const spark = el("i", { class: "habits-firework-spark" });
+        const angle = (Math.PI * 2 * i) / 16 + (Math.random() - .5) * .3;
+        const distance = 18 + Math.random() * 24;
+        spark.style.setProperty("--fx", `${Math.cos(angle) * distance}px`);
+        spark.style.setProperty("--fy", `${Math.sin(angle) * distance}px`);
+        spark.style.background = i % 3 === 0 ? "#f6df9e" : color;
+        spark.style.animationDelay = `${Math.random() * 70}ms`;
+        host.append(spark);
+      }
+      document.body.append(host);
+      setTimeout(() => host.remove(), 700);
+      return host;
+    } catch { return null; }
+  }
+
+  async function toggleHabit(habit, dateISO, anchor = null) {
     const count = habitLogCount(state.logs, habit.id, dateISO);
     const goal = habitGoal(habit);
     if (count >= goal) await setLog(habit, dateISO, 0);
     else {
+      const completes = count + 1 >= goal;
+      if (completes) triggerHabitFirework(anchor, colorHex(habit.color));
       await setLog(habit, dateISO, count + 1);
-      if (count + 1 >= goal) playSound("good");
+      if (completes) playSound("good");
       else playSound("tap");
     }
   }
@@ -1220,8 +1247,8 @@ export async function mount(container, ctx = {}) {
     /* ---------- v5.10 (ECO-01): «Показывать в делах (Планнере)» ---------- */
     const syncInput = el("input", { type: "checkbox", id: "habit-sync-planner", "data-testid": "habit-sync-planner", checked: syncToPlanner });
     const syncRow = el("label", { class: "habits-planner-toggle", for: "habit-sync-planner" },
-      syncInput, el("span", { class: "habits-planner-pill", "aria-hidden": "true" }),
-      el("span", { class: "habits-planner-toggle-text", text: "Показывать в делах (Планнере)" }));
+      el("span", { class: "habits-planner-toggle-text", text: "Показывать в делах (Планнере)" }),
+      syncInput, el("span", { class: "habits-planner-pill", "aria-hidden": "true" }));
 
     const plannerCatSel = el("select", { "aria-label": "Сфера в Планнере", "data-testid": "habit-planner-cat" });
     for (const tag of HABIT_PLANNER_TAGS) plannerCatSel.append(el("option", { value: tag, text: tag }));
@@ -1295,8 +1322,8 @@ export async function mount(container, ctx = {}) {
       order.append(up, down);
       actions.append(archive, order);
     }
-    dialog.append(
-      head,
+    const dialogBody = el("div", { class: "habits-dialog-body" });
+    dialogBody.append(
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Название" }), nameInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Заметка" }), noteInput),
       el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Иконка" }), iconTools, iconGrid),
@@ -1308,6 +1335,7 @@ export async function mount(container, ctx = {}) {
       freezeBox,
       error, submit, actions
     );
+    dialog.append(head, dialogBody);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
@@ -1431,7 +1459,7 @@ export async function mount(container, ctx = {}) {
       } else if (count > 0) {
         cell.append(el("span", { class: "habits-cell-count", text: `${count}/${goal}` }));
       }
-      cell.addEventListener("click", () => { if (future) { notify("Будущий день ещё не наступил."); return; } void toggleHabit(habit, iso); });
+      cell.addEventListener("click", (event) => { if (future) { notify("Будущий день ещё не наступил."); return; } void toggleHabit(habit, iso, event.currentTarget); });
       cells.append(cell);
     }
     card.append(icon, strip, cells);
@@ -1496,7 +1524,7 @@ export async function mount(container, ctx = {}) {
         sq.dataset.off = String(!cell.scheduled);
         if (cell.level === 2) { sq.style.background = color; }
         else if (cell.level === 1) { sq.style.background = color; sq.style.opacity = "0.45"; }
-        sq.addEventListener("click", () => { void toggleHabit(habit, cell.date); });
+        sq.addEventListener("click", (event) => { void toggleHabit(habit, cell.date, event.currentTarget); });
         column.append(sq);
       }
       grid.append(column);
@@ -1559,7 +1587,7 @@ export async function mount(container, ctx = {}) {
     if (habit.note) meta.push(habit.note);
     body.append(el("span", { class: "habits-today-meta", text: meta.join(" · ") }));
     row.append(circle, body);
-    row.addEventListener("click", () => { void toggleHabit(habit, dateISO); });
+    row.addEventListener("click", (event) => { void toggleHabit(habit, dateISO, event.currentTarget); });
     return row;
   }
 
@@ -1757,6 +1785,7 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 
 
 

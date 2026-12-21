@@ -13,11 +13,87 @@ import { localDayKey } from "./time.js";
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.20";
+export const APP_VERSION = "5.21";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
 export const USB_LAST_LS = "hub_last_usb_backup_at";
+export const USB_LAST_TS_LS = "hub_last_usb_backup_ts";
+
+/* v5.21: сводка «Диагностика данных и бэкапа».
+   Чистая функция: копирует ТОЛЬКО разрешённые поля и никогда не возвращает ключи,
+   пароли, PIN, токены или иные секреты. */
+export function maskWorkspaceId(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (raw.length <= 6) return "••••";
+  return `${raw.slice(0, 2)}…${raw.slice(-3)}`;
+}
+
+export function buildDataDiagnostics(input = {}) {
+  const source = input && typeof input === "object" ? input : {};
+  const account = source.account && typeof source.account === "object" ? source.account : {};
+  const email = String(account.email || "").trim();
+  const signed = Boolean(account.signed || email);
+  const status = String(account.status || (signed ? "signed" : "signedout"));
+  const workspaceId = String(source.workspaceId || "").trim();
+  const modules = (Array.isArray(source.modules) ? source.modules : []).map(item => ({
+    name: String(item?.name || "Модуль"),
+    cloud: Boolean(item?.cloud),
+    localCount: Math.max(0, Number(item?.localCount) || 0),
+    lastSync: Math.max(0, Number(item?.lastSync) || 0)
+  }));
+  const usbLastTs = Math.max(0, Number(source.usbLastTs ?? source.lastUsbBackupTs) || 0);
+  const storage = source.storage && typeof source.storage === "object" ? source.storage : {};
+  const aiKeyCount = Math.max(0, Number(source.aiKeyCount) || 0);
+  return {
+    account: {
+      signed,
+      email: signed ? (email || "Google-аккаунт") : "Не выполнен вход",
+      status,
+      sync: signed ? "Облако доступно" : "Только устройство"
+    },
+    expenses: {
+      connected: Boolean(workspaceId),
+      workspaceId: workspaceId ? maskWorkspaceId(workspaceId) : "Локальный кошелёк",
+      label: workspaceId ? `Подключён · ${maskWorkspaceId(workspaceId)}` : "Локальный кошелёк"
+    },
+    modules,
+    usb: {
+      lastTs: usbLastTs,
+      lastLabel: usbLastTs ? new Date(usbLastTs).toLocaleString("ru-RU") : "Ещё не выполнялся",
+      includes: [
+        "Planner", "Habits", "Notes", "Expenses", "Roadmap", "SRS/Dictionary",
+        "Reading progress", "News", "Pronunciation", "Themes",
+        "Сейф: документы и карты (зашифровано)", "Секретная папка (зашифровано)"
+      ],
+      deviceOnly: ["OPFS: тяжёлые книги и аудио", `Ключи ИИ: ${aiKeyCount} (только количество)`]
+    },
+    storage: {
+      usage: Math.max(0, Number(storage.usage) || 0),
+      quota: Math.max(0, Number(storage.quota) || 0)
+    },
+    ai: { keyCount: aiKeyCount }
+  };
+}
+
+export function dataDiagnosticsSummary(diag = {}) {
+  const d = diag && typeof diag === "object" ? diag : {};
+  const lines = [];
+  lines.push(`Аккаунт: ${d.account?.email || "Не выполнен вход"}`);
+  lines.push(`Sync: ${d.account?.sync || "Только устройство"}`);
+  lines.push(`Расходы: ${d.expenses?.label || "Локальный кошелёк"}`);
+  lines.push("Модули:");
+  for (const item of Array.isArray(d.modules) ? d.modules : []) {
+    lines.push(`- ${item.name}: ${item.cloud ? "Облако ✓" : "Только устройство"}, локально ${item.localCount}`);
+  }
+  lines.push(`USB: ${d.usb?.lastLabel || "Ещё не выполнялся"}`);
+  const usage = Number(d.storage?.usage) || 0;
+  const quota = Number(d.storage?.quota) || 0;
+  lines.push(`Хранилище: ${usage} Б из ${quota} Б (приблизительно)`);
+  lines.push(`Ключи ИИ: ${Number(d.ai?.keyCount) || 0} (значения не включены)`);
+  return lines.join("\n");
+}
 export const USB_INTERVAL_LS = "hub_usb_backup_interval_days";
 export const USB_INTERVAL_OPTIONS = Object.freeze([14, 30, 60, 0]);
 export const USB_DEFAULT_INTERVAL = 30;
@@ -206,7 +282,7 @@ export function writeJsonLS(key, value) {
 export function readUsbBackupState() {
   let lastAt = 0, intervalDays = USB_DEFAULT_INTERVAL, snoozeUntil = 0;
   try {
-    lastAt = Number(localStorage.getItem(USB_LAST_LS)) || 0;
+    lastAt = Number(localStorage.getItem(USB_LAST_TS_LS) || localStorage.getItem(USB_LAST_LS)) || 0;
     const raw = localStorage.getItem(USB_INTERVAL_LS);
     intervalDays = raw === null ? USB_DEFAULT_INTERVAL : Number(raw);
     if (!USB_INTERVAL_OPTIONS.includes(intervalDays)) intervalDays = USB_DEFAULT_INTERVAL;
@@ -220,6 +296,7 @@ export function writeUsbBackupState(patch = {}) {
     if ("lastAt" in patch) {
       const at = String(Number(patch.lastAt) || 0);
       localStorage.setItem(USB_LAST_LS, at);
+      localStorage.setItem(USB_LAST_TS_LS, at);
       if (Number(at)) localStorage.setItem(LAST_BACKUP_LS, at);
     }
     if ("intervalDays" in patch) localStorage.setItem(USB_INTERVAL_LS, String(Number(patch.intervalDays) || 0));
@@ -374,6 +451,7 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
 
 
 

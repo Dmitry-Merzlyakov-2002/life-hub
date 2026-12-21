@@ -11,6 +11,7 @@
    не трогает DOM; разметка строится через createElement / createElementNS. */
 
 import { createUiIcon } from "../ui_icons.js";
+import { recognizeLoyaltyCardFromImage } from "../ai_tutor.js";
 
 import { sealWithPassword, openSealed } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
@@ -101,7 +102,7 @@ export function passwordStrength(password) {
   return { level: 1, label: "слабый", score };
 }
 
-export const CARD_FORMATS = Object.freeze(["ean13", "code128"]);
+export const CARD_FORMATS = Object.freeze(["ean13", "ean8", "code128", "qr", "text"]);
 export const EXPIRY_WARN_DAYS = 30;
 
 /* ---------- EAN-13 ---------- */
@@ -211,6 +212,11 @@ export function expiryLabel(days) {
   return `до ${new Date(Date.now() + days * 86400000).toLocaleDateString("ru-RU")}`;
 }
 
+function cardHex(value, fallback = "") {
+  const match = String(value || "").trim().match(/^#?([0-9a-f]{6})$/i);
+  return match ? `#${match[1].toLowerCase()}` : fallback;
+}
+
 export function normalizeCard(raw) {
   if (!raw || typeof raw !== "object") return null;
   const code = String(raw.code || "").replace(/\s+/g, "").slice(0, 40);
@@ -224,6 +230,8 @@ export function normalizeCard(raw) {
     format,
     note: String(raw.note || "").slice(0, 160),
     expires: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.expires || "")) ? raw.expires : "",
+    color: cardHex(raw.color, "#4d5565"),
+    accentColor: cardHex(raw.accentColor, "#d8b46a"),
     photo: Boolean(raw.photo),
     createdAt: Number(raw.createdAt || 0) || Date.now()
   };
@@ -437,8 +445,11 @@ export async function mount(container, ctx = {}) {
 
   function paint() {
     const tabs = el("div", { class: "vault-tabs", role: "tablist", "aria-label": "Разделы сейфа" });
-    for (const [id, label] of [["cards", "💳 Скидочные карты"], ["docs", "🔐 Документы"]]) {
-      const tab = el("button", { type: "button", class: "vault-tab", role: "tab", text: label, "aria-selected": String(state.tab === id), "data-testid": `vault-tab-${id}` });
+    for (const [id, label] of [["cards", "Скидочные карты"], ["docs", "Документы"]]) {
+      const tab = el("button", { type: "button", class: "vault-tab", role: "tab", "aria-selected": String(state.tab === id), "data-testid": `vault-tab-${id}` });
+      const tabIcon = createUiIcon(id === "cards" ? "vault" : "lock", 18);
+      if (tabIcon) { tabIcon.classList.add("vault-tab-icon"); tab.append(tabIcon); }
+      tab.append(el("span", { text: label }));
       tab.addEventListener("click", () => { state.tab = id; paint(); });
       tabs.append(tab);
     }
@@ -499,36 +510,84 @@ export async function mount(container, ctx = {}) {
     return wrap;
   }
 
+  function formatCardLabel(format) {
+    return ({ ean13: "EAN-13", ean8: "EAN-8", code128: "Code 128", qr: "QR", text: "Текст" })[format] || "Code 128";
+  }
+
+  function cardMask(code) {
+    const value = String(code || "").replace(/\s+/g, "");
+    return `•••• ${value.slice(-4) || "····"}`;
+  }
+
+  function openCheckoutPass(card) {
+    const dialog = el("dialog", { class: "vault-dialog vault-checkout-pass", "aria-label": `Карта: ${card.title}`, "data-testid": "vault-checkout-pass" });
+    const headRow = el("div", { class: "sheet-heading" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    headRow.append(el("h2", { text: card.title }), close);
+    const pass = el("div", { class: "vault-pass-card" });
+    pass.style.setProperty("--pass-color", card.color || "#4d5565");
+    pass.style.setProperty("--pass-accent", card.accentColor || "#d8b46a");
+    const plate = el("div", { class: "vault-pass-plate" }, buildBarcodeSvg(card.code, card.format));
+    const number = el("p", { class: "vault-pass-number", text: String(card.code || "").replace(/(.{4})/g, "$1 ").trim() });
+    pass.append(el("span", { class: "vault-pass-kicker", text: formatCardLabel(card.format) }), plate, number);
+    if (card.expires) pass.append(el("p", { class: "vault-pass-meta", text: `Действует до ${card.expires}` }));
+    if (card.note) pass.append(el("p", { class: "vault-pass-meta", text: card.note }));
+    const actions = el("div", { class: "vault-actions vault-pass-actions" });
+    const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить", "data-testid": "vault-pass-edit" });
+    edit.addEventListener("click", () => { dialog.close(); openCardDialog(card); });
+    const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить", "data-testid": "vault-pass-delete" });
+    remove.addEventListener("click", () => {
+      dialog.close();
+      void deleteCardImage(card.id);
+      saveCards(state.cards.filter(entry => entry.id !== card.id));
+      notify("Карта удалена.");
+    });
+    actions.append(edit, remove);
+    dialog.append(headRow, pass, actions);
+    root.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.showModal();
+  }
+
   function cardsView() {
     const wrap = el("div", { class: "vault-panel" });
     wrap.append(el("p", { class: "vault-hint", text: "Карты магазинов хранятся только на устройстве. Пароль не нужен — покажите штрихкод на кассе." }));
+    const search = el("input", { type: "search", class: "vault-card-search", placeholder: "Поиск карты по названию", "aria-label": "Поиск карты по названию", "data-testid": "vault-card-search", autocomplete: "off" });
+    wrap.append(search);
     const add = el("button", { type: "button", class: "vault-primary", text: "＋ Карта", "data-testid": "vault-add-card" });
     add.addEventListener("click", () => openCardDialog(null));
     wrap.append(add);
     const list = el("div", { class: "vault-list", "data-testid": "vault-cards" });
-    if (!state.cards.length) list.append(el("p", { class: "vault-empty", text: "Пока нет карт. Добавьте номер — штрихкод соберётся сам." }));
-    for (const card of sortByExpiry(state.cards)) {
-      const item = el("article", { class: "vault-card vault-card-barcode" });
-      const titleRow = el("div", { class: "vault-card-head" });
-      titleRow.append(el("h3", { class: "vault-card-title", text: card.title }), el("span", { class: "vault-tag", text: card.format === "ean13" ? "EAN-13" : "Code 128" }));
-      item.append(titleRow, buildBarcodeSvg(card.code, card.format));
-      item.append(el("p", { class: "vault-mono", text: card.code }));
-      if (card.expires) {
-        const days = daysUntilExpiry(card.expires);
-        item.append(el("p", { class: `vault-expiry${days !== null && days <= EXPIRY_WARN_DAYS ? " vault-expiry-warn" : ""}`, text: `${card.expires} · ${expiryLabel(days)}` }));
+    const draw = () => {
+      const q = String(search.value || "").trim().toLowerCase();
+      const cards = sortByExpiry(state.cards).filter(card => !q || `${card.title} ${card.code} ${card.note}`.toLowerCase().includes(q));
+      list.replaceChildren();
+      if (!cards.length) {
+        list.append(el("p", { class: "vault-empty", text: state.cards.length ? "Поиск ничего не нашёл." : "Пока нет карт. Добавьте номер — штрихкод соберётся сам." }));
+        return;
       }
-      if (card.note) item.append(el("p", { class: "vault-note", text: card.note }));
-      const actions = el("div", { class: "vault-actions" });
-      const cashier = el("button", { type: "button", class: "vault-mini", text: "Режим кассы", "data-testid": "vault-cashier" });
-      cashier.addEventListener("click", () => { void openCashier(card); });
-      const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить" });
-      edit.addEventListener("click", () => openCardDialog(card));
-      const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить" });
-      remove.addEventListener("click", () => { void deleteCardImage(card.id); saveCards(state.cards.filter(entry => entry.id !== card.id)); });
-      actions.append(cashier, edit, remove);
-      item.append(actions);
-      list.append(item);
-    }
+      const stack = el("div", { class: "vault-wallet-stack", "data-testid": "vault-wallet-stack" });
+      cards.forEach((card, index) => {
+        const item = el("button", { type: "button", class: "vault-wallet-card", "data-testid": "vault-wallet-card", "data-card-id": card.id });
+        item.style.setProperty("--wallet-index", String(index));
+        item.style.setProperty("--wallet-color", card.color || "#4d5565");
+        item.style.setProperty("--wallet-accent", card.accentColor || "#d8b46a");
+        const brand = el("span", { class: "vault-wallet-brand", "aria-hidden": "true", text: String(card.title || "?").trim().charAt(0).toUpperCase() });
+        const body = el("span", { class: "vault-wallet-body" });
+        body.append(
+          el("strong", { class: "vault-wallet-title", text: card.title }),
+          el("span", { class: "vault-wallet-meta", text: `${formatCardLabel(card.format)} · ${cardMask(card.code)}` })
+        );
+        if (card.expires) body.append(el("span", { class: "vault-wallet-expiry", text: `до ${card.expires}` }));
+        item.append(brand, body, el("span", { class: "vault-wallet-chevron", text: "›", "aria-hidden": "true" }));
+        item.addEventListener("click", () => openCheckoutPass(card));
+        stack.append(item);
+      });
+      list.append(stack);
+    };
+    search.addEventListener("input", draw);
+    draw();
     wrap.append(list);
     return wrap;
   }
@@ -689,7 +748,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function openCardDialog(existing) {
-    const dialog = el("dialog", { class: "vault-dialog", "aria-label": "Скидочная карта" });
+    const dialog = el("dialog", { class: "vault-dialog vault-card-dialog", "aria-label": "Скидочная карта" });
     const headRow = el("div", { class: "sheet-heading" });
     const close = el("button", { type: "button", text: "Закрыть" });
     close.addEventListener("click", () => dialog.close());
@@ -697,38 +756,124 @@ export async function mount(container, ctx = {}) {
     const title = el("input", { type: "text", placeholder: "Магазин (например, Maxi)", "aria-label": "Магазин", "data-testid": "vault-card-title", value: existing?.title || "" });
     const code = el("input", { type: "text", inputmode: "numeric", placeholder: "Номер карты", "aria-label": "Номер карты", "data-testid": "vault-card-code", value: existing?.code || "" });
     const format = el("select", { "aria-label": "Формат штрихкода", "data-testid": "vault-card-format" });
-    for (const [value, label] of [["ean13", "EAN-13 (13 цифр)"], ["code128", "Code 128 (буквы и цифры)"]]) {
+    for (const [value, label] of [["ean13", "EAN-13 (13 цифр)"], ["ean8", "EAN-8 (8 цифр)"], ["code128", "Code 128 (буквы и цифры)"], ["qr", "QR"], ["text", "Текст"]]) {
       const option = el("option", { value, text: label });
       if ((existing?.format || "ean13") === value) option.selected = true;
       format.append(option);
     }
     const expires = el("input", { type: "date", "aria-label": "Действует до", "data-testid": "vault-card-expires", value: existing?.expires || "" });
     const note = el("input", { type: "text", placeholder: "Заметка (необязательно)", "aria-label": "Заметка", "data-testid": "vault-card-note", value: existing?.note || "" });
-    let cardPhoto = null; /* File или null */
+    let cardPhoto = null;
     let dropPhoto = false;
+    let draftColor = existing?.color || "#4d5565";
+    let draftAccent = existing?.accentColor || "#d8b46a";
     const photoInput = el("input", { type: "file", accept: "image/*", class: "vault-file-input", "aria-label": "Фото карты", "data-testid": "vault-card-photo" });
-    const photoNote = el("p", { class: "vault-hint", text: existing?.photo ? "Фото карты сохранено на устройстве." : "Фото или скриншот карты (необязательно)." });
+    const photoNote = el("p", { class: "vault-hint", text: existing?.photo ? "Фото карты сохранено на устройстве." : "Фото или скриншот карты — необязательно." });
+    const statusPill = el("p", { class: "vault-recognize-status", role: "status", hidden: true, "data-testid": "vault-recognize-status" });
+    let statusTimer = 0;
+    const setStatus = text => {
+      if (!text) return;
+      statusPill.textContent = text;
+      statusPill.hidden = false;
+      if (statusTimer) clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => { statusPill.hidden = true; statusTimer = 0; }, 5000);
+    };
+    const refresh = () => {
+      const draft = normalizeCard({ title: title.value || "—", code: code.value, format: format.value, color: draftColor, accentColor: draftAccent });
+      if (!draft) {
+        preview.replaceChildren(el("p", { class: "vault-hint", text: "Введите номер карты — покажу штрихкод." }));
+        return;
+      }
+      const live = el("div", { class: "vault-loyalty-preview", "data-testid": "vault-loyalty-preview" });
+      live.style.setProperty("--pass-color", draft.color);
+      live.style.setProperty("--pass-accent", draft.accentColor);
+      live.append(
+        el("span", { class: "vault-loyalty-brand", text: draft.title }),
+        el("span", { class: "vault-loyalty-format", text: formatCardLabel(draft.format) }),
+        el("div", { class: "vault-loyalty-plate" }, buildBarcodeSvg(draft.code, draft.format))
+      );
+      preview.replaceChildren(live);
+    };
+    const applyRecognition = data => {
+      if (!data) return;
+      if (data.name) title.value = data.name;
+      if (data.number) code.value = data.number;
+      const nextFormat = String(data.format || "").toLowerCase();
+      if (CARD_FORMATS.includes(nextFormat)) format.value = nextFormat;
+      if (data.expires) expires.value = data.expires;
+      if (data.note) note.value = data.note;
+      if (data.color) draftColor = data.color;
+      if (data.accentColor) draftAccent = data.accentColor;
+      refresh();
+    };
+    const detectLocalBarcode = async file => {
+      try {
+        if (!("BarcodeDetector" in window) || typeof createImageBitmap !== "function") return null;
+        const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "code_128", "qr_code"] });
+        const bitmap = await createImageBitmap(file);
+        try {
+          const found = await detector.detect(bitmap);
+          const first = found?.[0];
+          return first?.rawValue ? { rawValue: first.rawValue, format: first.format } : null;
+        } finally { bitmap.close?.(); }
+      } catch { return null; }
+    };
+    const fileBase64 = file => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || "").replace(/^data:[^;]+;base64,/, ""));
+      reader.onerror = () => reject(reader.error || new Error("Не удалось прочитать фото."));
+      reader.readAsDataURL(file);
+    });
+    const recognizePhoto = async file => {
+      if (!file || !/^image\//i.test(file.type)) return;
+      cardPhoto = file;
+      dropPhoto = false;
+      syncPhotoActions();
+      photoNote.textContent = `Распознаю: ${file.name}`;
+      setStatus("Смотрю штрихкод на устройстве…");
+      const localBarcode = await detectLocalBarcode(file);
+      if (localBarcode) setStatus("Штрихкод найден — сверяю с ИИ…");
+      try {
+        const base64 = await fileBase64(file);
+        const result = await recognizeLoyaltyCardFromImage({
+          base64, mimeType: file.type || "image/jpeg", localBarcode,
+          onStatus: event => setStatus(String(event?.message || (event?.phase === "run" ? "Распознаю…" : "")))
+        });
+        if (result?.data) {
+          applyRecognition(result.data);
+          setStatus(result.source === "local" ? "Штрихкод распознан на устройстве" : "Поля заполнены — проверьте номер");
+        } else {
+          setStatus("Не распознал. Введите номер вручную — фото сохранится.");
+        }
+      } catch {
+        setStatus("ИИ недоступен. Введите номер вручную или попробуйте фото ещё раз.");
+      }
+    };
     photoInput.addEventListener("change", () => {
       const file = photoInput.files?.[0];
-      if (file && /^image\//i.test(file.type)) { cardPhoto = file; dropPhoto = false; photoNote.textContent = `Выбрано: ${file.name}`; }
       photoInput.value = "";
+      if (file) void recognizePhoto(file);
     });
-    const photoBtn = el("button", { type: "button", class: "vault-mini vault-attach", text: "＋ Фото карты" });
+    const recognizeBtn = el("button", { type: "button", class: "vault-primary vault-recognize-cta", text: "Распознать карту по фото", "data-testid": "vault-card-recognize" });
+    recognizeBtn.addEventListener("click", () => photoInput.click());
+    const photoBtn = el("button", { type: "button", class: "vault-mini vault-attach", text: "＋ Фото", "data-testid": "vault-card-photo-button" });
     photoBtn.addEventListener("click", () => photoInput.click());
-    const photoDrop = el("button", { type: "button", class: "vault-mini", text: "Убрать фото" });
-    photoDrop.addEventListener("click", () => { cardPhoto = null; dropPhoto = true; photoNote.textContent = "Фото будет удалено при сохранении."; });
-    const preview = el("div", { class: "vault-preview" });
-    const refresh = () => {
-      const draft = normalizeCard({ title: title.value || "—", code: code.value, format: format.value });
-      preview.replaceChildren(draft ? buildBarcodeSvg(draft.code, draft.format) : el("p", { class: "vault-hint", text: "Введите номер карты — покажу штрихкод." }));
+    const photoDrop = el("button", { type: "button", class: "vault-mini", text: "Убрать фото", "data-testid": "vault-card-photo-remove" });
+    const syncPhotoActions = () => {
+      const hasPhoto = Boolean(cardPhoto || existing?.photo) && !dropPhoto;
+      photoDrop.hidden = !hasPhoto;
+      photoDrop.disabled = !hasPhoto;
     };
+    photoDrop.addEventListener("click", () => { cardPhoto = null; dropPhoto = true; photoNote.textContent = "Фото будет удалено при сохранении."; syncPhotoActions(); });
+    syncPhotoActions();
+    const preview = el("div", { class: "vault-preview" });
     code.addEventListener("input", refresh);
     format.addEventListener("change", refresh);
     refresh();
     const error = el("p", { class: "vault-error", hidden: true });
     const save = el("button", { type: "button", class: "vault-primary", text: "Сохранить", "data-testid": "vault-card-save" });
     save.addEventListener("click", () => {
-      const draft = normalizeCard({ ...existing, title: title.value, code: code.value, format: format.value, expires: expires.value, note: note.value });
+      const draft = normalizeCard({ ...existing, title: title.value, code: code.value, format: format.value, expires: expires.value, note: note.value, color: draftColor, accentColor: draftAccent });
       if (!draft) { error.textContent = "Нужны название и номер карты."; error.hidden = false; return; }
       void (async () => {
         draft.photo = Boolean(existing?.photo) && !dropPhoto;
@@ -745,9 +890,10 @@ export async function mount(container, ctx = {}) {
         notify("Карта сохранена.");
       })();
     });
-    dialog.append(headRow, title, code, format, el("label", { class: "vault-label", text: "Действует до" }), expires, note, preview, photoNote, el("div", { class: "vault-actions" }, photoBtn, photoDrop), photoInput, error, save);
+    const photoActions = el("div", { class: "vault-actions vault-card-photo-actions" }, photoBtn, photoDrop);
+    dialog.append(headRow, recognizeBtn, title, code, format, el("label", { class: "vault-label", text: "Действует до" }), expires, note, preview, statusPill, photoNote, photoActions, photoInput, error, save);
     root.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => { if (statusTimer) clearTimeout(statusTimer); dialog.remove(); });
     dialog.showModal();
     setTimeout(() => title.focus({ preventScroll: true }), 40);
   }
@@ -984,6 +1130,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

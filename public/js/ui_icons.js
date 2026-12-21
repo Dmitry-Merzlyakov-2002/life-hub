@@ -176,6 +176,28 @@ export function uiIconSignature(name) {
 
 /* createUiIcon — единственная точка создания SVG в интерфейсе.
    Возвращает null, если DOM недоступен (например, в Node-тестах). */
+/* v5.21: Duotone Fine-Line — та же геометрия, но 1.65 и одна мягкая грань. */
+export const HUB_DUOTONE_ICON_IDS = Object.freeze([
+  "book_en", "planner", "habits", "roadmap", "book_ru", "translator", "pronunciation", "math",
+  "news", "notes", "expenses", "vault", "chest"
+]);
+
+export function createHubIcon(name, size = 24) {
+  const svg = createUiIcon(name, size);
+  if (!svg) return null;
+  svg.setAttribute("class", "ui-icon hub-duotone-icon");
+  svg.setAttribute("stroke-width", "1.65");
+  svg.dataset.duotone = "true";
+  const shapes = [...svg.children];
+  for (const shape of shapes) shape.setAttribute("stroke-width", "1.65");
+  const facet = shapes.find(shape => shape.tagName?.toLowerCase() === "path") || shapes[0];
+  if (facet) {
+    facet.setAttribute("fill", "currentColor");
+    facet.setAttribute("fill-opacity", "0.13");
+  }
+  return svg;
+}
+
 export function createUiIcon(name, size = 20) {
   if (typeof document === "undefined" || typeof document.createElementNS !== "function") return null;
   const px = Math.max(8, Math.min(96, Math.round(Number(size) || 20)));
@@ -199,5 +221,6 @@ export function createUiIcon(name, size = 20) {
   }
   return svg;
 }
+
 
 

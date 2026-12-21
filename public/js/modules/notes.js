@@ -102,6 +102,33 @@ export function toggleNoteCheckbox(text, index) {
   return source;
 }
 
+/* v5.21: чек-лист — единственный формат хранения «- [ ]» / «- [x]». */
+export function parseNoteChecklist(text) {
+  const items = [];
+  String(text ?? "").split("\n").forEach((line, lineIndex) => {
+    const match = line.match(/^\s*[-*]\s\[([ xX])\]\s?(.*)$/);
+    if (!match) return;
+    items.push({ checked: match[1].toLowerCase() === "x", text: match[2] || "", index: items.length, lineIndex });
+  });
+  return items;
+}
+
+export function serializeNoteChecklist(items) {
+  return (Array.isArray(items) ? items : []).map(item => `- [${item?.checked ? "x" : " "}] ${String(item?.text ?? "")}`.trimEnd()).join("\n");
+}
+
+export function replaceNoteChecklist(text, items) {
+  const source = String(text ?? "");
+  const lines = source.split("\n");
+  const first = lines.findIndex(line => /^\s*[-*]\s\[[ xX]\]\s/.test(line));
+  const kept = lines.filter(line => !/^\s*[-*]\s\[[ xX]\]\s/.test(line));
+  const block = serializeNoteChecklist(items);
+  if (!block) return kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  const at = first < 0 ? kept.length : Math.min(first, kept.length);
+  kept.splice(at, 0, block);
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+}
+
 export function notePreview(body, max = 120) {
   const text = String(body ?? "").replace(/[#*_`>]/g, " ").replace(/\s+/g, " ").trim();
   if (text.length <= max) return text;
@@ -584,7 +611,7 @@ export async function mount(container, ctx = {}) {
     /* v4.4 (P0-2.1): строка папок с живыми счётчиками. */
     const counts = folderCounts(notes);
     const folderRow = el("div", { class: "notes-folders", role: "group", "aria-label": "Папки заметок", "data-testid": "notes-folders" });
-    const allFolders = el("button", { type: "button", class: "notes-chip notes-folder", "aria-pressed": String(state.folder === "all"), "data-testid": "notes-folder-all", text: `Все · ${notes.filter(note => note.folder !== "secret").length}` });
+    const allFolders = el("button", { type: "button", class: "notes-chip notes-folder notes-folder-all", "aria-pressed": String(state.folder === "all"), "data-testid": "notes-folder-all", text: `Все · ${notes.filter(note => note.folder !== "secret").length}` });
     allFolders.addEventListener("click", () => { state.folder = "all"; paint(); });
     const totalNotes = notes.filter(note => note.folder !== "secret").length;
     /* v4.8: дубль «Все · 0» в пустом состоянии не нужен. */
@@ -616,6 +643,9 @@ export async function mount(container, ctx = {}) {
     const archiveHint = notesArchiveHint(notes.length);
     if (archiveHint) body.append(el("p", { class: "notes-hint", "data-testid": "notes-archive-hint", text: archiveHint }));
     if (state.secretUnlocked) {
+      const secretAdd = el("button", { type: "button", class: "notes-primary notes-secret-add", text: "＋ Секретная заметка", "data-testid": "notes-secret-add" });
+      secretAdd.addEventListener("click", () => openEditor(null, true));
+      body.append(secretAdd);
       const secretList = el("div", { class: "notes-list notes-secret-list", "data-testid": "notes-secret-list" });
       if (!state.secretNotes.length) secretList.append(el("p", { class: "notes-empty", text: "В секретной папке пока нет заметок." }));
       for (const note of state.secretNotes) secretList.append(noteCard(note, true));
@@ -633,8 +663,29 @@ export async function mount(container, ctx = {}) {
     const preview = el("p", { class: "notes-preview", text: notePreview(note.body, 140) });
     card.append(titleRow, meta, preview);
 
-    const boxes = countNoteCheckboxes(note.body);
-    if (boxes) card.append(el("p", { class: "notes-hint", text: `Пунктов с галочками: ${boxes}` }));
+    const checklist = parseNoteChecklist(note.body);
+    let checklistBody = note.body;
+    if (checklist.length) {
+      const checklistList = el("div", { class: "notes-checklist", "data-testid": "notes-card-checklist" });
+      for (const item of checklist) {
+        const row = el("label", { class: "notes-checklist-item" });
+        const box = el("input", { type: "checkbox", "aria-label": item.text || "Пункт чек-листа" });
+        box.checked = item.checked;
+        box.addEventListener("change", () => {
+          checklistBody = toggleNoteCheckbox(checklistBody, item.index);
+          if (secret) {
+            const next = state.secretNotes.map(entry => entry.id === note.id ? { ...entry, body: checklistBody, updatedAt: Date.now() } : entry);
+            void persistSecretNotes(next).then(ok => { if (ok) paint(); });
+          } else {
+            const next = getNotes().map(entry => entry.id === note.id ? { ...entry, body: checklistBody, updatedAt: Date.now() } : entry);
+            void saveAll(next).then(ok => { if (ok) paint(); });
+          }
+        });
+        row.append(box, el("span", { text: item.text || "Пункт" }));
+        checklistList.append(row);
+      }
+      card.append(checklistList);
+    }
 
     const actions = el("div", { class: "notes-card-actions" });
     const edit = el("button", { type: "button", class: "notes-mini", text: "Изменить" });
@@ -663,6 +714,7 @@ export async function mount(container, ctx = {}) {
 
   function openEditor(existing, secret = false) {
     if (secret && !state.secretUnlocked) return;
+    let secretMode = false;
     const dialog = el("dialog", { class: "notes-dialog", "aria-label": "Заметка" });
     const headRow = el("div", { class: "sheet-heading" });
     const close = el("button", { type: "button", text: "Закрыть" });
@@ -689,12 +741,38 @@ export async function mount(container, ctx = {}) {
       ideaBox.replaceChildren(...ideas.map(text => el("p", { class: "notes-idea", text })));
       if (!bodyInput.value.trim()) bodyInput.value = "";
     });
-    const boxToggle = el("button", { type: "button", class: "notes-mini", text: "☑ Вставить пункт", "data-testid": "notes-checkbox" });
-    boxToggle.addEventListener("click", () => {
-      const text = bodyInput.value;
-      bodyInput.value = `${text}${text && !text.endsWith("\n") ? "\n" : ""}- [ ] `;
-      bodyInput.focus();
+    const checklistEditor = el("div", { class: "notes-checklist-editor", "data-testid": "notes-checklist-editor" });
+    let checklistItems = parseNoteChecklist(bodyInput.value);
+    const syncChecklistBody = () => {
+      bodyInput.value = replaceNoteChecklist(bodyInput.value, checklistItems);
       refreshTags();
+    };
+    const renderChecklist = () => {
+      checklistEditor.replaceChildren();
+      if (!checklistItems.length) {
+        checklistEditor.append(el("p", { class: "notes-hint", text: "Чек-лист: добавьте первый пункт." }));
+        return;
+      }
+      checklistItems.forEach((item, index) => {
+        const row = el("div", { class: "notes-checklist-row" });
+        const box = el("input", { type: "checkbox", "aria-label": "Пункт выполнен" });
+        box.checked = Boolean(item.checked);
+        box.addEventListener("change", () => { item.checked = box.checked; syncChecklistBody(); });
+        const input = el("input", { type: "text", class: "notes-checklist-input", placeholder: "Пункт", "aria-label": "Текст пункта", value: item.text || "" });
+        input.addEventListener("input", () => { item.text = input.value; syncChecklistBody(); });
+        const remove = el("button", { type: "button", class: "notes-checklist-remove", text: "×", "aria-label": "Удалить пункт" });
+        remove.addEventListener("click", () => { checklistItems.splice(index, 1); renderChecklist(); syncChecklistBody(); });
+        row.append(box, input, remove);
+        checklistEditor.append(row);
+      });
+    };
+    renderChecklist();
+    const boxToggle = el("button", { type: "button", class: "notes-mini", text: "☑ Добавить пункт", "data-testid": "notes-checkbox" });
+    boxToggle.addEventListener("click", () => {
+      checklistItems.push({ checked: false, text: "" });
+      renderChecklist();
+      syncChecklistBody();
+      checklistEditor.querySelector(".notes-checklist-input:last-of-type")?.focus?.();
     });
 
     /* Папка выбирается прямо в редакторе; секретная папка сюда не попадает. */
@@ -705,21 +783,28 @@ export async function mount(container, ctx = {}) {
       folderSelect.append(option);
     }
     if (!existing) folderSelect.value = state.folder === "all" ? "main" : normalizeFolderId(state.folder);
+    let secretToggle = null;
+    if (!secret && !existing && state.secretUnlocked) {
+      const secretBox = el("input", { type: "checkbox", "data-testid": "notes-secret-mode" });
+      secretBox.addEventListener("change", () => { secretMode = Boolean(secretBox.checked); folderSelect.disabled = secretMode; });
+      secretToggle = el("label", { class: "notes-secret-mode" }, secretBox, el("span", { text: "Секретная папка 🔒" }));
+    }
 
     const error = el("p", { class: "notes-error", hidden: true });
     const save = el("button", { type: "button", class: "notes-primary", text: existing ? "Сохранить" : "Добавить", "data-testid": "notes-save" });
     save.addEventListener("click", () => {
+      const asSecret = secret || secretMode;
       const draft = normalizeNote({
         ...existing,
         title: titleInput.value,
         body: bodyInput.value,
-        folder: secret ? "secret" : normalizeFolderId(folderSelect.value),
+        folder: asSecret ? "secret" : normalizeFolderId(folderSelect.value),
         updatedAt: Date.now(),
         createdAt: existing?.createdAt || Date.now()
       });
       if (!draft) { error.textContent = "Нужен заголовок или текст."; error.hidden = false; return; }
       void (async () => {
-        if (secret) {
+        if (asSecret) {
           const next = existing
             ? state.secretNotes.map(note => note.id === existing.id ? draft : note)
             : [...state.secretNotes, draft];
@@ -748,8 +833,12 @@ export async function mount(container, ctx = {}) {
       });
     }
 
-    dialog.append(headRow, titleInput, bodyInput, secret ? el("p", { class: "notes-meta", text: "Папка: Секретная" }) : folderSelect, tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), ideaBox, error, save);
-    if (remove) dialog.append(remove);
+    const dialogBody = el("div", { class: "notes-dialog-body" });
+    dialogBody.append(titleInput, bodyInput, secret ? el("p", { class: "notes-meta", text: "Папка: Секретная" }) : folderSelect);
+    if (secretToggle) dialogBody.append(secretToggle);
+    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), checklistEditor, ideaBox, error, save);
+    if (remove) dialogBody.append(remove);
+    dialog.append(headRow, dialogBody);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
@@ -830,6 +919,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

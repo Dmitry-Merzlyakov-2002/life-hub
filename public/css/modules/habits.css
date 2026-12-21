@@ -599,7 +599,9 @@
 .habits-navrow .habits-today-chip { margin-right: auto; }
 .habits-datemode { margin-left: auto; min-width: 0; max-width: 150px; font-size: 13px; }
 .habits-root .habits-cell[data-scheduled="true"]:not([data-done="true"]) { border-style: solid; border-color: color-mix(in srgb, var(--habit-color, var(--accent)) 55%, var(--border)); position: relative; }
-.habits-root .habits-cell[data-scheduled="true"]:not([data-done="true"])::before { content: ""; position: absolute; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--habit-color, var(--accent)) 70%, transparent); }
+/* v5.21: центральная точка удалена — только тонкая нижняя грань, подписи не пересекаются. */
+.habits-root .habits-cell[data-scheduled="true"]:not([data-done="true"])::before { content: none; display: none; }
+.habits-root .habits-cell[data-scheduled="true"]:not([data-done="true"]) { border-bottom-width: 2px; border-bottom-color: color-mix(in srgb, var(--habit-color, var(--accent)) 62%, var(--border)); }
 .habits-root .habits-cell[data-off="true"] { border-style: dotted; opacity: .5; }
 .habits-root .habits-cell[data-future="true"] { opacity: .75; }
 .habits-root .habits-cell { position: relative; }
@@ -668,3 +670,29 @@
 @media (forced-colors: active) {
   .habits-root .habits-cell[data-today="true"] { outline: 2px solid CanvasText; outline-offset: 1px; }
 }
+
+
+/* v5.21: люксовый модальный лист привычки — фиксированная шапка, свободное тело, ровные строки. */
+.habits-dialog[open] { padding: 0; gap: 0; overflow: hidden; }
+.habits-dialog .sheet-heading { position: static; margin: 0; padding: 14px 16px; flex: 0 0 auto; border-bottom: 1px solid var(--border); background: var(--surface); }
+.habits-dialog-body { display: grid; gap: 12px; min-height: 0; padding: 14px 16px max(18px, env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+.habits-dialog-body > * { flex-shrink: 0; }
+.habits-planner-toggle { justify-content: space-between; gap: 12px; }
+.habits-planner-toggle-text { min-width: 0; }
+.habits-dialog-body .habits-field { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.habits-dialog-body .habits-field > input,
+.habits-dialog-body .habits-field > select { flex: 1 1 160px; }
+.habits-dialog-body .habits-icon-tools,
+.habits-dialog-body .habits-icon-grid,
+.habits-dialog-body .habits-color-grid,
+.habits-dialog-body .habits-schedule { flex: 1 1 100%; }
+.habits-dialog-body .habits-primary { width: 100%; display: block; }
+.habits-dialog-actions { width: 100%; min-height: 44px; gap: 8px; }
+.habits-dialog-actions .habits-mini,
+.habits-dialog-actions .habits-secondary { min-height: 44px; }
+
+/* v5.21: искры привычки */
+.habits-firework { position: fixed; z-index: 120; width: 0; height: 0; pointer-events: none; }
+.habits-firework-spark { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; opacity: 0; animation: habit-spark 620ms cubic-bezier(.15,.7,.25,1) forwards; box-shadow: 0 0 6px currentColor; }
+@keyframes habit-spark { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(.25); } }
+@media (prefers-reduced-motion: reduce) { .habits-firework { display: none; } }

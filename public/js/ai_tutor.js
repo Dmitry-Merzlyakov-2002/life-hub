@@ -657,6 +657,97 @@ function extractJsonText(text) {
   throw new AiParseError("В ответе нет валидного JSON.");
 }
 
+/* v5.21: строгий JSON карты лояльности. Никаких лишних полей и HTML. */
+export function normalizeLoyaltyFormat(value, number = "") {
+  const raw = String(value || "").trim().toLowerCase().replace(/[-_\s]/g, "");
+  if (["ean13", "ean-13", "ean 13"].includes(String(value || "").trim().toLowerCase())) return "ean13";
+  if (raw === "ean13") return "ean13";
+  if (raw === "ean8") return "ean8";
+  if (raw === "code128") return "code128";
+  if (raw === "qr" || raw === "qrcode") return "qr";
+  if (raw === "text") return "text";
+  const digits = String(number || "").replace(/\D/g, "");
+  if (digits.length === 13) return "ean13";
+  if (digits.length === 8) return "ean8";
+  return "code128";
+}
+
+export function parseLoyaltyCardJson(raw, { localBarcode = null } = {}) {
+  let data = raw;
+  if (typeof raw === "string") {
+    const text = raw.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/i, "").trim();
+    const start = text.indexOf("{"), end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) data = null;
+    else { try { data = JSON.parse(text.slice(start, end + 1)); } catch { data = null; } }
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
+  const localValue = String(localBarcode?.rawValue || localBarcode?.number || "").replace(/\s+/g, "");
+  const localFormat = localBarcode ? normalizeLoyaltyFormat(localBarcode.format, localValue) : "";
+  let number = String(data.number ?? data.code ?? "").replace(/\s+/g, "").slice(0, 80);
+  /* Локальный декодер точнее зрения: дополняем пропущенные цифры, но не затираем более длинный код. */
+  if (localValue && (!number || number.replace(/\D/g, "").length < localValue.replace(/\D/g, "").length)) number = localValue;
+  if (!number) number = localValue;
+  const name = String(data.name ?? data.store ?? data.title ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!name && !number) return null;
+  const hex = value => {
+    const match = String(value || "").trim().match(/^#?([0-9a-f]{6})$/i);
+    return match ? `#${match[1].toLowerCase()}` : "";
+  };
+  const expiresRaw = String(data.expires || "").trim();
+  const expires = /^\d{4}-\d{2}-\d{2}$/.test(expiresRaw) && !Number.isNaN(new Date(`${expiresRaw}T00:00:00`).getTime()) ? expiresRaw : "";
+  return {
+    name: name || "Скидочная карта",
+    number,
+    format: localFormat && (!data.format || normalizeLoyaltyFormat(data.format, number) === "text") ? localFormat : normalizeLoyaltyFormat(data.format, number) || localFormat || "code128",
+    expires,
+    color: hex(data.color) || "#4d5565",
+    accentColor: hex(data.accentColor) || "#d8b46a",
+    note: String(data.note || "").replace(/\s+/g, " ").trim().slice(0, 160)
+  };
+}
+
+function loyaltyStatus(onStatus, phase, message) {
+  const detail = { phase, message, kind: "loyalty-card" };
+  try { onStatus?.(detail); } catch { /* статус не ломает распознавание */ }
+  try { document.dispatchEvent(new CustomEvent("ear:aistatus", { detail })); } catch { /* DOM недоступен */ }
+}
+
+/* Фото/скриншот → точный JSON. Локальный BarcodeDetector уже мог дать rawValue;
+   Gemini получает inlineData и обязан вернуть только JSON карты. */
+export async function recognizeLoyaltyCardFromImage({ base64, mimeType = "image/jpeg", localBarcode = null, onStatus = null, fetchImpl = globalThis.fetch } = {}) {
+  const localFallback = localBarcode ? parseLoyaltyCardJson({ name: "", number: localBarcode.rawValue || "", format: localBarcode.format, note: "Локальный штрихкод" }, { localBarcode }) : null;
+  const source = String(base64 || "").replace(/^data:[^;]+;base64,/, "").trim();
+  if (!source) { loyaltyStatus(onStatus, "fail", "Нет изображения карты"); return { data: localFallback, source: "local", error: true }; }
+  let gemini = [];
+  try { gemini = parseKeyList(loadKeys().geminiKey); } catch { gemini = []; }
+  if (!gemini.length || typeof fetchImpl !== "function") {
+    loyaltyStatus(onStatus, "done", localFallback ? "Штрихкод распознан на устройстве" : "Добавьте ключ Gemini или введите номер");
+    return { data: localFallback, source: "local", error: !localFallback };
+  }
+  const prompt = `Ты распознаёшь карту лояльности по фото. Верни СТРОГО один JSON без markdown:
+{"name":"Store/Brand Name","number":"digits/code","format":"EAN13|EAN8|CODE128|QR|TEXT","expires":"YYYY-MM-DD or empty","color":"#hex brand primary","accentColor":"#hex brand secondary","note":"tier/short note"}
+Не придумывай номер: если не видно — пустая строка. format — самый вероятный тип кода.`;
+  loyaltyStatus(onStatus, "start", "Распознаю карту по фото…");
+  for (const model of ["gemini-3-flash-preview", "gemini-3.5-flash-lite"]) {
+    try {
+      const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": gemini[0] },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: { mimeType: String(mimeType || "image/jpeg"), data: source } }] }], generationConfig: { temperature: 0.1, responseMimeType: "application/json" } })
+      });
+      if (!response.ok) continue;
+      const payload = await response.json();
+      const text = (payload?.candidates?.[0]?.content?.parts || []).map(part => part?.text || "").join("\n");
+      const data = parseLoyaltyCardJson(text, { localBarcode });
+      if (!data) continue;
+      loyaltyStatus(onStatus, "done", "Карта распознана");
+      return { data, source: "gemini", model };
+    } catch { /* пробуем следующую модель */ }
+  }
+  loyaltyStatus(onStatus, "fail", "ИИ не распознал — можно поправить вручную");
+  return { data: localFallback, source: "local", error: true };
+}
+
 export function sanitizeNote(raw, allowedIds = null) {
   if (!isObj(raw)) return null;
   const chunk_id = str(raw.chunk_id, 80);
@@ -4156,6 +4247,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

@@ -594,6 +594,7 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 /* v4.7: пилюля «Сейчас играет» и тихий индикатор синхронизации. */
 .hub-now-pill {
   display: inline-flex; align-items: center; gap: 6px;
+  margin: 0 0 12px;
   min-height: 44px; min-width: 44px; max-width: 100%; padding: 6px 12px;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface-raised, var(--surface)); color: var(--text);
@@ -1105,3 +1106,19 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .module-settings-body button, .module-settings-sheet header button { min-height: 44px; }
 
 :root[data-font] { --font-ui: var(--app-font); --font-heading: var(--app-font); }
+
+
+/* v5.21: диагностика данных и бэкапа — только безопасные сводки. */
+.hub-set-maint > h3 { margin: 0 0 10px; }
+.hub-diagnostics-open { width: 100%; min-height: 44px; margin-top: 10px; border: 1.5px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--surface-2, transparent); color: var(--text); font: inherit; }
+.hub-diagnostics-dialog { max-height: 90dvh; }
+.hub-diagnostics-body { display: grid; gap: 12px; max-height: calc(90dvh - 64px); overflow-y: auto; overscroll-behavior: contain; }
+.hub-diagnostics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.hub-diagnostics-card { padding: 12px; border: 1.5px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--surface-2, transparent); }
+.hub-diagnostics-card h3 { margin: 0 0 6px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.hub-diagnostics-card p { margin: 3px 0; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.hub-diagnostics-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.hub-diagnostics-table th, .hub-diagnostics-table td { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.hub-diagnostics-table th { color: var(--muted); font-weight: 600; }
+.hub-diagnostics-table td:nth-child(2), .hub-diagnostics-table td:nth-child(3) { white-space: nowrap; }
+.hub-diagnostics-copy { width: 100%; min-height: 44px; border: 1.5px solid var(--border-strong, var(--border)); border-radius: 12px; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font: inherit; font-weight: 600; }

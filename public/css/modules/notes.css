@@ -275,3 +275,34 @@
 /* Отступ над «Пароль №1»: зелёное кольцо фокуса не задевает предупреждение. */
 .notes-dialog .notes-hint + input, .notes-dialog input[data-testid="notes-secret-pass"] { margin-top: 12px; }
 .notes-dialog input[data-testid="notes-secret-pass"] { margin-top: 12px; }
+
+
+/* ===== v5.21: папки 3×2, люксовый редактор и живые чек-листы ===== */
+.notes-folders { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+.notes-folder { justify-content: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes-folder-all { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 390px) { .notes-folders { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.notes-dialog { padding: 0; overflow: hidden; max-height: 88dvh; }
+.notes-dialog .sheet-heading { position: sticky; top: 0; z-index: 3; margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.notes-dialog-body { display: grid; gap: 10px; min-height: 0; max-height: calc(88dvh - 64px); padding: 14px 16px max(16px, env(safe-area-inset-bottom, 0px)); overflow-y: auto; overscroll-behavior: contain; }
+.notes-dialog-body > input, .notes-dialog-body > textarea { margin-bottom: 0; }
+.notes-dialog textarea { resize: none; }
+.notes-dialog .notes-folder-select { margin-bottom: 10px; }
+.notes-dialog .notes-folder-select:focus-visible { outline-offset: 3px; }
+.notes-dialog .notes-tools { display: flex; gap: 8px; flex-wrap: nowrap; }
+.notes-dialog .notes-tools > .notes-mini { flex: 1 1 0; min-width: 0; }
+.notes-dialog .notes-primary { width: 100%; }
+.notes-secret-add { width: 100%; margin: 8px 0 10px; }
+.notes-secret-mode { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 2px; color: var(--text); font-size: 14px; }
+.notes-secret-mode input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+
+.notes-checklist-editor { display: grid; gap: 7px; }
+.notes-checklist-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.notes-checklist-row > input[type="checkbox"] { flex: 0 0 auto; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.notes-checklist-input { flex: 1 1 auto; min-width: 0; margin: 0 !important; }
+.notes-checklist-remove { flex: 0 0 auto; width: 38px; min-height: 38px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 18px; }
+.notes-checklist { display: grid; gap: 5px; margin: 2px 0 4px; }
+.notes-checklist-item { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.35; color: var(--text); }
+.notes-checklist-item input { flex: 0 0 auto; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
+.notes-checklist-item span { min-width: 0; overflow-wrap: break-word; }

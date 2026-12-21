@@ -12,7 +12,7 @@
   --oled-dim-opacity: 0;
   --oled-brightness: 1;
   /* v4.7: токены с фолбэками, чтобы новые компоненты не зависели от темы. */
-  --border-strong: var(--border, #6b7280);
+  --border-strong: color-mix(in srgb, var(--border, #6b7280) 74%, var(--text, #e5e7eb) 26%);
   --focus: var(--accent, #6aa9ff);
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --surface-strong: var(--surface-raised, var(--surface, #15181e));
@@ -807,3 +807,13 @@
 /* ===== v5.11 (POL-08): на тёмной/чёрной бумаге нижний туман не светит в глаза ===== */
 :root[data-reading-surface="night"] #ambient-fog { display: none; }
 :root[data-reading-surface="night"] #ambient-fog .ambient-fog-bottom { background: none; }
+
+
+
+/* v5.21: единый luxe-контур 1.5px для карточек, полей, пилюль и модалок во всех 6 палитрах Day/Night. */
+:root :is(dialog, .card, .hub-tile, .hub-set-card, .hub-now-pill, .notes-card, .notes-chip,
+    .vault-wallet-card, .vault-card-pass, .habits-card, .habit-cell, .planner-sphere,
+    input, select, textarea, button, [class*="pill"], [class*="modal"], [class*="card"]) {
+  border-width: 1.5px;
+  border-color: var(--border-strong);
+}

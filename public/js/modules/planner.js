@@ -11,7 +11,7 @@ import { registerBackupProvider } from "../backup_registry.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
 import { readPlannerLinkedHabits, setHabitDoneForDate } from "./habits.js";
 /* v5.10 (ECO-02): тихий якорь дня Roadmap. */
-import { readRoadmapForProjection, roadmapPlannerTasks, ROADMAP_PLANNER_LS } from "./roadmap.js";
+import { readRoadmapForProjection, roadmapPlannerTasks, ROADMAP_PLANNER_LS, completeRoadmapTask } from "./roadmap.js";
 
 export const PLANNER_TAGS = Object.freeze(["Личное", "Работа", "Учёба", "Дом", "Покупки"]);
 export const PLANNER_VIEWS = Object.freeze(["spheres", "list", "calendar"]);
@@ -458,7 +458,7 @@ const POP_MS = 300;
 
 /* v5.9 (NEW-03): тап открывает дело, удержание 3 секунд лопает пузырёк. */
 export const HOLD_POP_MS = 3000;
-export const HOLD_CANCEL_PX = 14;
+export const HOLD_CANCEL_PX = 12;
 export const HOLD_VIBRATION = Object.freeze([18, 28, 26]);
 export function plannerHoldProgress(elapsedMs) {
   const value = Number(elapsedMs);
@@ -470,6 +470,128 @@ export function plannerHoldDecision({ elapsed = 0, dragPx = 0, released = false 
   if (Number(dragPx) > HOLD_CANCEL_PX) return "cancel";
   if (Number(elapsed) >= HOLD_POP_MS) return "pop";
   return released ? "tap" : "hold";
+}
+
+/* v5.21: единый контур формы для 3-секундного удержания.
+   pathLength="100" делает прогресс одинаковым для круга, квадрата и треугольника. */
+export function plannerShapePerimeter(shape = "circle") {
+  if (shape === "triangle") return "M70 9 C76 9 81 12 85 19 L128 95 C133 104 127 118 116 121 L24 121 C13 118 7 104 12 95 L55 19 C59 12 64 9 70 9 Z";
+  if (shape === "square") return "M28 6 H72 Q94 6 94 28 V72 Q94 94 72 94 H28 Q6 94 6 72 V28 Q6 6 28 6 Z";
+  return "M50 4 A46 46 0 1 1 50 96 A46 46 0 1 1 50 4 Z";
+}
+
+function holdPerimeterSvg(shape) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "planner-hold-perimeter");
+  svg.setAttribute("data-hold-perimeter", shape || "circle");
+  svg.setAttribute("viewBox", shape === "triangle" ? "0 0 140 132" : "0 0 100 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const track = document.createElementNS(NS, "path");
+  track.setAttribute("class", "planner-hold-track");
+  track.setAttribute("d", plannerShapePerimeter(shape));
+  track.setAttribute("pathLength", "100");
+  const arc = document.createElementNS(NS, "path");
+  arc.setAttribute("class", "planner-hold-arc");
+  arc.setAttribute("d", plannerShapePerimeter(shape));
+  arc.setAttribute("pathLength", "100");
+  arc.setAttribute("stroke-dasharray", "100");
+  arc.setAttribute("stroke-dashoffset", "100");
+  arc.setAttribute("fill", "none");
+  svg.append(track, arc);
+  svg.__arc = arc;
+  return svg;
+}
+
+function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = true } = {}) {
+  let hold = null;
+  let suppressClick = false;
+  let pointerSeen = false;
+  let tapCandidate = false;
+  let raf = 0;
+  let pulse = null;
+  const clear = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    try { pulse?.cancel?.(); } catch { /* Web Animations необязательны */ }
+    pulse = null;
+    button.classList.remove("is-holding");
+    button.querySelector(".planner-hold-perimeter")?.remove();
+  };
+  const cancel = () => {
+    if (!hold) return;
+    if (hold.timer) clearTimeout(hold.timer);
+    hold = null;
+    clear();
+  };
+  const complete = () => {
+    if (!hold) return;
+    hold = null;
+    clear();
+    suppressClick = true;
+    tapCandidate = false;
+    setTimeout(() => { suppressClick = false; }, 650);
+    button.classList.add("is-popping");
+    try { popSound(button); } catch { /* звук необязателен */ }
+    try { globalThis.navigator?.vibrate?.(18); } catch { /* вибрация недоступна */ }
+    if (!prefersReducedMotion()) burst(button);
+    try { onPop?.(); } catch { /* выполнение важнее анимации */ }
+  };
+  if (enabled) {
+    button.addEventListener("contextmenu", event => event.preventDefault());
+    button.addEventListener("pointerdown", event => {
+      if (event.button != null && event.button > 0) return;
+      if (button.classList.contains("is-popping")) return;
+      event.preventDefault();
+      pointerSeen = true;
+      tapCandidate = false;
+      cancel();
+      const ring = holdPerimeterSvg(shape);
+      button.append(ring);
+      button.classList.add("is-holding");
+      if (!prefersReducedMotion()) {
+        try { pulse = button.animate([{ transform: "scale(1)" }, { transform: "scale(1.035)" }, { transform: "scale(1)" }], { duration: 900, iterations: Infinity, easing: "ease-in-out" }); } catch { pulse = null; }
+      }
+      const start = performance.now();
+      const arc = ring.__arc;
+      const tick = now => {
+        if (!hold) return;
+        const progress = Math.min(1, Math.max(0, (now - start) / HOLD_POP_MS));
+        arc.setAttribute("stroke-dashoffset", String(100 - progress * 100));
+        if (progress < 1) raf = requestAnimationFrame(tick);
+      };
+      hold = {
+        x: event.clientX, y: event.clientY, start: Date.now(), ring, raf,
+        timer: setTimeout(complete, HOLD_POP_MS)
+      };
+      raf = requestAnimationFrame(tick);
+    });
+    button.addEventListener("pointermove", event => {
+      if (!hold) return;
+      const drag = Math.hypot(event.clientX - hold.x, event.clientY - hold.y);
+      if (plannerHoldDecision({ elapsed: Date.now() - hold.start, dragPx: drag }) === "cancel") {
+        pointerSeen = true; tapCandidate = false; suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 400);
+        cancel();
+      }
+    });
+    const release = event => {
+      if (!hold) return;
+      const elapsed = Date.now() - hold.start;
+      const drag = Math.hypot((event?.clientX ?? hold.x) - hold.x, (event?.clientY ?? hold.y) - hold.y);
+      tapCandidate = elapsed < 350 && drag <= HOLD_CANCEL_PX;
+      cancel();
+    };
+    button.addEventListener("pointerup", release);
+    button.addEventListener("pointercancel", release);
+    button.addEventListener("pointerleave", () => { if (hold) { tapCandidate = false; cancel(); } });
+  }
+  button.addEventListener("click", () => {
+    if (suppressClick || button.classList.contains("is-popping")) return;
+    if (!pointerSeen || tapCandidate) { tapCandidate = false; onTap?.(); }
+  });
+  return { cancel, complete };
 }
 
 /* Разрыв: кольцо-волна (≈2×) + 12 капель радиально; только transform/opacity. */
@@ -631,13 +753,14 @@ export async function mount(container, ctx = {}) {
     dialog.showModal();
   }
 
-  /* Тихий пузырёк привычки: монохромное кольцо-бейдж, удержание 3 секунды, тап — диалог. */
+  /* v5.21: привычка — матовый скруглённый квадрат (rx=24), а не круг. */
   function habitBubble(projection) {
     const button = el("button", {
       type: "button",
       class: "planner-sphere is-habit" + (projection.done ? " is-done" : ""),
       "data-habit-id": projection.habitId,
       "data-testid": "planner-habit-bubble",
+      "data-shape": "square",
       "data-cat": PLANNER_CAT[projection.tag] || "personal",
       "aria-label": (projection.done ? "Привычка выполнена: " : "Привычка: ") + projection.title + ". Удерживайте 3 секунды, чтобы выполнить"
     });
@@ -649,50 +772,17 @@ export async function mount(container, ctx = {}) {
     const badge = el("span", { class: "planner-habit-badge", "aria-hidden": "true" });
     orb.append(body, badge);
     button.append(orb);
-    button.addEventListener("contextmenu", (event) => event.preventDefault());
-    let hold = null;
-    let suppressClick = false;
-    const cancelHold = () => {
-      if (!hold) return;
-      clearTimeout(hold.timer);
-      hold = null;
-      button.classList.remove("is-holding");
-      button.querySelector(".planner-habit-progress")?.remove();
-    };
-    if (!projection.done) {
-      button.addEventListener("pointerdown", (event) => {
-        if (event.button != null && event.button > 0) return;
-        cancelHold();
-        const bar = el("span", { class: "planner-habit-progress", "aria-hidden": "true" });
-        bar.style.setProperty("--hold-ms", HOLD_POP_MS + "ms");
-        button.append(bar);
-        button.classList.add("is-holding");
-        hold = {
-          x: event.clientX, y: event.clientY, start: Date.now(),
-          timer: setTimeout(() => {
-            hold = null;
-            suppressClick = true;
-            setTimeout(() => { suppressClick = false; }, 600);
-            button.classList.remove("is-holding");
-            button.classList.add("is-popping");
-            void toggleHabitProjection(projection);
-          }, HOLD_POP_MS)
-        };
-      });
-      button.addEventListener("pointermove", (event) => {
-        if (!hold) return;
-        const drag = Math.hypot(event.clientX - hold.x, event.clientY - hold.y);
-        if (plannerHoldDecision({ elapsed: Date.now() - hold.start, dragPx: drag }) === "cancel") {
-          suppressClick = true;
-          setTimeout(() => { suppressClick = false; }, 400);
-          cancelHold();
-        }
-      });
-      for (const type of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(type, cancelHold);
-    }
-    button.addEventListener("click", () => {
-      if (suppressClick) return;
-      openHabitDialog(projection);
+    attachShapeHold(button, {
+      shape: "square",
+      enabled: !projection.done,
+      onTap: () => openHabitDialog(projection),
+      onPop: () => {
+        button.style.setProperty("--pl-c", "var(--habit-color, var(--accent))");
+        setTimeout(() => {
+          button.classList.remove("is-popping");
+          void toggleHabitProjection(projection);
+        }, prefersReducedMotion() ? 40 : POP_MS);
+      }
     });
     return button;
   }
@@ -723,10 +813,10 @@ export async function mount(container, ctx = {}) {
       type: "button",
       class: "planner-prism" + (pair ? " is-pair" : "") + (task.done ? " is-done" : ""),
       "data-testid": "planner-roadmap-prism",
-      "data-shape": task.shape || "triangle",
+      "data-shape": "triangle",
       "data-done": String(Boolean(task.done)),
       "data-legacy-testid": "planner-roadmap-anchor",
-      "aria-label": `${task.title}: ${task.done ? "готово" : "открыть в Roadmap"}`
+      "aria-label": `${task.title}: ${task.done ? "готово" : "открыть в Roadmap. Удерживайте 3 секунды, чтобы выполнить"}`
     });
     const SVG = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(SVG, "svg");
@@ -780,7 +870,15 @@ export async function mount(container, ctx = {}) {
       el("span", { class: "planner-prism-title", text: task.title })
     );
     button.append(svg, body);
-    button.addEventListener("click", () => openModule("roadmap"));
+    attachShapeHold(button, {
+      shape: "triangle",
+      enabled: !task.done,
+      onTap: () => openModule("roadmap"),
+      onPop: () => {
+        completeRoadmapTask(task);
+        setTimeout(() => { try { rerender(); } catch { /* экран уже закрыт */ } }, prefersReducedMotion() ? 40 : POP_MS);
+      }
+    });
     return button;
   }
 
@@ -947,6 +1045,7 @@ export async function mount(container, ctx = {}) {
       type: "button",
       class: "planner-sphere" + (big ? " is-main" : "") + (task.done ? " is-done" : ""),
       "data-task-id": task.id,
+      "data-shape": "circle",
       "data-cat": PLANNER_CAT[task.tag] || "personal",
       "aria-label": (task.done ? "Вернуть дело: " : "Выполнить: ") + task.title
     });
@@ -963,74 +1062,16 @@ export async function mount(container, ctx = {}) {
     button.append(orb);
     button.setAttribute("aria-label", (task.done ? "Вернуть дело: " : "Открыть дело: ") + task.title + (task.done ? "" : ". Удерживайте 3 секунды, чтобы выполнить"));
     button.addEventListener("contextmenu", (event) => event.preventDefault());
-    const SVG_NS = "http://www.w3.org/2000/svg";
-    let hold = null;
-    let suppressClick = false;
-    const clearRing = () => {
-      button.classList.remove("is-holding");
-      const ring = button.querySelector(".planner-hold-ring");
-      if (ring) ring.remove();
-    };
-    const cancelHold = () => {
-      if (!hold) return;
-      clearTimeout(hold.timer);
-      hold = null;
-      clearRing();
-    };
-    const completeHold = () => {
-      if (!hold) return;
-      hold = null;
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 600);
-      const calm = prefersReducedMotion();
-      popSound(button);
-      try {
-        const ctxPop = readPopContext();
-        if (typeof globalThis.navigator?.vibrate === "function" && plannerPopVibrate({ ...ctxPop, gain: plannerPopGain(ctxPop) })) globalThis.navigator.vibrate([...HOLD_VIBRATION]);
-      } catch { /* вибрация недоступна */ }
-      if (!calm) burst(button);
-      button.classList.add("is-popping");
-      setTimeout(() => {
-        clearRing();
-        toggleDone(task);
-        if (String(task.tag || "") !== PLANNER_PURCHASE_TAG) showUndoToast("Выполнено", () => toggleDone({ ...task, done: true }));
-      }, calm ? 60 : POP_MS);
-    };
-    if (!task.done) {
-      button.addEventListener("pointerdown", (event) => {
-        if (event.button != null && event.button > 0) return;
-        if (button.classList.contains("is-popping")) return;
-        cancelHold();
-        const ring = document.createElementNS(SVG_NS, "svg");
-        ring.setAttribute("class", "planner-hold-ring");
-        ring.setAttribute("viewBox", "0 0 100 100");
-        ring.setAttribute("aria-hidden", "true");
-        const track = document.createElementNS(SVG_NS, "circle");
-        track.setAttribute("class", "planner-hold-track");
-        const arc = document.createElementNS(SVG_NS, "circle");
-        arc.setAttribute("class", "planner-hold-arc");
-        for (const c of [track, arc]) { c.setAttribute("cx", "50"); c.setAttribute("cy", "50"); c.setAttribute("r", "47"); c.setAttribute("fill", "none"); }
-        const circ = 2 * Math.PI * 47;
-        arc.setAttribute("stroke-dasharray", circ.toFixed(2));
-        arc.setAttribute("stroke-dashoffset", circ.toFixed(2));
-        arc.style.transition = "stroke-dashoffset " + HOLD_POP_MS + "ms linear";
-        ring.append(track, arc);
-        button.append(ring);
-        button.classList.add("is-holding");
-        requestAnimationFrame(() => requestAnimationFrame(() => { arc.setAttribute("stroke-dashoffset", "0"); }));
-        hold = { x: event.clientX, y: event.clientY, start: Date.now(), timer: setTimeout(completeHold, HOLD_POP_MS) };
-      });
-      button.addEventListener("pointermove", (event) => {
-        if (!hold) return;
-        const drag = Math.hypot(event.clientX - hold.x, event.clientY - hold.y);
-        if (plannerHoldDecision({ elapsed: Date.now() - hold.start, dragPx: drag }) === "cancel") { suppressClick = true; setTimeout(() => { suppressClick = false; }, 400); cancelHold(); }
-      });
-      for (const type of ["pointerup", "pointercancel", "pointerleave"]) button.addEventListener(type, () => cancelHold());
-    }
-    button.addEventListener("click", () => {
-      if (suppressClick || button.classList.contains("is-popping")) return;
-      if (task.done) { toggleDone(task); return; }
-      openDialog(task);
+    attachShapeHold(button, {
+      shape: "circle",
+      enabled: !task.done,
+      onTap: () => { if (task.done) toggleDone(task); else openDialog(task); },
+      onPop: () => {
+        setTimeout(() => {
+          toggleDone(task);
+          if (String(task.tag || "") !== PLANNER_PURCHASE_TAG) showUndoToast("Выполнено", () => toggleDone({ ...task, done: true }));
+        }, prefersReducedMotion() ? 40 : POP_MS);
+      }
     });
     return button;
   }
@@ -1051,8 +1092,8 @@ export async function mount(container, ctx = {}) {
 
     const active = getPlannerTasksForDate(tasks, cursorISO).filter((task) => !task.done);
     const done = getPlannerTasksForDate(tasks, cursorISO).filter((task) => task.done);
-    const linked = prefs.showHabits ? habitsFor(cursorISO) : [];
-    const prisms = prefs.showRoadmap ? roadmapPrisms(roadmapAnchorFor(cursorISO)) : [];
+    const linked = (prefs.showHabits ? habitsFor(cursorISO) : []).filter(projection => !projection.done);
+    const prisms = (prefs.showRoadmap ? roadmapPrisms(roadmapAnchorFor(cursorISO)) : []).filter(prism => prism?.dataset?.done !== "true");
     const density = plannerDensity(active.length + linked.length + prisms.length);
     const field = el("div", { class: "planner-sphere-field", "data-density": density });
     if (!active.length && !linked.length && !prisms.length) {
@@ -1389,6 +1430,7 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 
 

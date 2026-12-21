@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.20
+# English Audio Reader (`earApp`) · MONOLITH v5.21
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.21
+
+Luxury interaction release. Planner «Сферы» now has three distinct shapes — frosted manual circles, champagne Roadmap rounded triangles and frosted habit rounded squares — each with a real 3000 ms inline-SVG perimeter hold, a short-tap action, and immediate pop-out on completion. Habits add mini-fireworks on every check, collision-free weekday labels and a flush luxury editor. Hub cards and the top bar use duotone fine-line SVG icons, cards, inputs, pills and modals carry a 1.5px contrast rim across all 12 Day/Night palettes, and the atmosphere pill no longer touches «Пульс дня». Loyalty cards are recognised from a photo with local BarcodeDetector plus Gemini Vision strict JSON, then shown as a searchable wallet stack with a high-contrast checkout pass. Notes gain a balanced 3×2 folder grid, a scrollable editor and live checklists; Secret Folder shows separate cards. A new «Диагностика данных и бэкапа» reports account, workspace, module cloud/device counts, USB timestamp and approximate storage without any key or password. Version 5.21 / `ear-shell-v521-1`.
+
 ## MONOLITH v5.20
 
 Reliability and calm-UI release. The AI status line now hides itself five seconds after finishing (or on tap) without blocking the bottom navigation, and a new request cancels the pending hide. Book ZIP imports always release the `+` button, unwrap a single root folder, and open a structured «Диагностика ZIP-книги» dialog with the exact reason, the files actually found and a fix checklist. The reader gets a compact chapter label without a duplicated caret, an unclipped `0/2` badge, one `1.00×` control that toggles the speed row, outline mode icons, no bottom fog and tidy dictionary metric pairs. The planner rolls uncompleted manual tasks forward to today with an `originalDate` badge and a danger-styled «Отменить дело» plus a five-second undo, while Roadmap gains `computeRoadmapCatchUp()` and a «Догнать график (+1/день)» action. Vault and Secret Folder password inputs switch to a numeric keyboard without touching encryption, and Night mode shows the sun icon in every module.
@@ -198,5 +202,6 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
