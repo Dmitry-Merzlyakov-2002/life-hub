@@ -251,7 +251,8 @@ export function buildPronunciationPrompt(referenceText, accent = "rp", options =
       "\"heard_as\": string, \"phoneme_ipa\": string, \"tip_ru\": string}], \"rhythm_intonation_ru\": string,",
       "\"drill_words\": [string]}.",
       "overall_clarity — ориентир, а не экзаменационная оценка: так и объясняй в rhythm_intonation_ru.",
-      "Все пояснения — по-русски, кратко и конкретно: куда поставить язык, что изменить."
+      "Все пояснения — по-русски, кратко и конкретно: куда поставить язык, что изменить.",
+      "Без извинений, вежливых вступлений и общих похвал: только наблюдаемая ошибка, причина и одно исправление."
     ].join(" "),
     user: "Эталонный текст: " + text
   };
@@ -1072,6 +1073,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

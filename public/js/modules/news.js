@@ -436,6 +436,15 @@ export function newsLiveStatusText({ phase = "loading", model = "", seconds = 0 
   return `Лимит поиска Gemini — загружаем живые ленты · ${sec}`;
 }
 
+const NEWS_EDITOR_RULES = Object.freeze([
+  "Ты — русскоязычный выпускающий редактор расследовательского склада: проверяй факты, называй имена, даты, числа и объясняй, почему это важно.",
+  "Пиши конкретно: кто сделал что, когда, где, с какими цифрами и что это меняет для читателя.",
+  "Запрещены пустые формулировки: «статья сообщает о том, что…», «в блоге рассказывается…», «это вызывает опасения…», «краткое описание…», «в материале говорится…».",
+  "summary — 1–2 законченных предложения по-русски, примерно 130–200 символов, всегда с точкой в конце и никогда не обрывается на середине слова.",
+  "details — 3–5 конкретных предложений: факты, имена, даты, числа, причина и последствия; без воды и домыслов.",
+  "URL бери только проверенный из поиска Google или из переданной ленты; не выдумывай, не сокращай и не подменяй ссылку."
+]);
+
 export function buildNewsCardsPrompt(sphereIds = NEWS_SPHERE_IDS) {
   const ids = (Array.isArray(sphereIds) ? sphereIds : []).filter(id => NEWS_SPHERE_IDS.includes(id));
   const titles = DEFAULT_NEWS_SPHERES.filter(sphere => ids.includes(sphere.id)).map(sphere => `${sphere.title} (${sphere.id})`);
@@ -446,7 +455,8 @@ export function buildNewsCardsPrompt(sphereIds = NEWS_SPHERE_IDS) {
     "Каждый объект строго: {\"id\":\"...\",\"sphere\":\"world|ai|tech|science|economy|serbia|russia|health|culture|unexpected\",\"title\":\"...\",\"summary\":\"...\",\"details\":\"...\",\"source\":\"...\",\"url\":\"https://...\",\"publishedAt\":\"YYYY-MM-DD\",\"origin\":\"gemini-search\"}.",
     "Заголовок, summary и details — по-русски. summary — 1–2 законченных предложения, примерно 120–190 символов, с точкой в конце; details — 3–5 предложений.",
     "URL — точный адрес первоисточника из поиска, не выдумывай и не сокращай.",
-    "Не пиши отказы, извинения и фразы вроде «нет информации». Не используй новости 2022–2024 годов."
+    "Не пиши отказы, извинения и фразы вроде «нет информации». Не используй новости 2022–2024 годов.",
+    ...NEWS_EDITOR_RULES
   ].join("\n");
 }
 
@@ -462,7 +472,8 @@ export function buildNewsExtrasPrompt(sphereId, excluded = []) {
     "Каждый объект: {\"sphere\":\"" + sphereId + "\",\"title\":\"...\",\"summary\":\"...\",\"details\":\"...\",\"source\":\"...\",\"url\":\"https://...\",\"publishedAt\":\"YYYY-MM-DD\",\"origin\":\"gemini-search\"}.",
     "Заголовок, summary и details — по-русски. summary — 1–2 законченных предложения, примерно 120–190 символов, с точкой в конце; details — 3–5 предложений.",
     "Не повторяй уже показанные заголовки и URL. URL — точный адрес из поиска, не выдумывай.",
-    `Уже показано: ${JSON.stringify(excludedRows)}`
+    `Уже показано: ${JSON.stringify(excludedRows)}`,
+    ...NEWS_EDITOR_RULES
   ].join("\n");
 }
 
@@ -736,6 +747,7 @@ export function buildLiveCurationPrompt(articles, sphereIds = null, options = {}
     "Верни только JSON-массив: {\"sphere\",\"title\",\"summary\",\"details\",\"source\",\"url\",\"publishedAt\",\"origin\":\"live-feed\"}.",
     "summary — 1–2 законченных предложения, примерно 120–190 символов, с точкой в конце; details — 3–5 предложений. Без отказов и без выдуманных фактов.",
     "Не повторяй уже показанные заголовки и URL.",
+    ...NEWS_EDITOR_RULES,
     JSON.stringify(rows)
   ].join("\n");
 }
@@ -897,7 +909,7 @@ export async function mount(container, ctx = {}) {
   async function runTrackA(active, ai, elapsed) {
     const cards = [];
     if (!ai || typeof ai.callGroundedText !== "function") return cards;
-    const system = "Ты выпускающий редактор новостного дайджеста. Используй поиск Google и верни только строгий JSON-массив карточек. Никаких отказов, извинений и выдуманных ссылок; только свежие новости 2025–2026.";
+    const system = ["Ты выпускающий редактор новостного дайджеста. Используй поиск Google и верни только строгий JSON-массив карточек. Никаких отказов, извинений и выдуманных ссылок; только свежие новости 2025–2026.", ...NEWS_EDITOR_RULES].join("\n");
     for (const level of newsTrackAPlan(active.length)) {
       const pending = active.filter(id => !cards.some(card => card.sphereId === id));
       if (!pending.length) break;
@@ -951,7 +963,7 @@ export async function mount(container, ctx = {}) {
         paint();
         try {
           const result = await ai.callGroundedText({
-            system: "Ты переводишь и редактируешь только переданные реальные статьи. Не добавляй факты из памяти. Верни только JSON-массив.",
+            system: ["Ты переводишь и редактируешь только переданные реальные статьи. Не добавляй факты из памяти. Верни только JSON-массив.", ...NEWS_EDITOR_RULES].join("\n"),
             user: buildLiveCurationPrompt(articles, active),
             maxTokens: 3200,
             timeoutMs: 30000,
@@ -1010,7 +1022,7 @@ export async function mount(container, ctx = {}) {
           if (incoming.length >= 2) break;
           try {
             const result = await ai.callGroundedText({
-              system: "Ты выпускающий редактор одной новостной сферы. Используй поиск Google и верни только строгий JSON-массив из двух разных карточек. Только свежие новости, только проверяемые ссылки.",
+              system: ["Ты выпускающий редактор одной новостной сферы. Используй поиск Google и верни только строгий JSON-массив из двух разных карточек. Только свежие новости, только проверяемые ссылки.", ...NEWS_EDITOR_RULES].join("\n"),
               user: buildNewsExtrasPrompt(sphereId, [...excludedShown, ...incoming]),
               maxTokens: 2200,
               timeoutMs: 30000,
@@ -1030,7 +1042,7 @@ export async function mount(container, ctx = {}) {
               if (incoming.length >= 2) break;
               try {
                 const result = await ai.callGroundedText({
-                  system: "Ты переводишь только переданные реальные статьи. Не добавляй факты из памяти. Верни только JSON-массив.",
+                  system: ["Ты переводишь только переданные реальные статьи. Не добавляй факты из памяти. Верни только JSON-массив.", ...NEWS_EDITOR_RULES].join("\n"),
                   user: buildLiveCurationPrompt(articles, [sphereId], { perSphere: 2, excluded: [...excludedShown, ...incoming] }),
                   maxTokens: 2200,
                   timeoutMs: 30000,
@@ -1346,6 +1358,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

@@ -1,7 +1,7 @@
-# CURRENT_SPEC — earApp v5.16
+# CURRENT_SPEC — earApp v5.17
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v516-1` (113 путей, `library.json` последним), `APP_RELEASE=5.16`, `APP_VERSION=5.16`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v517-1` (113 путей, `library.json` последним), `APP_RELEASE=5.17`, `APP_VERSION=5.17`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -397,12 +397,15 @@
 - Гидратация uid, защита владельца очереди, слияние перед записью, лимиты 850/980 КБ.
 - Сейф, карты и фото карт восстанавливаются из архива; приватные данные не уходят в Firebase.
 
-## v5.16 — единые карточки Расходов, собственные иконки и Новости 10 из 10
-- Версии: `APP_VERSION=APP_RELEASE=5.16`, `SHELL_CACHE=ear-shell-v516-1` (113 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
-- Расходы: диалог — flex-колонка с неподвижной `.sheet-heading` и `.expenses-dialog-scroll`; `.expenses-row-card` (`grid-template-columns: 40px minmax(0, 1fr) auto 34px`) держит сумму, `≈`-пересчёт и `✕` внутри одной рамки; Undo 5 секунд и физическое `.delete()` сохранены.
-- Иконки: штриховой набор `viewBox="0 0 24 24"`, `stroke-width="1.75"`; `resolveCategoryIcon(cat)` подбирает `rings`, `household`, `clothes`, `entertainment`, `coffee`, `gift`, `sport`, `beauty`, `pet`, `education`, `finance` по названию, не меняет явную нестандартную иконку и не пишет в Firestore.
-- Новости: строго до одной карточки на сферу; Track A — Gemini `google_search` без `responseMimeType`, JSON извлекается текстом, URL сверяются с `groundingMetadata`; Track B — CORS-ленты по всем 10 сферам с таймаутом около 6500 мс.
-- Сводка заменяет прежние автокарточки, сохраняет ручные заметки; у выбранной сферы `+ Ещё 2 новости · {сфера}` исключает уже показанные URL и заголовки. Закреплена только шапка `.news-top`, `.news-spheres` статичны.
+## v5.17 — мультипровайдерный трёхуровневый ИИ, живой статус и глубокие промпты
+- Версии: `APP_VERSION=APP_RELEASE=5.17`, `SHELL_CACHE=ear-shell-v517-1` (113 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
+- Ключи: `ear_ai_keys_v1` хранит несколько ключей на каждого из пяти провайдеров (Gemini, Groq, OpenRouter, Cohere, Hugging Face) плюс необязательный `custom` `{ baseUrl, apiKey, model }`; старые одиночные строки читаются без миграции, дубликаты убираются, счётчики `countConfiguredKeys()` и `configuredProviderCount()` точные.
+- Движок: строгий Tier 1 → Tier 2 → Tier 3, внутри уровня сначала все ключи и модели провайдера в порядке задачи; `translate` начинает с Cohere `command-a-translate-08-2025` и `command-a-03-2025`, `reasoning` идёт Gemini → Groq → Cohere → OpenRouter → Hugging Face → custom. Слабый уровень не берётся, пока у другого провайдера остаётся флагман текущего.
+- Сбои: 429 ставит на паузу только `(provider, keyIndex, model)` на `Retry-After` или не меньше 90 с; 404/400 «модель недоступна» — `(provider, model)` на 30 минут; 401/403 — ключ на 15 минут, кроме модельного 403/Enterprise; CORS/TypeError — провайдера на 10 минут. Cohere v2 читает только `type: "text"`, thinking-блоки отбрасываются, `stripThinkingOutput` чистит `think`/`reasoning` перед JSON.
+- Статус: `attachAiStatusBar(container)` и событие `onStatus` дают одну строку с пульсирующей точкой и секундами: «Уровень 1 · Gemini 3.8 Flash (ключ 1) · 3 с», «Лимит · Groq GPT-OSS 120B (ключ 2) · 6 с», «Готово · …». Строка `nowrap` с многоточием, не двигает макет на 360 px.
+- Настройки: пять компактных полей по одному ключу на строку, сворачиваемый «Свой OpenAI-совместимый API / прокси», бейдж «Подключено ключей: N · M пров.» и «Проверить ключи» с ping `max_tokens: 8` и статусами `✓ OK`, `⏳ Лимит (429)`, `⚠ CORS / сеть`, `✕ Ошибка ключа (401/403)`.
+- Промпты: литературный EN→RU перевод без калек и метавступлений; словарь уровня C1–C2 с контекстным значением, оттенком и двумя примерами; новостной редактор с конкретными именами, датами, числами, запретом пустых формулировок и только проверяемыми ссылками; SRS, произношение и RU Reader без извинений и воды.
+- Приватность: все ключи и custom-поля остаются только в `ear_ai_keys_v1`, не входят в `cloud_sync.js`, `sync_merge.js` и USB-бэкап; `daily_phrases.js` и общая база `couple-expenses` не тронуты.
 
 ## v5.15 — люксовые призмы Планнера, диалог и быстрое удаление Расходов, полные карточки Новостей
 - Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (113 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
@@ -427,6 +430,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

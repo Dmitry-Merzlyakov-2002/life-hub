@@ -286,3 +286,8 @@
 .reader-toolbar > *,
 .reader-actions > *,
 .reader-controls > * { align-self: stretch; min-height: 44px; box-sizing: border-box; }
+
+
+/* v5.17: живая строка ИИ в читалке — строго одна строка без сдвига макета. */
+.ai-status-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
+.ai-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

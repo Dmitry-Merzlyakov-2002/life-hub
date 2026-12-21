@@ -342,17 +342,46 @@ export function keyHash(key) {
   for (const ch of String(key)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
   return h.toString(36);
 }
+export const AI_KEY_FIELDS = Object.freeze(["geminiKey", "groqKey", "openrouterKey", "cohereKey", "huggingfaceKey"]);
+export const AI_PROVIDER_KEY_FIELDS = Object.freeze({
+  gemini: "geminiKey", groq: "groqKey", openrouter: "openrouterKey", cohere: "cohereKey", huggingface: "huggingfaceKey"
+});
+const cleanCustomValue = (value, max = 500) => String(value ?? "").trim().slice(0, max);
+const cleanBaseUrl = value => cleanCustomValue(value, 500).replace(/\/+$/, "");
 export function normalizeKeys(value = {}) {
   const v = isObj(value) ? value : {};
-  return { geminiKey: parseKeyList(v.geminiKey).join("\n"), groqKey: parseKeyList(v.groqKey).join("\n"), openrouterKey: parseKeyList(v.openrouterKey).join("\n") };
+  const out = {};
+  for (const field of AI_KEY_FIELDS) out[field] = parseKeyList(v[field]).join("\n");
+  out.customBaseUrl = cleanBaseUrl(v.customBaseUrl);
+  out.customApiKey = parseKeyList(v.customApiKey, 1).join("");
+  out.customModel = cleanCustomValue(v.customModel, 160);
+  return out;
 }
 export function expandKeys(keys) {
   const k = normalizeKeys(keys);
-  return { gemini: parseKeyList(k.geminiKey), groq: parseKeyList(k.groqKey), openrouter: parseKeyList(k.openrouterKey) };
+  return {
+    gemini: parseKeyList(k.geminiKey), groq: parseKeyList(k.groqKey), openrouter: parseKeyList(k.openrouterKey),
+    cohere: parseKeyList(k.cohereKey), huggingface: parseKeyList(k.huggingfaceKey),
+    custom: k.customApiKey ? [k.customApiKey] : [], customBaseUrl: k.customBaseUrl, customModel: k.customModel
+  };
 }
+export const customAiReady = (keys) => {
+  const k = normalizeKeys(keys);
+  return Boolean(k.customBaseUrl && k.customApiKey && k.customModel);
+};
 export function keysView(keys) {
   const k = normalizeKeys(keys), e = expandKeys(k);
-  return { ...k, geminiKeys: e.gemini, groqKeys: e.groq, openrouterKeys: e.openrouter, totalCount: e.gemini.length + e.groq.length + e.openrouter.length };
+  const totalCount = e.gemini.length + e.groq.length + e.openrouter.length + e.cohere.length + e.huggingface.length + (customAiReady(k) ? 1 : 0);
+  return {
+    ...k, geminiKeys: e.gemini, groqKeys: e.groq, openrouterKeys: e.openrouter,
+    cohereKeys: e.cohere, huggingfaceKeys: e.huggingface, customKeys: e.custom,
+    totalCount
+  };
+}
+export function countConfiguredKeys(keys) { return keysView(keys).totalCount; }
+export function configuredProviderCount(keys) {
+  const e = expandKeys(keys);
+  return ["gemini", "groq", "openrouter", "cohere", "huggingface"].filter(p => e[p].length > 0).length + (customAiReady(keys) ? 1 : 0);
 }
 export function loadKeys(ls = globalThis.localStorage) {
   try { return normalizeKeys(JSON.parse(ls?.getItem(AI_KEYS_LS) || "{}")); } catch { return normalizeKeys(); }
@@ -369,18 +398,21 @@ export const hasAnyKey = keys => keysView(keys).totalCount > 0;
 const KEY_PROVIDER_ALIASES = Object.freeze({
   gemini: "geminiKey", google: "geminiKey", "google ai": "geminiKey", "google ai studio": "geminiKey", гугл: "geminiKey", гемини: "geminiKey",
   groq: "groqKey", грок: "groqKey",
-  openrouter: "openrouterKey", "open router": "openrouterKey", or: "openrouterKey", опенроутер: "openrouterKey"
+  openrouter: "openrouterKey", "open router": "openrouterKey", or: "openrouterKey", опенроутер: "openrouterKey",
+  cohere: "cohereKey", command: "cohereKey", "cohere ai": "cohereKey", когер: "cohereKey",
+  huggingface: "huggingfaceKey", "hugging face": "huggingfaceKey", hf: "huggingfaceKey", "hf router": "huggingfaceKey", хаггингфейс: "huggingfaceKey"
 });
 
 function guessKeyProvider(key) {
   if (/^AIza[0-9A-Za-z_\-]{10,}$/.test(key)) return "geminiKey";
   if (/^gsk_[0-9A-Za-z]{10,}$/.test(key)) return "groqKey";
   if (/^sk-or-v1-[0-9A-Za-z]{8,}$/.test(key)) return "openrouterKey";
+  if (/^hf_[0-9A-Za-z]{10,}$/.test(key)) return "huggingfaceKey";
   return "";
 }
 
 export function parseApiKeysText(rawText) {
-  const pool = { geminiKey: [], groqKey: [], openrouterKey: [] };
+  const pool = { geminiKey: [], groqKey: [], openrouterKey: [], cohereKey: [], huggingfaceKey: [] };
   const lines = String(rawText ?? "").replace(/\r\n?/g, "\n").split("\n");
   for (const line of lines) {
     const text = line.trim();
@@ -408,18 +440,19 @@ export function parseApiKeysText(rawText) {
   return normalizeKeys({
     geminiKey: pool.geminiKey.join("\n"),
     groqKey: pool.groqKey.join("\n"),
-    openrouterKey: pool.openrouterKey.join("\n")
+    openrouterKey: pool.openrouterKey.join("\n"),
+    cohereKey: pool.cohereKey.join("\n"),
+    huggingfaceKey: pool.huggingfaceKey.join("\n")
   });
 }
 
 export function mergeApiKeys(current, incoming) {
   const base = normalizeKeys(current);
   const add = normalizeKeys(incoming);
-  return normalizeKeys({
-    geminiKey: [...parseKeyList(base.geminiKey), ...parseKeyList(add.geminiKey)].join("\n"),
-    groqKey: [...parseKeyList(base.groqKey), ...parseKeyList(add.groqKey)].join("\n"),
-    openrouterKey: [...parseKeyList(base.openrouterKey), ...parseKeyList(add.openrouterKey)].join("\n")
-  });
+  const merged = {};
+  for (const field of AI_KEY_FIELDS) merged[field] = [...new Set([...parseKeyList(base[field]), ...parseKeyList(add[field])])].join("\n");
+  for (const field of ["customBaseUrl", "customApiKey", "customModel"]) merged[field] = add[field] || base[field];
+  return normalizeKeys(merged);
 }
 
 export function apiKeysTemplate() {
@@ -430,6 +463,8 @@ export function apiKeysTemplate() {
     "GEMINI=AIzaSy...ваш_ключ_Google_AI_Studio",
     "GROQ=gsk_...ваш_ключ_Groq",
     "OPENROUTER=sk-or-v1-...ваш_ключ_OpenRouter",
+    "COHERE=...ваш_ключ_Cohere",
+    "HUGGINGFACE=hf_...ваш_ключ_Hugging_Face",
     ""
   ].join("\n");
 }
@@ -745,6 +780,159 @@ export function buildLinks(keys, models) {
   return links;
 }
 
+
+/* v5.17: трёхуровневый реестр моделей и порядок провайдеров под задачу. */
+export const AI_TIER_MODELS = Object.freeze({
+  1: Object.freeze({
+    gemini: Object.freeze(["gemini-3.8-flash", "gemini-3.6-flash"]),
+    groq: Object.freeze(["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "qwen/qwen3.6-27b"]),
+    cohere: Object.freeze(["command-a-plus-05-2026", "command-a-reasoning-08-2025", "command-a-03-2025"]),
+    openrouter: Object.freeze(["openrouter/free", "deepseek/deepseek-r1:free", "qwen/qwen3-235b-a22b:free"]),
+    huggingface: Object.freeze(["openai/gpt-oss-120b", "Qwen/Qwen3-32B", "deepseek-ai/DeepSeek-R1"]),
+    custom: Object.freeze([])
+  }),
+  2: Object.freeze({
+    gemini: Object.freeze(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]),
+    groq: Object.freeze(["qwen/qwen3-32b", "openai/gpt-oss-20b"]),
+    cohere: Object.freeze(["command-r-plus-08-2024", "command-r-08-2024"]),
+    openrouter: Object.freeze(["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free"]),
+    huggingface: Object.freeze(["Qwen/Qwen2.5-72B-Instruct", "meta-llama/Llama-3.3-70B-Instruct"]),
+    custom: Object.freeze([])
+  }),
+  3: Object.freeze({
+    gemini: Object.freeze(["gemini-2.5-flash-lite", "gemma-3-27b-it"]),
+    groq: Object.freeze(["openai/gpt-oss-20b"]),
+    cohere: Object.freeze(["command-r7b-12-2024"]),
+    openrouter: Object.freeze(["openrouter/free"]),
+    huggingface: Object.freeze(["Qwen/Qwen2.5-7B-Instruct"]),
+    custom: Object.freeze([])
+  })
+});
+export const AI_TIER_PROVIDER_ORDER = Object.freeze({
+  reasoning: Object.freeze(["gemini", "groq", "cohere", "openrouter", "huggingface", "custom"]),
+  translate: Object.freeze(["cohere", "gemini", "groq", "openrouter", "huggingface", "custom"]),
+  search: Object.freeze(["gemini", "groq", "cohere", "openrouter", "huggingface", "custom"])
+});
+const AI_TRANSLATE_COHERE_TIER1 = Object.freeze(["command-a-translate-08-2025", "command-a-03-2025"]);
+export function tierModelsFor(profile, tier, provider) {
+  if (provider === "custom") return [];
+  if (profile === "translate" && tier === 1 && provider === "cohere") return [...AI_TRANSLATE_COHERE_TIER1];
+  return [...(AI_TIER_MODELS[tier]?.[provider] || [])];
+}
+export function buildTieredLinks(keys, { profile = "reasoning", customModel = "" } = {}) {
+  const view = keysView(keys), e = expandKeys(view), links = [];
+  const order = AI_TIER_PROVIDER_ORDER[profile] || AI_TIER_PROVIDER_ORDER.reasoning;
+  const customReady = customAiReady(view);
+  for (const tier of [1, 2, 3]) {
+    for (const provider of order) {
+      const list = provider === "custom" ? (tier === 1 && customReady ? [view.customApiKey] : []) : (e[provider] || []);
+      if (!list.length) continue;
+      const models = provider === "custom" ? [String(customModel || view.customModel || "").trim()].filter(Boolean) : tierModelsFor(profile, tier, provider);
+      for (const model of models) {
+        for (let index = 0; index < list.length; index++) {
+          const key = list[index], hash = keyHash(key);
+          links.push({
+            id: provider, provider, model, key, index, keyHash: hash, tier,
+            cooldownKey: modelCooldownKey(provider, hash, model),
+            custom: provider === "custom" ? { baseUrl: view.customBaseUrl, apiKey: view.customApiKey, model } : null
+          });
+        }
+      }
+    }
+  }
+  return links;
+}
+
+export function stripThinkingOutput(rawText) {
+  let text = String(rawText ?? "").replace(/\r\n?/g, "\n");
+  text = text.replace(/<\s*think(?:ing)?\s*>[\s\S]*?<\s*\/\s*think(?:ing)?\s*>/gi, "");
+  text = text.replace(/<\s*reasoning\s*>[\s\S]*?<\s*\/\s*reasoning\s*>/gi, "");
+  text = text.replace(/^\s*<\s*(?:think(?:ing)?|reasoning)\b[^>]*>\s*/i, "");
+  text = text.replace(/^\s*<\s*\/\s*(?:think(?:ing)?|reasoning)\s*>\s*/i, "");
+  return text.trim();
+}
+export function isAiRefusalText(rawText) {
+  const text = stripThinkingOutput(rawText).replace(/\s+/g, " ").trim();
+  if (!text) return true;
+  return text.length < 420 && /^(?:извините|к сожалению|я не могу|не могу (?:помочь|выполнить|ответить)|i(?:'m| am) sorry|i cannot|i can't|as an ai|я — ии|я как ии)/i.test(text);
+}
+
+export const AI_PROVIDER_LABELS = Object.freeze({ gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter", cohere: "Cohere", huggingface: "Hugging Face", custom: "Свой API" });
+const capToken = token => /^\d/.test(token) || /^[a-z]+\d/i.test(token) ? token.replace(/^([a-z]+)/i, (m, w) => w === "gpt" ? "GPT" : w === "oss" ? "OSS" : w === "qwen" ? "Qwen" : w.toUpperCase()) : token.charAt(0).toUpperCase() + token.slice(1);
+export function aiModelLabel(provider, model) {
+  const id = String(model || "").trim();
+  if (!id) return AI_PROVIDER_LABELS[provider] || "ИИ";
+  if (provider === "gemini") {
+    if (/^gemma-/i.test(id)) return "Gemma " + id.replace(/^gemma-/i, "").replace(/-it$/i, "").split("-").map(capToken).join(" ");
+    return "Gemini " + id.replace(/^gemini-/i, "").split("-").filter(x => x && x !== "it").map(capToken).join(" ");
+  }
+  if (provider === "cohere") {
+    const base = id.replace(/-\d{2}-\d{4}$/, "").replace(/^command-/, "Command ").replace(/-/g, " ").replace(/\bplus\b/i, "+");
+    return "Cohere " + base.replace(/\b([a-z])/gi, m => m.toUpperCase()).replace(/A \+/g, "A+").replace(/R \+/g, "R+");
+  }
+  let name = id.replace(/^openrouter\//, "").replace(/:free$/, "").replace(/^openai\//, "").replace(/^deepseek-ai\//, "DeepSeek-").replace(/^meta-llama\//, "").replace(/^Qwen\//, "Qwen-");
+  name = name.split("/").pop().replace(/-/g, " ").replace(/\b(\d+)b\b/gi, (m, n) => n.toUpperCase() + "B").replace(/\b(\d+)b(?=-|$)/gi, (m, n) => n.toUpperCase() + "B");
+  if (/^gpt oss/i.test(name)) name = name.replace(/^gpt oss/i, "GPT-OSS").replace(/\b(\d+)b\b/gi, (m, n) => n + "B");
+  if (/^qwen/i.test(name)) name = name.replace(/^qwen/i, "Qwen");
+  if (/^deepseek/i.test(name)) name = name.replace(/^deepseek/i, "DeepSeek");
+  if (/^llama/i.test(name)) name = name.replace(/^llama/i, "Llama");
+  if (/^gemma/i.test(name)) name = name.replace(/^gemma/i, "Gemma");
+  if (/^command/i.test(name)) name = name.replace(/^command/i, "Command");
+  name = name.replace(/\b([a-z]{3,})\b/gi, m => /^(and|the|for|instruct|it|free)$/i.test(m) ? "" : m.charAt(0).toUpperCase() + m.slice(1)).replace(/\s+/g, " ").trim();
+  if (!name) name = "Free";
+  return `${AI_PROVIDER_LABELS[provider] || ""} ${name}`.trim();
+}
+export function formatAiStatusText(event = {}) {
+  const sec = `${Math.max(0, Math.floor(Number(event.seconds) || 0))} с`;
+  const label = aiModelLabel(event.provider, event.model);
+  const key = Number(event.keyIndex) > 0 ? ` (ключ ${Number(event.keyIndex)})` : "";
+  if (event.phase === "done") return `Готово · ${label} · ${sec}`;
+  if (event.phase === "fail") return `Не удалось · ${String(event.reason || "все ключи недоступны")} · ${sec}`;
+  const prefix = event.kind === "limit" ? "Лимит" : event.kind === "cors" ? "Сеть / CORS" : event.kind === "model" ? "Модель недоступна" : event.kind === "auth" ? "Ключ не принят" : `Уровень ${Number(event.tier) || 1}`;
+  return `${prefix} · ${label}${key} · ${sec}`;
+}
+function dispatchAiStatus(event) {
+  try {
+    const doc = globalThis.document;
+    if (doc?.dispatchEvent && typeof globalThis.CustomEvent === "function") doc.dispatchEvent(new CustomEvent("ear:aistatus", { detail: event }));
+  } catch { /* статус не должен ломать запрос */ }
+}
+export function attachAiStatusBar(container) {
+  const doc = container?.ownerDocument || globalThis.document;
+  if (!container || !doc?.createElement) return { element: null, onStatus() {}, destroy() {} };
+  const root = doc.createElement("div");
+  root.className = "ai-status-bar ai-status-line";
+  root.setAttribute("role", "status");
+  root.setAttribute("aria-live", "polite");
+  root.dataset.state = "idle";
+  root.hidden = true;
+  const dot = doc.createElement("span"); dot.className = "ai-status-dot"; dot.setAttribute("aria-hidden", "true");
+  const text = doc.createElement("span"); text.className = "ai-status-text";
+  root.append(dot, text);
+  container.append(root);
+  let started = 0, timer = null, last = null;
+  const paint = event => {
+    last = event;
+    const seconds = event.seconds != null ? event.seconds : Math.max(0, Math.round((Date.now() - started) / 1000));
+    root.hidden = false;
+    root.dataset.state = event.phase || "run";
+    if (event.kind) root.dataset.kind = String(event.kind); else delete root.dataset.kind;
+    text.textContent = formatAiStatusText({ ...event, seconds });
+  };
+  const stop = () => { if (timer) clearInterval(timer); timer = null; };
+  const onStatus = event => {
+    if (!event || typeof event !== "object") return;
+    if (event.phase === "start") { started = Date.now(); stop(); root.dataset.state = "run"; }
+    if (!started) started = Date.now();
+    paint(event);
+    if (event.phase === "done" || event.phase === "fail") { stop(); root.dataset.state = event.phase; return; }
+    if (!timer) timer = setInterval(() => { if (last) paint({ ...last, seconds: Math.max(0, Math.round((Date.now() - started) / 1000)) }); }, 1000);
+  };
+  const handler = event => onStatus(event?.detail);
+  doc.addEventListener("ear:aistatus", handler);
+  return { element: root, onStatus, destroy() { stop(); doc.removeEventListener("ear:aistatus", handler); root.remove(); } };
+}
+
 /* v5.14: каскад сводки новостей — от сильной модели к лёгкой.
    batchSize — сколько сфер уходит в один запрос на этом уровне. */
 export const NEWS_CASCADE_TIERS = Object.freeze([
@@ -807,7 +995,7 @@ export function buildGroundedGeminiPayload({ system = "", user = "", search = tr
 export function buildRequest(link, system, user, opts = {}) {
   if (link.provider === "gemini") {
     const temperature = Number.isFinite(opts.temperature) ? Math.min(2, Math.max(0, opts.temperature)) : DEFAULT_TEMPERATURE;
-    const generationConfig = { responseMimeType: "application/json", temperature };
+    const generationConfig = { ...(opts.plain ? {} : { responseMimeType: "application/json" }), temperature };
     const thinking = resolveThinkingConfig(opts.thinking, opts.thinkingOverride, link.model);
     if (thinking) generationConfig.thinkingConfig = thinking;
     if (Number.isFinite(opts.maxOutputTokens) && opts.maxOutputTokens > 0) generationConfig.maxOutputTokens = Math.floor(opts.maxOutputTokens);
@@ -822,13 +1010,35 @@ export function buildRequest(link, system, user, opts = {}) {
     };
   }
   const temperature = Number.isFinite(opts.temperature) ? Math.min(2, Math.max(0, opts.temperature)) : DEFAULT_TEMPERATURE;
+  const maxTokens = Number.isFinite(opts.maxOutputTokens) && opts.maxOutputTokens > 0 ? Math.floor(opts.maxOutputTokens) : 0;
+  if (link.provider === "cohere") {
+    const body = {
+      model: link.model,
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      temperature,
+      ...(maxTokens ? { max_tokens: maxTokens } : {})
+    };
+    return {
+      url: "https://api.cohere.com/v2/chat",
+      init: { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${link.key}` }, body: JSON.stringify(body) }
+    };
+  }
   const body = { model: link.model, temperature, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
-  if (link.provider === "groq") body.response_format = { type: "json_object" };
-  if (Number.isFinite(opts.maxOutputTokens) && opts.maxOutputTokens > 0) body.max_tokens = Math.floor(opts.maxOutputTokens);
-  return {
-    url: link.provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions",
-    init: { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${link.key}` }, body: JSON.stringify(body) }
-  };
+  if (link.provider === "groq" && !opts.plain) body.response_format = { type: "json_object" };
+  if (maxTokens) body.max_tokens = maxTokens;
+  let url = "https://openrouter.ai/api/v1/chat/completions";
+  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${link.key}` };
+  if (link.provider === "huggingface") url = "https://router.huggingface.co/v1/chat/completions";
+  if (link.provider === "custom") {
+    const base = String(link.custom?.baseUrl || link.baseUrl || "").replace(/\/+$/, "");
+    if (!base) throw new AiError("Не задан Base URL своего API.", 0, link.id);
+    url = /\/chat\/completions$/i.test(base) ? base : base + "/chat/completions";
+  }
+  if (link.provider === "openrouter") {
+    headers["HTTP-Referer"] = "https://monolith.local";
+    headers["X-Title"] = "MONOLITH";
+  }
+  return { url, init: { method: "POST", headers, body: JSON.stringify(body) } };
 }
 
 export const isMaxTokens = (link, data) => link?.provider === "gemini" && data?.candidates?.[0]?.finishReason === "MAX_TOKENS";
@@ -837,6 +1047,14 @@ export function extractText(link, data) {
     const parts = data?.candidates?.[0]?.content?.parts;
     const text = Array.isArray(parts) ? parts.map(p => p?.text || "").join("") : "";
     if (!text) throw new AiError("Пустой ответ Gemini" + (isMaxTokens(link, data) ? ": MAX_TOKENS" : data?.promptFeedback?.blockReason ? ": " + data.promptFeedback.blockReason : ""), 0, link.id);
+    return text;
+  }
+  if (link.provider === "cohere") {
+    const content = data?.message?.content;
+    const text = typeof content === "string"
+      ? content
+      : (Array.isArray(content) ? content.filter(part => part?.type === "text" && part?.type !== "thinking").map(part => part?.text || "").join("") : "");
+    if (!text) throw new AiError("Пустой ответ Cohere", 0, link.id);
     return text;
   }
   const text = data?.choices?.[0]?.message?.content;
@@ -852,6 +1070,7 @@ export class ProviderChain {
     this.cooldown = loaded.out; this.cooldownKinds = loaded.kinds; this.rr = new Map();
     this.mainTimeoutMs = mainTimeoutMs; this.deepTimeoutMs = deepTimeoutMs; this.getThinking = getThinking; this.onAttempt = onAttempt;
     this.thinkingOverride = new Map(); this.noThinkingModels = new Set(); this.current = null;
+    this.authSkips = new Map(); this.modelSkips = new Map(); this.providerSkips = new Map();
     this.lastOk = null; this.lastError = null;
   }
   links() { return buildLinks(this.getKeys(), this.getModels()); }
@@ -863,8 +1082,19 @@ export class ProviderChain {
     } catch { /* квота/приватный режим */ }
   }
   setCooldown(key, until, kind = "") { this.cooldown.set(key, until); this.cooldownKinds.set(key, kind); this.persistCooldowns(); }
-  resetCooldowns() { this.cooldown.clear(); this.cooldownKinds.clear(); try { globalThis.localStorage?.removeItem(COOLDOWN_STORAGE_KEY); } catch { /* ok */ } }
+  resetCooldowns() {
+    this.cooldown.clear(); this.cooldownKinds.clear(); this.authSkips.clear(); this.modelSkips.clear(); this.providerSkips.clear();
+    try { globalThis.localStorage?.removeItem(COOLDOWN_STORAGE_KEY); } catch { /* ok */ }
+  }
   isCoolingKey(cooldownKey) { return (this.cooldown.get(cooldownKey) || 0) > this.now(); }
+  authSkipKey(provider, keyHashValue) { return `${provider}:${keyHashValue}`; }
+  modelSkipKey(provider, model) { return `${provider}:${keyHash(model)}`; }
+  isAuthSkipped(link) { return (this.authSkips.get(this.authSkipKey(link.provider, link.keyHash)) || 0) > this.now(); }
+  isModelSkipped(provider, model) { return (this.modelSkips.get(this.modelSkipKey(provider, model)) || 0) > this.now(); }
+  isProviderSkipped(provider) { return (this.providerSkips.get(String(provider)) || 0) > this.now(); }
+  markAuthSkip(link, ms = 15 * 60000) { this.authSkips.set(this.authSkipKey(link.provider, link.keyHash), this.now() + ms); }
+  markModelSkip(provider, model, ms = 30 * 60000) { this.modelSkips.set(this.modelSkipKey(provider, model), this.now() + ms); }
+  markProviderSkip(provider, ms = 10 * 60000) { this.providerSkips.set(String(provider), this.now() + ms); }
   /* Принимает cooldownKey (provider:hash) или id группы (тогда true, если ВСЕ ключи группы на паузе). */
   isCooling(id) {
     if (this.cooldown.has(id)) return this.isCoolingKey(id);
@@ -958,6 +1188,91 @@ export class ProviderChain {
         }
       }
     }
+    throw last || new AiError("Все провайдеры недоступны", 0);
+  }
+
+  /* v5.17: строгий Tier 1 → Tier 2 → Tier 3. Внутри уровня сначала все ключи и модели
+     каждого провайдера в порядке задачи; слабая модель не берётся, пока у другого
+     провайдера остаётся флагманская модель текущего уровня. */
+  async runTiered({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "reasoning", onStatus = null } = {}) {
+    const keys = this.getKeys();
+    const view = keysView(keys);
+    const models = this.getModels() || {};
+    const links = buildTieredLinks(keys, { profile: profile === "translate" ? "translate" : "reasoning", customModel: view.customModel || models.customModel });
+    const t0 = this.now();
+    const emit = (event, kind = "") => {
+      const payload = { ...event, kind, seconds: Math.max(0, Math.floor((this.now() - t0) / 1000)) };
+      dispatchAiStatus(payload);
+      try { onStatus?.(payload); } catch { /* UI не должен ломать запрос */ }
+    };
+    if (!links.length) {
+      const error = new AiError("Нет API-ключей", 0);
+      emit({ phase: "fail", reason: "нет настроенных ключей" });
+      throw error;
+    }
+    let last = null, limitHits = 0, authHits = 0, networkHits = 0, modelHits = 0;
+    for (const link of links) {
+      const base = { tier: link.tier, provider: link.provider, model: link.model, keyIndex: link.index + 1 };
+      if (this.isCoolingKey(link.cooldownKey)) { last = last || new AiError("429 cooldown", 429, link.id); limitHits++; emit({ ...base, phase: "run" }, "limit"); continue; }
+      if (this.isAuthSkipped(link)) { last = last || new AiError("Ключ на паузе после 401/403", 401, link.id); authHits++; emit({ ...base, phase: "run" }, "auth"); continue; }
+      if (this.isProviderSkipped(link.provider)) { last = last || new AiError("Провайдер на паузе после сетевой ошибки", 0, link.id); networkHits++; emit({ ...base, phase: "run" }, "cors"); continue; }
+      if (this.isModelSkipped(link.provider, link.model)) { last = last || new AiError("Модель пропущена после 404/400", 404, link.id); modelHits++; emit({ ...base, phase: "run" }, "model"); continue; }
+      const started = this.now();
+      this.current = { provider: link.provider, model: link.model, link: link.id, since: started, tier: link.tier };
+      try { this.onAttempt?.(this.current); } catch { /* UI не должен ломать запрос */ }
+      emit({ ...base, phase: "run" });
+      try {
+        const raw = await this.callLink(link, system, user, signal, {
+          timeoutMs, thinking, maxOutputTokens, temperature,
+          profile: profile === "translate" ? "balanced" : "deep"
+        });
+        const text = stripThinkingOutput(raw);
+        if (!text || isAiRefusalText(text)) throw new AiError("Модель вернула пустой или отказной ответ.", 0, link.id);
+        const result = validate ? validate(text) : text;
+        bumpProviderUsage(link.provider);
+        this.current = null;
+        this.lastOk = { provider: link.provider, model: link.model, link: link.id, at: this.now(), ms: this.now() - started, tier: link.tier };
+        emit({ phase: "done", provider: link.provider, model: link.model, keyIndex: link.index + 1, tier: link.tier });
+        return { result, provider: link.provider, model: link.model, link: link.id, keyIndex: link.index, tier: link.tier };
+      } catch (error) {
+        this.current = null;
+        bumpProviderUsage(link.provider, "errors");
+        if (error?.name === "AbortError" || signal?.aborted) throw error;
+        this.lastError = { provider: link.provider, model: link.model, link: link.id, status: error?.status || 0, message: String(error?.message || error).slice(0, 160), raw: error?.raw || "", timeoutMs: error?.timeoutMs || 0, at: this.now(), tier: link.tier };
+        last = error;
+        const status = Number(error?.status) || 0;
+        const detail = `${error?.detail || ""} ${error?.raw || ""} ${error?.message || ""}`;
+        if (status === 429) {
+          const c = classify429(error.detail || error.raw, error.retryAfter, this.now(), link.provider);
+          /* v5.17: без Retry-After держим пару ключ+модель не меньше 90 с. */
+          const retryMs = parseRetryAfter(error.retryAfter, this.now());
+          const waitMs = retryMs > 0 ? c.ms : Math.max(90000, c.ms);
+          this.setCooldown(link.cooldownKey, this.now() + waitMs, c.kind);
+          limitHits++; emit({ ...base, phase: "run" }, "limit");
+        } else if (status === 404 || (status === 400 && /model|not found|not exist|unsupported|decommission|no longer|does not support/i.test(detail))) {
+          this.markModelSkip(link.provider, link.model);
+          modelHits++; emit({ ...base, phase: "run" }, "model");
+        } else if (status === 401 || status === 403 || error?.authKey === true) {
+          if (status === 403 && /model\b|enterprise|entitlement|not available|does not have access|access to (?:the )?model/i.test(detail)) {
+            this.markModelSkip(link.provider, link.model);
+            modelHits++; emit({ ...base, phase: "run" }, "model");
+          } else {
+            this.markAuthSkip(link);
+            authHits++; emit({ ...base, phase: "run" }, "auth");
+          }
+        } else if (status === 0 && !error?.timeoutMs && /fetch|network|cors|failed|load failed|networkerror/i.test(String(error?.message || ""))) {
+          this.markProviderSkip(link.provider);
+          networkHits++; emit({ ...base, phase: "run" }, "cors");
+        }
+        if (error?.status === 429) continue;
+      }
+    }
+    const reason = limitHits && !authHits && !networkHits && !modelHits ? "все ключи упёрлись в лимит"
+      : authHits && !networkHits ? "ключи не приняты провайдерами"
+      : networkHits ? "сеть или CORS не пропустили запрос"
+      : modelHits && !limitHits ? "модели недоступны на этих ключах"
+      : "все доступные ключи не дали ответ";
+    emit({ phase: "fail", reason });
     throw last || new AiError("Все провайдеры недоступны", 0);
   }
 }
@@ -1064,6 +1379,25 @@ export function buildDiagnosticReport(items, { timeoutMs = REQUEST_TIMEOUT_MS, w
 }
 
 export const pingTimeoutFor = link => (link?.provider === "gemini" ? PING_TIMEOUT_GEMINI_MS : PING_TIMEOUT_MS);
+export async function pingConfiguredKey(link, fetchImpl, { timeoutMs = 8000, now = () => Date.now() } = {}) {
+  if (!link?.key) return { state: "auth", status: 0, ms: 0, ok: false };
+  const t0 = now(), fn = fetchImpl || ((...a) => globalThis.fetch(...a));
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(2000, Number(timeoutMs) || 8000));
+  try {
+    const { url, init } = buildRequest(link, "Reply OK", "Reply OK", { maxOutputTokens: 8, temperature: 0, plain: true });
+    const res = await fn(url, { ...init, signal: ctl.signal });
+    const ms = Math.max(0, Math.round(now() - t0));
+    if (res.ok) return { state: "ok", status: res.status, ms, ok: true };
+    const status = Number(res.status) || 0;
+    const state = status === 429 ? "limit" : status === 401 || status === 403 ? "auth" : "auth";
+    return { state, status, ms, ok: false };
+  } catch (error) {
+    const ms = Math.max(0, Math.round(now() - t0));
+    if (error?.name === "AbortError") return { state: "cors", status: 0, ms, ok: false };
+    return { state: "cors", status: 0, ms, ok: false };
+  } finally { clearTimeout(timer); }
+}
+
 export async function checkLink(link, chain, fetchImpl, now = () => Date.now()) {
   if (!link.key) return { id: link.id, ok: false, label: "Нет ключа", hint: "" };
   const t0 = now();
@@ -2050,7 +2384,11 @@ export function installAiTutor(app) {
     if (ext) { if (ext.aborted) ctl.abort(); else ext.addEventListener("abort", () => ctl.abort(), { once: true }); }
     if (!waits.ctls.size) { waits.t0 = Date.now(); waits.timer = setInterval(paintWait, 1000); }
     waits.ctls.add(ctl); paintWait();
-    try { const out = await chain.run({ ...options, signal: ctl.signal }); if (isHeavyModel(out?.provider, out?.model)) bumpUsage("heavy"); return out; } catch (e) { if (e?.name !== "AbortError") bumpUsage("errors"); throw e; }
+    try {
+      const out = options?.tiered ? await chain.runTiered({ ...options, signal: ctl.signal }) : await chain.run({ ...options, signal: ctl.signal });
+      if (isHeavyModel(out?.provider, out?.model)) bumpUsage("heavy");
+      return out;
+    } catch (e) { if (e?.name !== "AbortError") bumpUsage("errors"); throw e; }
     finally { waits.ctls.delete(ctl); if (!waits.ctls.size) { clearInterval(waits.timer); waits.timer = 0; } paintUsage(); paintWait(); }
   };
   const paintUsage = () => { if (ui.panel?.usage) ui.panel.usage.textContent = usageLine(); };
@@ -2063,6 +2401,11 @@ export function installAiTutor(app) {
   const consentRow = $el("div", "ai-consent-actions"); consentRow.append(consentOk, consentNo);
   consentDialog.append(consentTitle, $el("p", undefined, CONSENT_TEXT), $el("p", "ai-consent-dictation", CONSENT_DICTATION_TEXT), consentRow);
   document.body.append(consentDialog);
+  try {
+    const statusHost = $el("div", "ai-status-host");
+    document.body.append(statusHost);
+    attachAiStatusBar(statusHost);
+  } catch { /* статус необязателен */ }
   let consentPromise = null, consentResolve = null, consentChoice = "declined";
   consentOk.addEventListener("click", () => { consentChoice = "accepted"; consentDialog.close(); });
   consentNo.addEventListener("click", () => { consentChoice = "declined"; consentDialog.close(); });
@@ -2632,7 +2975,11 @@ export function installAiTutor(app) {
     const rg = $el("details", "settings-group"); rg.id = "settings-group-ai-reading"; rg.open = true;
     const rsum = $el("summary"); rsum.append($el("span", undefined, "✦ "), document.createTextNode("ИИ-разбор в книге"));
     const rbody = $el("div", "settings-body ai-settings"); rg.append(rsum, rbody);
-    const paintKeysSummary = () => { const n = keysView(keys).totalCount; keysSummary.textContent = n > 0 ? `Подключено ключей: ${n}` : "Ключи не заданы"; keysSummary.hidden = false; };
+    const paintKeysSummary = () => {
+      const n = countConfiguredKeys(keys), providers = configuredProviderCount(keys);
+      keysSummary.textContent = n > 0 ? `Подключено ключей: ${n} · ${providers} пров.` : "Ключи не заданы";
+      keysSummary.hidden = false;
+    };
     const o = () => store.options;
     body.append(
       check("Включить ИИ-репетитора", () => o().enabled, v => store.update({ enabled: v })),
@@ -2667,19 +3014,46 @@ export function installAiTutor(app) {
     refreshers.push(() => { ahead.value = String(o().prefetchAhead); });
     rbody.append(row("Запас предзагрузки вперёд: +1 / +2 / +3 / +5 / вся глава", ahead));
     const keyFields = {};
-    for (const [prop, label] of [["geminiKey", "Google Gemini API Key"], ["groqKey", "Groq API Key"], ["openrouterKey", "OpenRouter API Key (опционально)"]]) {
+    const keyMeta = [
+      ["geminiKey", "Google Gemini API Key", "AIza…", "Gemini"],
+      ["groqKey", "Groq API Key", "gsk_…", "Groq"],
+      ["openrouterKey", "OpenRouter API Key", "sk-or-…", "OpenRouter"],
+      ["cohereKey", "Cohere API Key", "Cohere", "Cohere"],
+      ["huggingfaceKey", "Hugging Face API Key", "hf_…", "Hugging Face"]
+    ];
+    for (const [prop, label, prefix, providerName] of keyMeta) {
       const wrap = $el("div", "ai-key-row"), input = $el("textarea", "ai-key-input ai-key-masked");
-      input.rows = 2; input.autocomplete = "off"; input.spellcheck = false; input.setAttribute("autocapitalize", "off"); input.setAttribute("autocorrect", "off");
+      input.rows = 2; input.placeholder = "По одному ключу на строку"; input.autocomplete = "off"; input.spellcheck = false;
+      input.setAttribute("autocapitalize", "off"); input.setAttribute("autocorrect", "off");
       const eye = $el("button", "ai-eye", "Показать"); eye.type = "button";
       eye.addEventListener("click", () => { const hidden = input.classList.toggle("ai-key-masked"); eye.textContent = hidden ? "Показать" : "Скрыть"; });
-      const count = $el("p", "muted small ai-key-count"), hint = $el("p", "muted small", "Можно несколько: по одному на строку или через запятую");
+      const count = $el("p", "muted small ai-key-count"), hint = $el("p", "muted small", `${providerName}: ${prefix} · можно несколько ключей — по одному на строку или через запятую`);
       const updateCount = () => { count.textContent = "Ключей: " + parseKeyList(input.value).length; paintKeysSummary(); };
       input.addEventListener("input", updateCount);
       input.addEventListener("change", () => { keys = saveKeys({ ...keys, [prop]: input.value }); applyAll(); updateCount(); if (hasAnyKey(keys) && store.options.consentState === "unset") ensureConsent(); });
       keyFields[prop] = input; refreshers.push(() => { input.value = keys[prop] || ""; updateCount(); });
       const l = $el("label"); l.append(document.createTextNode(label), input); wrap.append(l, eye); body.append(wrap, count, hint);
     }
-    body.append($el("p", "muted small", "Ключи хранятся только на этом устройстве и не входят в бэкап."));
+    const customBox = $el("details", "ai-custom-api");
+    customBox.append($el("summary", undefined, "Свой OpenAI-совместимый API / прокси"));
+    const customGrid = $el("div", "ai-custom-grid");
+    const customFields = [
+      ["customBaseUrl", "Base URL", "https://api.example.com/v1"],
+      ["customApiKey", "API Key", "sk-…"],
+      ["customModel", "Model ID", "model-id"]
+    ];
+    for (const [prop, label, placeholder] of customFields) {
+      const input = $el("input", "ai-custom-input"); input.type = prop === "customApiKey" ? "password" : "text";
+      input.placeholder = placeholder; input.autocomplete = "off"; input.spellcheck = false;
+      input.setAttribute("autocapitalize", "off"); input.setAttribute("autocorrect", "off");
+      const l = $el("label"); l.append(document.createTextNode(label), input); customGrid.append(l);
+      refreshers.push(() => { input.value = keys[prop] || ""; });
+      input.addEventListener("change", () => { keys = saveKeys({ ...keys, [prop]: input.value }); applyAll(); paintKeysSummary(); });
+    }
+    customBox.append(customGrid, $el("p", "muted small", "Для прокси без CORS: Base URL заканчивается на /v1 или на /chat/completions."));
+    body.append(customBox);
+    paintKeysSummary();
+    body.append($el("p", "muted small", "Ключи хранятся только на этом устройстве, не входят в бэкап и никогда не уходят в Firebase."));
     /* v4.3: ключи можно залить одним .txt-файлом или скачать шаблон. */
     const keysTools = $el("div", "ai-keys-tools");
     const keysFile = $el("input", "ai-keys-file"); keysFile.type = "file";
@@ -2825,7 +3199,29 @@ export function installAiTutor(app) {
     };
     cdReset.addEventListener("click", () => { chain.resetCooldowns(); paintCd(); app.notify("Паузы ключей сброшены"); });
     diag.addEventListener("toggle", paintCd); paintCd();
-    diag.append(test, result, copyBtn, cdStatus, cdReset); body.append(diag);
+    const keyCheck = $el("button", "ai-check-keys", "Проверить ключи"); keyCheck.type = "button";
+    const keyCheckList = $el("ul", "ai-key-check-list");
+    keyCheck.addEventListener("click", async () => {
+      keyCheck.disabled = true; keyCheckList.replaceChildren($el("li", undefined, "Проверяю…"));
+      const view = keysView(keys), plan = [];
+      for (const provider of ["gemini", "groq", "openrouter", "cohere", "huggingface"]) {
+        const model = tierModelsFor("reasoning", 1, provider)[0] || "";
+        for (const [index] of view[provider + "Keys"].entries()) plan.push({ id: provider, provider, model, key: view[provider + "Keys"][index], index });
+      }
+      if (customAiReady(view)) plan.push({ id: "custom", provider: "custom", model: view.customModel, key: view.customApiKey, index: 0, custom: { baseUrl: view.customBaseUrl, apiKey: view.customApiKey, model: view.customModel } });
+      const rows = [];
+      for (const item of plan) {
+        const link = { ...item, keyHash: keyHash(item.key), cooldownKey: modelCooldownKey(item.provider, keyHash(item.key), item.model) };
+        const r = await pingConfiguredKey(link, (...a) => fetch(...a));
+        const mark = r.state === "ok" ? "✓ OK" : r.state === "limit" ? "⏳ Лимит (429)" : r.state === "cors" ? "⚠ CORS / сеть" : "✕ Ошибка ключа (401/403)";
+        const li = $el("li", r.state === "ok" ? "ok" : "bad", `${AI_PROVIDER_LABELS[item.provider]} · ключ ${item.index + 1} · ${mark}${r.state === "ok" ? ` · ${item.model} · ${r.ms} мс` : ""}`);
+        if (r.state === "cors") li.append($el("div", "muted small", "Если сеть работает, подключите CORS-прокси в «Свой OpenAI-совместимый API / прокси»."));
+        rows.push(li); keyCheckList.replaceChildren(...rows);
+      }
+      if (!plan.length) keyCheckList.replaceChildren($el("li", "bad", "Нет ключей"));
+      keyCheck.disabled = false;
+    });
+    diag.append(keyCheck, keyCheckList, test, result, copyBtn, cdStatus, cdReset); body.append(diag);
     const help = $el("div", "ai-help"); help.append($el("p", "muted small", AI_ACTIVATION_HELP.enable), $el("p", "muted small", AI_ACTIVATION_HELP.activate));
     body.insertBefore(help, body.firstChild);
     const live = $el("details", "ai-live"); live.id = "ai-live-diag"; live.append($el("summary", undefined, "Диагностика работы репетитора"));
@@ -3385,6 +3781,7 @@ export function installAiTutor(app) {
   const api = {
     ready: store.ready, store, cache, chain, queue, get options() { return { ...store.options, models: { ...store.options.models } }; },
     setOptions: patch => store.update(patch), getKeys: () => keysView(keys),
+    attachAiStatusBar, countConfiguredKeys: () => countConfiguredKeys(keys), configuredProviderCount: () => configuredProviderCount(keys),
     setKeys: next => { keys = saveKeys({ ...keys, ...next }); applyAll(); return keysView(keys); },
     isAsleep, refresh: () => { renderDots(); ensureRecap(); schedule(300); },
     reanalyseChapter, preloadChapters,
@@ -3392,12 +3789,17 @@ export function installAiTutor(app) {
     hasKeys: () => hasAnyKey(keys), attachDictation,
     ieltsCache: { listDrills: () => cache.listDrills(), putDrills: items => cache.putDrills(items), deleteDrill: key => cache.deleteDrill(key), clearDrills: () => cache.clearDrills() },
     /* v2.4: публичный JSON-шлюз (каскад провайдеров, cooldown, счётчик, согласие, пауза фона). */
-    async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "deep", temperature, thinking } = {}) {
+    async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, onStatus = null } = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети.", 0);
       const t0 = Date.now();
-      const res = await manualRun({ system, user, signal, timeoutMs, maxOutputTokens: maxTokens, profile: profile === "fast" ? "fast" : "deep", temperature, thinking, validate: text => { try { return JSON.parse(extractJsonText(text)); } catch { throw new AiParseError("Ответ ИИ не JSON."); } } });
+      const tierProfile = profile === "translate" ? "translate" : "reasoning";
+      const res = await manualRun({
+        system, user, signal, timeoutMs, maxOutputTokens: maxTokens, temperature, thinking, tiered: true,
+        tierProfile, onStatus, profile: tierProfile,
+        validate: text => { try { return JSON.parse(extractJsonText(text)); } catch { throw new AiParseError("Ответ ИИ не JSON."); } }
+      });
       return { data: res.result, provider: res.provider, model: res.model, ms: Date.now() - t0 };
     },
     /* v4.4 (P0-4): честный разбор произношения по РЕАЛЬНОМУ аудио.
@@ -3405,7 +3807,12 @@ export function installAiTutor(app) {
     /* v5.7: фрагмент голоса рассказчика для Произношения (start_ms..end_ms) со скоростью лесенки. */
     async playNarratorSlice(src, rate = 1) { if (slow.active) slow.stop(); return slow.start({ start_ms: Number(src.start_ms), end_ms: Number(src.end_ms), text: String(src.text || "") }, { rate: Number(rate) || 1, tailMs: 0, ttsText: String(src.text || "") }); },
     stopNarratorSlice() { try { slow.stop(); } catch { /* уже остановлено */ } },
-    async callAudioJson({ system, user, audioBase64, mimeType = "audio/webm", timeoutMs = 45000, signal, maxTokens = 1200 } = {}) {
+    async callAudioJson({ system, user, audioBase64, mimeType = "audio/webm", timeoutMs = 45000, signal, maxTokens = 1200, onStatus = null } = {}) {
+      const audioT0 = Date.now();
+      const audioStatus = (event, kind = "") => {
+        const payload = { ...event, kind, seconds: Math.max(0, Math.floor((Date.now() - audioT0) / 1000)) };
+        dispatchAiStatus(payload); try { onStatus?.(payload); } catch { /* статус не ломает запрос */ }
+      };
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       const audio = String(audioBase64 || "").trim();
       if (!audio) throw new AiError("Нет аудиозаписи для разбора.", 0);
@@ -3417,6 +3824,7 @@ export function installAiTutor(app) {
       if (!links.length) throw new AiError("Разбор аудио возможен только через Gemini: у других провайдеров нет приёма звука.", 0);
       let lastError = null;
       for (const link of links.slice(0, 3)) {
+        audioStatus({ phase: "run", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 });
         /* v5.6 (P0-05): пауза ключа соблюдается и здесь, а не только в ProviderChain. */
         if (chain.isCoolingKey(link.cooldownKey)) { lastError = new AiError("Ключ Gemini на паузе после лимита (429).", 429, link.id); continue; }
         const ctl = new AbortController();
@@ -3443,13 +3851,14 @@ export function installAiTutor(app) {
           if (!res.ok) {
             lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id);
             bumpProviderUsage("gemini", "errors");
-            if (res.status === 429) chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute");
+            if (res.status === 429) { chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute"); audioStatus({ phase: "run", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 }, "limit"); }
             continue;
           }
           const data = await res.json();
           const text = extractText(link, data);
           const parsed = JSON.parse(extractJsonText(text));
           bumpUsage("requests"); bumpProviderUsage("gemini");
+          audioStatus({ phase: "done", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 });
           return { data: parsed, provider: "gemini", model: link.model };
         } catch (error) {
           const aborted = error?.name === "AbortError";
@@ -3461,13 +3870,19 @@ export function installAiTutor(app) {
         }
       }
       bumpUsage("errors");
+      audioStatus({ phase: "fail", reason: "Gemini не принял аудио" });
       throw lastError || new AiError("Разбор аудио не удался.", 0);
     },
     /* v4.4 (P1-4): настоящий веб-поиск Google для сводки новостей.
        v5.14: один вызов = один уровень каскада (provider/model). Внутри уровня
        перебираются ВСЕ ключи, а 429 ставит на паузу только пару (ключ, модель).
        Отдаёт обычный текст, а не JSON: grounding и строгий JSON-режим несовместимы. */
-    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "", search = true } = {}) {
+    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "", search = true, onStatus = null } = {}) {
+      const groundedT0 = Date.now();
+      const groundedStatus = (event, kind = "") => {
+        const payload = { ...event, kind, seconds: Math.max(0, Math.floor((Date.now() - groundedT0) / 1000)) };
+        dispatchAiStatus(payload); try { onStatus?.(payload); } catch { /* статус не ломает запрос */ }
+      };
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети: сводка с поиском недоступна офлайн.", 0);
@@ -3482,6 +3897,7 @@ export function installAiTutor(app) {
         for (const link of links) {
           const modelId = currentModel || link.model;
           if (!modelId) continue;
+          groundedStatus({ phase: "run", provider: link.provider, model: modelId, keyIndex: link.index + 1, tier: 1 });
           const ck = modelCooldownKey(link.provider, link.keyHash, modelId);
           if (chain.isCoolingKey(ck)) { lastError = lastError || new AiError("Пара ключ+модель на паузе после лимита (429).", 429, link.id); continue; }
           const ctl = new AbortController();
@@ -3517,6 +3933,7 @@ export function installAiTutor(app) {
               if (res.status === 429) {
                 const c = classify429(body, res.headers?.get?.("Retry-After") || null, Date.now(), link.provider);
                 chain.setCooldown(ck, Date.now() + c.ms, c.kind);
+                groundedStatus({ phase: "run", provider: link.provider, model: modelId, keyIndex: link.index + 1, tier: 1 }, "limit");
               }
               lastError = new AiError((gemini ? "Gemini: " : link.provider + ": ") + rawApiError(res.status, body), res.status, link.id);
               /* Следующий ключ того же уровня может быть свободен. */
@@ -3534,6 +3951,7 @@ export function installAiTutor(app) {
               ? (Array.isArray(data?.candidates?.[0]?.groundingMetadata?.groundingChunks) ? data.candidates[0].groundingMetadata.groundingChunks : [])
               : [];
             bumpUsage("requests"); bumpProviderUsage(link.provider);
+            groundedStatus({ phase: "done", provider: link.provider, model: modelId, keyIndex: link.index + 1, tier: 1 });
             return { text, provider: link.provider, model: modelId, groundingChunks, searched: Boolean(gemini && search) };
           } catch (error) {
             const aborted = error?.name === "AbortError";
@@ -3547,6 +3965,7 @@ export function installAiTutor(app) {
         }
       }
       bumpUsage("errors");
+      groundedStatus({ phase: "fail", reason: "поиск и ленты не дали проверяемых карточек" });
       throw lastError || new AiError("Сводка не получена.", 0);
     },
     /* v2.1: один короткий новый пример для тренажёра переноса (кэшируется в карточке вызывающим кодом). */
@@ -3622,6 +4041,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

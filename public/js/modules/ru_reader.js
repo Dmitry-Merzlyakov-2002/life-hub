@@ -147,7 +147,8 @@ export function buildRuFunFactsPrompt(genre, bookTitle, chapterTitle, excerpt) {
   const fragment = String(excerpt ?? "").replace(/\s+/g, " ").trim().slice(0, 3200);
   const base = [
     "Ты внимательный русскоязычный литературный редактор и популяризатор.",
-    "Пиши по-русски, спокойно и по делу, без воды и без выдуманных фактов."
+    "Пиши по-русски, спокойно и по делу, без воды, извинений и выдуманных фактов.",
+    "Каждый тезис привязывай к конкретной детали фрагмента: имя, дата, место, число или цитата."
   ];
   let task;
   if (id === "fiction") {
@@ -2485,6 +2486,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

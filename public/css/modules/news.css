@@ -416,3 +416,8 @@
   opacity: .72;
   cursor: progress;
 }
+
+
+/* v5.17: новостной статус остаётся одной строкой на 360 px. */
+.news-summary-status { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.news-ai-status .ai-status-bar { position: static; max-width: 100%; }

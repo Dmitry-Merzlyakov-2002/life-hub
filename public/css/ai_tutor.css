@@ -316,3 +316,28 @@
 .ai-cs-practice { font-size: 13px; color: var(--muted); }
 .ai-voice-feedback h4 { margin: 8px 0 2px; }
 .ai-voice-feedback p { margin: 0 0 6px; }
+
+
+/* v5.17: единая однострочная живая строка ИИ и компактная проверка ключей. */
+.ai-status-host { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 85; display: flex; justify-content: center; pointer-events: none; min-width: 0; }
+.ai-status-bar { display: flex; align-items: center; gap: 8px; max-width: min(680px, 100%); min-width: 0; padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--surface-raised) 92%, transparent); color: var(--text); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); font-size: 12px; line-height: 1.25; }
+.ai-status-bar[hidden] { display: none; }
+.ai-status-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-status-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ai-ok, #4fd18b); animation: ai-status-pulse 1.15s ease-in-out infinite; }
+.ai-status-bar[data-state="limit"] .ai-status-dot, .ai-status-bar[data-state="run"][data-kind="limit"] .ai-status-dot { background: var(--warning, #d9a441); }
+.ai-status-bar[data-state="fail"] .ai-status-dot { background: var(--danger, #d45b5b); animation: none; }
+.ai-status-bar[data-state="done"] { opacity: .82; }
+.ai-custom-api { min-width: 0; }
+.ai-custom-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; min-width: 0; }
+.ai-custom-grid label { min-width: 0; }
+.ai-custom-input { width: 100%; min-width: 0; box-sizing: border-box; }
+.ai-key-check-list { display: grid; gap: 3px; margin: 4px 0 8px; padding-left: 18px; min-width: 0; overflow-wrap: anywhere; }
+.ai-key-check-list li { min-width: 0; }
+.ai-key-input, .ai-key-row, .ai-key-row label { min-width: 0; }
+@keyframes ai-status-pulse { 0%, 100% { opacity: .45; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+@media (max-width: 420px) {
+  .ai-status-host { left: 6px; right: 6px; bottom: calc(7px + env(safe-area-inset-bottom)); }
+  .ai-status-bar { max-width: 100%; font-size: 11px; padding: 6px 9px; }
+  .ai-custom-grid { grid-template-columns: 1fr; }
+}

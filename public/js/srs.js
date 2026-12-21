@@ -1884,7 +1884,7 @@ export function buildSentenceEvalPrompt(userSentence, targetWords, contextHint =
     "3) Accuracy of EACH target word: is it used at all, does the meaning match, is the part of speech and word form correct?",
     "4) Nuance and register: is the tone appropriate (neutral / academic / spoken), is the meaning precise.",
     "Rules:",
-    "- No empty praise. Be specific and concrete; every remark must point at a fragment of the sentence.",
+    "- No empty praise, apologies or boilerplate introductions. Be specific and concrete; every remark must point at a fragment of the sentence.",
     "- Preserve the learner's intent and content: fix language, do not rewrite the idea into a different one.",
     "- It is FORBIDDEN to invent or guess an IELTS Band score or any numeric band. Never mention band scores at all.",
     "- If there are no errors, say so plainly, but still show a more expressive variant.",
@@ -1969,6 +1969,7 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 
 
 

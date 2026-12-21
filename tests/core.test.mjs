@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.16");
+  assert.equal(release, version); assert.equal(release, "5.17");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.16"); assert.equal(profile30.PROFILE_META.version, "5.16");
+  assert.equal(profile30.APP_VERSION, "5.17"); assert.equal(profile30.PROFILE_META.version, "5.17");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v516-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v516-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.16"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.16"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v517-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v517-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.17"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.17"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.16"/);
+  assert.match(hub, /text: "MONOLITH v5\.17"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.16");
+  assert.equal(usb.APP_VERSION, "5.17");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v516-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v517-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v516-1/);
+    assert.match(text, /ear-shell-v517-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.16"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.16"/);
+  assert.match(off, /APP_RELEASE = "5\.17"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.17"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -4295,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v516-1/);
+  assert.match(sw, /ear-shell-v517-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4677,12 +4677,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v516-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v516-1"/);
-  assert.match(off, /APP_RELEASE = "5\.16"/);
-  assert.match(prof, /APP_VERSION = "5\.16"/);
-  assert.match(usb, /APP_VERSION = "5\.16"/);
-  assert.match(hub, /MONOLITH v5\.16/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v517-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v517-1"/);
+  assert.match(off, /APP_RELEASE = "5\.17"/);
+  assert.match(prof, /APP_VERSION = "5\.17"/);
+  assert.match(usb, /APP_VERSION = "5\.17"/);
+  assert.match(hub, /MONOLITH v5\.17/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4695,13 +4695,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("516"));
+  assert.ok(cache.includes("517"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.16/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.16"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.17/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.17"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v516-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.16"'));
+  assert.ok(workflow.includes("ear-shell-v517-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.17"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4748,7 +4748,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.16"/);
+  assert.match(hub, /text: "MONOLITH v5\.17"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4831,25 +4831,25 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v516-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v517-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.16"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.16"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v516-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v516-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.16"/);
-  assert.match(files.hub, /MONOLITH v5\.16/);
+  assert.match(files.profile, /APP_VERSION = "5\.17"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.17"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v517-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v517-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.17"/);
+  assert.match(files.hub, /MONOLITH v5\.17/);
   assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.16/);
+  assert.match(spec, /APP_RELEASE=5\.17/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.16/);
+  assert.match(readme, /MONOLITH v5\.17/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v516-1/);
-  assert.match(wf, /APP_VERSION = "5\.16"/);
+  assert.match(wf, /ear-shell-v517-1/);
+  assert.match(wf, /APP_VERSION = "5\.17"/);
 });
 
 
@@ -5144,23 +5144,23 @@ test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и 
   assert.ok(scheduled.interval_days <= 3650);
 });
 
-test("v5.16: версия 5.16 и ear-shell-v516-1 во всех точках синхронизации", async () => {
+test("v5.17: версия 5.17 и ear-shell-v517-1 во всех точках синхронизации", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
-  assert.match(read("js/profile.js"), /APP_VERSION = "5\.16"/);
-  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.16"/);
-  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v516-1"/);
-  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v516-1"/);
-  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.16"/);
-  assert.match(read("js/hub.js"), /MONOLITH v5\.16/);
-  assert.match(read("js/guide.js"), /v5\.16/);
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.17"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.17"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v517-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v517-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.17"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.17/);
+  assert.match(read("js/guide.js"), /v5\.17/);
   const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /v5\.16/);
+  assert.match(spec, /v5\.17/);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.16/);
+  assert.match(readme, /MONOLITH v5\.17/);
   const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v516-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.16"'));
+  assert.ok(workflow.includes("ear-shell-v517-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.17"'));
   const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const swPaths = grab(read("sw.js"));
   const offPaths = grab(read("js/offline.js"));
@@ -5416,8 +5416,8 @@ test("v5.15 NEWS: grounding-ссылки, https-only sanitizer и живые с�
 });
 
 
-/* ===== v5.16: единые карточки, иконки, покрытие 10/10 и grounding без JSON-режима ===== */
-test("v5.16 EXPENSES: resolveCategoryIcon подбирает свои иконки и не трогает явные", async () => {
+/* ===== v5.17: единые карточки, иконки, покрытие 10/10 и grounding без JSON-режима ===== */
+test("v5.17 EXPENSES: resolveCategoryIcon подбирает свои иконки и не трогает явные", async () => {
   const expenses = await import("../public/js/modules/expenses.js");
   assert.equal(expenses.resolveCategoryIcon({ name: "Свадьба" }), "rings");
   assert.equal(expenses.resolveCategoryIcon({ name: "Одежда" }), "clothes");
@@ -5433,7 +5433,7 @@ test("v5.16 EXPENSES: resolveCategoryIcon подбирает свои иконк
   }
 });
 
-test("v5.16 NEWS: одна карточка на сферу, замена автокарточек и сохранение ручных заметок", async () => {
+test("v5.17 NEWS: одна карточка на сферу, замена автокарточек и сохранение ручных заметок", async () => {
   const news = await import("../public/js/modules/news.js");
   const item = (sphere, url, origin, title = url) => ({ sphere, sphereId: sphere, url, origin, title, source: "test", id: url });
   const manual = item("ai", "https://manual.example/note", "manual", "Ручная заметка");
@@ -5452,7 +5452,7 @@ test("v5.16 NEWS: одна карточка на сферу, замена авт
   assert.equal(replaced.filter(card => card.sphere === "world").length, 1);
 });
 
-test("v5.16 NEWS: «+ Ещё 2 новости» не повторяет ссылки и заголовки и даёт максимум две", async () => {
+test("v5.17 NEWS: «+ Ещё 2 новости» не повторяет ссылки и заголовки и даёт максимум две", async () => {
   const news = await import("../public/js/modules/news.js");
   const card = (sphere, url, title) => ({ sphere, sphereId: sphere, url, title, origin: "live-feed" });
   const existing = [card("serbia", "https://shown.example/a", "Показанная")];
@@ -5471,7 +5471,7 @@ test("v5.16 NEWS: «+ Ещё 2 новости» не повторяет ссыл
   assert.equal(extras.some(card => card.title === "Показанная"), false);
 });
 
-test("v5.16 AI: grounded-запрос не включает responseMimeType application/json", async () => {
+test("v5.17 AI: grounded-запрос не включает responseMimeType application/json", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   const grounded = ai.buildGroundedGeminiPayload({ system: "s", user: "u", search: true });
   const raw = JSON.stringify(grounded);
@@ -5482,4 +5482,179 @@ test("v5.16 AI: grounded-запрос не включает responseMimeType app
   const plain = ai.buildGroundedGeminiPayload({ system: "s", user: "u", search: false });
   assert.equal("tools" in plain, false);
   assert.equal(JSON.stringify(plain).includes("responseMimeType"), false);
+});
+
+
+/* ===== v5.17: мульти-ключевой трёхуровневый движок, Cohere, thinking и изоляция сбоев ===== */
+test("v5.17 AI: несколько ключей на провайдера, дедупликация и обратная совместимость", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const keys = {
+    geminiKey: "AIza-one\nAIza-two, AIza-one",
+    groqKey: "gsk_one\ngsk_two",
+    openrouterKey: "sk-or-one\nsk-or-two",
+    cohereKey: "cohere-one\ncohere-two",
+    huggingfaceKey: "hf_one\nhf_two"
+  };
+  const view = ai.keysView(keys);
+  assert.deepEqual(view.geminiKeys, ["AIza-one", "AIza-two"]);
+  assert.equal(view.groqKeys.length, 2);
+  assert.equal(ai.countConfiguredKeys(keys), 10);
+  assert.equal(ai.configuredProviderCount(keys), 5);
+  assert.equal(ai.countConfiguredKeys({ geminiKey: "AIza-legacy" }), 1);
+  assert.equal(ai.normalizeKeys({ groqKey: "gsk_x" }).groqKey, "gsk_x");
+});
+
+test("v5.17 AI: Tier 1 исчерпывается до Tier 2 и не прыгает к слабой Gemini", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const keys = { geminiKey: "AIza-one", groqKey: "gsk_one", cohereKey: "cohere-one" };
+  const links = ai.buildTieredLinks(keys, { profile: "reasoning" });
+  const firstTier2 = links.findIndex(link => link.tier === 2);
+  assert.ok(firstTier2 > 0);
+  assert.equal(links.slice(0, firstTier2).every(link => link.tier === 1), true);
+  assert.deepEqual([...new Set(links.slice(0, firstTier2).map(link => link.provider))].sort(), ["cohere", "gemini", "groq"]);
+  const translate = ai.buildTieredLinks(keys, { profile: "translate" });
+  assert.equal(translate[0].provider, "cohere");
+  assert.equal(translate[0].model, "command-a-translate-08-2025");
+  assert.equal(translate[1].model, "command-a-03-2025");
+});
+
+test("v5.17 AI: Cohere v2 читает только text-части и не отдаёт thinking", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const link = { id: "cohere", provider: "cohere", model: "command-a-plus-05-2026" };
+  assert.equal(ai.extractText(link, { message: { content: [
+    { type: "thinking", text: "скрыто" },
+    { type: "text", text: "{\"ok\":true}" }
+  ] } }), "{\"ok\":true}");
+  assert.throws(() => ai.extractText(link, { message: { content: [{ type: "thinking", text: "только мысли" }] } }));
+});
+
+test("v5.17 AI: stripThinkingOutput убирает think/reasoning до текста и JSON", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  assert.equal(ai.stripThinkingOutput("<think>размышление</think>{\"ok\":true}"), "{\"ok\":true}");
+  assert.equal(ai.stripThinkingOutput("<reasoning>шаги</reasoning>\nготово"), "готово");
+  assert.equal(ai.stripThinkingOutput("<thinking>обрыв без закрытия\nтекст"), "обрыв без закрытия\nтекст");
+  assert.equal(ai.stripThinkingOutput("Ответ"), "Ответ");
+});
+
+function fakeResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: () => null },
+    json: async () => body,
+    text: async () => JSON.stringify(body)
+  };
+}
+
+test("v5.17 AI: 429 одной пары не мешает другому провайдеру Tier 1", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const seen = [], statuses = [];
+  const fetchImpl = async (url, init) => {
+    seen.push(url);
+    if (url.includes("generativelanguage")) return fakeResponse(429, { error: { message: "rate limit" } });
+    assert.match(String(init.headers.Authorization || ""), /Bearer gsk_one/);
+    return fakeResponse(200, { choices: [{ message: { content: "{\"ok\":true}" } }] });
+  };
+  const chain = new ai.ProviderChain({
+    getKeys: () => ({ geminiKey: "AIza-one", groqKey: "gsk_one" }),
+    getModels: () => ({}),
+    fetchImpl,
+    now: () => 1000
+  });
+  const out = await chain.runTiered({
+    system: "s", user: "u", profile: "reasoning",
+    validate: text => JSON.parse(text),
+    onStatus: event => statuses.push(event)
+  });
+  assert.equal(out.provider, "groq");
+  assert.equal(out.tier, 1);
+  assert.equal(out.result.ok, true);
+  assert.equal(seen.some(url => url.includes("gemini-3.5-flash-lite")), false);
+  assert.equal(seen.filter(url => url.includes("gemini-3.8-flash") || url.includes("gemini-3.6-flash")).length, 2);
+  assert.ok(statuses.some(event => event.kind === "limit"));
+  assert.ok(statuses.some(event => event.phase === "done" && event.provider === "groq"));
+});
+
+test("v5.17 AI: 404 пропускает модель, CORS — только провайдера, ключ другого провайдера работает", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  let geminiCalls = 0;
+  const fetchImpl = async url => {
+    if (url.includes("generativelanguage")) {
+      geminiCalls++;
+      throw new TypeError("Failed to fetch");
+    }
+    return fakeResponse(200, { choices: [{ message: { content: "ok" } }] });
+  };
+  const chain = new ai.ProviderChain({
+    getKeys: () => ({ geminiKey: "AIza-one", groqKey: "gsk_one" }),
+    getModels: () => ({}),
+    fetchImpl,
+    now: () => 2000
+  });
+  const run = () => chain.runTiered({ system: "s", user: "u", profile: "reasoning", validate: text => text });
+  assert.equal((await run()).provider, "groq");
+  assert.equal(chain.isProviderSkipped("gemini"), true);
+  assert.equal((await run()).provider, "groq");
+  assert.equal(geminiCalls, 1, "после CORS провайдер не дёргается повторно");
+
+  const modelChain = new ai.ProviderChain({
+    getKeys: () => ({ geminiKey: "AIza-one" }),
+    getModels: () => ({}),
+    now: () => 3000,
+    fetchImpl: async url => url.includes("gemini-3.8-flash")
+      ? fakeResponse(404, { error: { message: "model not found" } })
+      : fakeResponse(200, { candidates: [{ content: { parts: [{ text: "ok" }] } }] })
+  });
+  const out = await modelChain.runTiered({ system: "s", user: "u", profile: "reasoning", validate: text => text });
+  assert.equal(out.model, "gemini-3.6-flash");
+  assert.equal(modelChain.isModelSkipped("gemini", "gemini-3.8-flash"), true);
+  assert.equal(modelChain.isProviderSkipped("gemini"), false);
+});
+
+test("v5.17 AI: 401 изолирует только сбойный ключ, второй ключ того же провайдера отвечает", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const used = [];
+  const fetchImpl = async (url, init) => {
+    const key = init.headers["x-goog-api-key"];
+    used.push(key);
+    if (key === "AIza-bad") return fakeResponse(401, { error: { message: "API key not valid" } });
+    return fakeResponse(200, { candidates: [{ content: { parts: [{ text: "good" }] } }] });
+  };
+  const chain = new ai.ProviderChain({
+    getKeys: () => ({ geminiKey: "AIza-bad\nAIza-good" }),
+    getModels: () => ({}),
+    fetchImpl,
+    now: () => 4000
+  });
+  const out = await chain.runTiered({ system: "s", user: "u", profile: "reasoning", validate: text => text });
+  assert.equal(out.result, "good");
+  assert.equal(out.keyIndex, 1);
+  assert.deepEqual(used, ["AIza-bad", "AIza-good"]);
+  const first = ai.buildTieredLinks({ geminiKey: "AIza-bad\nAIza-good" }, { profile: "reasoning" })[0];
+  assert.equal(chain.isAuthSkipped(first), true);
+  assert.equal(chain.isAuthSkipped({ ...first, keyHash: ai.keyHash("AIza-good") }), false);
+});
+
+test("v5.17 PRIVACY: ключи всех провайдеров и custom не попадают в облако и USB-бэкап", async () => {
+  const { readFileSync } = await import("node:fs");
+  const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+  const cloud = read("js/cloud_sync.js"), merge = read("js/sync_merge.js"), backup = read("js/backup_usb.js");
+  for (const src of [cloud, merge]) {
+    assert.match(src, /ear_ai_keys_v1/);
+    for (const token of ["customApiKey", "customBaseUrl", "cohereKey", "huggingfaceKey", "openrouterKey"]) {
+      assert.equal(src.includes(token), false, `секретное поле ${token} не должно читаться облаком`);
+    }
+  }
+  assert.equal(backup.includes("ear_ai_keys_v1"), false);
+  for (const token of ["customApiKey", "customBaseUrl", "geminiKey", "groqKey", "cohereKey", "huggingfaceKey"]) {
+    assert.equal(backup.includes(token), false, `USB-бэкап не должен включать ${token}`);
+  }
+});
+
+test("v5.17 AI: статусная строка даёт ровно примеры уровня, лимита и готовности", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  assert.equal(ai.formatAiStatusText({ tier: 1, provider: "gemini", model: "gemini-3.8-flash", keyIndex: 1, seconds: 3 }), "Уровень 1 · Gemini 3.8 Flash (ключ 1) · 3 с");
+  assert.equal(ai.formatAiStatusText({ kind: "limit", provider: "groq", model: "openai/gpt-oss-120b", keyIndex: 2, seconds: 6 }), "Лимит · Groq GPT-OSS 120B (ключ 2) · 6 с");
+  assert.equal(ai.formatAiStatusText({ tier: 2, provider: "cohere", model: "command-r-plus-08-2024", keyIndex: 1, seconds: 9 }), "Уровень 2 · Cohere Command R+ (ключ 1) · 9 с");
+  assert.equal(ai.formatAiStatusText({ phase: "done", provider: "groq", model: "openai/gpt-oss-120b", seconds: 4 }), "Готово · Groq GPT-OSS 120B · 4 с");
 });

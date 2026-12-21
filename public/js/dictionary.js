@@ -1292,7 +1292,8 @@ export function installDictionary(app) {
     if (typeof store[key] === "string" && store[key]) return store[key];
     const ai = app.aiTutor; if (!ai?.callJson || globalThis.navigator?.onLine === false) return "";
     try {
-      const res = await ai.callJson({ system: 'Ты словарь. Верни только JSON {"translation":"1-3 коротких русских перевода через запятую"} для английского слова с учётом контекста.', user: JSON.stringify({ word, context: String(context || "").slice(0, 240) }), profile: "fast", maxTokens: 200, timeoutMs: 15000, temperature: 0 });
+      const system = 'Ты лексикограф уровня C1–C2 и преподаватель английского для русскоязычного ученика. Сначала определи точное значение слова или идиомы В ЭТОМ контексте, затем оттенок и регистр, затем объясни выбор автора. Не добавляй вежливых вступлений, извинений и выдуманной этимологии. Верни только JSON {"translation":"1–3 точных русских перевода через запятую","nuance_ru":"оттенок и регистр в одном предложении","examples":[{"en":"современный пример C1","ru":"русский перевод"},{"en":"второй пример C1","ru":"русский перевод"}]}.';
+      const res = await ai.callJson({ system, user: JSON.stringify({ word, context: String(context || "").slice(0, 240) }), profile: "reasoning", maxTokens: 520, timeoutMs: 15000, temperature: 0 });
       const tr = String(res?.data?.translation || "").trim().slice(0, 120); if (!tr) return "";
       const keys = Object.keys(store); if (keys.length > 300) for (const k of keys.slice(0, keys.length - 250)) delete store[k];
       store[key] = tr; try { localStorage.setItem(QUICK_RU_KEY, JSON.stringify(store)); } catch { /* квота */ }
@@ -1666,5 +1667,6 @@ if (globalThis.window?.earApp) {
     catch (error) { (event.detail || window.earApp)?.notify(error.message); }
   }, { once: true });
 }
+
 
 
