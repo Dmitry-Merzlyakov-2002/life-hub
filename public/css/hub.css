@@ -1036,3 +1036,7 @@ input[type="checkbox"].hub-switch, .hub-switch {
 
 /* v5.11 (POL-04): монолит шире и ближе к кадру — плита занимает больше экрана. */
 .hub-monolith-svg { max-width: 86vw; height: min(80dvh, 660px); }
+
+/* v5.13 hotfix: prevent flex shrink on settings cards */
+.hub-settings-body > * { flex: 0 0 auto; }
+.hub-set-card { flex: 0 0 auto; }
