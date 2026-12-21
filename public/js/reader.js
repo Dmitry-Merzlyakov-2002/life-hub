@@ -142,6 +142,26 @@ export function formatChapterLabel(title) {
   return (short.length > 8 ? short.slice(0, 8).trim() : short) + " ▾";
 }
 
+/* v5.20: подпись главы в шапке без второй стрелки и без обрезков вроде «Introduc».
+   Компактно (<= 8 символов), стрелку рисует только пилюля режима. */
+export function chapterBarLabel(title) {
+  const raw = String(title ?? "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+  const isEn = /^[\x00-\x7F]*$/.test(raw);
+  if (/^intro(?:duction)?\b/i.test(raw)) return "Intro";
+  if (/^(?:введение|вступление)\b/i.test(raw)) return "Вступ.";
+  if (/пролог/i.test(raw)) return "Пролог";
+  if (/эпилог/i.test(raw)) return "Эпилог";
+  if (/^prologue\b/i.test(raw)) return "Prologue";
+  if (/^epilogue\b/i.test(raw)) return "Epilogue";
+  const digits = raw.match(/\d+/);
+  if (digits) return (isEn ? "Ch. " : "Гл. ") + Number(digits[0]);
+  const word = raw.split(" ")[0];
+  if (word.length <= 8) return word;
+  /* Неизвестное длинное слово — короткая форма с точкой, а не «Introduc». */
+  return word.slice(0, 7).replace(/[.,;:!?-]+$/, "") + ".";
+}
+
 export class Reader {
   constructor({
     container,
@@ -682,3 +702,4 @@ export class Reader {
     }
   }
 }
+

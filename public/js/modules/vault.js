@@ -542,6 +542,13 @@ export async function mount(container, ctx = {}) {
     headRow.append(el("h2", { text: "Сейф документов" }), close);
     const passInput = el("input", { type: "password", placeholder: "Пароль №2", "aria-label": "Пароль сейфа", "data-testid": "vault-pass", autocomplete: "new-password" });
     const repeat = hasVault ? null : el("input", { type: "password", placeholder: "Повторите пароль", "aria-label": "Повтор пароля", "data-testid": "vault-pass-repeat", autocomplete: "new-password" });
+    /* v5.20: Пароль №2 — цифровая клавиатура; ключ и шифрование без изменений. */
+    for (const input of [passInput, repeat]) {
+      if (!input) continue;
+      input.setAttribute("inputmode", "numeric");
+      input.setAttribute("pattern", "[0-9]*");
+      input.setAttribute("autocomplete", "off");
+    }
     const error = el("p", { class: "vault-error", hidden: true });
     const meter = el("div", { class: "vault-strength", "data-level": "0", role: "status", "aria-live": "polite", hidden: hasVault }, el("span", { class: "vault-strength-bar" }), el("span", { class: "vault-strength-label" }));
     if (!hasVault) {
@@ -977,6 +984,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

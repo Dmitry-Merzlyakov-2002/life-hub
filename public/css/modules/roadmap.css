@@ -403,3 +403,13 @@
 .roadmap-bridges .roadmap-btn { min-height: 44px; }
 .roadmap-planner-state { color: var(--text-muted, var(--text)); }
 .roadmap-habit-link[data-linked="true"] { color: var(--accent); border-color: var(--accent); }
+
+
+
+/* v5.20: карточка нагона «Догнать график (+1/день)». */
+.roadmap-catchup { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border)); border-radius: var(--radius-card); background: var(--surface-raised); }
+.roadmap-catchup-title { margin: 0; font-size: 15px; }
+.roadmap-catchup-text { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.roadmap-catchup-apply { justify-self: start; }
+.roadmap-catchup-reset { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.roadmap-catchup-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }

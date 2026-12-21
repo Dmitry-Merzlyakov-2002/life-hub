@@ -13,7 +13,7 @@ import {
 import { AudioEngine } from "./audio.js";
 import { installVisualViewportSupport } from "./storage.js";
 import { Library } from "./library.js";
-import { Reader, formatChapterLabel } from "./reader.js";
+import { Reader, formatChapterLabel, chapterBarLabel } from "./reader.js";
 import { installHub } from "./hub.js";
 import { BackNavigator } from "./back_nav.js";
 import {
@@ -41,6 +41,15 @@ function syncRateSliders(rate) {
   const value = clampReaderRate(rate);
   document.querySelectorAll("[data-rate-slider]").forEach(slider => { slider.value = value.toFixed(2); });
   document.querySelectorAll("[data-rate-reset]").forEach(button => { button.textContent = value.toFixed(2) + "×"; });
+}
+
+/* v5.20: Back/Home не останавливает Атмосферу — возвращаем микс, если навигация его погасила. */
+function restoreAmbienceAfterNav(ambience, before) {
+  if (!before?.mix?.length || typeof ambience?.resume !== "function") return;
+  try {
+    const after = typeof ambience.snapshot === "function" ? ambience.snapshot() : null;
+    if (!after?.mix?.length) ambience.resume(before.mix);
+  } catch { /* звук не блокирует навигацию */ }
 }
 
 export class OverlayHistory {
@@ -353,8 +362,18 @@ async function start() {
     getContext: () => ({ layers: 0, moduleOpen: Boolean(hubApi?.moduleId), hubOpen: Boolean(hubApi?.isOpen?.()) }),
     actions: {
       toast: message => notify(message, { duration: 2000 }),
-      closeModule: () => { try { void hubApi?.close?.(); } catch { /* модуль уже закрыт */ } },
-      openHub: () => { try { hubApi?.open?.(); } catch { /* Хаб недоступен */ } }
+      closeModule: () => {
+        const ambience = globalThis.earAmbience;
+        const before = typeof ambience?.snapshot === "function" ? ambience.snapshot() : null;
+        try { void hubApi?.close?.(); } catch { /* модуль уже закрыт */ }
+        restoreAmbienceAfterNav(ambience, before);
+      },
+      openHub: () => {
+        const ambience = globalThis.earAmbience;
+        const before = typeof ambience?.snapshot === "function" ? ambience.snapshot() : null;
+        try { hubApi?.open?.(); } catch { /* Хаб недоступен */ }
+        restoreAmbienceAfterNav(ambience, before);
+      }
     }
   });
   backNav.installGuard();
@@ -668,7 +687,8 @@ async function start() {
     onWordTap: payload => (wordHandler || defaultWordPreview)(payload),
     onChapterChange: chapter => {
       audio.setChapter(currentMeta.chapters[chapter.chapter_index]);
-      $("chapter-title").textContent = formatChapterLabel(chapter.m4b_title) || chapter.m4b_title;
+      $("chapter-title").textContent = chapterBarLabel(chapter.m4b_title) || chapterBarLabel("Глава " + (chapter.chapter_index + 1)) || "Глава";
+      $("chapter-title").setAttribute("title", chapter.m4b_title || "");
       $("night-chapter").textContent = chapter.m4b_title;
       updateTOCSelection(chapter.chapter_index);
       if (!opening) saveProgress();
@@ -923,7 +943,8 @@ async function start() {
     }
     const loaded = reader.chapter;
     if (loaded?.chapter_index === index) {
-      $("chapter-title").textContent = formatChapterLabel(loaded.m4b_title) || loaded.m4b_title;
+      $("chapter-title").textContent = chapterBarLabel(loaded.m4b_title) || chapterBarLabel("Глава " + (loaded.chapter_index + 1)) || "Глава";
+      $("chapter-title").setAttribute("title", loaded.m4b_title || "");
       $("night-chapter").textContent = loaded.m4b_title;
       updateTOCSelection(index);
       if (!fired) {
@@ -1261,7 +1282,13 @@ async function start() {
       .finally(() => guideButton.removeAttribute("aria-busy"));
   });
   document.addEventListener("ear:opensettings", event => showSettings(event.detail?.tab, event.detail?.scroll));
-  $("rate-indicator").addEventListener("click", () => showSettings("study"));
+  /* v5.20: единственная кнопка 1.00× — раскрывает/сворачивает строку скорости плеера. */
+  $("rate-indicator").addEventListener("click", () => {
+    const row = document.querySelector("#player [data-rate-row]");
+    if (!row) return;
+    row.hidden = !row.hidden;
+    $("rate-indicator").setAttribute("aria-expanded", String(!row.hidden));
+  });
   $("sleep-indicator").addEventListener("click", () => showSettings("study"));
 
   const controls = [
@@ -2021,6 +2048,7 @@ start().catch(error => {
 
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
+
 
 
 

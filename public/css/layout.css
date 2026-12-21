@@ -1234,3 +1234,30 @@ body::after {
 .ai-settings { align-content: start; min-width: 0; }
 #settings-group-ai-reading > .settings-body,
 #settings-group-ai > .settings-body { align-content: start; }
+
+
+
+/* ===== v5.20: читалка и полка без нижнего тёмного тумана, меню на строке CTA ===== */
+body:has(#app[data-screen="reader"])::after,
+body:has(#app[data-screen="library"])::after { display: none; }
+body:has(#app[data-screen="reader"]) #ambient-fog .ambient-fog-bottom,
+body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display: none; }
+#reader-scroll { scroll-padding-top: 84px; scroll-padding-bottom: calc(var(--nav-h, 84px) + 24px); }
+#app[data-screen="reader"] #chapter-title.topbar-title { min-width: 0; max-width: 100%; text-overflow: clip; white-space: nowrap; }
+#ai-status-open { overflow: visible; flex: 0 0 auto; min-width: 40px; }
+#ai-status-open .ai-st-count, #topbar .tb-ai .ai-st-count { overflow: visible; clip: auto; flex: 0 0 auto; white-space: nowrap; }
+.book-card .book-actions { flex-wrap: nowrap; }
+.book-card .book-actions .cta { flex: 1 1 auto; min-width: 0; width: auto; }
+.book-card.hero .book-actions .cta { width: auto; margin-top: 0; }
+.book-card .book-actions .book-menu { flex: 0 0 auto; margin-left: auto; }
+.book-card .book-actions > button:not(.cta):not(.book-import-apply) { flex: 0 1 auto; min-width: 0; }
+.learning-metric { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.learning-metric-pair { white-space: nowrap; }
+
+/* v5.20: диалог диагностики ZIP-книги. */
+.zip-diagnostic { width: min(560px, calc(100vw - 24px)); max-height: 84vh; overflow: auto; padding: 18px 18px calc(18px + env(safe-area-inset-bottom, 0px)); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface-raised); color: var(--text); }
+.zip-diagnostic-title { margin: 0 0 8px; font-size: 18px; }
+.zip-diagnostic-reason { margin: 0 0 10px; color: var(--danger); font-weight: 600; overflow-wrap: anywhere; }
+.zip-diagnostic-label { margin: 10px 0 4px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.zip-diagnostic-found, .zip-diagnostic-fixes { margin: 0; padding-left: 20px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.zip-diagnostic-close { margin-top: 14px; }

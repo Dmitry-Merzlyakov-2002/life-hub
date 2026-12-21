@@ -266,3 +266,12 @@
 .notes-root .notes-note-body, .notes-dialog textarea { font-family: var(--module-font,var(--app-font)); font-size: calc(1rem * var(--module-font-scale,1)); }
 
 .notes-root .notes-preview { font-family: var(--module-font,var(--app-font)); font-size: calc(14px * var(--app-font-scale,1) * var(--module-font-scale,1)); }
+
+
+
+/* v5.20: шестерёнка Notes — крайняя справа в стандартной рамке 40×40. */
+.notes-top .notes-title { flex: 1 1 auto; min-width: 0; }
+.notes-top .module-settings-button { flex: 0 0 auto; margin-left: auto; display: inline-grid; place-items: center; width: 40px; height: 40px; min-width: 40px; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); font-size: 18px; line-height: 1; }
+/* Отступ над «Пароль №1»: зелёное кольцо фокуса не задевает предупреждение. */
+.notes-dialog .notes-hint + input, .notes-dialog input[data-testid="notes-secret-pass"] { margin-top: 12px; }
+.notes-dialog input[data-testid="notes-secret-pass"] { margin-top: 12px; }

@@ -630,7 +630,13 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
   doc.addEventListener("keydown", event => {
     if (event.key === "Escape" && state.sheet && !state.sheet.hidden) closeSheet();
   });
-  doc.addEventListener("visibilitychange", () => { if (!doc.hidden) recheckSleepTimer(); });
+  doc.addEventListener("visibilitychange", () => {
+    if (doc.hidden) return;
+    recheckSleepTimer();
+    /* v5.20: вернулись из фона/по Back — общий движок звука снова синхронизирован. */
+    try { state.sound?.resyncPlayback?.(); } catch { /* звук не критичен */ }
+  });
+  try { doc.defaultView?.addEventListener?.("pageshow", () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } }); } catch { /* ok */ }
   startFx();
   paintFx();
   return { open: openSheet, close: closeSheet, state };
@@ -643,6 +649,17 @@ export function pauseAmbience() {
   applyMix([]);
   return true;
 }
+/* v5.20: возврат в Хаб по Back/Home не должен гасить Атмосферу.
+   Возобновляем ровно тот микс, который играл до навигации. */
+export function resumeAmbience(mix = null) {
+  const next = Array.isArray(mix)
+    ? mix.filter(id => typeof id === "string" && id)
+    : (Array.isArray(state.lastMix) ? state.lastMix.slice() : []);
+  if (!next.length) return false;
+  state.lastMix = [];
+  applyMix(next);
+  return true;
+}
 export function openAmbience() { return openSheet(); }
 export function closeAmbience() { return closeSheet(); }
 export function ambienceSnapshot() { return { mix: state.mix.slice(), volume: state.volume, duck: state.duck, sleepMinutes: state.sleepMinutes }; }
@@ -650,9 +667,21 @@ export { AMBIENCE_LAYERS, AMBIENCE_CATEGORIES, AMBIENCE_PRESETS, AMBIENCE_MAX_LA
 
 /* Мягкая автоинициализация в браузере; в Node модуль остаётся чистым. */
 if (typeof document !== "undefined" && typeof window !== "undefined") {
-  const boot = () => initAmbience({ win: window, doc: document });
+  const boot = () => {
+    const api = initAmbience({ win: window, doc: document });
+    /* v5.20: маленький мост для hub/app — восстановить микс после Back, не импортируя модуль. */
+    try {
+      globalThis.earAmbience = {
+        snapshot: () => ambienceSnapshot(),
+        resume: mix => resumeAmbience(mix),
+        pause: () => pauseAmbience()
+      };
+    } catch { /* глобальный мост необязателен */ }
+    return api;
+  };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
 
 

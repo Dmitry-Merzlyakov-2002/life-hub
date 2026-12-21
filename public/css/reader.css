@@ -291,3 +291,9 @@
 /* v5.17: живая строка ИИ в читалке — строго одна строка без сдвига макета. */
 .ai-status-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
 .ai-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
+
+/* v5.20: строки не обрезаются сверху/снизу — запас прокрутки вместо «срезанных» строк. */
+#reader-scroll { scroll-padding-top: 96px; scroll-padding-bottom: calc(var(--nav-h, 84px) + 40px); }
+:root[data-reading-surface="night"] body::after { display: none; }

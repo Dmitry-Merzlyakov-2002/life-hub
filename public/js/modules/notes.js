@@ -500,12 +500,12 @@ export async function mount(container, ctx = {}) {
   let prefs=normalizeModulePrefs("notes",readPreference("hub_notes_prefs_v1"));
   applyModulePrefs("notes",prefs,root);
   const head = el("header", { class: "notes-top" });
-  head.append(settingsButton("notes",()=>openModuleSettings("notes",{root,onChange:next=>{prefs=next;}})));
   const back = el("button", { type: "button", class: "notes-btn notes-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
-  head.append(back, el("h2", { class: "notes-title", text: "Заметки" }));
+  /* v5.20: Home слева, заголовок по центру, шестерёнка справа. */
+  head.append(back, el("h2", { class: "notes-title", text: "Заметки" }), settingsButton("notes",()=>openModuleSettings("notes",{root,onChange:next=>{prefs=next;}})));
   const body = el("div", { class: "notes-body" });
   root.append(head, body);
   container.replaceChildren(root);
@@ -766,6 +766,13 @@ export async function mount(container, ctx = {}) {
 
     const passInput = el("input", { type: "password", placeholder: "Пароль №1", "aria-label": "Пароль секретной папки", "data-testid": "notes-secret-pass", autocomplete: "new-password" });
     const repeatInput = hasContainer ? null : el("input", { type: "password", placeholder: "Повторите пароль", "aria-label": "Повтор пароля", "data-testid": "notes-secret-repeat", autocomplete: "new-password" });
+    /* v5.20: цифровая клавиатура для Пароля №1; шифрование и вывод ключа не меняются. */
+    for (const input of [passInput, repeatInput]) {
+      if (!input) continue;
+      input.setAttribute("inputmode", "numeric");
+      input.setAttribute("pattern", "[0-9]*");
+      input.setAttribute("autocomplete", "off");
+    }
     const error = el("p", { class: "notes-error", hidden: true });
     const hint = el("p", { class: "notes-hint", text: "Пароль №1 защищает только эту папку. Он хранится лишь в вашей памяти — восстановить его нельзя." });
     const submit = el("button", { type: "button", class: "notes-primary", text: hasContainer ? "Открыть" : "Задать пароль", "data-testid": "notes-secret-submit" });
@@ -823,6 +830,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

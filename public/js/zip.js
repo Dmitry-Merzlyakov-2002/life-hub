@@ -118,9 +118,105 @@ export class ZipArchive {
     catch (error) { throw new Error("Не удалось прочитать " + path + ": " + error.message); }
   }
   bookRoot() {
-    const candidates = [...this.entries.keys()].filter(path => !path.startsWith("__MACOSX/") &&
-      (path === "meta.json" || path.endsWith("/meta.json")) && path.split("/").length <= 3);
-    if (candidates.length !== 1) throw new Error("В ZIP должен быть один meta.json в корне или внутри одной/двух папок.");
-    return candidates[0].slice(0, -"meta.json".length);
+    const keys = [...this.entries.keys()].filter(path => !path.startsWith("__MACOSX/"));
+    const candidates = keys.filter(path => path === "meta.json" || path.endsWith("/meta.json"));
+    if (candidates.length === 1) return candidates[0].slice(0, -"meta.json".length);
+    /* v5.20: книга, упакованная в одну общую папку (MyBook/meta.json), разворачивается сама. */
+    const prefix = unwrapSingleRoot(keys);
+    if (prefix && this.entries.has(prefix + "meta.json")) return prefix;
+    if (!candidates.length) throw new Error("В ZIP не найден meta.json — оглавление книги (book.json / chapters.json / toc).");
+    throw new Error("В ZIP должен быть один meta.json в корне или внутри одной общей папки.");
   }
+
+  paths() { return [...this.entries.keys()]; }
+}
+
+/* v5.20: диагностика ZIP-книги без побочных эффектов — чистые функции для UI и тестов. */
+export const ZIP_DIAGNOSTIC_FOUND_LIMIT = 12;
+
+function cleanZipPaths(paths) {
+  return (Array.isArray(paths) ? paths : [])
+    .map(path => String(path || "").replace(/\\/g, "/"))
+    .filter(path => path && !path.startsWith("__MACOSX/") && !/(^|\/)\.DS_Store$/.test(path));
+}
+
+/* Общая верхняя папка: «MyBook/meta.json» + «MyBook/chapters/1.json» → «MyBook/». */
+export function unwrapSingleRoot(paths) {
+  const list = cleanZipPaths(paths);
+  if (!list.length) return "";
+  const roots = new Set(list.map(path => {
+    const slash = path.indexOf("/");
+    return slash === -1 ? "" : path.slice(0, slash);
+  }));
+  if (roots.size !== 1 || roots.has("")) return "";
+  const dir = [...roots][0];
+  if (!list.every(path => path.startsWith(dir + "/"))) return "";
+  return dir + "/";
+}
+
+/* Верхний уровень архива — то, что реально лежит в ZIP (до 12 пунктов). */
+export function zipTopEntries(paths, limit = ZIP_DIAGNOSTIC_FOUND_LIMIT) {
+  const list = cleanZipPaths(paths);
+  const seen = new Set();
+  const out = [];
+  for (const path of list) {
+    const slash = path.indexOf("/");
+    const name = slash === -1 ? path : path.slice(0, slash) + "/";
+    if (seen.has(name)) continue;
+    seen.add(name);
+    out.push(name);
+    if (out.length >= Math.max(1, limit)) break;
+  }
+  return out;
+}
+
+const ZIP_FIXES = Object.freeze([
+  "В корне ZIP (или в одной общей папке) должен лежать meta.json — оглавление книги с массивом chapters.",
+  "Каждый файл из chapters должен реально быть в ZIP рядом с meta.json, без лишней вложенности.",
+  "В meta.json и JSON глав должны совпадать book_id, chapter_id и chapter_index; JSON — валидный.",
+  "Аудио необязательно: если приложить .m4b, он должен лежать рядом с meta.json."
+]);
+
+/* Причина простыми словами + список найденного + чек-лист исправлений.
+   meta — уже прочитанное оглавление (если удалось), error — текст ошибки импорта. */
+export function diagnoseBookZip({ paths = [], meta = null, error = null, expectedAudio = [] } = {}) {
+  const list = cleanZipPaths(paths);
+  const raw = Array.isArray(paths) ? paths.map(String) : [];
+  const root = unwrapSingleRoot(raw.length ? raw : list);
+  const relative = list.map(path => (root && path.startsWith(root) ? path.slice(root.length) : path));
+  const found = zipTopEntries(raw.length ? raw : list);
+  const has = name => relative.includes(name);
+  const fixes = [...ZIP_FIXES];
+  const reasonText = typeof error === "string" ? error : String(error?.message || "").trim();
+  let reason = "";
+  let ok = false;
+
+  if (!list.length) {
+    reason = "ZIP пустой: внутри нет файлов.";
+  } else if (!has("meta.json")) {
+    reason = "Не найден meta.json — оглавление книги (book.json / chapters.json / toc).";
+  } else if (meta && typeof meta === "object") {
+    const chapters = Array.isArray(meta.chapters) ? meta.chapters : null;
+    if (!chapters) reason = "В meta.json нет массива chapters — оглавление не читается.";
+    else if (!chapters.length) reason = "В оглавлении нет глав: массив chapters пуст.";
+    else {
+      const missingFile = chapters.findIndex(chapter => !chapter || typeof chapter.file !== "string" || !chapter.file);
+      const missingEntry = chapters.findIndex(chapter => chapter && typeof chapter.file === "string" && chapter.file && !has(chapter.file));
+      const audio = (Array.isArray(expectedAudio) ? expectedAudio : []).find(path => path && !has(String(path)));
+      if (missingFile >= 0) reason = `В главе №${missingFile + 1} не указан файл с текстом (chapter.file).`;
+      else if (missingEntry >= 0) reason = `Глава №${missingEntry + 1} ссылается на отсутствующий файл: ${chapters[missingEntry].file}.`;
+      else if (audio) reason = `Не найден аудиофайл: ${audio}.`;
+      else ok = true;
+    }
+  } else if (reasonText) {
+    if (/оглавлен|toc|chapters?/i.test(reasonText) && /meta\.json|оглавлен/i.test(reasonText)) reason = "Оглавление книги не читается: " + reasonText;
+    else if (/json/i.test(reasonText)) reason = "Ошибка JSON в книге: " + reasonText;
+    else if (/глава/i.test(reasonText)) reason = "Проблема с главой: " + reasonText;
+    else reason = "ZIP не прочитан: " + reasonText;
+  } else {
+    reason = "Не удалось прочитать оглавление книги.";
+  }
+  if (!reason) reason = "Не удалось прочитать оглавление книги.";
+  if (root) fixes.unshift(`Книга лежит в папке «${root.replace(/\/$/, "")}» — папку можно не распаковывать, но meta.json должен быть один.`);
+  return { ok, reason, found, fixes, root, paths: relative };
 }

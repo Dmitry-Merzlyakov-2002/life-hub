@@ -553,8 +553,20 @@ export async function installLearning(app){
   reminder.append(reminderText,button("Скачать бэкап",async()=>{if(!app.srs)throw new Error("SRS ещё загружается.");const data=await app.srs.exportFullBackup();downloadText(JSON.stringify(data,null,2),`ear_full_backup_${dateKey()}.json`,"application/json;charset=utf-8");}),button("Позже",()=>store.update({backupSnoozeUntil:Date.now()+7*DAY})));
   summary.append(summaryMetric,el("small","Оценка словарного покрытия, не тест понимания содержания.","muted"),summaryTaps,reminder);document.querySelector("#view-srs h1").after(summary);
   function metricText(metric){return metric?.percent==null?"Недостаточно слов для оценки главы.":`Словарь главы · Открыто: ${metric.opened??0} · В изучении: ${metric.studying} · Освоено: ${metric.archived}`;}
+  /* v5.20: пары «Открыто: 0» не рвутся по пробелу — каждая пара в своём nowrap-спане. */
+  function metricParts(metric){
+    if(metric?.percent==null)return null;
+    return ["Словарь главы",`Открыто: ${metric.opened??0}`,`В изучении: ${metric.studying}`,`Освоено: ${metric.archived}`];
+  }
+  function paintMetric(node,metric){
+    const parts=metricParts(metric);
+    if(!parts){node.textContent="Недостаточно слов для оценки главы.";return;}
+    const frag=document.createDocumentFragment();
+    for(const part of parts){const span=el("span",part,"learning-metric-pair");frag.append(span);}
+    node.replaceChildren(frag);
+  }
   function renderSummary(){
-    summaryMetric.textContent=state.metric?metricText(state.metric):"Откройте главу для оценки словаря.";
+    if(state.metric)paintMetric(summaryMetric,state.metric);else summaryMetric.textContent="Откройте главу для оценки словаря.";
     summaryMetric.title="Приближённое словарное покрытие, а не проверка фактического понимания смысла. Имена исключаются эвристически.";
     const records=Object.values(store.options.chapterJournal[state.bookId]||{}).sort((a,b)=>a.updated_at-b.updated_at),last=records.slice(-5);
     summaryTaps.textContent=records.length?`Обращений к словарю: в среднем ${(records.reduce((n,r)=>n+r.count,0)/records.length).toFixed(1)} на отмеченную главу · последние 5: ${last.map(r=>r.count).join(" / ")}`:"Журнал обращений к словарю пока пуст.";
@@ -669,7 +681,7 @@ export async function installLearning(app){
     state.units=collectChapterVocabulary(chapter,context,state.cards,forms,occurrences);
     for(const injected of container.querySelectorAll(".learning-injected"))injected.remove();
     const top=el("section",undefined,"learning-injected learning-chapter-top");
-    const metric=el("p",metricText(state.metric),"learning-metric");metric.title="Открыто — слова главы, на которые вы нажимали в словаре. Это не оценка понимания содержания.";
+    const metric=el("p",undefined,"learning-metric");paintMetric(metric,state.metric);metric.title="Открыто — слова главы, на которые вы нажимали в словаре. Это не оценка понимания содержания.";
     const details=el("details",undefined,"learning-chapter-vocab");details.open=open;details.append(el("summary",`Словарь главы · ${state.units.length}`));
     const list=vocabularyList(state.units,chapter,state.expanded);details.append(list);
     if(state.units.length>8)details.append(button(state.expanded?"Свернуть список":"Показать все",()=>{state.expanded=!state.expanded;renderChapter().catch(reportError);}));
@@ -719,6 +731,7 @@ export async function installLearning(app){
 function boot(app){installLearning(app).catch(error=>app.notify("Учебный слой: "+error.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",event=>boot(event.detail||window.earApp),{once:true});
+
 
 
 

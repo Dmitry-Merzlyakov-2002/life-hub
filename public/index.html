@@ -140,7 +140,7 @@
         <button type="button" data-action="play" data-icon="play" data-icon-size="30" aria-label="Воспроизвести"></button>
         <button type="button" class="player-skip" data-action="next-chunk" data-icon="skipnext" data-icon-size="20" aria-label="Следующая фраза"><span class="player-skip-label">Фраза вперёд</span></button>
       </div>
-      <div class="rate-slider-row" data-rate-row><span class="rate-slider-label">Скорость</span><button type="button" class="rate-step" data-rate-step="-1" aria-label="Медленнее на 0.05×">−</button><input type="range" class="rate-slider" data-rate-slider  min="0.70" max="1.25" step="0.05" value="1.00" aria-label="Скорость озвучки"><button type="button" class="rate-step" data-rate-step="1" aria-label="Быстрее на 0.05×">+</button><button type="button" class="rate-readout" data-rate-reset aria-label="Сбросить скорость до 1.00×">1.00×</button></div>
+      <div class="rate-slider-row" data-rate-row hidden><span class="rate-slider-label">Скорость</span><button type="button" class="rate-step" data-rate-step="-1" aria-label="Медленнее на 0.05×">−</button><input type="range" class="rate-slider" data-rate-slider  min="0.70" max="1.25" step="0.05" value="1.00" aria-label="Скорость озвучки"><button type="button" class="rate-step" data-rate-step="1" aria-label="Быстрее на 0.05×">+</button></div>
       <div class="player-chips" id="player-chips">
         <button id="rate-indicator" class="chip-button" type="button"
                 aria-label="Настроить скорость">1.00×</button>
@@ -408,4 +408,5 @@
   <noscript>Для работы аудиоридера включите JavaScript.</noscript>
 </body>
 </html>
+
 

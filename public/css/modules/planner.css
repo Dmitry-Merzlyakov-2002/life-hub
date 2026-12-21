@@ -694,3 +694,9 @@
 .planner-root[data-sphere-size="compact"] .planner-sphere { width: 96px; height: 96px; min-height: 96px; }
 .planner-top { flex: 0 0 auto; min-height: 44px; }
 .planner-top-title { min-width: 0; }
+
+
+
+/* v5.20: шестерёнка Планнера в такой же рамке 40×40, как тема и «+». */
+.planner-top .module-settings-button { display: inline-grid; place-items: center; width: 40px; height: 40px; min-width: 40px; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); font-size: 18px; line-height: 1; }
+.planner-row-moved { color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 999px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }

@@ -493,6 +493,25 @@ export class FluencyCore {
   destroy() { this.cleanup(); }
 }
 
+/* v5.20: outline-иконки MONOLITH вместо эмодзи в переключателе режимов. */
+const MODE_ICON_PATHS = Object.freeze({
+  listen: ["M4 13a8 8 0 0 1 16 0", "M4 13v4a2 2 0 0 0 2 2h1v-6H6a2 2 0 0 0-2 2z", "M20 13v4a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2z"],
+  sync: ["M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2z", "M12 6v14"],
+  read: ["M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z", "M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"]
+});
+export function modeMenuSvg(doc, id) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = doc.createElementNS(NS, "svg");
+  const attrs = { viewBox: "0 0 24 24", width: "18", height: "18", fill: "none", stroke: "currentColor", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false", class: "mode-menu-svg" };
+  for (const [key, value] of Object.entries(attrs)) svg.setAttribute(key, value);
+  for (const d of MODE_ICON_PATHS[id] || []) {
+    const path = doc.createElementNS(NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
 export class ReadingController {
   constructor(app, { doc = globalThis.document, win = globalThis.window, timers = globalThis } = {}) {
     this.app = app; this.doc = doc; this.win = win; this.timers = timers;
@@ -564,10 +583,12 @@ export class ReadingController {
   buildModePill() {
     const pill = this.$("mode-pill"); if (!pill) return;
     const sg = { signal: this.ac.signal }, menu = this.el("div", "mode-menu"); menu.id = "mode-menu"; menu.hidden = true; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Режим чтения");
-    const icons = { listen: "🎧", sync: "📖", read: "👁" };
+    const doc = this.doc || globalThis.document;
     for (const [id, label] of READING_MODES) {
       const item = this.el("button", "mode-menu-item"); item.type = "button"; item.dataset.mode = id; item.setAttribute("role", "menuitemradio");
-      item.append(this.el("span", "mode-menu-ico", icons[id] || ""), this.el("span", "mode-menu-text", label), this.el("span", "mode-menu-check", "✓"));
+      const ico = this.el("span", "mode-menu-ico");
+      if (doc?.createElementNS) { try { ico.append(modeMenuSvg(doc, id)); } catch { /* иконка необязательна */ } }
+      item.append(ico, this.el("span", "mode-menu-text", label), this.el("span", "mode-menu-check", "✓"));
       item.addEventListener("click", () => { this.closeModeMenu(); this.setMode(id); }, sg); menu.append(item);
     }
     (this.$("app") || this.doc.body).append(menu);
@@ -833,3 +854,4 @@ export function installReading(app) {
 function boot(app) { try { installReading(app); } catch (error) { app.notify?.("Режимы чтения: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+

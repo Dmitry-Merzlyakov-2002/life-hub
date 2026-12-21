@@ -320,14 +320,15 @@
 
 /* v5.17: единая однострочная живая строка ИИ и компактная проверка ключей. */
 .ai-status-host { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 85; display: flex; justify-content: center; pointer-events: none; min-width: 0; }
-.ai-status-bar { display: flex; align-items: center; gap: 8px; max-width: min(680px, 100%); min-width: 0; padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--surface-raised) 92%, transparent); color: var(--text); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); font-size: 12px; line-height: 1.25; }
+.ai-status-bar { display: flex; align-items: center; gap: 8px; max-width: min(680px, 100%); min-width: 0; padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--surface-raised) 92%, transparent); color: var(--text); box-shadow: 0 6px 24px rgb(0 0 0 / 18%); font-size: 12px; line-height: 1.25; pointer-events: none; opacity: 0; transform: translateY(6px); transition: opacity .32s ease, transform .32s ease; }
+.ai-status-bar.is-visible { pointer-events: auto; cursor: pointer; opacity: 1; transform: translateY(0); }
+.ai-status-bar.is-done, .ai-status-bar.is-fail { opacity: .82; }
 .ai-status-bar[hidden] { display: none; }
 .ai-status-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ai-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-status-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ai-ok, #4fd18b); animation: ai-status-pulse 1.15s ease-in-out infinite; }
 .ai-status-bar[data-state="limit"] .ai-status-dot, .ai-status-bar[data-state="run"][data-kind="limit"] .ai-status-dot { background: var(--warning, #d9a441); }
 .ai-status-bar[data-state="fail"] .ai-status-dot { background: var(--danger, #d45b5b); animation: none; }
-.ai-status-bar[data-state="done"] { opacity: .82; }
 .ai-custom-api { min-width: 0; }
 .ai-custom-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; min-width: 0; }
 .ai-custom-grid label { min-width: 0; }
@@ -341,3 +342,4 @@
   .ai-status-bar { max-width: 100%; font-size: 11px; padding: 6px 9px; }
   .ai-custom-grid { grid-template-columns: 1fr; }
 }
+

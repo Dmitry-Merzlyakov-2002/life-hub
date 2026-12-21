@@ -1,4 +1,4 @@
-import { ZipArchive } from "./zip.js";
+import { ZipArchive, diagnoseBookZip } from "./zip.js";
 import { storage, fetchJSON, resolvePath } from "./storage.js";
 import { icon, setIcon, shouldShowAttachButton, audioBadgeText, extractDominantColors, applyAmbient, FALLBACK_AMBIENT } from "./icons.js";
 
@@ -80,11 +80,12 @@ export class Library {
     if (external) external.addEventListener("click", () => this.openImportPicker());
     else add.addEventListener("click", () => input.click());
     input.addEventListener("change", async () => {
-      const file = input.files?.[0]; input.value = "";
-      if (!file || this.importBusy) return;
-      this.importBusy = true; add.disabled = true; progress.hidden = false; status.hidden = false;
-      const previousIds = new Set(this.books.map(book => book.book_id));
+      /* v5.20: весь путь выбора файла в try/finally — «+» не залипает ни при ошибке, ни при отмене. */
+      const file = input.files?.[0];
       try {
+        if (!file || this.importBusy) return;
+        this.importBusy = true; add.disabled = true; progress.hidden = false; status.hidden = false;
+        const previousIds = new Set(this.books.map(book => book.book_id));
         // Only a same-id replacement needs to detach the current audio source.
         const previewZip = await ZipArchive.open(file);
         const previewMeta = await previewZip.json(previewZip.bookRoot() + "meta.json");
@@ -103,8 +104,22 @@ export class Library {
         if (this.reloadBooks.has(book.book_id)) status.textContent += " Перезапустите страницу для сброса кэшей текста и контекстного словаря.";
         document.dispatchEvent(new CustomEvent("ear:localbookschange", { detail: { action: "import", book } }));
         this.notify(status.textContent);
-      } catch (error) { status.textContent = error.message; this.notify(error.message); }
-      finally { this.importBusy = false; add.disabled = false; progress.hidden = true; toolbar.syncEmpty?.(); }
+      } catch (error) {
+        let shown = false;
+        try {
+          const diag = await this.describeZipFailure(file, error);
+          if (diag) { shown = true; status.textContent = diag.reason; this.showZipDiagnostics(diag); }
+        } catch { /* диагностика не должна прятать исходную ошибку */ }
+        if (!shown) { status.textContent = error?.message || "Книга не импортирована."; this.notify(status.textContent); }
+        else this.notify("Книга не импортирована: " + (error?.message || "проверьте структуру ZIP."));
+      } finally {
+        /* Сброс всегда: после успеха, ошибки и отмены. */
+        try { input.value = ""; } catch { /* некоторые браузеры запрещают */ }
+        this.importBusy = false;
+        add.disabled = false;
+        progress.hidden = true;
+        try { toolbar.syncEmpty?.(); } catch { /* панель могла быть удалена */ }
+      }
     });
     toolbar.append(...(external ? [] : [add]), input, progress, status, reload);
     /* v5.3 (PIN-01): пустая панель импорта не занимает 16px и не показывает служебный шум. */
@@ -114,6 +129,48 @@ export class Library {
     };
     toolbar.syncEmpty = syncEmpty; syncEmpty();
     this.container.before(toolbar); this.importToolbar = toolbar;
+  }
+
+  async describeZipFailure(file, error) {
+    if (!/\.zip$/i.test(file?.name || "")) return null;
+    let paths = [];
+    let meta = null;
+    try {
+      const archive = await ZipArchive.open(file);
+      paths = archive.paths();
+      try { const root = archive.bookRoot(); meta = await archive.json(root + "meta.json"); } catch { /* оглавление недоступно */ }
+    } catch { /* сам ZIP не открылся — покажем это в причине */ }
+    return diagnoseBookZip({ paths, meta, error: error?.message || "" });
+  }
+
+  showZipDiagnostics(diag) {
+    const doc = this.container?.ownerDocument || document;
+    const dialog = doc.createElement("dialog");
+    dialog.className = "zip-diagnostic";
+    dialog.setAttribute("data-testid", "zip-diagnostics");
+    dialog.setAttribute("aria-label", "Диагностика ZIP-книги");
+    const title = element("h2", "Диагностика ZIP-книги", "zip-diagnostic-title");
+    const reason = element("p", diag.reason, "zip-diagnostic-reason");
+    reason.setAttribute("data-testid", "zip-diagnostic-reason");
+    dialog.append(title, reason);
+    const foundTitle = element("p", "Что нашлось в ZIP:", "zip-diagnostic-label");
+    const found = element("ul", undefined, "zip-diagnostic-found");
+    found.setAttribute("data-testid", "zip-diagnostic-found");
+    for (const name of diag.found) found.append(element("li", name));
+    if (!diag.found.length) found.append(element("li", "пусто"));
+    dialog.append(foundTitle, found);
+    const fixTitle = element("p", "Что исправить:", "zip-diagnostic-label");
+    const fixes = element("ul", undefined, "zip-diagnostic-fixes");
+    for (const fix of diag.fixes) fixes.append(element("li", fix));
+    dialog.append(fixTitle, fixes);
+    const close = element("button", "Понятно", "cta zip-diagnostic-close");
+    close.type = "button";
+    close.addEventListener("click", () => { try { dialog.close(); } catch { /* уже закрыт */ } dialog.remove(); });
+    dialog.append(close);
+    dialog.addEventListener("close", () => dialog.remove());
+    doc.body.append(dialog);
+    if (typeof dialog.showModal === "function") { try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); } }
+    else dialog.setAttribute("open", "open");
   }
 
   async mergedBooks() {
@@ -223,13 +280,14 @@ export class Library {
     const statusText = element("span", badgeText || "Аудио не подключено", badgeText ? "audio-badge audio-status" : "audio-status muted small");
     badges.append(statusText);
     info.append(badges);
+    /* v5.20: без дублей «Текст: OPFS · Аудио: Подключено» — статусы уже в пилюлях.
+       Показываем только действительно новое: офлайн-словарь ещё не готов. */
     const ready = element("p", undefined, "book-ready muted small");
-    const textSrc = book.source === "opfs" ? "OPFS" : book.source ? "Сессия" : "Сеть";
-    const audioSt = badgeText ? "Подключено" : "Нет .m4b";
-    const offSpan = element("span", "Офлайн: проверяем…");
-    ready.append(element("span", `Текст: ${textSrc}`), document.createTextNode(" · "), element("span", `Аудио: ${audioSt}`), document.createTextNode(" · "), offSpan);
+    const offSpan = element("span", "Офлайн: Нужен словарь");
+    ready.hidden = true;
+    ready.append(offSpan);
     info.append(ready);
-    offlineReadiness().then(v => { offSpan.textContent = v === null ? "Офлайн: —" : v ? "Офлайн: Готово" : "Офлайн: Нужен словарь"; });
+    offlineReadiness().then(v => { if (v === false) ready.hidden = false; });
     summary.append(cover, info);
     card.append(summary);
     if (isHero) {
@@ -372,3 +430,4 @@ export class Library {
     document.body.append(dialog); dialog.showModal();
   }
 }
+

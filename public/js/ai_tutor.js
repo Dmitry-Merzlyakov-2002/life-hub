@@ -991,9 +991,17 @@ function dispatchAiStatus(event) {
     if (doc?.dispatchEvent && typeof globalThis.CustomEvent === "function") doc.dispatchEvent(new CustomEvent("ear:aistatus", { detail: event }));
   } catch { /* статус не должен ломать запрос */ }
 }
-export function attachAiStatusBar(container) {
+export const AI_STATUS_HIDE_MS = 5000;
+export const AI_STATUS_ACTIVE_PHASES = Object.freeze(["start", "run"]);
+export const AI_STATUS_FINAL_PHASES = Object.freeze(["done", "fail"]);
+/* v5.20: готовая строка ИИ живёт 5 секунд, плавно гаснет и полностью скрывается,
+   чтобы не перекрывать нижнюю навигацию и не висеть на Хабе. Клик/тап скрывает сразу;
+   новый запуск отменяет запланированное скрытие. */
+export function attachAiStatusBar(container, options = {}) {
   const doc = container?.ownerDocument || globalThis.document;
-  if (!container || !doc?.createElement) return { element: null, onStatus() {}, destroy() {} };
+  if (!container || !doc?.createElement) return { element: null, onStatus() {}, dismiss() {}, destroy() {} };
+  const hideDelayMs = Number.isFinite(Number(options.hideDelayMs)) ? Math.max(0, Number(options.hideDelayMs)) : AI_STATUS_HIDE_MS;
+  const timers = options.timers || { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) };
   const root = doc.createElement("div");
   root.className = "ai-status-bar ai-status-line";
   root.setAttribute("role", "status");
@@ -1004,27 +1012,48 @@ export function attachAiStatusBar(container) {
   const text = doc.createElement("span"); text.className = "ai-status-text";
   root.append(dot, text);
   container.append(root);
-  let started = 0, timer = null, last = null;
+  let started = 0, timer = null, hideTimer = null, last = null;
+  const clearHide = () => { if (hideTimer) { timers.clear(hideTimer); hideTimer = null; } };
   const paint = event => {
     last = event;
     const seconds = event.seconds != null ? event.seconds : Math.max(0, Math.round((Date.now() - started) / 1000));
     root.hidden = false;
+    root.classList.add("is-visible");
     root.dataset.state = event.phase || "run";
     if (event.kind) root.dataset.kind = String(event.kind); else delete root.dataset.kind;
     text.textContent = formatAiStatusText({ ...event, seconds });
   };
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
+  const dismiss = () => {
+    clearHide(); stop();
+    root.classList.remove("is-visible", "is-active", "is-done", "is-fail");
+    root.dataset.state = "idle";
+    root.hidden = true;
+    return true;
+  };
   const onStatus = event => {
     if (!event || typeof event !== "object") return;
-    if (event.phase === "start") { started = Date.now(); stop(); root.dataset.state = "run"; }
+    if (event.phase === "start") { started = Date.now(); clearHide(); stop(); root.dataset.state = "run"; }
     if (!started) started = Date.now();
     paint(event);
-    if (event.phase === "done" || event.phase === "fail") { stop(); root.dataset.state = event.phase; return; }
+    if (AI_STATUS_ACTIVE_PHASES.includes(event.phase)) {
+      root.classList.add("is-active"); root.classList.remove("is-done", "is-fail");
+      clearHide();
+    }
+    if (AI_STATUS_FINAL_PHASES.includes(event.phase)) {
+      root.classList.remove("is-active");
+      root.classList.add(event.phase === "done" ? "is-done" : "is-fail");
+      stop(); clearHide();
+      hideTimer = timers.set(() => { hideTimer = null; dismiss(); }, hideDelayMs);
+      return;
+    }
     if (!timer) timer = setInterval(() => { if (last) paint({ ...last, seconds: Math.max(0, Math.round((Date.now() - started) / 1000)) }); }, 1000);
   };
+  const onClick = () => { if (root.dataset.state === "done" || root.dataset.state === "fail") dismiss(); };
+  root.addEventListener("click", onClick);
   const handler = event => onStatus(event?.detail);
   doc.addEventListener("ear:aistatus", handler);
-  return { element: root, onStatus, destroy() { stop(); doc.removeEventListener("ear:aistatus", handler); root.remove(); } };
+  return { element: root, onStatus, dismiss, destroy() { clearHide(); stop(); doc.removeEventListener("ear:aistatus", handler); root.removeEventListener?.("click", onClick); root.remove(); } };
 }
 
 /* v5.14: каскад сводки новостей — от сильной модели к лёгкой.
@@ -4127,6 +4156,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

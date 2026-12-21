@@ -256,6 +256,119 @@ export function readRoadmapForProjection() {
   } catch { return buildIeltsRoadmap(); }
 }
 
+/* v5.20: недельная база 1/2/2/2/2/1/0 и нагон +1 каждый день. */
+export const ROADMAP_BASE_QUOTA = Object.freeze([0, 1, 2, 2, 2, 2, 1, 0]);
+export function roadmapBaseQuota(isoDate) {
+  const iso = normalizeIsoDate(isoDate, "");
+  if (!iso) return 0;
+  const day = new Date(iso + "T00:00:00Z").getUTCDay(); /* 0=Вс */
+  return ROADMAP_BASE_QUOTA[day] ?? 0;
+}
+
+/* Все дела Roadmap с их текущими датами — вход для computeRoadmapCatchUp. */
+export function roadmapCatchUpItems(roadmap) {
+  const start = roadmapStartDate(roadmap);
+  const items = [];
+  for (const day of Array.isArray(roadmap?.days) ? roadmap.days : []) {
+    if (!day || !Array.isArray(day.tasks)) continue;
+    const iso = dateForDayIndex(start, day.dayIndex);
+    for (const task of day.tasks) if (task && task.id) items.push({ id: String(task.id), date: iso, done: Boolean(task.done) });
+  }
+  return items;
+}
+
+/* Чистый план нагона: выполненные остаются на своих датах, будущие — тоже.
+   Каждое просроченное дело получает свой день начиная со startIso: N дел — N дней
+   с квотой base+1, затем обычный ритм с normalResumeIso. */
+export function computeRoadmapCatchUp(items, { startIso, completedIds = [] } = {}) {
+  const start = normalizeIsoDate(startIso, "");
+  if (!start) return { planDatesById: {}, overdueCount: 0, catchUpEndIso: "", normalResumeIso: "" };
+  const completed = new Set((Array.isArray(completedIds) ? completedIds : []).map(String));
+  const list = (Array.isArray(items) ? items : [])
+    .filter(item => item && item.id != null)
+    .map((item, index) => ({
+      id: String(item.id),
+      date: normalizeIsoDate(item.date || item.iso || "", ""),
+      done: Boolean(item.done) || completed.has(String(item.id)),
+      index
+    }));
+  const planDatesById = {};
+  const pending = [];
+  for (const item of list) {
+    if (!item.date) continue;
+    if (item.done) { planDatesById[item.id] = item.date; continue; } /* выполненные не трогаем */
+    pending.push(item);
+  }
+  const overdue = pending
+    .filter(item => item.date < start)
+    .sort((a, b) => (a.date === b.date ? a.index - b.index : a.date < b.date ? -1 : 1));
+  const future = pending
+    .filter(item => item.date >= start)
+    .sort((a, b) => (a.date === b.date ? a.index - b.index : a.date < b.date ? -1 : 1));
+  for (const item of future) planDatesById[item.id] = item.date;
+  const overdueCount = overdue.length;
+  for (let i = 0; i < overdueCount; i += 1) planDatesById[overdue[i].id] = shiftIsoDate(start, i);
+  return {
+    planDatesById,
+    overdueCount,
+    catchUpEndIso: overdueCount ? shiftIsoDate(start, overdueCount - 1) : "",
+    normalResumeIso: shiftIsoDate(start, overdueCount)
+  };
+}
+
+function moveRoadmapTasks(roadmap, datesById) {
+  const start = roadmapStartDate(roadmap);
+  const days = (Array.isArray(roadmap?.days) ? roadmap.days : []).map(day => ({ ...day, tasks: Array.isArray(day.tasks) ? [...day.tasks] : [] }));
+  const byIso = new Map();
+  for (const day of days) {
+    const iso = dateForDayIndex(start, day.dayIndex);
+    if (!byIso.has(iso)) byIso.set(iso, day);
+  }
+  for (const day of days) {
+    const fromIso = dateForDayIndex(start, day.dayIndex);
+    const keep = [];
+    for (const task of day.tasks) {
+      const target = task && task.id ? datesById[String(task.id)] : "";
+      if (!target || target === fromIso) { keep.push(task); continue; }
+      const dest = byIso.get(target);
+      if (!dest) { keep.push(task); continue; }
+      dest.tasks.push(task);
+    }
+    day.tasks = keep;
+  }
+  return days;
+}
+
+/* Применяет план нагона к дням Roadmap и запоминает исходные даты для «Сбросить сдвиг». */
+export function applyRoadmapCatchUp(roadmap, planDatesById, { startIso = "", normalResumeIso = "", overdueCount = 0 } = {}) {
+  if (!roadmap || !planDatesById) return roadmap;
+  const start = roadmapStartDate(roadmap);
+  const originalDatesById = {};
+  for (const day of Array.isArray(roadmap.days) ? roadmap.days : []) {
+    if (!day || !Array.isArray(day.tasks)) continue;
+    const iso = dateForDayIndex(start, day.dayIndex);
+    for (const task of day.tasks) {
+      if (!task?.id) continue;
+      const target = planDatesById[String(task.id)];
+      if (target && target !== iso) originalDatesById[String(task.id)] = iso;
+    }
+  }
+  const days = moveRoadmapTasks(roadmap, planDatesById);
+  return {
+    ...roadmap,
+    days,
+    catchUp: { appliedAt: Date.now(), startIso, normalResumeIso, overdueCount, originalDatesById }
+  };
+}
+
+export function resetRoadmapCatchUp(roadmap) {
+  if (!roadmap?.catchUp?.originalDatesById) return roadmap;
+  const days = moveRoadmapTasks(roadmap, roadmap.catchUp.originalDatesById);
+  const next = { ...roadmap, days };
+  delete next.catchUp;
+  return next;
+}
+
 /* Дни, которые остались позади, но не закрыты: компактный блок «Отложенные дела». */
 export function getOverdueRoadmapTasks(roadmap, todayISO) {
   const today = normalizeIsoDate(todayISO, "");
@@ -764,7 +877,18 @@ function normalizeRoadmap(raw) {
     startDate: normalizeIsoDate(raw.startDate, localDayKey()),
     source: cleanText(raw.source || "", 300),
     ...(raw.kind === "ielts" ? { kind: "ielts", examDate: normalizeIsoDate(raw.examDate, IELTS_PLAN_EXAM), target: cleanText(raw.target || IELTS_PLAN_TARGET, 120), weeklyHours: Number(raw.weeklyHours) || IELTS_PLAN_WEEKLY_HOURS, totalHours: Number(raw.totalHours) || IELTS_PLAN_TOTAL_HOURS } : {}),
-    days
+    days,
+    ...(raw.catchUp && typeof raw.catchUp === "object" && raw.catchUp.originalDatesById && typeof raw.catchUp.originalDatesById === "object" ? {
+      catchUp: {
+        appliedAt: Number(raw.catchUp.appliedAt) || 0,
+        startIso: normalizeIsoDate(raw.catchUp.startIso, ""),
+        normalResumeIso: normalizeIsoDate(raw.catchUp.normalResumeIso, ""),
+        overdueCount: Math.max(0, Math.floor(Number(raw.catchUp.overdueCount) || 0)),
+        originalDatesById: Object.fromEntries(Object.entries(raw.catchUp.originalDatesById)
+          .filter(([key, value]) => typeof key === "string" && key && normalizeIsoDate(value, ""))
+          .map(([key, value]) => [key.slice(0, 60), normalizeIsoDate(value, "")]))
+      }
+    } : {})
   };
 }
 
@@ -959,7 +1083,45 @@ export async function mount(container, ctx = {}) {
       for (const task of entry.tasks) list.append(taskRow(task, entry.day));
     }
     details.append(list);
+    details.append(catchUpCard(today));
     return details;
+  }
+
+  /* v5.20: «Догнать график (+1/день)» — предпросмотр и применение сдвига. */
+  function catchUpCard(today) {
+    const startIso = shiftIsoDate(today, 1);
+    const plan = computeRoadmapCatchUp(roadmapCatchUpItems(roadmap), { startIso });
+    if (!plan.overdueCount) return el("p", { class: "roadmap-catchup-hint", text: "Просроченных дел нет — график ровный." });
+    const card = el("section", { class: "roadmap-catchup", "data-testid": "roadmap-catchup" });
+    card.append(el("h3", { class: "roadmap-catchup-title", text: "Догнать график (+1/день)" }));
+    const total = plan.overdueCount;
+    const preview = `Пропущено дел: ${total} · сдвиг на завтра (${formatRuDate(startIso)}) · нагон +1/день в течение ${total} дн. → возврат к обычному ритму с ${formatRuDate(plan.normalResumeIso)}`;
+    card.append(el("p", { class: "roadmap-catchup-text", text: preview, "data-testid": "roadmap-catchup-preview" }));
+    const apply = el("button", { type: "button", class: "roadmap-btn roadmap-catchup-apply", text: "Применить сдвиг", "data-testid": "roadmap-catchup-apply" });
+    apply.addEventListener("click", () => {
+      roadmap = applyRoadmapCatchUp(roadmap, plan.planDatesById, {
+        startIso, normalResumeIso: plan.normalResumeIso, overdueCount: plan.overdueCount
+      });
+      save();
+      rerender();
+      if (typeof ctx.notify === "function") ctx.notify("График сдвинут: +1 дело в день, затем обычный ритм.");
+    });
+    card.append(apply);
+    return card;
+  }
+
+  function catchUpResetRow() {
+    if (!roadmap?.catchUp) return null;
+    const row = el("div", { class: "roadmap-catchup-reset" });
+    row.append(el("span", { class: "roadmap-muted", text: "Сдвиг графика применён" }));
+    const reset = el("button", { type: "button", class: "roadmap-btn", text: "Сбросить сдвиг", "data-testid": "roadmap-catchup-reset" });
+    reset.addEventListener("click", () => {
+      roadmap = resetRoadmapCatchUp(roadmap);
+      save();
+      rerender();
+    });
+    row.append(reset);
+    return row;
   }
 
   /* v4.7: тихий статус привязанной привычки на «Сегодня» (переход в 1 тап). */
@@ -1011,6 +1173,8 @@ export async function mount(container, ctx = {}) {
     else card.append(taskList(day.tasks, day));
     const overdue = overdueBlock(today);
     if (overdue) card.append(overdue);
+    const resetRow = catchUpResetRow();
+    if (resetRow) card.append(resetRow);
     card.append(startDateRow());
     return card;
   }
@@ -1304,6 +1468,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

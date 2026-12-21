@@ -2519,7 +2519,7 @@ export async function mount(container, ctx = {}) {
       el("small", { text: state.prefs.workspaceId ? "Общее пространство пары" : "Локальный кошелёк" })
     );
     const themeBtn = el("button", { type: "button", class: "expenses-btn ui-icon-btn", "aria-label": "Сменить тему расходов", "data-testid": "exp-theme-cycle" });
-    const themeIcon = createUiIcon("moon", 20); if (themeIcon) themeBtn.append(themeIcon);
+    const themeIcon = createUiIcon(typeof ctx?.mode === "function" && ctx.mode() === "dark" ? "sun" : "moon", 20); if (themeIcon) themeBtn.append(themeIcon);
     themeBtn.addEventListener("click", () => { try { ctx.cycleTheme?.(); } catch { /* тема не критична */ } });
     const sync = el("button", { type: "button", class: "expenses-btn expenses-sync", "aria-label": "Синхронизировать", "data-testid": "exp-sync" });
     sync.append(svgIcon("refresh", { size: 18 }));
@@ -3149,6 +3149,7 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
 
 
 

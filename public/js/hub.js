@@ -1514,7 +1514,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.19" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.20" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -2002,6 +2002,9 @@ export function installHub(app, options = {}) {
   }
 
   async function closeModule() {
+    /* v5.20: запоминаем Атмосферу до размонтирования модуля. */
+    const ambienceApi = globalThis.earAmbience;
+    const ambienceBefore = typeof ambienceApi?.snapshot === "function" ? ambienceApi.snapshot() : null;
     const instance = state.moduleInstance;
     state.moduleInstance = null;
     try {
@@ -2023,6 +2026,13 @@ export function installHub(app, options = {}) {
     /* v5.3 (RED-10): возвращаем клавиатурный фокус на плитку закрытого модуля. */
     const tile = state.lastModuleId ? document.getElementById("hub-tile-" + state.lastModuleId) : null;
     if (tile instanceof HTMLElement) tile.focus({ preventScroll: true });
+    /* v5.20: если размонтирование модуля погасило Атмосферу — возвращаем её. */
+    if (ambienceBefore?.mix?.length && typeof ambienceApi?.resume === "function") {
+      try {
+        const after = typeof ambienceApi.snapshot === "function" ? ambienceApi.snapshot() : null;
+        if (!after?.mix?.length) ambienceApi.resume(ambienceBefore.mix);
+      } catch { /* звук не блокирует возврат */ }
+    }
   }
 
   /* ---------- Публичный API ---------- */
@@ -2158,4 +2168,5 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
 

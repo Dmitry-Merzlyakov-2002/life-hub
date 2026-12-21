@@ -150,6 +150,24 @@ export function getPlannerTasksForDate(tasks, dateISO) {
   return sortPlannerTasks(list);
 }
 
+/* v5.20: незакрытые ручные дела из прошлого переезжают на сегодня.
+   Привычки и Roadmap не трогаем, выполненные и отменённые — тоже.
+   originalDate запоминается один раз, чтобы в списке было видно «перенесено». */
+export function rolloverOverdueTasks(tasks, todayIso) {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(todayIso || "")) ? String(todayIso) : plannerTodayISO();
+  const moved = [];
+  const next = (Array.isArray(tasks) ? tasks : []).map((task) => {
+    if (!task || typeof task !== "object") return task;
+    if (task.done || task.deleted || !task.date) return task;
+    if (task.habit || task.habitId || task.roadmap || task.roadmapId || task.source === "roadmap" || task.source === "habit" || task.kind === "roadmap" || task.kind === "habit") return task;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(task.date))) return task;
+    if (!(String(task.date) < today)) return task;
+    moved.push({ id: task.id, from: task.date });
+    return { ...task, originalDate: task.originalDate || task.date, date: today, updatedAt: Date.now() };
+  });
+  return { tasks: next, moved };
+}
+
 /* v5.14: раскладка виджета Roadmap. Одна задача — одна широкая карточка,
    две — ровно 2×1 без сжатия текста. */
 export function roadmapWidgetLayout(count = 0) {
@@ -167,17 +185,17 @@ export function plannerDensity(itemCount = 0) {
   return "airy";
 }
 
-/* v5.15: 0 призм — ничего, 1 — одна 130 px, 2 — пара 126 px без наложения. */
+/* v5.20: 0, 1, 2 или 3 призмы Roadmap в день — третья не обрезается. */
 export function roadmapPrismPlan(count = 0) {
   const requested = Math.max(0, Math.floor(Number(count) || 0));
-  const n = Math.min(2, requested);
+  const n = Math.min(3, requested);
   return {
     count: n,
     requested,
     columns: n,
-    template: n === 2 ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)",
-    size: n === 2 ? 126 : 130,
-    truncated: requested > 2
+    template: n > 1 ? `repeat(${n}, minmax(0, 1fr))` : "minmax(0, 1fr)",
+    size: n >= 2 ? 126 : 130,
+    truncated: requested > 3
   };
 }
 
@@ -475,14 +493,31 @@ export async function mount(container, ctx = {}) {
   const root = el("div", { class: "planner-root", "data-testid": "planner-root" });
   let prefs=normalizeModulePrefs("planner",readPreference("hub_planner_prefs_v1"));
   applyModulePrefs("planner",prefs,root);
-  let tasks = await readPlannerTasks();
   const todayIso = plannerTodayISO();
+  let tasks = await readPlannerTasks();
   let cursorISO = todayIso;
   let selectedISO = todayIso;
   let view = "spheres";
   let calYear = new Date().getFullYear();
   let calMonth = new Date().getMonth() + 1;
   let editing = null;
+
+  /* v5.20: просроченные незакрытые дела один раз переезжают на сегодня и синхронизируются. */
+  const rolloverNow = (today = plannerTodayISO()) => {
+    const rolled = rolloverOverdueTasks(tasks, today);
+    if (!rolled.moved.length) return false;
+    tasks = rolled.tasks;
+    for (const entry of rolled.moved) {
+      const task = tasks.find(item => item && item.id === entry.id);
+      if (task) void writePlannerTask(task);
+    }
+    try {
+      const api = globalThis.__monolithCloud;
+      if (api && typeof api.requestSync === "function") api.requestSync("planner");
+    } catch { /* облако недоступно */ }
+    return true;
+  };
+  rolloverNow(todayIso);
 
   /* ---------- v5.10: живые данные привычек, подписок и сроков Сейфа ---------- */
   const habitCache = new Map();
@@ -832,8 +867,8 @@ export async function mount(container, ctx = {}) {
     undoTimer = setTimeout(() => toastEl.remove(), ms);
   }
 
-  function showUndoToast(message, undo) {
-    showToast({ message, actions: [{ label: "Отменить", run: undo }] });
+  function showUndoToast(message, undo, label = "Отменить") {
+    showToast({ message, actions: [{ label, run: undo }] });
   }
 
   /* v5.10 (ECO-03): «Записать» ведёт в Расходы, «Отменить» возвращает дело — обе кнопки живы. */
@@ -869,12 +904,14 @@ export async function mount(container, ctx = {}) {
     } catch { /* приватный режим */ }
   }
 
-  const removeTask = (task) => {
+  const removeTask = (task, { undo = false } = {}) => {
     const now = Date.now();
     const next = { ...task, deleted: true, deletedAt: now, updatedAt: now };
     tasks = [...tasks.filter((item) => item.id !== task.id), next];
     rerender();
     void writePlannerTask(next);
+    /* v5.20: «Отменить дело» можно вернуть в течение 5 секунд. */
+    if (undo) showUndoToast("Дело отменено", () => save({ ...task, deleted: false, deletedAt: 0 }), "Вернуть");
   };
 
   function header() {
@@ -883,7 +920,7 @@ export async function mount(container, ctx = {}) {
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "planner-top-title" });
     title.append(el("strong", { text: "Планнер" }), el("small", { text: "Тихое планирование дня" }));
-    const themeBtn = iconButton("moon", "Сменить тему Планнера");
+    const themeBtn = iconButton(typeof ctx?.mode === "function" && ctx.mode() === "dark" ? "sun" : "moon", "Сменить тему Планнера");
     themeBtn.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
     const add = iconButton("plus", "Новое дело");
     add.addEventListener("click", () => openDialog({ date: cursorISO }));
@@ -1062,6 +1099,11 @@ export async function mount(container, ctx = {}) {
     body.append(el("span", { class: "planner-row-title", text: task.title }));
     const meta = el("span", { class: "planner-row-meta" });
     if (task.main) meta.append(el("span", { class: "planner-row-main", text: "Главное" }));
+    if (task.originalDate && task.originalDate !== task.date) {
+      const moved = el("span", { class: "planner-row-moved", text: "перенесено", "data-testid": "planner-rolled" });
+      moved.title = "Было на " + task.originalDate;
+      meta.append(moved);
+    }
     if (task.time) meta.append(el("span", { text: task.time }));
     if (withDate && task.date) meta.append(el("span", { text: plannerDayTitle(task.date, todayIso) }));
     meta.append(el("span", { text: task.tag }));
@@ -1192,7 +1234,7 @@ export async function mount(container, ctx = {}) {
     for (const tag of PLANNER_TAGS) tagSelect.append(el("option", { value: tag, text: tag }));
     const note = el("textarea", { class: "planner-input planner-note", name: "note", rows: "3", maxlength: "2000", placeholder: "Заметка (необязательно)", "aria-label": "Заметка" });
     const actions = el("div", { class: "planner-dialog-actions" });
-    const remove = el("button", { type: "button", class: "planner-danger", text: "Удалить" });
+    const remove = el("button", { type: "button", class: "planner-danger", text: "Отменить дело", "data-testid": "planner-cancel-task" });
     const submit = el("button", { type: "submit", class: "planner-primary", text: "Сохранить" });
     const doneBtn = el("button", { type: "button", class: "planner-secondary", text: "Выполнить", "data-testid": "planner-done" });
     actions.append(remove, doneBtn, submit);
@@ -1234,7 +1276,7 @@ export async function mount(container, ctx = {}) {
     remove.addEventListener("click", () => {
       const task = editing;
       dialog.close();
-      if (task && task.id) removeTask(task);
+      if (task && task.id) removeTask(task, { undo: true });
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -1314,6 +1356,7 @@ export async function mount(container, ctx = {}) {
     habitCache.clear();
     habitAt.clear();
     subsLabelCache.clear();
+    rolloverNow();
     rerender();
   };
   document.addEventListener("visibilitychange", onVisible);
@@ -1346,6 +1389,7 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 
 
