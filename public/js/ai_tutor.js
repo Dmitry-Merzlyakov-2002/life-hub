@@ -828,10 +828,90 @@ export const AI_TIER_PROVIDER_ORDER = Object.freeze({
   search: Object.freeze(["gemini", "groq", "cohere", "openrouter", "huggingface", "custom"])
 });
 const AI_TRANSLATE_COHERE_TIER1 = Object.freeze(["command-a-translate-08-2025", "command-a-plus-05-2026"]);
+/* v5.19: новости идут отдельными профилями. JSON-кураторство никогда не берёт
+   plain-text translate-модель и 7B-модели: они либо не отдают JSON, либо
+   перемешивают русский с английским и CJK. */
+export const NEWS_JSON_PROVIDER_ORDER = Object.freeze(["gemini", "groq", "cohere", "openrouter"]);
+export const NEWS_JSON_TIER1 = Object.freeze({
+  gemini: Object.freeze(["gemini-3-flash-preview", "gemini-3.5-flash-lite"]),
+  groq: Object.freeze(["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "qwen/qwen3-32b"]),
+  cohere: Object.freeze(["command-a-plus-05-2026", "command-a-03-2025", "command-a-reasoning-08-2025"]),
+  openrouter: Object.freeze(["openrouter/free"])
+});
+export const NEWS_JSON_TIER2 = Object.freeze([
+  Object.freeze({ provider: "cohere", model: "command-r-plus-08-2024" }),
+  Object.freeze({ provider: "gemini", model: "gemini-2.5-flash-lite" }),
+  Object.freeze({ provider: "groq", model: "openai/gpt-oss-20b" })
+]);
+export const NEWS_TRANSLATE_MODELS = Object.freeze([
+  Object.freeze({ provider: "gemini", model: "gemini-3-flash-preview" }),
+  Object.freeze({ provider: "groq", model: "openai/gpt-oss-120b" }),
+  Object.freeze({ provider: "cohere", model: "command-a-plus-05-2026" }),
+  Object.freeze({ provider: "cohere", model: "command-a-translate-08-2025" })
+]);
+/* v5.19: жёсткие потолки новостей — одна застрявшая модель не съедает минуты. */
+export const NEWS_ATTEMPT_TIMEOUT_MS = 18000;
+export const NEWS_CURATION_MAX_TOKENS = 2400;
+export const NEWS_TRANSLATE_MAX_TOKENS = 1200;
+export const PAYMENT_SKIP_MS = 60 * 60000;
+export const NEWS_BANNED_MODELS = Object.freeze(["command-a-translate-08-2025", "command-r7b-12-2024", "qwen/qwen2.5-7b-instruct"]);
+export function isNewsBannedModel(model) {
+  const id = String(model || "").trim().toLowerCase();
+  if (!id) return false;
+  if (NEWS_BANNED_MODELS.includes(id)) return true;
+  if (/command-a-translate/.test(id)) return true;
+  if (/command-r7b/.test(id)) return true;
+  return /(?:^|[/\-_.])qwen2\.5-7b/.test(id);
+}
 export function tierModelsFor(profile, tier, provider) {
   if (provider === "custom") return [];
+  if (profile === "news_json") {
+    if (tier === 1) return [...(NEWS_JSON_TIER1[provider] || [])].filter(model => !isNewsBannedModel(model));
+    if (tier === 2) return NEWS_JSON_TIER2.filter(row => row.provider === provider).map(row => row.model).filter(model => !isNewsBannedModel(model));
+    return [];
+  }
+  if (profile === "news_translate") {
+    if (tier !== 1) return [];
+    return NEWS_TRANSLATE_MODELS.filter(row => row.provider === provider).map(row => row.model).filter(model => !isNewsBannedModel(model) || model === "command-a-translate-08-2025");
+  }
   if (profile === "translate" && tier === 1 && provider === "cohere") return [...AI_TRANSLATE_COHERE_TIER1];
   return [...(AI_TIER_MODELS[tier]?.[provider] || [])];
+}
+/* v5.19: профиль запроса к ИИ. Новости получают свои собственные имена,
+   остальные задачи — прежние translate/reasoning. */
+export function tierProfileFor(profile = "reasoning") {
+  const value = String(profile || "reasoning");
+  if (value === "translate") return "translate";
+  if (value === "news_json") return "news_json";
+  if (value === "news_translate") return "news_translate";
+  return "reasoning";
+}
+function pushNewsLinks(links, buckets, tier, provider, model, { allowTranslateModel = false } = {}) {
+  if (!model) return;
+  if (isNewsBannedModel(model) && !(allowTranslateModel && model === "command-a-translate-08-2025")) return;
+  const list = buckets[provider] || [];
+  for (let index = 0; index < list.length; index++) {
+    const key = list[index], hash = keyHash(key);
+    links.push({
+      id: provider, provider, model, key, index, keyHash: hash, tier,
+      cooldownKey: modelCooldownKey(provider, hash, model), custom: null
+    });
+  }
+}
+/* Порядок: все ключи Gemini Flash, затем Flash-Lite, затем Groq 120B, Qwen,
+   Cohere A+, OpenRouter; и только после полного провала — Tier 2. */
+export function buildNewsCurationLinks(keys) {
+  const buckets = expandKeys(keysView(keys)), links = [];
+  for (const provider of NEWS_JSON_PROVIDER_ORDER) {
+    for (const model of tierModelsFor("news_json", 1, provider)) pushNewsLinks(links, buckets, 1, provider, model);
+  }
+  for (const row of NEWS_JSON_TIER2) pushNewsLinks(links, buckets, 2, row.provider, row.model);
+  return links;
+}
+export function buildNewsTranslateLinks(keys) {
+  const buckets = expandKeys(keysView(keys)), links = [];
+  for (const row of NEWS_TRANSLATE_MODELS) pushNewsLinks(links, buckets, 1, row.provider, row.model, { allowTranslateModel: true });
+  return links;
 }
 export function buildTieredLinks(keys, { profile = "reasoning", customModel = "" } = {}) {
   const view = keysView(keys), e = expandKeys(view), links = [];
@@ -902,7 +982,7 @@ export function formatAiStatusText(event = {}) {
   const key = Number(event.keyIndex) > 0 ? ` (ключ ${Number(event.keyIndex)})` : "";
   if (event.phase === "done") return `Готово · ${label} · ${sec}`;
   if (event.phase === "fail") return `Не удалось · ${String(event.reason || "все ключи недоступны")} · ${sec}`;
-  const prefix = event.kind === "limit" ? "Лимит" : event.kind === "cors" ? "Сеть / CORS" : event.kind === "model" ? "Модель недоступна" : event.kind === "auth" ? "Ключ не принят" : `Уровень ${Number(event.tier) || 1}`;
+  const prefix = event.kind === "limit" ? "Лимит" : event.kind === "cors" ? "Сеть / CORS" : event.kind === "model" ? "Модель недоступна" : event.kind === "auth" ? "Ключ не принят" : event.kind === "payment" ? "Нужна оплата" : `Уровень ${Number(event.tier) || 1}`;
   return `${prefix} · ${label}${key} · ${sec}`;
 }
 function dispatchAiStatus(event) {
@@ -1088,7 +1168,7 @@ export class ProviderChain {
     this.cooldown = loaded.out; this.cooldownKinds = loaded.kinds; this.rr = new Map();
     this.mainTimeoutMs = mainTimeoutMs; this.deepTimeoutMs = deepTimeoutMs; this.getThinking = getThinking; this.onAttempt = onAttempt;
     this.thinkingOverride = new Map(); this.noThinkingModels = new Set(); this.current = null;
-    this.authSkips = new Map(); this.modelSkips = new Map(); this.providerSkips = new Map();
+    this.authSkips = new Map(); this.modelSkips = new Map(); this.providerSkips = new Map(); this.paymentSkips = new Map();
     this.lastOk = null; this.lastError = null;
   }
   links() { return buildLinks(this.getKeys(), this.getModels()); }
@@ -1101,7 +1181,7 @@ export class ProviderChain {
   }
   setCooldown(key, until, kind = "") { this.cooldown.set(key, until); this.cooldownKinds.set(key, kind); this.persistCooldowns(); }
   resetCooldowns() {
-    this.cooldown.clear(); this.cooldownKinds.clear(); this.authSkips.clear(); this.modelSkips.clear(); this.providerSkips.clear();
+    this.cooldown.clear(); this.cooldownKinds.clear(); this.authSkips.clear(); this.modelSkips.clear(); this.providerSkips.clear(); this.paymentSkips.clear();
     try { globalThis.localStorage?.removeItem(COOLDOWN_STORAGE_KEY); } catch { /* ok */ }
   }
   isCoolingKey(cooldownKey) { return (this.cooldown.get(cooldownKey) || 0) > this.now(); }
@@ -1111,6 +1191,11 @@ export class ProviderChain {
   isModelSkipped(provider, model) { return (this.modelSkips.get(this.modelSkipKey(provider, model)) || 0) > this.now(); }
   isProviderSkipped(provider) { return (this.providerSkips.get(String(provider)) || 0) > this.now(); }
   markAuthSkip(link, ms = 15 * 60000) { this.authSkips.set(this.authSkipKey(link.provider, link.keyHash), this.now() + ms); }
+  /* v5.19: HTTP 402 (billing gate) — пауза 60 минут на пару (провайдер, ключ).
+     Повторные попытки этим ключом в сессии не тратят время. */
+  paymentSkipKey(provider, keyHashValue) { return `pay:${provider}:${keyHashValue}`; }
+  isPaymentSkipped(link) { return (this.paymentSkips.get(this.paymentSkipKey(link.provider, link.keyHash)) || 0) > this.now(); }
+  markPaymentSkip(link, ms = PAYMENT_SKIP_MS) { this.paymentSkips.set(this.paymentSkipKey(link.provider, link.keyHash), this.now() + ms); }
   markModelSkip(provider, model, ms = 30 * 60000) { this.modelSkips.set(this.modelSkipKey(provider, model), this.now() + ms); }
   markProviderSkip(provider, ms = 10 * 60000) { this.providerSkips.set(String(provider), this.now() + ms); }
   /* Принимает cooldownKey (provider:hash) или id группы (тогда true, если ВСЕ ключи группы на паузе). */
@@ -1169,14 +1254,23 @@ export class ProviderChain {
 
   /* Каскад: все ключи Gemini Main → Groq → OpenRouter → Gemini Lite. Cooldown привязан к конкретному ключу. */
   async run(options = {}) {
-    return this.runTiered({ ...options, profile: options.profile === "translate" ? "translate" : "reasoning" });
+    return this.runTiered({ ...options, profile: tierProfileFor(options.profile) });
   }
 
   async runTiered({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "reasoning", onStatus = null } = {}) {
     const keys = this.getKeys();
     const view = keysView(keys);
     const models = this.getModels() || {};
-    const links = buildTieredLinks(keys, { profile: profile === "translate" ? "translate" : "reasoning", customModel: view.customModel || models.customModel });
+    const kind = tierProfileFor(profile);
+    const isNews = kind === "news_json" || kind === "news_translate";
+    /* v5.19: у новостей свой каскад моделей — без plain-text translate и 7B. */
+    const links = kind === "news_json" ? buildNewsCurationLinks(keys)
+      : kind === "news_translate" ? buildNewsTranslateLinks(keys)
+      : buildTieredLinks(keys, { profile: kind === "translate" ? "translate" : "reasoning", customModel: view.customModel || models.customModel });
+    /* v5.19: попытка новостей не может длиться дольше 18 с. */
+    const attemptTimeoutMs = isNews
+      ? Math.min(NEWS_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_ATTEMPT_TIMEOUT_MS))
+      : timeoutMs;
     const t0 = this.now();
     const emit = (event, kind = "") => {
       const payload = { ...event, kind, seconds: Math.max(0, Math.floor((this.now() - t0) / 1000)) };
@@ -1192,6 +1286,8 @@ export class ProviderChain {
     for (const link of links) {
       const base = { tier: link.tier, provider: link.provider, model: link.model, keyIndex: link.index + 1 };
       if (this.isCoolingKey(link.cooldownKey)) { last = last || new AiError("429 cooldown", 429, link.id); limitHits++; emit({ ...base, phase: "run" }, "limit"); continue; }
+      /* v5.19: 402 — платный гейт, этот ключ больше не дёргаем 60 минут. */
+      if (this.isPaymentSkipped(link)) { last = last || new AiError("HTTP 402 оплата", 402, link.id); emit({ ...base, phase: "run" }, "payment"); continue; }
       if (this.isAuthSkipped(link)) { last = last || new AiError("Ключ на паузе после 401/403", 401, link.id); authHits++; emit({ ...base, phase: "run" }, "auth"); continue; }
       if (this.isProviderSkipped(link.provider)) { last = last || new AiError("Провайдер на паузе после сетевой ошибки", 0, link.id); networkHits++; emit({ ...base, phase: "run" }, "cors"); continue; }
       if (this.isModelSkipped(link.provider, link.model)) { last = last || new AiError("Модель пропущена после 404/400", 404, link.id); modelHits++; emit({ ...base, phase: "run" }, "model"); continue; }
@@ -1201,8 +1297,8 @@ export class ProviderChain {
       emit({ ...base, phase: "run" });
       try {
         const raw = await this.callLink(link, system, user, signal, {
-          timeoutMs, thinking, maxOutputTokens, temperature,
-          profile: profile === "translate" ? "balanced" : "deep"
+          timeoutMs: attemptTimeoutMs, thinking, maxOutputTokens, temperature,
+          profile: kind === "translate" ? "balanced" : "deep"
         });
         const text = stripThinkingOutput(raw);
         if (!text || isAiRefusalText(text)) throw new AiError("Модель вернула пустой или отказной ответ.", 0, link.id);
@@ -1227,6 +1323,11 @@ export class ProviderChain {
           const waitMs = retryMs > 0 ? c.ms : Math.max(90000, c.ms);
           this.setCooldown(link.cooldownKey, this.now() + waitMs, c.kind);
           limitHits++; emit({ ...base, phase: "run" }, "limit");
+        } else if (status === 402) {
+          /* v5.19: оплата нужна — ключ (и только он) уходит в 60-минутный скип. */
+          this.markPaymentSkip(link);
+          emit({ ...base, phase: "run" }, "payment");
+          continue;
         } else if (status === 503) {
           this.setCooldown(link.cooldownKey,this.now()+OVERLOAD_COOLDOWN_MS,"overload");
           emit({...base,phase:"run"},"overload");
@@ -1262,6 +1363,7 @@ export class ProviderChain {
 export function describeAiError(status, message, timeoutMs = REQUEST_TIMEOUT_MS) {
   const sec = Math.round(timeoutMs / 1000);
   if (status === 404) return { short: "404 Нет доступа к модели или модель не найдена", hint: "Выберите другую модель из списка или нажмите «Обновить модели из API»." };
+  if (status === 402) return { short: "402 Провайдер требует оплату", hint: "Этот ключ пропускается на 60 минут — добавьте другой ключ или смените провайдера." };
   if (status === 429) return { short: "429 Лимит или квота исчерпаны", hint: "Подождите минуту, добавьте ещё один ключ или выберите другую модель." };
   if (status === 401 || status === 403) return { short: `${status} Ключ не принят или нет доступа`, hint: "Проверьте ключ провайдера и права проекта на выбранную модель." };
   if (status === 400) return { short: "400 Запрос отклонён", hint: "Для Gemini это часто неверный ключ или неподдерживаемая модель." };
@@ -3750,23 +3852,35 @@ export function installAiTutor(app) {
     hasKeys: () => hasAnyKey(keys), attachDictation,
     ieltsCache: { listDrills: () => cache.listDrills(), putDrills: items => cache.putDrills(items), deleteDrill: key => cache.deleteDrill(key), clearDrills: () => cache.clearDrills() },
     /* v2.4: публичный JSON-шлюз (каскад провайдеров, cooldown, счётчик, согласие, пауза фона). */
-    async callText({system,user,timeoutMs,signal,maxTokens,profile="reasoning",onStatus=null} = {}) {
+    async callText({system,user,timeoutMs,signal,maxTokens,profile="reasoning",validate=null,onStatus=null} = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.",0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.",0);
       if (!online()) throw new AiError("Нет сети.",0);
-      const out=await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:profile === "translate"?"translate":"reasoning",tiered:true,onStatus});
+      /* v5.19: профиль доходит до каскада как есть — у новостей свои модели. */
+      const tierProfile = tierProfileFor(profile);
+      const out=await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:tierProfile,tierProfile,validate,tiered:true,onStatus});
       return {text:out.result,provider:out.provider,model:out.model};
     },
-    async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, onStatus = null } = {}) {
+    async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, validateData = null, onStatus = null } = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети.", 0);
       const t0 = Date.now();
-      const tierProfile = profile === "translate" ? "translate" : "reasoning";
+      const tierProfile = tierProfileFor(profile);
       const res = await manualRun({
         system, user, signal, timeoutMs, maxOutputTokens: maxTokens, temperature, thinking, tiered: true,
         tierProfile, onStatus, profile: tierProfile,
-        validate: text => { try { return JSON.parse(extractJsonText(text)); } catch { throw new AiParseError("Ответ ИИ не JSON."); } }
+        validate: text => {
+          let data;
+          try { data = JSON.parse(extractJsonText(text)); } catch { throw new AiParseError("Ответ ИИ не JSON."); }
+          /* v5.19: проверка качества JSON. false = «пусть попробует следующая модель». */
+          if (typeof validateData === "function") {
+            const checked = validateData(data);
+            if (checked === false) throw new AiParseError("Ответ ИИ не прошёл проверку качества.");
+            if (checked && typeof checked === "object") return checked;
+          }
+          return data;
+        }
       });
       return { data: res.result, provider: res.provider, model: res.model, ms: Date.now() - t0 };
     },
@@ -3845,8 +3959,8 @@ export function installAiTutor(app) {
        v5.14: один вызов = один уровень каскада (provider/model). Внутри уровня
        перебираются ВСЕ ключи, а 429 ставит на паузу только пару (ключ, модель).
        Отдаёт обычный текст, а не JSON: grounding и строгий JSON-режим несовместимы. */
-    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "", search = true, onStatus = null } = {}) {
-      if (!search) return api.callText({system,user,timeoutMs,signal,maxTokens,profile:"translate",onStatus});
+    async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "", search = true, profile = "translate", validate = null, onStatus = null } = {}) {
+      if (!search) return api.callText({system,user,timeoutMs,signal,maxTokens,profile,validate,onStatus});
       const groundedT0 = Date.now();
       const groundedStatus = (event, kind = "") => {
         const payload = { ...event, kind, seconds: Math.max(0, Math.floor((Date.now() - groundedT0) / 1000)) };
@@ -3869,6 +3983,8 @@ export function installAiTutor(app) {
           groundedStatus({ phase: "run", provider: link.provider, model: modelId, keyIndex: link.index + 1, tier: 1 });
           const ck = modelCooldownKey(link.provider, link.keyHash, modelId);
           if (chain.isCoolingKey(ck)) { lastError = lastError || new AiError("Пара ключ+модель на паузе после лимита (429).", 429, link.id); continue; }
+          /* v5.19: 402 по этому ключу — сразу дальше, без повторов. */
+          if (chain.isPaymentSkipped(link)) { lastError = lastError || new AiError("Ключ на паузе: провайдер требует оплату (402).", 402, link.id); continue; }
           const ctl = new AbortController();
           const limit = Math.max(5000, Number(timeoutMs) || 30000);
           const timer = setTimeout(() => ctl.abort(), limit);
@@ -3899,6 +4015,7 @@ export function installAiTutor(app) {
             if (!res.ok) {
               const body = await res.text();
               bumpProviderUsage(link.provider, "errors");
+              if (res.status === 402) chain.markPaymentSkip(link);
               if (res.status === 429) {
                 const c = classify429(body, res.headers?.get?.("Retry-After") || null, Date.now(), link.provider);
                 chain.setCooldown(ck, Date.now() + c.ms, c.kind);
@@ -4010,6 +4127,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

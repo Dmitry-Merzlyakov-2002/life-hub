@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.18
+# English Audio Reader (`earApp`) · MONOLITH v5.19
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -187,6 +187,11 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.19
+
+News layout and engine release. Only the 52 px header is sticky (home left, title centre, gear right); sphere pills and the single `Сводка дня` · `Перевести все` · `+ Заметка` row scroll with the cards, and one compact status line disappears four seconds after finishing. Every card carries a single-row footer with the primary source, a contextual `ИИ-чат` that opens pre-loaded with that card's title, sphere, source, summary and details, `В заметки`, and `Перевести` only for non-Russian cards. News curation uses dedicated `news_json` / `news_translate` profiles: no `command-a-translate-08-2025`, no 7B models, an 18 s per-attempt ceiling, `max_tokens ≥ 2400`, and an immediate 60-minute skip for HTTP 402 per provider/key pair. Output guards normalise arrays with spaces (no `.,`), reject CJK and half-English prose, trim at the last complete sentence, and render dates as `сегодня · 15:01`.
+
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+

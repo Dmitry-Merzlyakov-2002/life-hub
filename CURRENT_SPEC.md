@@ -1,4 +1,12 @@
-# CURRENT_SPEC — earApp v5.18
+# CURRENT_SPEC — earApp v5.19
+
+## v5.19 — новостная шапка, чат в карточке, быстрый отбор и предохранители качества
+- Версии: `APP_VERSION=APP_RELEASE=5.19`, `SHELL_CACHE=ear-shell-v519-1` (114 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
+- Шапка новостей: `⌂` слева, заголовок `Новости · 10 сфер` (`flex: 1; min-width: 0`), `⚙` 40×40 справа. Закреплена только она (52 px, `z-index: 25`).
+- Сферы и действия — не закреплены, в обычном потоке; один ряд `✦ Сводка дня` · `Перевести все` · `+ Заметка` (сетка 1.2fr 1fr 1fr). Один компактный статус, скрывается через 4 с после завершения.
+- Карточка: `Первоисточник ↗` (только https), `ИИ-чат` (контекст этой карточки), `В заметки`, `Перевести` только для нерусских карточек; мета-строка `домен · сегодня · 15:01`.
+- ИИ: новости на профилях `news_json` и `news_translate`. JSON-кураторство никогда не берёт `command-a-translate-08-2025`, `command-r7b-12-2024` и 7B-модели; попытка ≤ 18 с; `max_tokens ≥ 2400` у кураторства и ≥ 900 у перевода; `HTTP 402` — пауза 60 минут на пару (провайдер, ключ).
+- Качество вывода: массивы склеиваются пробелом (никаких «.,»), `isCleanRussianCard()` отбраковывает CJK, английский заголовок и полуанглийскую прозу, `trimToCompleteSentence()` не режет посреди слова, `formatNewsDate()` даёт `сегодня · 15:01`.
 
 ## v5.18: Auth, unified diagnostics, news and typography
 - Groq chat dispatch uses its own `/openai/v1/chat/completions` origin; chat redirects fail closed. Bearer credentials are normalized locally.
@@ -10,7 +18,7 @@
 - See `docs/RELEASE_v5_18.md` for exact verification limits and forensic findings.
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v518-1` (114 путей, `library.json` последним), `APP_RELEASE=5.18`, `APP_VERSION=5.18`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v519-1` (114 путей, `library.json` последним), `APP_RELEASE=5.19`, `APP_VERSION=5.19`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -439,6 +447,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 
