@@ -1,7 +1,7 @@
 # CURRENT_SPEC — earApp v5.13
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v513-2` (113 путей, `library.json` последним), `APP_RELEASE=5.13`, `APP_VERSION=5.13`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v513-3` (113 путей, `library.json` последним), `APP_RELEASE=5.13`, `APP_VERSION=5.13`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -398,7 +398,7 @@
 - Сейф, карты и фото карт восстанавливаются из архива; приватные данные не уходят в Firebase.
 
 ## v5.13 — стабильность продакшена, паритет синхронизации и совместимость расходов пары
-- Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-2` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-3` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
 - Гидратация привязана к uid (`hydratingPromise` по uid, проверки `activeUser?.uid`), первый вход без владельца усыновляет `user.uid` без предупреждения о чужом аккаунте.
 - LWW по настоящим меткам времени (`mergeValue(local, remote, localTime, remoteTime)`), без max/OR/«длиннее»; `SECTION_FIELDS` без фантомных полей.
 - Секция `reading_state`: EN прогресс и закладки, RU полка `{version, books}`, прогресс, закладки, цитаты и настройки; отпечатки содержимого (`contentFingerprint`, `bookFingerprint`) перепривязывают записи.
