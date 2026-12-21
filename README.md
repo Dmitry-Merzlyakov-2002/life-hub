@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.17
+# English Audio Reader (`earApp`) · MONOLITH v5.18
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -150,32 +150,32 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - Привычки: окна 3/5/7/10 дней, сегодня первая ячейка, подписи внутри ячеек, `10 дн.` в сетке 2×5. Настройки: без угловых щелей, с заголовками секций. RU-ридер: кнопки скорости по центру. Книги EN: контраст на тёмной бумаге без белой завесы.
 
 ## v5.12 — целостность данных и восстановление
-- Версии: `APP_VERSION=APP_RELEASE=5.12`, `SHELL_CACHE=ear-shell-v512-1` (113 путей, `library.json` последним); добавлен `public/js/sync_merge.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.12`, `SHELL_CACHE=ear-shell-v512-1` (114 путей, `library.json` последним); добавлен `public/js/sync_merge.js`.
 - Гидратация перед отправкой, слияние по id/updatedAt, защита чужого аккаунта и лимит размера раздела.
 - Импорт Сейфа и карт из USB-архива; приватные данные по-прежнему только на устройстве.
 
-## v5.17 — мультипровайдерный трёхуровневый ИИ, живой статус и глубокие промпты
-- Версии: `APP_VERSION=APP_RELEASE=5.17`, `SHELL_CACHE=ear-shell-v517-1` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+## v5.18 — мультипровайдерный трёхуровневый ИИ, живой статус и глубокие промпты
+- Версии: `APP_VERSION=APP_RELEASE=5.18`, `SHELL_CACHE=ear-shell-v518-1` (114 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
 - Ключи: до нескольких ключей на каждого провайдера в `ear_ai_keys_v1` — Gemini, Groq, OpenRouter, Cohere, Hugging Face и необязательный OpenAI-совместимый прокси; старые одиночные ключи продолжают работать, дубликаты не считаются.
 - Движок: Tier 1 → Tier 2 → Tier 3, все ключи и модели текущего уровня раньше слабого; перевод начинает Cohere, рассуждения идут Gemini → Groq → Cohere → OpenRouter → Hugging Face → custom. 429, 404, 401/403 и CORS изолируются по ключу, модели или провайдеру.
 - Статус и промпты: одна строка «Уровень 1 · … · 3 с» / «Лимит · …» / «Готово · …» во всех ИИ-запросах; литературный перевод, словарь C1–C2, новостной редактор без пустых формулировок и только проверяемые ссылки.
 - Приватность: ключи и custom-поля не уходят в Firebase и USB-бэкап; `couple-expenses` и `daily_phrases.js` не изменялись.
 
 ## v5.15 — призмы Планнера, быстрые Расходы и полные карточки Новостей
-- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (114 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
 - Расходы: диалог не клипается на 360 px, категории строго 3 колонки, быстрый `✕` с Undo на 5 секунд и физическим `.delete()` после окна — без tombstones в общей базе.
 - Планнер: Roadmap-призмы в поле сфер, 0/1/2 без наложений, плотность airy/balanced/dense с вертикальной прокруткой на 9+ элементах.
 - Новости: строгий JSON-разбор карточек, отказ от отказного текста и дат 2022–2024, Gemini grounding и живые ленты GDELT / HN / Spaceflight; карточки с деталями и точным первоисточником.
 
 ## v5.14 — доступ к Расходам, умная сводка новостей и полировка UI
-- Версии: `APP_VERSION=APP_RELEASE=5.14`, `SHELL_CACHE=ear-shell-v514-1` (113 путей, `library.json` последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.14`, `SHELL_CACHE=ear-shell-v514-1` (114 путей, `library.json` последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
 - Расходы: ожидание восстановления Firebase-сессии, автоподключение по `users/{uid}.workspaceId`, метка «вышли» привязана к uid; `permission-denied` больше не маскирует сеть, таймаут или ошибку кода.
 - Новости: пауза 429 на пару (ключ, модель), каскад моделей и блоков 10 → 5 → 2 → 1 с одной живой строкой статуса.
 - Планнер: визуальный виджет дня Roadmap с геометрическими маркерами и раскладкой 1×1 / 2×1.
 - UI: оформленный диалог выхода, точный текст синхронизации, выровненные высоты карточек Ридера и ИИ-репетитора.
 
 ## v5.13 — стабильность продакшена и паритет синхронизации
-- Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-3` (113 путей, `library.json` последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-3` (114 путей, `library.json` последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
 - Синхронизация: гидратация по uid, настоящий LWW по меткам времени, полный набор полей секций, отпечатки книг для повторного импорта.
 - Расходы пары: только физические удаления, локальные зомби-ids, идемпотентные подписки; `workspaces/{wid}` обновляется через `{ merge: true }`.
 - Надёжность: CRC-32/размер ZIP, потолки 50/100 МБ, ошибки IndexedDB и полки видимы, освобождение blob:-URL, SRS-часы без NaN и откатов.
@@ -184,3 +184,9 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+
+
+
+## MONOLITH v5.18
+
+Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).

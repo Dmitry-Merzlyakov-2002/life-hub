@@ -1,3 +1,4 @@
+import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
    - Zero-XSS: только createElement / textContent / createElementNS;
@@ -472,6 +473,8 @@ function burst(button) {
 export async function mount(container, ctx = {}) {
   unmount();
   const root = el("div", { class: "planner-root", "data-testid": "planner-root" });
+  let prefs=normalizeModulePrefs("planner",readPreference("hub_planner_prefs_v1"));
+  applyModulePrefs("planner",prefs,root);
   let tasks = await readPlannerTasks();
   const todayIso = plannerTodayISO();
   let cursorISO = todayIso;
@@ -790,6 +793,11 @@ export async function mount(container, ctx = {}) {
     const next = { ...task, done: !task.done, doneAt: task.done ? 0 : Date.now(), updatedAt: Date.now() };
     void save(next);
     if (next.done) {
+      if(prefs.completionSound) {
+        try { const Audio=globalThis.AudioContext || globalThis.webkitAudioContext;
+          if(Audio){const audio=new Audio(), tone=audio.createOscillator(), gain=audio.createGain();tone.frequency.value=660;gain.gain.setValueAtTime(0.06,audio.currentTime);gain.gain.exponentialRampToValueAtTime(0.001,audio.currentTime+0.15);tone.connect(gain);gain.connect(audio.destination);tone.start();tone.stop(audio.currentTime+0.16);tone.onended=()=>{void audio.close();};}
+        } catch { /* optional sound */ }
+      }
       try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "planner" } })); } catch { /* шина */ }
       /* v5.10 (ECO-03): закрытая «Покупка» предлагает записать расход — Undo остаётся рядом. */
       if (String(task.tag || "") === PLANNER_PURCHASE_TAG) showPurchaseToast(task);
@@ -879,7 +887,8 @@ export async function mount(container, ctx = {}) {
     themeBtn.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
     const add = iconButton("plus", "Новое дело");
     add.addEventListener("click", () => openDialog({ date: cursorISO }));
-    bar.append(back, title, themeBtn, add);
+    const settings=settingsButton("planner",()=>openModuleSettings("planner",{root,onChange:next=>{prefs=next;rerender();}}));
+    bar.append(back, title, settings, themeBtn, add);
     return bar;
   }
 
@@ -1005,8 +1014,8 @@ export async function mount(container, ctx = {}) {
 
     const active = getPlannerTasksForDate(tasks, cursorISO).filter((task) => !task.done);
     const done = getPlannerTasksForDate(tasks, cursorISO).filter((task) => task.done);
-    const linked = habitsFor(cursorISO);
-    const prisms = roadmapPrisms(roadmapAnchorFor(cursorISO));
+    const linked = prefs.showHabits ? habitsFor(cursorISO) : [];
+    const prisms = prefs.showRoadmap ? roadmapPrisms(roadmapAnchorFor(cursorISO)) : [];
     const density = plannerDensity(active.length + linked.length + prisms.length);
     const field = el("div", { class: "planner-sphere-field", "data-density": density });
     if (!active.length && !linked.length && !prisms.length) {
@@ -1337,6 +1346,7 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 
 

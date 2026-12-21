@@ -37,7 +37,7 @@ export const REGISTER_LABELS = Object.freeze({ academic: "академ.", neutra
    gemini-2.5-flash с 1.12.2026 маршрутизируется в 3.5-flash-lite; gemini-2.5-flash-lite доступен без дедлайна,
    но только проектам с прежним использованием 2.5 (там бесплатно ≈500 запросов/сутки).
    Модели 3.x с поиском на бесплатном ключе недоступны (нужен платный проект) — они идут вторым и третьим звеном. */
-export const GROUNDING_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash"]);
+export const GROUNDING_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]);
 export function groundingErrorMessage(status, detail = "") {
   const tail = String(detail || "").trim().slice(0, 160);
   if (Number(status) === 429) return "Лимит поиска Google исчерпан или поиск недоступен на бесплатном ключе (для моделей Gemini 3.x нужен платный проект; на 2.5-flash-lite бесплатно около 500 запросов в сутки). Попробуйте завтра или подключите платный ключ." + (tail ? " · " + tail : "");
@@ -48,7 +48,7 @@ export const TTS_MODELS = Object.freeze({ gemini: Object.freeze(["gemini-3.8-fla
 export const GROUNDING_FREE_NOTE = "Без веб-поиска на бесплатном ключе — ответ по базе модели";
 export const TTS_GROQ_NOTE = "Groq Orpheus недоступен на бесплатном ключе — читает голос устройства.";
 export const DEFAULT_MODELS = Object.freeze({
-  geminiDeep: "gemini-4-hydrogen", geminiMain: "gemini-3.8-flash", groqMain: "openai/gpt-oss-120b",
+  geminiDeep: "gemini-4-hydrogen", geminiMain: "gemini-3-flash-preview", groqMain: "openai/gpt-oss-120b",
   openrouterMain: "openrouter/free", geminiLite: "gemini-3.5-flash-lite"
 });
 /* v1.6: проверенные модели провайдеров для выпадающих списков (id + короткая пометка). */
@@ -60,7 +60,7 @@ export const isTextModelId = id => typeof id === "string" && id.trim().length > 
 const GEMINI_PRESETS = Object.freeze([
     { id: "gemini-4-hydrogen", note: "основной по умолчанию (Google)" },
     { id: "gemini-3.5-flash-lite", note: "лёгкий: быстро и дёшево" },
-    { id: "gemini-3.8-flash", note: "стабильный Flash, может думать долго" },
+    { id: "gemini-3-flash-preview", note: "стабильный Flash, может думать долго" },
     { id: "gemini-3.6-flash", note: "предыдущий Flash" },
     { id: "gemini-3.1-flash-lite", note: "стабильный lite" },
     { id: "gemini-4-carbon", note: "флагман, рассуждения" },
@@ -86,7 +86,6 @@ export const MODEL_PRESETS = Object.freeze({
   ].map(Object.freeze)),
   openrouterMain: Object.freeze([
     { id: "openrouter/free", note: "по умолчанию, авто-выбор" },
-    { id: "nvidia/nemotron-3-ultra-550b-a55b:free", note: "Nemotron 3 Ultra 550B — топ качество" },
     { id: "z-ai/glm-5.3:free", note: "GLM 5.3, reasoning" },
     { id: "nvidia/nemotron-3.5-lightning:free", note: "Nemotron 3.5 Lightning" },
     { id: "recursive/flint-v1.1:free", note: "Flint 1.1" },
@@ -99,8 +98,8 @@ export const MODEL_PRESETS = Object.freeze({
 /* v1.7: сохранённые модели, снятые с обслуживания или не работавшие, мягко заменяются при загрузке настроек.
    v5.3 (DEV-32): gemini-3.5-flash → стабильный 3.8-flash; «lite» остаётся lite-веткой. */
 export const LEGACY_MODEL_FIXES = Object.freeze({
-  geminiMain: { "gemini-2.5-flash": "gemini-4-hydrogen", "gemini-2.5-pro": "gemini-3.8-flash", "gemini-4-argon": "gemini-4-carbon", "gemini-3.7-flash": "gemini-3.8-flash", "gemini-3.5-flash": "gemini-3.8-flash", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.1-pro-preview-customtools": "gemini-3.1-pro-preview" },
-  geminiLite: { "gemini-2.5-flash-lite": "gemini-3.5-flash-lite", "gemini-2.5-flash": "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.5-flash": "gemini-3.8-flash", "gemini-4-argon": "gemini-4-carbon" },
+  geminiMain: { "gemini-2.5-flash": "gemini-4-hydrogen", "gemini-2.5-pro": "gemini-3-flash-preview", "gemini-4-argon": "gemini-4-carbon", "gemini-3.7-flash": "gemini-3-flash-preview", "gemini-3.5-flash": "gemini-3-flash-preview", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.1-pro-preview-customtools": "gemini-3.1-pro-preview" },
+  geminiLite: { "gemini-2.5-flash-lite": "gemini-3.5-flash-lite", "gemini-2.5-flash": "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.5-flash": "gemini-3-flash-preview", "gemini-4-argon": "gemini-4-carbon" },
   groqMain: { "llama-3.3-70b-versatile": "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b": "openai/gpt-oss-120b" },
   openrouterMain: { "z-ai/glm-latest:free": "openrouter/free", "~z-ai/glm-latest:free": "openrouter/free", "recursive/flint-latest:free": "openrouter/free", "~recursive/flint-latest:free": "openrouter/free" }
 });
@@ -201,12 +200,12 @@ export const HEAVY_MODEL_RE = /^gemini-(?!.*lite)/i;
 /* v5.3 (DEV-32): явный реестр классов моделей вместо одного регулярного выражения. */
 export const MODEL_TIERS = Object.freeze({
   gemini: Object.freeze({
-    heavy: Object.freeze(["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-pro-preview"]),
+    heavy: Object.freeze(["gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-neon", "gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.1-pro-preview"]),
     standard: Object.freeze(["gemini-3.1-flash", "gemini-3.1-pro"]),
     lite: Object.freeze(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.1-flash-lite-preview", "gemini-2.5-flash-lite", "gemini-2.5-flash"])
   }),
   groq: Object.freeze({ heavy: Object.freeze(["openai/gpt-oss-120b"]), standard: Object.freeze(["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]), lite: Object.freeze([]) }),
-  openrouter: Object.freeze({ heavy: Object.freeze(["nvidia/nemotron-3-ultra-550b-a55b:free"]), standard: Object.freeze([]), lite: Object.freeze([]) })
+  openrouter: Object.freeze({ heavy: Object.freeze(["openrouter/free"]), standard: Object.freeze([]), lite: Object.freeze([]) })
 });
 export function modelTier(provider, model) {
   const p = String(provider || "").toLowerCase(), id = String(model || "");
@@ -298,7 +297,7 @@ export function normalizeAiSettings(value = {}) {
   const modelsMigratedV29 = v.modelsMigratedV29 === true;
   if (!modelsMigratedV29) {
     if (models.geminiDeep === "gemini-4-neon") models.geminiDeep = "gemini-4-hydrogen";
-    if (models.geminiMain === "gemini-4-hydrogen") models.geminiMain = "gemini-3.8-flash";
+    if (models.geminiMain === "gemini-4-hydrogen") models.geminiMain = "gemini-3-flash-preview";
   }
   const seen = new Set(), ignored = [];
   for (const raw of Array.isArray(v.ignoredPatterns) ? v.ignoredPatterns : []) {
@@ -326,11 +325,24 @@ export function normalizeAiSettings(value = {}) {
 }
 
 /* v1.5: пул ключей. Строка поля может содержать несколько ключей через \n , ; (хранится как есть, по одному на строку). */
+export function redactConfiguredSecrets(value, secrets = []) {
+  let text = String(value ?? "");
+  for (const secret of secrets) for (const key of [String(secret || ""), cleanApiKey(secret)]) {
+    if (key) text = text.split(key).join("[REDACTED]");
+  }
+  return text.replace(/(?:gsk_|hf_|sk-or-v1-|AIza)[A-Za-z0-9_-]+/g, "[REDACTED]").slice(0, 240);
+}
+export function cleanApiKey(value) {
+  return String(value ?? "").replace(/[\uFEFF\u200B-\u200D\u2060]/g, "").trim()
+    .replace(/^(?:authorization\s*:\s*)?bearer\s+/i, "")
+    .replace(/^(?:groq|hugging\s*face|hf|gemini|openrouter|cohere)(?:_api)?(?:_key)?\s*[:=]\s*/i, "")
+    .replace(/^["']|["']$/g, "").trim().slice(0, 300);
+}
 export function parseKeyList(raw, limit = MAX_KEYS_PER_PROVIDER) {
   const parts = Array.isArray(raw) ? raw : String(raw ?? "").split(/[\n\r,;]+/);
   const out = [], seen = new Set();
   for (const part of parts) {
-    const key = String(part ?? "").trim().slice(0, 300);
+    const key = cleanApiKey(part);
     if (!key || seen.has(key)) continue;
     seen.add(key); out.push(key);
     if (out.length >= limit) break;
@@ -750,12 +762,12 @@ export function loadCooldowns(storage = globalThis.localStorage, now = Date.now(
   } catch { /* повреждённое хранилище игнорируем */ }
   return { out, kinds };
 }
-export const LINK_ORDER_FAST = Object.freeze(["gemini", "groq", "openrouter", "geminiLite"]);
-export const LINK_ORDER_DEEP = Object.freeze(["geminiDeep", "gemini", "groq", "openrouter", "geminiLite"]);
+export const LINK_ORDER_FAST = Object.freeze(["gemini", "groq", "cohere", "openrouter", "huggingface", "custom", "geminiLite"]);
+export const LINK_ORDER_DEEP = Object.freeze(["geminiDeep", "gemini", "groq", "cohere", "openrouter", "huggingface", "custom", "geminiLite"]);
 export const LINK_ORDER = LINK_ORDER_FAST;
 export const linkOrderFor = profile => (profile === "deep" ? LINK_ORDER_DEEP : LINK_ORDER_FAST);
 /* v3.3: две явные скорости разбора. «Быстро» — Groq / Flash-Lite первыми; «Качественно» — Deep → Main. */
-export const LINK_ORDER_SPEED_FAST = Object.freeze(["groq", "geminiLite", "gemini", "openrouter"]);
+export const LINK_ORDER_SPEED_FAST = Object.freeze(["groq", "geminiLite", "gemini", "cohere", "openrouter", "huggingface", "custom"]);
 export const speedLinkOrder = speed => (speed === "fast" ? LINK_ORDER_SPEED_FAST : LINK_ORDER_DEEP);
 /* v5.14: пауза 429 относится к паре (ключ, модель), а не ко всему ключу.
    Другая модель того же ключа продолжает работать. */
@@ -777,6 +789,8 @@ export function buildLinks(keys, models) {
   add("groq", "groq", models.groqMain, e.groq);
   add("openrouter", "openrouter", models.openrouterMain, e.openrouter);
   add("geminiLite", "gemini", models.geminiLite, e.gemini);
+  add("cohere", "cohere", tierModelsFor("reasoning",1,"cohere")[0], e.cohere);
+  add("huggingface", "huggingface", tierModelsFor("reasoning",1,"huggingface")[0], e.huggingface);
   return links;
 }
 
@@ -784,15 +798,15 @@ export function buildLinks(keys, models) {
 /* v5.17: трёхуровневый реестр моделей и порядок провайдеров под задачу. */
 export const AI_TIER_MODELS = Object.freeze({
   1: Object.freeze({
-    gemini: Object.freeze(["gemini-3.8-flash", "gemini-3.6-flash"]),
+    gemini: Object.freeze(["gemini-3-flash-preview", "gemini-3.5-flash-lite"]),
     groq: Object.freeze(["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "qwen/qwen3.6-27b"]),
     cohere: Object.freeze(["command-a-plus-05-2026", "command-a-reasoning-08-2025", "command-a-03-2025"]),
     openrouter: Object.freeze(["openrouter/free", "deepseek/deepseek-r1:free", "qwen/qwen3-235b-a22b:free"]),
-    huggingface: Object.freeze(["openai/gpt-oss-120b", "Qwen/Qwen3-32B", "deepseek-ai/DeepSeek-R1"]),
+    huggingface: Object.freeze(["Qwen/Qwen3-32B", "meta-llama/Llama-3.3-70B-Instruct", "Qwen/Qwen2.5-72B-Instruct", "openai/gpt-oss-120b"]),
     custom: Object.freeze([])
   }),
   2: Object.freeze({
-    gemini: Object.freeze(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]),
+    gemini: Object.freeze(["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash-lite", "gemma-3-27b-it"]),
     groq: Object.freeze(["qwen/qwen3-32b", "openai/gpt-oss-20b"]),
     cohere: Object.freeze(["command-r-plus-08-2024", "command-r-08-2024"]),
     openrouter: Object.freeze(["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free"]),
@@ -813,7 +827,7 @@ export const AI_TIER_PROVIDER_ORDER = Object.freeze({
   translate: Object.freeze(["cohere", "gemini", "groq", "openrouter", "huggingface", "custom"]),
   search: Object.freeze(["gemini", "groq", "cohere", "openrouter", "huggingface", "custom"])
 });
-const AI_TRANSLATE_COHERE_TIER1 = Object.freeze(["command-a-translate-08-2025", "command-a-03-2025"]);
+const AI_TRANSLATE_COHERE_TIER1 = Object.freeze(["command-a-translate-08-2025", "command-a-plus-05-2026"]);
 export function tierModelsFor(profile, tier, provider) {
   if (provider === "custom") return [];
   if (profile === "translate" && tier === 1 && provider === "cohere") return [...AI_TRANSLATE_COHERE_TIER1];
@@ -937,7 +951,7 @@ export function attachAiStatusBar(container) {
    batchSize — сколько сфер уходит в один запрос на этом уровне. */
 export const NEWS_CASCADE_TIERS = Object.freeze([
   Object.freeze({ id: "pro", provider: "gemini", model: "gemini-2.5-pro", batchSize: 10, label: "Gemini 2.5 Pro", short: "Pro" }),
-  Object.freeze({ id: "flash", provider: "gemini", model: "gemini-3.8-flash", batchSize: 5, label: "Flash", short: "Flash" }),
+  Object.freeze({ id: "flash", provider: "gemini", model: "gemini-3-flash-preview", batchSize: 5, label: "Flash", short: "Flash" }),
   Object.freeze({ id: "lite", provider: "gemini", model: "gemini-2.5-flash-lite", batchSize: 2, label: "Flash-Lite", short: "Flash-Lite" }),
   Object.freeze({ id: "groq", provider: "groq", model: "", batchSize: 2, label: "Groq", short: "Groq" }),
   Object.freeze({ id: "openrouter", provider: "openrouter", model: "", batchSize: 2, label: "OpenRouter", short: "OpenRouter" }),
@@ -993,6 +1007,8 @@ export function buildGroundedGeminiPayload({ system = "", user = "", search = tr
 }
 
 export function buildRequest(link, system, user, opts = {}) {
+  link = { ...link, key: cleanApiKey(link.key) };
+  if (!link.key || /\s/.test(link.key)) throw new AiError("Пустой или некорректный ключ API", 401, link.id);
   if (link.provider === "gemini") {
     const temperature = Number.isFinite(opts.temperature) ? Math.min(2, Math.max(0, opts.temperature)) : DEFAULT_TEMPERATURE;
     const generationConfig = { ...(opts.plain ? {} : { responseMimeType: "application/json" }), temperature };
@@ -1001,7 +1017,7 @@ export function buildRequest(link, system, user, opts = {}) {
     if (Number.isFinite(opts.maxOutputTokens) && opts.maxOutputTokens > 0) generationConfig.maxOutputTokens = Math.floor(opts.maxOutputTokens);
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`,
-      init: { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": link.key }, body: JSON.stringify({
+      init: { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-goog-api-key": link.key }, body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: user }] }],
         generationConfig,
@@ -1020,7 +1036,7 @@ export function buildRequest(link, system, user, opts = {}) {
     };
     return {
       url: "https://api.cohere.com/v2/chat",
-      init: { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${link.key}` }, body: JSON.stringify(body) }
+      init: { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", Authorization: `Bearer ${link.key}` }, body: JSON.stringify(body) }
     };
   }
   const body = { model: link.model, temperature, messages: [{ role: "system", content: system }, { role: "user", content: user }] };
@@ -1028,6 +1044,8 @@ export function buildRequest(link, system, user, opts = {}) {
   if (maxTokens) body.max_tokens = maxTokens;
   let url = "https://openrouter.ai/api/v1/chat/completions";
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${link.key}` };
+  if (link.provider === "groq") url = "https://api.groq.com/openai/v1/chat/completions";
+  if (link.provider === "huggingface") body.max_tokens = maxTokens || 1200;
   if (link.provider === "huggingface") url = "https://router.huggingface.co/v1/chat/completions";
   if (link.provider === "custom") {
     const base = String(link.custom?.baseUrl || link.baseUrl || "").replace(/\/+$/, "");
@@ -1038,7 +1056,7 @@ export function buildRequest(link, system, user, opts = {}) {
     headers["HTTP-Referer"] = "https://monolith.local";
     headers["X-Title"] = "MONOLITH";
   }
-  return { url, init: { method: "POST", headers, body: JSON.stringify(body) } };
+  return { url, init: { method: "POST", redirect: "error", headers, body: JSON.stringify(body) } };
 }
 
 export const isMaxTokens = (link, data) => link?.provider === "gemini" && data?.candidates?.[0]?.finishReason === "MAX_TOKENS";
@@ -1150,50 +1168,10 @@ export class ProviderChain {
   }
 
   /* Каскад: все ключи Gemini Main → Groq → OpenRouter → Gemini Lite. Cooldown привязан к конкретному ключу. */
-  async run({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "fast", order = null }) {
-    const links = this.links();
-    if (!links.length) throw new AiError("Нет API-ключей", 0);
-    let last = null;
-    for (const group of (Array.isArray(order) && order.length ? order : linkOrderFor(profile))) {
-      const list = links.filter(l => l.id === group);
-      if (!list.length) continue;
-      const start = (this.rr.get(group) || 0) % list.length;
-      for (let n = 0; n < list.length; n++) {
-        const idx = (start + n) % list.length, link = list[idx];
-        if (this.isCoolingKey(link.cooldownKey)) { last = last || new AiError("429 cooldown", 429, link.id); continue; }
-        const t0 = this.now();
-        this.current = { provider: link.provider, model: link.model, link: link.id, since: t0 };
-        try { this.onAttempt?.(this.current); } catch { /* UI не должен ломать запрос */ }
-        try {
-          const text = await this.callLink(link, system, user, signal, { timeoutMs, thinking, maxOutputTokens, temperature, profile });
-          const result = validate ? validate(text) : text;
-          bumpProviderUsage(link.provider);
-          this.rr.set(group, (idx + 1) % list.length);
-          this.current = null; this.lastOk = { provider: link.provider, model: link.model, link: link.id, at: this.now(), ms: this.now() - t0 };
-          return { result, provider: link.provider, model: link.model, link: link.id, keyIndex: link.index };
-        } catch (error) {
-          this.current = null;
-          bumpProviderUsage(link.provider, "errors");
-          if (error?.name === "AbortError") throw error;
-          this.lastError = { provider: link.provider, model: link.model, link: link.id, status: error?.status || 0, message: String(error?.message || error).slice(0, 160), raw: error?.raw || "", timeoutMs: error?.timeoutMs || 0, at: this.now() };
-          if (error?.status === 429) { const c = classify429(error.detail || error.raw, error.retryAfter, this.now(), link.provider); this.setCooldown(link.cooldownKey, this.now() + c.ms, c.kind); }
-          else if (error?.status === 503 && link.id === "geminiDeep") {
-            /* v2.9: перегрузка deep-модели — короткая пауза только для этого ключа и сразу основная Gemini. */
-            this.setCooldown(link.cooldownKey, this.now() + OVERLOAD_COOLDOWN_MS, "overload");
-            break;
-          }
-          else if (link.id === "geminiDeep" && (error?.status === 404 || (error?.status === 403 && error?.authKey !== true))) this.setCooldown(link.cooldownKey, this.now() + MODEL_COOLDOWN_MS, "model");
-          else if (error?.status === 401 || error?.status === 403 || error?.authKey === true) this.setCooldown(link.cooldownKey, this.now() + this.authCooldownMs, "auth");
-          last = error;
-        }
-      }
-    }
-    throw last || new AiError("Все провайдеры недоступны", 0);
+  async run(options = {}) {
+    return this.runTiered({ ...options, profile: options.profile === "translate" ? "translate" : "reasoning" });
   }
 
-  /* v5.17: строгий Tier 1 → Tier 2 → Tier 3. Внутри уровня сначала все ключи и модели
-     каждого провайдера в порядке задачи; слабая модель не берётся, пока у другого
-     провайдера остаётся флагманская модель текущего уровня. */
   async runTiered({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "reasoning", onStatus = null } = {}) {
     const keys = this.getKeys();
     const view = keysView(keys);
@@ -1249,6 +1227,9 @@ export class ProviderChain {
           const waitMs = retryMs > 0 ? c.ms : Math.max(90000, c.ms);
           this.setCooldown(link.cooldownKey, this.now() + waitMs, c.kind);
           limitHits++; emit({ ...base, phase: "run" }, "limit");
+        } else if (status === 503) {
+          this.setCooldown(link.cooldownKey,this.now()+OVERLOAD_COOLDOWN_MS,"overload");
+          emit({...base,phase:"run"},"overload");
         } else if (status === 404 || (status === 400 && /model|not found|not exist|unsupported|decommission|no longer|does not support/i.test(detail))) {
           this.markModelSkip(link.provider, link.model);
           modelHits++; emit({ ...base, phase: "run" }, "model");
@@ -1300,6 +1281,7 @@ export function mergeModelOptions(presetIds, extraIds = []) {
 
 const GROQ_NON_CHAT = /whisper|tts|orpheus|playai|prompt-guard|embed/i;
 export async function fetchProviderModels(provider, key, fetchImpl) {
+  key = cleanApiKey(key);
   const f = fetchImpl || ((...a) => globalThis.fetch(...a));
   if (!key) return [];
   if (provider === "gemini") {
@@ -1362,7 +1344,7 @@ export function describeLastRun(chain, now = Date.now()) {
 }
 export const DIAG_SAMPLE_CHUNK = Object.freeze({ id: "diag_1", speaker: "NARRATOR", type: "narration", text: "She had a lot on her plate, so she decided to call it a day." });
 export const AI_ACTIVATION_HELP = Object.freeze({
-  enable: "Включение: включите тумблер «ИИ-репетитор», выберите уровень (B1–C2) и добавьте хотя бы один рабочий API-ключ — проверьте его кнопкой «Проверить ключи и модели».",
+  enable: "Включение: включите тумблер «ИИ-репетитор», выберите уровень (B1–C2) и добавьте хотя бы один рабочий API-ключ — проверьте его кнопкой «Проверить ключи».",
   activate: "Активация: откройте книгу в режиме «Вместе» или «Читать» (в режиме «Слушать» и при «Ночном чтении» маркеры скрыты) и прокрутите или остановитесь на блоке текста — фоновый анализ разберёт блоки и поставит маркеры справа; тап по маркеру откроет карточку разбора."
 });
 
@@ -1384,13 +1366,14 @@ export async function pingConfiguredKey(link, fetchImpl, { timeoutMs = 8000, now
   const t0 = now(), fn = fetchImpl || ((...a) => globalThis.fetch(...a));
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(2000, Number(timeoutMs) || 8000));
   try {
-    const { url, init } = buildRequest(link, "Reply OK", "Reply OK", { maxOutputTokens: 8, temperature: 0, plain: true });
+    const { url, init } = buildRequest(link, "Reply OK", "Reply OK", { maxOutputTokens: 256, temperature: 0, plain: true });
     const res = await fn(url, { ...init, signal: ctl.signal });
     const ms = Math.max(0, Math.round(now() - t0));
     if (res.ok) return { state: "ok", status: res.status, ms, ok: true };
     const status = Number(res.status) || 0;
-    const state = status === 429 ? "limit" : status === 401 || status === 403 ? "auth" : "auth";
-    return { state, status, ms, ok: false };
+    const state = status === 429 ? "limit" : status === 503 ? "overload" : status === 401 || status === 403 ? "auth" : "http";
+    const reason = rawApiError(status, redactConfiguredSecrets(await res.text(), [link.key]));
+    return { state, status, reason, ms, ok: false };
   } catch (error) {
     const ms = Math.max(0, Math.round(now() - t0));
     if (error?.name === "AbortError") return { state: "cors", status: 0, ms, ok: false };
@@ -3157,8 +3140,6 @@ export function installAiTutor(app) {
     reset.addEventListener("click", () => store.update({ models: { ...DEFAULT_MODELS } }));
     models.append(refreshBtn, modelStatus, reset); body.append(models);
     const diag = $el("details", "ai-diag"); diag.append($el("summary", undefined, "Проверка ключей и диагностика"));
-    const test = $el("button", undefined, "Проверить ключи и модели"); test.type = "button";
-    const result = $el("ul", "ai-check-list");
     const copyBtn = $el("button", "ai-copy-report", "Копировать отчёт"); copyBtn.type = "button"; copyBtn.hidden = true;
     let lastReport = "";
     copyBtn.addEventListener("click", async () => {
@@ -3169,29 +3150,7 @@ export function installAiTutor(app) {
       }
       app.notify("Отчёт скопирован");
     });
-    test.addEventListener("click", async () => {
-      test.disabled = true; copyBtn.hidden = true; diag.open = true; result.replaceChildren($el("li", undefined, "Проверка…"));
-      const names = { gemini: "Gemini", groq: "Groq", openrouter: "OpenRouter" }, pool = expandKeys(keys), items = [], report = [];
-      const plan = [];
-      for (const p of ["gemini", "groq", "openrouter"]) pool[p].forEach((key, i) => plan.push({ id: p, provider: p, model: o().models[p + "Main"], key, label: `${names[p]} #${i + 1}` }));
-      if (pool.gemini[0] && o().models.geminiDeep && o().models.geminiDeep !== o().models.geminiMain) plan.unshift({ id: "geminiDeep", provider: "gemini", model: o().models.geminiDeep, key: pool.gemini[0], label: "Gemini Deep" });
-      if (pool.gemini[0]) plan.push({ id: "geminiLite", provider: "gemini", model: o().models.geminiLite, key: pool.gemini[0], label: "Gemini Lite" });
-      if (!plan.length) items.push($el("li", "bad", "Нет ключей"));
-      for (const link of plan) {
-        const r = await checkLink(link, chain, (...a) => fetch(...a));
-        const li = $el("li", r.ok ? "ok" : "bad", `${link.label} · ${link.model}: ${r.label}`);
-        if (r.raw) li.append($el("div", "ai-diag-raw", "Ответ API: " + r.raw));
-        if (r.hint) li.append($el("div", "muted small", r.hint));
-        if (link.id === "geminiDeep" && !r.ok && (r.status === 404 || r.status === 403)) li.append($el("div", "muted small", "Модель Gemini Deep пока не открыта на этом аккаунте: каскад автоматически использует Gemini Main (${o().models.geminiMain}), пауза Deep — 6 часов."));
-        if (r.suggestions?.length) li.append($el("div", "muted small", "Доступные flash-модели: " + r.suggestions.join(", ")));
-        report.push({ label: link.label, model: link.model, ok: r.ok, text: r.label, raw: r.raw, hint: r.hint, suggestions: r.suggestions });
-        items.push(li); result.replaceChildren(...items);
-      }
-      try { modelStatus.textContent = await refreshModels(); } catch { /* список моделей необязателен */ }
-      result.replaceChildren(...items);
-      if (report.length) { lastReport = buildDiagnosticReport(report, { timeoutMs: PING_TIMEOUT_GEMINI_MS }); copyBtn.hidden = false; }
-      test.disabled = false;
-    });
+
     const cdStatus = $el("p", "muted small ai-cooldown-status"), cdReset = $el("button", "ai-cooldown-reset", "Сбросить паузы ключей"); cdReset.type = "button";
     const paintCd = () => {
       const t = Date.now(), act = [...chain.cooldown].filter(([, until]) => until > t);
@@ -3202,7 +3161,7 @@ export function installAiTutor(app) {
     const keyCheck = $el("button", "ai-check-keys", "Проверить ключи"); keyCheck.type = "button";
     const keyCheckList = $el("ul", "ai-key-check-list");
     keyCheck.addEventListener("click", async () => {
-      keyCheck.disabled = true; keyCheckList.replaceChildren($el("li", undefined, "Проверяю…"));
+      keyCheck.disabled = true; copyBtn.hidden = true; const report = []; keyCheckList.replaceChildren($el("li", undefined, "Проверяю…"));
       const view = keysView(keys), plan = [];
       for (const provider of ["gemini", "groq", "openrouter", "cohere", "huggingface"]) {
         const model = tierModelsFor("reasoning", 1, provider)[0] || "";
@@ -3213,15 +3172,17 @@ export function installAiTutor(app) {
       for (const item of plan) {
         const link = { ...item, keyHash: keyHash(item.key), cooldownKey: modelCooldownKey(item.provider, keyHash(item.key), item.model) };
         const r = await pingConfiguredKey(link, (...a) => fetch(...a));
-        const mark = r.state === "ok" ? "✓ OK" : r.state === "limit" ? "⏳ Лимит (429)" : r.state === "cors" ? "⚠ CORS / сеть" : "✕ Ошибка ключа (401/403)";
+        r.reason = redactConfiguredSecrets(r.reason, Object.values(expandKeys(keys)).flat().filter(v => typeof v === "string" && v.length > 10));
+        const mark = r.state === "ok" ? "✓ OK" : r.state === "limit" ? "⏳ 429 Лимит" : r.state === "overload" ? "⚠ 503 Перегружен" : r.state === "cors" ? "⚠ CORS / сеть" : `✕ ${r.reason || "HTTP " + r.status + " · Отказ API"}`;
         const li = $el("li", r.state === "ok" ? "ok" : "bad", `${AI_PROVIDER_LABELS[item.provider]} · ключ ${item.index + 1} · ${mark}${r.state === "ok" ? ` · ${item.model} · ${r.ms} мс` : ""}`);
         if (r.state === "cors") li.append($el("div", "muted small", "Если сеть работает, подключите CORS-прокси в «Свой OpenAI-совместимый API / прокси»."));
-        rows.push(li); keyCheckList.replaceChildren(...rows);
+        report.push(li.textContent); rows.push(li); keyCheckList.replaceChildren(...rows);
       }
       if (!plan.length) keyCheckList.replaceChildren($el("li", "bad", "Нет ключей"));
+      lastReport = redactConfiguredSecrets(report.join("\n"), Object.values(expandKeys(keys)).flat().filter(v => typeof v === "string" && v.length > 10)); copyBtn.hidden = false;
       keyCheck.disabled = false;
     });
-    diag.append(keyCheck, keyCheckList, test, result, copyBtn, cdStatus, cdReset); body.append(diag);
+    diag.append(keyCheck, keyCheckList, copyBtn, cdStatus, cdReset); body.append(diag);
     const help = $el("div", "ai-help"); help.append($el("p", "muted small", AI_ACTIVATION_HELP.enable), $el("p", "muted small", AI_ACTIVATION_HELP.activate));
     body.insertBefore(help, body.firstChild);
     const live = $el("details", "ai-live"); live.id = "ai-live-diag"; live.append($el("summary", undefined, "Диагностика работы репетитора"));
@@ -3789,6 +3750,13 @@ export function installAiTutor(app) {
     hasKeys: () => hasAnyKey(keys), attachDictation,
     ieltsCache: { listDrills: () => cache.listDrills(), putDrills: items => cache.putDrills(items), deleteDrill: key => cache.deleteDrill(key), clearDrills: () => cache.clearDrills() },
     /* v2.4: публичный JSON-шлюз (каскад провайдеров, cooldown, счётчик, согласие, пауза фона). */
+    async callText({system,user,timeoutMs,signal,maxTokens,profile="reasoning",onStatus=null} = {}) {
+      if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.",0);
+      if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.",0);
+      if (!online()) throw new AiError("Нет сети.",0);
+      const out=await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:profile === "translate"?"translate":"reasoning",tiered:true,onStatus});
+      return {text:out.result,provider:out.provider,model:out.model};
+    },
     async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, onStatus = null } = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.", 0);
@@ -3878,6 +3846,7 @@ export function installAiTutor(app) {
        перебираются ВСЕ ключи, а 429 ставит на паузу только пару (ключ, модель).
        Отдаёт обычный текст, а не JSON: grounding и строгий JSON-режим несовместимы. */
     async callGroundedText({ system, user, timeoutMs = 30000, signal, maxTokens = 1200, provider = "gemini", model = "", search = true, onStatus = null } = {}) {
+      if (!search) return api.callText({system,user,timeoutMs,signal,maxTokens,profile:"translate",onStatus});
       const groundedT0 = Date.now();
       const groundedStatus = (event, kind = "") => {
         const payload = { ...event, kind, seconds: Math.max(0, Math.floor((Date.now() - groundedT0) / 1000)) };
@@ -4041,6 +4010,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

@@ -306,12 +306,12 @@ test("v2.9: санитайзеры блоков, фраз и пересказо�
 });
 test("v2.9: одноразовая миграция моделей сохраняет ручной neon после флага", () => {
   const old = aiTutor.normalizeAiSettings({ models: { geminiDeep: "gemini-4-neon", geminiMain: "gemini-4-hydrogen" } });
-  assert.equal(old.models.geminiDeep, "gemini-4-hydrogen"); assert.equal(old.models.geminiMain, "gemini-3.8-flash");
+  assert.equal(old.models.geminiDeep, "gemini-4-hydrogen"); assert.equal(old.models.geminiMain, "gemini-3-flash-preview");
   assert.equal(old.modelsMigratedV29, true);
   const manual = aiTutor.normalizeAiSettings({ modelsMigratedV29: true, models: { geminiDeep: "gemini-4-neon", geminiMain: "gemini-4-hydrogen" } });
   assert.equal(manual.models.geminiDeep, "gemini-4-neon"); assert.equal(manual.models.geminiMain, "gemini-4-hydrogen");
   assert.equal(aiTutor.DEFAULT_MODELS.geminiDeep, "gemini-4-hydrogen");
-  assert.equal(aiTutor.DEFAULT_MODELS.geminiMain, "gemini-3.8-flash");
+  assert.equal(aiTutor.DEFAULT_MODELS.geminiMain, "gemini-3-flash-preview");
 });
 test("v2.9: prefetch 5/all и computeBufferStatus для всей главы", () => {
   assert.deepEqual([...aiTutor.PREFETCH_AHEAD_VALUES], [1, 2, 3, 5, "all"]);
@@ -332,7 +332,7 @@ test("v2.9: HTTP 503 на geminiDeep даёт короткий overload-cooldown
     return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "ok" }] } }] }) };
   };
   const chain = new aiTutor.ProviderChain({ getKeys: () => keys, getModels: () => models, fetchImpl, now: () => now });
-  const deep = aiTutor.buildLinks(keys, models).find(l => l.id === "geminiDeep");
+  const deep = aiTutor.buildTieredLinks(keys)[0];
   const out = await chain.run({ system: "s", user: "u", profile: "deep" });
   assert.equal(out.link, "gemini"); assert.equal(calls, 2);
   assert.equal(chain.cooldown.get(deep.cooldownKey), now + 180000);
@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.17");
+  assert.equal(release, version); assert.equal(release, "5.18");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.17"); assert.equal(profile30.PROFILE_META.version, "5.17");
+  assert.equal(profile30.APP_VERSION, "5.18"); assert.equal(profile30.PROFILE_META.version, "5.18");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v517-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v517-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.17"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.17"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v518-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v518-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.18"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.18"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -686,7 +686,7 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 113);
+  assert.equal(paths.length, 114);
   assert.equal(paths.filter(item => item === "./js/playback_controller.js").length, 1);
   for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js", "./js/modules/planner.js", "./css/modules/planner.css"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.17"/);
+  assert.match(hub, /text: "MONOLITH v5\.18"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.17");
+  assert.equal(usb.APP_VERSION, "5.18");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v517-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v518-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v517-1/);
+    assert.match(text, /ear-shell-v518-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.17"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.17"/);
+  assert.match(off, /APP_RELEASE = "5\.18"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.18"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -3781,7 +3781,7 @@ test("v5.3 DEV-35/44/32/36/37: модели Groq, TTS и лимиты прова
   assert.match(src, /export const AI_PROVIDER_USAGE_LS/);
   assert.match(src, /export const MODEL_TIERS/);
   assert.match(src, /export function modelTier/);
-  assert.match(src, /"gemini-3.5-flash": "gemini-3.8-flash"/);
+  assert.match(src, /"gemini-3.5-flash": "gemini-3-flash-preview"/);
 });
 
 test("v5.3 USR-24/IDEA-31/LUX-21: безопасные стили, лимиты IELTS и тап-зоны математики", () => {
@@ -4295,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v517-1/);
+  assert.match(sw, /ear-shell-v518-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4677,12 +4677,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v517-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v517-1"/);
-  assert.match(off, /APP_RELEASE = "5\.17"/);
-  assert.match(prof, /APP_VERSION = "5\.17"/);
-  assert.match(usb, /APP_VERSION = "5\.17"/);
-  assert.match(hub, /MONOLITH v5\.17/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v518-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v518-1"/);
+  assert.match(off, /APP_RELEASE = "5\.18"/);
+  assert.match(prof, /APP_VERSION = "5\.18"/);
+  assert.match(usb, /APP_VERSION = "5\.18"/);
+  assert.match(hub, /MONOLITH v5\.18/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4695,13 +4695,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("517"));
+  assert.ok(cache.includes("518"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.17/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.17"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.18/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.18"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v517-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.17"'));
+  assert.ok(workflow.includes("ear-shell-v518-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.18"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4748,7 +4748,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.17"/);
+  assert.match(hub, /text: "MONOLITH v5\.18"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4831,25 +4831,25 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v517-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v518-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.17"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.17"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v517-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v517-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.17"/);
-  assert.match(files.hub, /MONOLITH v5\.17/);
+  assert.match(files.profile, /APP_VERSION = "5\.18"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.18"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v518-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v518-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.18"/);
+  assert.match(files.hub, /MONOLITH v5\.18/);
   assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.17/);
+  assert.match(spec, /APP_RELEASE=5\.18/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.17/);
+  assert.match(readme, /MONOLITH v5\.18/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v517-1/);
-  assert.match(wf, /APP_VERSION = "5\.17"/);
+  assert.match(wf, /ear-shell-v518-1/);
+  assert.match(wf, /APP_VERSION = "5\.18"/);
 });
 
 
@@ -5144,23 +5144,23 @@ test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и 
   assert.ok(scheduled.interval_days <= 3650);
 });
 
-test("v5.17: версия 5.17 и ear-shell-v517-1 во всех точках синхронизации", async () => {
+test("v5.18: версия 5.18 и ear-shell-v518-1 во всех точках синхронизации", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
-  assert.match(read("js/profile.js"), /APP_VERSION = "5\.17"/);
-  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.17"/);
-  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v517-1"/);
-  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v517-1"/);
-  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.17"/);
-  assert.match(read("js/hub.js"), /MONOLITH v5\.17/);
-  assert.match(read("js/guide.js"), /v5\.17/);
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.18"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.18"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v518-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v518-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.18"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.18/);
+  assert.match(read("js/guide.js"), /v5\.18/);
   const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /v5\.17/);
+  assert.match(spec, /v5\.18/);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.17/);
+  assert.match(readme, /MONOLITH v5\.18/);
   const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v517-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.17"'));
+  assert.ok(workflow.includes("ear-shell-v518-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.18"'));
   const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const swPaths = grab(read("sw.js"));
   const offPaths = grab(read("js/offline.js"));
@@ -5416,8 +5416,8 @@ test("v5.15 NEWS: grounding-ссылки, https-only sanitizer и живые с�
 });
 
 
-/* ===== v5.17: единые карточки, иконки, покрытие 10/10 и grounding без JSON-режима ===== */
-test("v5.17 EXPENSES: resolveCategoryIcon подбирает свои иконки и не трогает явные", async () => {
+/* ===== v5.18: единые карточки, иконки, покрытие 10/10 и grounding без JSON-режима ===== */
+test("v5.18 EXPENSES: resolveCategoryIcon подбирает свои иконки и не трогает явные", async () => {
   const expenses = await import("../public/js/modules/expenses.js");
   assert.equal(expenses.resolveCategoryIcon({ name: "Свадьба" }), "rings");
   assert.equal(expenses.resolveCategoryIcon({ name: "Одежда" }), "clothes");
@@ -5433,7 +5433,7 @@ test("v5.17 EXPENSES: resolveCategoryIcon подбирает свои иконк
   }
 });
 
-test("v5.17 NEWS: одна карточка на сферу, замена автокарточек и сохранение ручных заметок", async () => {
+test("v5.18 NEWS: одна карточка на сферу, замена автокарточек и сохранение ручных заметок", async () => {
   const news = await import("../public/js/modules/news.js");
   const item = (sphere, url, origin, title = url) => ({ sphere, sphereId: sphere, url, origin, title, source: "test", id: url });
   const manual = item("ai", "https://manual.example/note", "manual", "Ручная заметка");
@@ -5452,7 +5452,7 @@ test("v5.17 NEWS: одна карточка на сферу, замена авт
   assert.equal(replaced.filter(card => card.sphere === "world").length, 1);
 });
 
-test("v5.17 NEWS: «+ Ещё 2 новости» не повторяет ссылки и заголовки и даёт максимум две", async () => {
+test("v5.18 NEWS: «+ Ещё 2 новости» не повторяет ссылки и заголовки и даёт максимум две", async () => {
   const news = await import("../public/js/modules/news.js");
   const card = (sphere, url, title) => ({ sphere, sphereId: sphere, url, title, origin: "live-feed" });
   const existing = [card("serbia", "https://shown.example/a", "Показанная")];
@@ -5471,7 +5471,7 @@ test("v5.17 NEWS: «+ Ещё 2 новости» не повторяет ссыл
   assert.equal(extras.some(card => card.title === "Показанная"), false);
 });
 
-test("v5.17 AI: grounded-запрос не включает responseMimeType application/json", async () => {
+test("v5.18 AI: grounded-запрос не включает responseMimeType application/json", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   const grounded = ai.buildGroundedGeminiPayload({ system: "s", user: "u", search: true });
   const raw = JSON.stringify(grounded);
@@ -5485,8 +5485,8 @@ test("v5.17 AI: grounded-запрос не включает responseMimeType app
 });
 
 
-/* ===== v5.17: мульти-ключевой трёхуровневый движок, Cohere, thinking и изоляция сбоев ===== */
-test("v5.17 AI: несколько ключей на провайдера, дедупликация и обратная совместимость", async () => {
+/* ===== v5.18: мульти-ключевой трёхуровневый движок, Cohere, thinking и изоляция сбоев ===== */
+test("v5.18 AI: несколько ключей на провайдера, дедупликация и обратная совместимость", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   const keys = {
     geminiKey: "AIza-one\nAIza-two, AIza-one",
@@ -5504,7 +5504,7 @@ test("v5.17 AI: несколько ключей на провайдера, де�
   assert.equal(ai.normalizeKeys({ groqKey: "gsk_x" }).groqKey, "gsk_x");
 });
 
-test("v5.17 AI: Tier 1 исчерпывается до Tier 2 и не прыгает к слабой Gemini", async () => {
+test("v5.18 AI: Tier 1 исчерпывается до Tier 2 и не прыгает к слабой Gemini", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   const keys = { geminiKey: "AIza-one", groqKey: "gsk_one", cohereKey: "cohere-one" };
   const links = ai.buildTieredLinks(keys, { profile: "reasoning" });
@@ -5515,10 +5515,10 @@ test("v5.17 AI: Tier 1 исчерпывается до Tier 2 и не прыга
   const translate = ai.buildTieredLinks(keys, { profile: "translate" });
   assert.equal(translate[0].provider, "cohere");
   assert.equal(translate[0].model, "command-a-translate-08-2025");
-  assert.equal(translate[1].model, "command-a-03-2025");
+  assert.equal(translate[1].model, "command-a-plus-05-2026");
 });
 
-test("v5.17 AI: Cohere v2 читает только text-части и не отдаёт thinking", async () => {
+test("v5.18 AI: Cohere v2 читает только text-части и не отдаёт thinking", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   const link = { id: "cohere", provider: "cohere", model: "command-a-plus-05-2026" };
   assert.equal(ai.extractText(link, { message: { content: [
@@ -5528,7 +5528,7 @@ test("v5.17 AI: Cohere v2 читает только text-части и не от
   assert.throws(() => ai.extractText(link, { message: { content: [{ type: "thinking", text: "только мысли" }] } }));
 });
 
-test("v5.17 AI: stripThinkingOutput убирает think/reasoning до текста и JSON", async () => {
+test("v5.18 AI: stripThinkingOutput убирает think/reasoning до текста и JSON", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   assert.equal(ai.stripThinkingOutput("<think>размышление</think>{\"ok\":true}"), "{\"ok\":true}");
   assert.equal(ai.stripThinkingOutput("<reasoning>шаги</reasoning>\nготово"), "готово");
@@ -5546,7 +5546,7 @@ function fakeResponse(status, body) {
   };
 }
 
-test("v5.17 AI: 429 одной пары не мешает другому провайдеру Tier 1", async () => {
+test("v5.18 AI: 429 одной пары не мешает другому провайдеру Tier 1", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   const seen = [], statuses = [];
   const fetchImpl = async (url, init) => {
@@ -5569,13 +5569,13 @@ test("v5.17 AI: 429 одной пары не мешает другому про�
   assert.equal(out.provider, "groq");
   assert.equal(out.tier, 1);
   assert.equal(out.result.ok, true);
-  assert.equal(seen.some(url => url.includes("gemini-3.5-flash-lite")), false);
-  assert.equal(seen.filter(url => url.includes("gemini-3.8-flash") || url.includes("gemini-3.6-flash")).length, 2);
+  assert.equal(seen.some(url => url.includes("gemini-3.5-flash-lite")), true);
+  assert.equal(seen.filter(url => url.includes("gemini-3-flash-preview") || url.includes("gemini-3.5-flash-lite")).length, 2);
   assert.ok(statuses.some(event => event.kind === "limit"));
   assert.ok(statuses.some(event => event.phase === "done" && event.provider === "groq"));
 });
 
-test("v5.17 AI: 404 пропускает модель, CORS — только провайдера, ключ другого провайдера работает", async () => {
+test("v5.18 AI: 404 пропускает модель, CORS — только провайдера, ключ другого провайдера работает", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   let geminiCalls = 0;
   const fetchImpl = async url => {
@@ -5601,17 +5601,17 @@ test("v5.17 AI: 404 пропускает модель, CORS — только п�
     getKeys: () => ({ geminiKey: "AIza-one" }),
     getModels: () => ({}),
     now: () => 3000,
-    fetchImpl: async url => url.includes("gemini-3.8-flash")
+    fetchImpl: async url => url.includes("gemini-3-flash-preview")
       ? fakeResponse(404, { error: { message: "model not found" } })
       : fakeResponse(200, { candidates: [{ content: { parts: [{ text: "ok" }] } }] })
   });
   const out = await modelChain.runTiered({ system: "s", user: "u", profile: "reasoning", validate: text => text });
-  assert.equal(out.model, "gemini-3.6-flash");
-  assert.equal(modelChain.isModelSkipped("gemini", "gemini-3.8-flash"), true);
+  assert.equal(out.model, "gemini-3.5-flash-lite");
+  assert.equal(modelChain.isModelSkipped("gemini", "gemini-3-flash-preview"), true);
   assert.equal(modelChain.isProviderSkipped("gemini"), false);
 });
 
-test("v5.17 AI: 401 изолирует только сбойный ключ, второй ключ того же провайдера отвечает", async () => {
+test("v5.18 AI: 401 изолирует только сбойный ключ, второй ключ того же провайдера отвечает", async () => {
   const ai = await import("../public/js/ai_tutor.js");
   const used = [];
   const fetchImpl = async (url, init) => {
@@ -5635,7 +5635,7 @@ test("v5.17 AI: 401 изолирует только сбойный ключ, в�
   assert.equal(chain.isAuthSkipped({ ...first, keyHash: ai.keyHash("AIza-good") }), false);
 });
 
-test("v5.17 PRIVACY: ключи всех провайдеров и custom не попадают в облако и USB-бэкап", async () => {
+test("v5.18 PRIVACY: ключи всех провайдеров и custom не попадают в облако и USB-бэкап", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
   const cloud = read("js/cloud_sync.js"), merge = read("js/sync_merge.js"), backup = read("js/backup_usb.js");
@@ -5651,10 +5651,87 @@ test("v5.17 PRIVACY: ключи всех провайдеров и custom не �
   }
 });
 
-test("v5.17 AI: статусная строка даёт ровно примеры уровня, лимита и готовности", async () => {
+test("v5.18 AI: статусная строка даёт ровно примеры уровня, лимита и готовности", async () => {
   const ai = await import("../public/js/ai_tutor.js");
-  assert.equal(ai.formatAiStatusText({ tier: 1, provider: "gemini", model: "gemini-3.8-flash", keyIndex: 1, seconds: 3 }), "Уровень 1 · Gemini 3.8 Flash (ключ 1) · 3 с");
+  assert.equal(ai.formatAiStatusText({ tier: 1, provider: "gemini", model: "gemini-3-flash-preview", keyIndex: 1, seconds: 3 }), "Уровень 1 · Gemini 3 Flash Preview (ключ 1) · 3 с");
   assert.equal(ai.formatAiStatusText({ kind: "limit", provider: "groq", model: "openai/gpt-oss-120b", keyIndex: 2, seconds: 6 }), "Лимит · Groq GPT-OSS 120B (ключ 2) · 6 с");
   assert.equal(ai.formatAiStatusText({ tier: 2, provider: "cohere", model: "command-r-plus-08-2024", keyIndex: 1, seconds: 9 }), "Уровень 2 · Cohere Command R+ (ключ 1) · 9 с");
   assert.equal(ai.formatAiStatusText({ phase: "done", provider: "groq", model: "openai/gpt-oss-120b", seconds: 4 }), "Готово · Groq GPT-OSS 120B · 4 с");
+});
+
+
+
+// v5.18 authenticated transport, feed parsing, LWW preferences.
+test("v5.18 transport: Groq and HF use exact origins and nonempty clean Bearer headers", async () => {
+  const ai=await import("../public/js/ai_tutor.js");
+  for(const [provider,key,url] of [["groq","gsk_regression","https://api.groq.com/openai/v1/chat/completions"],["huggingface","hf_regression","https://router.huggingface.co/v1/chat/completions"]]){
+    const link={provider,id:provider,model:ai.AI_TIER_MODELS[1][provider][0],key:"\uFEFFBearer "+key+"  "};
+    let called=0;
+    const response=await ai.pingConfiguredKey(link,async(actual,init)=>{
+      called++; assert.equal(actual,url);assert.equal(init.headers.Authorization,"Bearer "+key);assert.equal(init.redirect,"error");
+      const body=JSON.parse(init.body);assert.ok(body.model);assert.ok(body.messages.length);assert.ok(body.max_tokens>0);
+      return {ok:true,status:200};
+    });
+    assert.equal(response.ok,true);assert.equal(called,1);
+  }
+  assert.throws(()=>ai.buildRequest({provider:"groq",key:"  "},"s","u"));
+  assert.equal(ai.AI_TIER_MODELS[1].gemini[0],"gemini-3-flash-preview");
+  assert.equal(ai.DEFAULT_MODELS.openrouterMain,"openrouter/free");
+});
+test("v5.18 diagnostics preserve statuses/reasons, redact reflected configured keys",async()=>{
+  const ai=await import("../public/js/ai_tutor.js"),key="hf_private_test";
+  for(const [status,state] of [[401,"auth"],[403,"auth"],[429,"limit"],[503,"overload"],[404,"http"]]){
+    const r=await ai.pingConfiguredKey({provider:"huggingface",key,model:"Qwen/Qwen3-32B"},async()=>({ok:false,status,text:async()=>JSON.stringify({error:{message:"Denied "+key}})}));
+    assert.equal(r.status,status);assert.equal(r.state,state);assert.ok(!r.reason.includes(key));
+  }
+});
+test("v5.18 news decoder, current-events-only Wikimedia, no duplicate preview, freshness",async()=>{
+  const news=await import("../public/js/modules/news.js");
+  assert.equal(news.decodeHtmlEntities("https:&#x2F;&#x2F;example.com &quot;AI&quot;"),'https://example.com "AI"');
+  assert.equal(news.decodeHtmlEntities("<b>A</b> &#65; &apos; &mdash; &ndash;"),"A A ' — –");
+  const article={titles:{normalized:"Current event"},content_urls:{desktop:{page:"https://en.wikipedia.org/wiki/Event"}}};
+  const parsed=news.parseWikimediaFeaturedPayload({news:[{story:"Current story",links:[article]}],tfa:{...article,title:"Rebellion 1826"},onthisday:[article],mostread:{articles:[article]}},"world");
+  assert.equal(parsed.length,1);assert.equal(parsed[0].title,"Current event");assert.equal(parsed[0].summary,"Current story");
+  assert.equal(news.parseWikimediaFeaturedPayload({tfa:article,mostread:{articles:[article]}},"world").length,0);
+  assert.equal(news.expandedNewsText("Opening sentence.","Opening sentence. More facts."),"Opening sentence. More facts.");
+  const now=Date.parse("2026-12-21T12:00:00Z");assert.equal(news.isFreshNews("2026-10-20T12:00:00Z",48,now),false);
+  assert.equal(news.isFreshNews("2026-12-20T13:00:00Z",24,now),true);assert.equal(news.isFreshNews("",168,now),false);
+});
+test("v5.18 typography/module preferences normalize apply and round-trip hub_prefs true LWW",async()=>{
+  const prefs=await import("../public/js/module_settings.js"),sync=await import("../public/js/sync_merge.js"),cloud=await import("../public/js/cloud_sync.js");
+  const memory=new Map(),storage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)};
+  const root={dataset:{},style:{setProperty:(k,v)=>memory.set(k,v)}};
+  const typo=prefs.saveTypography({fontFamily:"editorial",fontScale:"lg"},storage,root);
+  assert.equal(root.dataset.font,"editorial");assert.equal(root.dataset.fontScale,"lg");assert.equal(memory.get("--app-font-scale"),"1.08");
+  assert.deepEqual(prefs.normalizeTypography(prefs.readPreference(prefs.TYPOGRAPHY_LS,storage)),typo);
+  assert.equal(prefs.normalizeTypography({fontFamily:"untrusted",fontScale:"xxx"}).fontFamily,"system");
+  const remote={typography:{fontFamily:"geometric",fontScale:"sm",updatedAt:20},updatedAt:1};
+  const local={typography:{fontFamily:"editorial",fontScale:"lg",updatedAt:10},updatedAt:999};
+  for(const module of ["news","planner","notes"]){
+    const field=module+"Prefs";local[field]=prefs.normalizeModulePrefs(module,{fontFamily:"serif",fontScale:"lg",showRoadmap:false,autoTranslate:false,activeSpheres:[],updatedAt:10});
+    remote[field]=prefs.normalizeModulePrefs(module,{updatedAt:20});
+    prefs.applyModulePrefs(module,local[field],root);
+  }
+  const merged=sync.mergeSyncPayload("hub_prefs",local,remote);
+  assert.equal(merged.typography.fontFamily,"geometric");
+  for(const module of ["news","planner","notes"])assert.deepEqual(merged[module+"Prefs"],remote[module+"Prefs"]);
+  const clean=cloud.sanitizeSyncPayload("hub_prefs",merged);assert.deepEqual(clean.typography,merged.typography);
+  assert.deepEqual(JSON.parse(JSON.stringify(clean)).newsPrefs,merged.newsPrefs);
+});
+
+
+test("v5.18 hub_prefs: cloud pull/apply/collect preserves preference record clocks",async()=>{
+  const sync=await import("../public/js/sync_merge.js");
+  const map=new Map(),storage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
+  storage.setItem("hub_typography_v1",JSON.stringify({fontFamily:"editorial",fontScale:"lg",updatedAt:10}));
+  const remote={typography:{fontFamily:"system",fontScale:"sm",updatedAt:20},newsPrefs:{activeSpheres:["science"],autoTranslate:false,horizon:24,updatedAt:30},plannerPrefs:{showRoadmap:false,showHabits:false,sphereSize:"compact",completionSound:true,updatedAt:40},notesPrefs:{fontFamily:"mono",fontScale:"lg",updatedAt:50}};
+  const result=await sync.applyPulledSections({hub_prefs:remote},{storage,now:100});
+  assert.deepEqual(result.failed,[]);assert.ok(result.applied.includes("hub_prefs"));
+  const collected=await sync.collectLocalSection("hub_prefs",{storage});
+  assert.equal(collected.typography.fontFamily,"system");assert.equal(collected.typography.updatedAt,20);
+  assert.deepEqual(collected.newsPrefs.activeSpheres,["science"]);assert.equal(collected.newsPrefs.autoTranslate,false);
+  assert.equal(collected.plannerPrefs.showRoadmap,false);assert.equal(collected.notesPrefs.fontFamily,"mono");
+  const stale={typography:{fontFamily:"geometric",fontScale:"md",updatedAt:5},updatedAt:999999};
+  const merged=sync.mergeSyncPayload("hub_prefs",collected,stale,1000);
+  assert.equal(merged.typography.fontFamily,"system");assert.equal(merged.typography.updatedAt,20);
 });

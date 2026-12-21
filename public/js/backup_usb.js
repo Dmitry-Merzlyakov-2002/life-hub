@@ -1,3 +1,4 @@
+import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js";
 /* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
    Провайдеры данных регистрируются снаружи (registerBackupProvider), поэтому Этапы 2–4
@@ -12,7 +13,7 @@ import { localDayKey } from "./time.js";
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.17";
+export const APP_VERSION = "5.18";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -320,6 +321,10 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
     try { return localStorage.getItem(key) === "1"; } catch { return false; }
   };
   const prefs = {
+    typography: normalizeTypography(readJsonLS("hub_typography_v1",{})),
+    newsPrefs: normalizeModulePrefs("news",readJsonLS("hub_news_prefs_v1",{})),
+    plannerPrefs: normalizeModulePrefs("planner",readJsonLS("hub_planner_prefs_v1",{})),
+    notesPrefs: normalizeModulePrefs("notes",readJsonLS("hub_notes_prefs_v1",{})),
     moduleThemes: readJsonLS("hub_module_themes_v1", {}),
     moduleModes: readJsonLS("hub_module_modes_v1", {}),
     dailyQuote: readJsonLS("hub_daily_quote_pref", "open"),
@@ -369,6 +374,7 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
 
 
 

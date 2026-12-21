@@ -1,3 +1,4 @@
+import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «🌍 Новости · 10 сфер».
    Спокойный дайджест: десять сфер, ручные заметки и разбор ответа ИИ.
    Никаких внешних запросов и парсеров лент: пользователь сам решает, что сохранить.
@@ -52,7 +53,32 @@ export function sphereTitle(id) {
   return (DEFAULT_NEWS_SPHERES.find(sphere => sphere.id === id) || {}).title || "Прочее";
 }
 
-const clampText = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+export function decodeHtmlEntities(value) {
+  const names = {amp:"&",lt:"<",gt:">",quot:'"',apos:"'",nbsp:" ",mdash:"—",ndash:"–"};
+  let text = String(value ?? "").replace(/<[^>]*>/g, " ");
+  text = text.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp|mdash|ndash);/gi, (whole, code) => {
+    if (code[0] !== "#") return names[code.toLowerCase()] ?? whole;
+    const n = code[1].toLowerCase() === "x" ? parseInt(code.slice(2),16) : Number(code.slice(1));
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "�";
+  });
+  return text.replace(/<[^>]*>/g, " ").replace(/\s+/g," ").trim();
+}
+export function expandedNewsText(summary, details) {
+  const s = String(summary || "").trim(), d = String(details || "").trim();
+  if (!d) return s;
+  if (!s || d.toLowerCase().startsWith(s.toLowerCase())) return d;
+  const cleanPreview=s.replace(/[…]+$|\.\.\.$/g,"").trim();
+  if(cleanPreview.length>16 && d.toLowerCase().startsWith(cleanPreview.toLowerCase()))return d;
+  const sentences = s.match(/[^.!?]+[.!?]*/g) || [s];
+  const unique = sentences.filter(sentence => !d.toLowerCase().includes(sentence.trim().toLowerCase()));
+  return [...unique.map(x=>x.trim()),d].filter(Boolean).join(" ");
+}
+export function isFreshNews(value, horizon = 48, now = Date.now()) {
+  const raw = String(value || ""), compact = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
+  const time = Date.parse(compact ? `${compact[1]}-${compact[2]}-${compact[3]}T${compact[4]}:${compact[5]}:${compact[6]}Z` : raw);
+  return Number.isFinite(time) && time >= now - horizon * 3600000 && time <= now + 300000;
+}
+const clampText = (value, max) => decodeHtmlEntities(value).slice(0, max);
 
 export function sanitizeNewsUrl(value, { httpsOnly = false } = {}) {
   const url = String(value ?? "").trim();
@@ -116,7 +142,7 @@ export function normalizeNewsItem(raw) {
     : (newsSphereId(raw.sphere) || "world");
   const summary = clampText(raw.summary || raw.text || "", 600);
   const details = clampText(raw.details || raw.description || "", 2000);
-  const publishedAt = normalizeNewsDate(raw.publishedAt || raw.date);
+  const publishedAt = String(raw.publishedAt || raw.date || "");
   const origin = raw.origin === "gemini-search" || raw.origin === "live-feed" ? raw.origin : "";
   const url = sanitizeNewsUrl(raw.url || "");
   return {
@@ -163,7 +189,7 @@ export function parseNewsCardsResponse(raw, groundingChunks = [], options = {}) 
     const summary = clampText(row.summary || "", 600);
     const details = clampText(row.details || "", 2000);
     if (!title || isRefusalText(title) || isRefusalText(summary) || isRefusalText(details)) continue;
-    const date = normalizeNewsDate(row.publishedAt || row.date);
+    const date = String(row.publishedAt || row.date || "");
     if (date && isOutdatedNewsDate(date)) continue;
     let url = sanitizeNewsUrl(row.url || "");
     if (allowed && url && !allowed.has(url)) url = "";
@@ -568,7 +594,7 @@ function liveArticle(row, sphere, fallbackSource = "") {
   const title = clampText(row?.title || "", 180);
   const url = sanitizeNewsUrl(row?.url || row?.link || "");
   if (!title || !url || isRefusalText(title)) return null;
-  const publishedAt = normalizeNewsDate(row?.publishedAt || row?.seendate || row?.published_at || row?.created_at);
+  const publishedAt = String(row?.publishedAt || row?.seendate || row?.published_at || row?.created_at || "");
   if (publishedAt && isOutdatedNewsDate(publishedAt)) return null;
   return {
     sphere,
@@ -616,7 +642,7 @@ export function parseSpaceflightPayload(payload) {
   return out;
 }
 
-const plainText = value => String(value ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, "\"").replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim();
+const plainText = decodeHtmlEntities;
 
 export function parseRss2JsonPayload(payload, sphere) {
   const rows = Array.isArray(payload?.items) ? payload.items : [];
@@ -637,10 +663,8 @@ export function parseRss2JsonPayload(payload, sphere) {
 }
 
 export function parseWikimediaFeaturedPayload(payload, sphere) {
-  const rows = [];
-  if (payload?.tfa && typeof payload.tfa === "object") rows.push(payload.tfa);
-  const mostread = Array.isArray(payload?.mostread?.articles) ? payload.mostread.articles : [];
-  rows.push(...mostread.slice(0, 6));
+  const rows = (Array.isArray(payload?.news) ? payload.news : []).flatMap(event =>
+    (Array.isArray(event?.links) ? event.links : []).map(link => ({ ...link, extract: event.story || link.extract || "", publishedAt: event.timestamp || payload.timestamp || new Date().toISOString() })));
   const out = [];
   const seen = new Set();
   for (const row of rows) {
@@ -652,7 +676,7 @@ export function parseWikimediaFeaturedPayload(payload, sphere) {
       url,
       summary: plainText(row?.extract || ""),
       details: plainText(row?.extract || ""),
-      source: "wikipedia.org"
+      source: "wikipedia.org", publishedAt: row.publishedAt
     }, sphere, "wikipedia.org");
     if (item) out.push(item);
   }
@@ -672,7 +696,7 @@ export function parseWikimediaOnthisdayPayload(payload, sphere) {
       url,
       summary: plainText(row?.text || page?.extract || ""),
       details: plainText(page?.extract || row?.text || ""),
-      source: "wikipedia.org"
+      source: "wikipedia.org", publishedAt: row.publishedAt
     }, sphere, "wikipedia.org");
     if (item) out.push(item);
   }
@@ -806,6 +830,7 @@ let mounted = null;
 export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
+  let prefs = normalizeModulePrefs("news", readPreference(NEWS_PREFS_LS));
   const state = {
     items: (readJson(NEWS_LS, []) || []).map(normalizeNewsItem).filter(Boolean),
     spheres: (() => {
@@ -826,7 +851,12 @@ export async function mount(container, ctx = {}) {
   };
 
   const root = el("div", { class: "news-root", "data-testid": "news-root" });
+  applyModulePrefs("news",prefs,root);
   const head = el("header", { class: "news-top" });
+  head.append(settingsButton("news", () => openModuleSettings("news", {root,
+    onChange: next => { prefs=next; state.spheres=state.spheres.filter(id=>prefs.activeSpheres.includes(id)); if(!state.spheres.length)state.spheres=[...prefs.activeSpheres]; paint(); },
+    onTranslate: () => translateCards(), onClear: () => { saveItems(state.items.filter(item=>!isAutoNewsItem(item))); paint(); }
+  })));
   const back = el("button", { type: "button", class: "news-btn news-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
@@ -902,13 +932,13 @@ export async function mount(container, ctx = {}) {
     const excludedUrls = new Set((Array.isArray(excluded) ? excluded : []).map(item => item?.url).filter(Boolean));
     const excludedTitles = new Set((Array.isArray(excluded) ? excluded : []).map(item => String(item?.title || "").toLowerCase().replace(/\s+/g, " ").trim()).filter(Boolean));
     return parseNewsCardsResponse(result?.text || "", chunks, options)
-      .filter(card => sphereIds.includes(card.sphereId))
+      .filter(card => sphereIds.includes(card.sphereId) && isFreshNews(card.publishedAt,prefs.horizon))
       .filter(card => !excludedUrls.has(card.url) && !excludedTitles.has(String(card.title || "").toLowerCase().replace(/\s+/g, " ").trim()));
   }
 
   async function runTrackA(active, ai, elapsed) {
     const cards = [];
-    if (!ai || typeof ai.callGroundedText !== "function") return cards;
+    if (!prefs.autoTranslate || !ai || typeof ai.callGroundedText !== "function") return cards;
     const system = ["Ты выпускающий редактор новостного дайджеста. Используй поиск Google и верни только строгий JSON-массив карточек. Никаких отказов, извинений и выдуманных ссылок; только свежие новости 2025–2026.", ...NEWS_EDITOR_RULES].join("\n");
     for (const level of newsTrackAPlan(active.length)) {
       const pending = active.filter(id => !cards.some(card => card.sphereId === id));
@@ -921,7 +951,7 @@ export async function mount(container, ctx = {}) {
         try {
           const result = await ai.callGroundedText({
             system,
-            user: buildNewsCardsPrompt(ids),
+            user: buildNewsCardsPrompt(ids) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов.`,
             maxTokens: 3200,
             timeoutMs: 30000,
             provider: level.provider,
@@ -943,10 +973,15 @@ export async function mount(container, ctx = {}) {
   async function collectLiveArticles(active, elapsed) {
     state.summaryStatus = { mode: "live", phase: "loading", seconds: elapsed() };
     paint();
-    const feeds = buildLiveFeedRequests(active);
+    const feeds = buildLiveFeedRequests(active).map(feed => {
+      if (!feed.url.startsWith("https://hn.algolia.com/")) return feed;
+      const u = new URL(feed.url); const filter=u.searchParams.get("numericFilters");
+      u.searchParams.set("numericFilters", [filter, `created_at_i>${Math.floor((Date.now()-prefs.horizon*3600000)/1000)}`].filter(Boolean).join(","));
+      return {...feed,url:u.href};
+    });
     const settled = await Promise.allSettled(feeds.map(async feed => {
       const data = await fetchJson(feed.url, 6500);
-      return parseLiveFeedPayload(data, feed).filter(article => active.includes(article.sphere));
+      return parseLiveFeedPayload(data, feed).filter(article => active.includes(article.sphere) && isFreshNews(article.publishedAt,prefs.horizon));
     }));
     const articles = settled.flatMap(result => result.status === "fulfilled" ? result.value : []);
     return balancedArticles(articles, 4);
@@ -956,21 +991,21 @@ export async function mount(container, ctx = {}) {
     const articles = await collectLiveArticles(active, elapsed);
     if (!articles.length) return [];
     let curated = [];
-    if (ai && typeof ai.callGroundedText === "function") {
+    if (prefs.autoTranslate && ai && typeof ai.callText === "function") {
       const allowedUrls = new Set(articles.map(article => article.url).filter(Boolean));
-      for (const level of [{ provider: "groq", label: "Groq" }, { provider: "openrouter", label: "OpenRouter" }]) {
+      for (const level of [{ label: "5 провайдеров" }]) {
         state.summaryStatus = { mode: "live", phase: "curating", model: `Flash-Lite / ${level.label}`, seconds: elapsed() };
         paint();
         try {
-          const result = await ai.callGroundedText({
+          const result = await ai.callText({
             system: ["Ты переводишь и редактируешь только переданные реальные статьи. Не добавляй факты из памяти. Верни только JSON-массив.", ...NEWS_EDITOR_RULES].join("\n"),
-            user: buildLiveCurationPrompt(articles, active),
+            user: buildLiveCurationPrompt(articles, active) + (prefs.depth === "brief" ? "\nКороткая подача: details 2 предложения." : "\nПодробная подача: details 3–5 предложений."),
             maxTokens: 3200,
             timeoutMs: 30000,
-            provider: level.provider,
+            profile: "translate",
             search: false
           });
-          const parsed = parseNewsCardsResponse(result?.text || "", [], { defaultOrigin: "live-feed", allowedUrls })
+          const parsed = parseNewsCardsResponse((typeof result === "string" ? result : result?.text || result?.answer || ""), [], { defaultOrigin: "live-feed", allowedUrls })
             .filter(card => active.includes(card.sphereId));
           curated = capNewsPerSphere([...curated, ...parsed], active);
           if (active.every(id => curated.some(card => card.sphereId === id))) break;
@@ -1038,7 +1073,7 @@ export async function mount(container, ctx = {}) {
           const articles = await collectLiveArticles([sphereId], elapsed);
           if (articles.length) {
             const allowedUrls = new Set(articles.map(article => article.url).filter(Boolean));
-            for (const level of [{ provider: "groq", label: "Groq" }, { provider: "openrouter", label: "OpenRouter" }]) {
+            for (const level of [{ label: "5 провайдеров" }]) {
               if (incoming.length >= 2) break;
               try {
                 const result = await ai.callGroundedText({
@@ -1090,7 +1125,8 @@ export async function mount(container, ctx = {}) {
     }, 1000);
     void (async () => {
       const ai = ctx.app?.aiTutor || ctx.hub?.ai;
-      const active = [...NEWS_SPHERE_IDS];
+      const active = [...prefs.activeSpheres];
+      if (!active.length) { notify("Включите хотя бы одну сферу в настройках."); return; }
       let cards = capNewsPerSphere(await runTrackA(active, ai, elapsed), active);
       const missing = active.filter(id => !cards.some(card => card.sphereId === id));
       if (missing.length) {
@@ -1105,7 +1141,7 @@ export async function mount(container, ctx = {}) {
       for (const card of cards) {
         if (!state.spheres.includes(card.sphereId)) state.spheres = [...state.spheres, card.sphereId];
       }
-      writeJson(NEWS_PREFS_LS, { spheres: state.spheres });
+      writeJson(NEWS_PREFS_LS, { ...prefs, spheres: state.spheres, updatedAt: Date.now() });
       notify(`Новых карточек: ${cards.length}.`);
     })().catch(error => {
       const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
@@ -1118,13 +1154,33 @@ export async function mount(container, ctx = {}) {
     });
   }
 
+  async function translateCards(only = null) {
+    if(state.summaryBusy) return;
+    const ai=ctx.app?.aiTutor || ctx.hub?.ai;
+    if(!ai?.callText) { notify("ИИ недоступен: добавьте ключи в настройках."); return; }
+    const targets=state.items.filter(item=>(only ? item.id===only.id : item.direct || !/[А-Яа-яЁё]/.test(item.title)));
+    if(!targets.length)return;
+    state.summaryBusy=true; state.summaryStartedAt=Date.now();
+    state.summaryStatus={mode:"live",phase:"curating",model:"Перевод",seconds:0};paint();
+    const timer=setInterval(()=>{const n=root.querySelector('[data-testid="news-summary-status"]');if(n)n.textContent=newsLiveStatusText({phase:"curating",model:"Перевод",seconds:(Date.now()-state.summaryStartedAt)/1000});},1000);
+    try {
+      for(const item of targets){
+        const result=await ai.callText({system:"Переведи на русский без добавления фактов. Верни JSON: {title, summary, details}.",user:JSON.stringify({title:item.title,summary:item.summary,details:item.details}),profile:"translate",maxTokens:1600,timeoutMs:30000});
+        const translated=JSON.parse(extractJsonText(typeof result === "string" ? result : result?.text || result?.answer || ""));
+        if(!translated.title || !/[А-Яа-яЁё]/.test(translated.title))continue;
+        saveItems(state.items.map(x=>x.id===item.id ? normalizeNewsItem({...x,title:translated.title,summary:translated.summary,details:translated.details,direct:false}) : x));
+      }
+    } catch { notify("Перевод пока недоступен. Можно повторить позже."); }
+    finally {clearInterval(timer);state.summaryBusy=false;state.summaryStatus=null;paint();}
+  }
+
   function paint() {
     const sphereRow = el("div", { class: "news-spheres", role: "group", "aria-label": "Сферы" });
-    const allOn = state.spheres.length === NEWS_SPHERE_IDS.length;
+    const allOn = prefs.activeSpheres.every(id=>state.spheres.includes(id));
     const allChip = el("button", { type: "button", class: "news-sphere", text: "Все", "aria-pressed": String(allOn), "data-testid": "news-sphere-all" });
-    allChip.addEventListener("click", () => { state.spheres = toggleNewsSphere(state.spheres, "all", NEWS_SPHERE_IDS); writeJson(NEWS_PREFS_LS, { spheres: state.spheres }); paint(); });
+    allChip.addEventListener("click", () => { state.spheres = toggleNewsSphere(state.spheres, "all", prefs.activeSpheres); writeJson(NEWS_PREFS_LS, { ...prefs, spheres: state.spheres, updatedAt: Date.now() }); paint(); });
     sphereRow.append(allChip);
-    for (const sphere of DEFAULT_NEWS_SPHERES) {
+    for (const sphere of DEFAULT_NEWS_SPHERES.filter(s=>prefs.activeSpheres.includes(s.id))) {
       const on = !allOn && state.spheres.includes(sphere.id);
       const chip = el("button", {
         type: "button", class: "news-sphere", text: NEWS_SPHERE_SHORT[sphere.id] || sphere.title,
@@ -1132,8 +1188,8 @@ export async function mount(container, ctx = {}) {
         "data-testid": `news-sphere-${sphere.id}`
       });
       chip.addEventListener("click", () => {
-        state.spheres = toggleNewsSphere(state.spheres, sphere.id, NEWS_SPHERE_IDS);
-        writeJson(NEWS_PREFS_LS, { spheres: state.spheres });
+        state.spheres = toggleNewsSphere(state.spheres, sphere.id, prefs.activeSpheres);
+        writeJson(NEWS_PREFS_LS, { ...prefs, spheres: state.spheres, updatedAt: Date.now() });
         paint();
       });
       sphereRow.append(chip);
@@ -1163,9 +1219,11 @@ export async function mount(container, ctx = {}) {
     const addBtn = el("button", { type: "button", class: "news-secondary news-tool", "data-testid": "news-add" });
     addBtn.append(el("span", { text: "+ Заметка" }));
     addBtn.addEventListener("click", () => openItemDialog());
-    toolbar.append(summaryBtn, chatBtn, addBtn);
+    const translateAll=el("button",{type:"button",class:"news-secondary news-tool",text:"Перевести все","data-testid":"news-translate-all"});
+    translateAll.disabled=state.summaryBusy;translateAll.addEventListener("click",()=>translateCards());
+    toolbar.append(summaryBtn, chatBtn, addBtn,translateAll);
 
-    const visible = filterNews(state.items, { sphereIds: state.spheres, query: state.query });
+    const visible = filterNews(state.items, { sphereIds: state.spheres.filter(id=>prefs.activeSpheres.includes(id)), query: state.query }).filter(item => prefs.activeSpheres.includes(item.sphereId) && (!isAutoNewsItem(item) || isFreshNews(item.publishedAt,prefs.horizon)));
     const summaryNodes = [];
     if (state.summaryBusy && state.summaryStatus) {
       const statusCard = el("p", { class: "news-summary-status", "data-testid": "news-summary-status", "aria-live": "polite" });
@@ -1178,7 +1236,7 @@ export async function mount(container, ctx = {}) {
     if (!groups.length) {
       const empty = el("div", { class: "news-empty-card", "data-testid": "news-empty" });
       empty.append(el("p", { class: "news-empty", text: state.items.length ? "По выбранным сферам пока пусто." : "Дайджест пока пуст. Соберите сводку или добавьте первую заметку." }));
-      const cta = el("button", { type: "button", class: "news-primary news-empty-cta", text: "Собрать сводку за 24 ч" });
+      const cta = el("button", { type: "button", class: "news-primary news-empty-cta", text: `Собрать сводку за ${prefs.horizon === 168 ? "7 дней" : prefs.horizon + " ч"}` });
       cta.addEventListener("click", () => runSummary());
       empty.append(cta);
       list.append(empty);
@@ -1204,11 +1262,20 @@ export async function mount(container, ctx = {}) {
           const details = el("details", { class: "news-details", "data-testid": "news-details" });
           details.append(
             el("summary", { class: "news-details-summary", text: "Подробнее ⌄" }),
-            el("p", { class: "news-details-body", text: item.details })
+            el("p", { class: "news-details-body", text: expandedNewsText(item.summary,item.details) })
           );
+          details.addEventListener("toggle",()=>{
+            const preview=card.querySelector(".news-card-summary, .news-summary");if(preview)preview.hidden=details.open;
+            details.querySelector("summary").textContent=details.open?"Свернуть ⌃":"Подробнее ⌄";
+          });
+          if(prefs.depth === "brief") details.open=false;
           card.append(details);
         }
         const actions = el("div", { class: "news-actions" });
+        if (item.direct || !/[А-Яа-яЁё]/.test(item.title)) {
+          const translate=el("button",{type:"button",class:"news-action",text:"Перевести","data-testid":"news-translate"});
+          translate.disabled=state.summaryBusy;translate.addEventListener("click",()=>translateCards(item));actions.append(translate);
+        }
         if (item.url) {
           actions.append(el("a", {
             class: "news-action news-source-link", href: item.url, text: "Первоисточник ↗",
@@ -1358,6 +1425,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

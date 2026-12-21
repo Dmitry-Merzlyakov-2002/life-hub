@@ -421,3 +421,17 @@
 /* v5.17: новостной статус остаётся одной строкой на 360 px. */
 .news-summary-status { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .news-ai-status .ai-status-bar { position: static; max-width: 100%; }
+
+
+/* v5.18: fixed flex chrome, independent from feed length. */
+.news-top, .news-spheres, .news-actions, .news-status, .news-toolbar, .news-summary-status { flex: 0 0 auto; min-height: 44px; }
+.news-body { min-height: 0; }
+.news-spheres { align-items: center; padding-block: 4px; box-sizing: border-box; }
+.news-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.news-root { font-family: var(--module-font, var(--app-font)); font-size: calc(1rem * var(--module-font-scale,1)); }
+.news-root p, .news-card-title { font-family: inherit; }
+.news-toolbar { flex-wrap: wrap; }
+.news-details-body { margin-top: 8px; }
+
+.news-root .news-card-summary, .news-root .news-details-body { font-size: calc(14px * var(--app-font-scale,1) * var(--module-font-scale,1)); font-family: var(--module-font,var(--app-font)); }
+.news-root .news-card-title { font-family: var(--module-font,var(--app-font)); font-size: calc(17px * var(--app-font-scale,1) * var(--module-font-scale,1)); }

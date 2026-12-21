@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v517-1";
+const SHELL_CACHE = "ear-shell-v518-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.1: учебные офлайн-пакеты (RU→EN, IELTS, Kokoro, цитаты) — только лениво, отдельным кэшем; в SHELL_PATHS их нет. */
@@ -87,6 +87,7 @@ const SHELL_PATHS = [
   "./css/modules/expenses.css",
   "./css/modules/habits.css",
   "./js/hub.js",
+  "./js/module_settings.js",
   "./js/cloud_sync.js",
   "./js/backup_usb.js",
   "./js/modules/roadmap.js",
@@ -171,6 +172,7 @@ const CRITICAL_PATHS = [
   "./css/modules/expenses.css",
   "./css/modules/habits.css",
   "./js/hub.js",
+  "./js/module_settings.js",
   "./js/cloud_sync.js",
   "./js/backup_usb.js",
   "./js/modules/roadmap.js",
@@ -451,6 +453,7 @@ self.addEventListener("fetch", event => {
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE).catch(() => Response.error()));
 });
+
 
 
 

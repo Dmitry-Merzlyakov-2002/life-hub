@@ -1,7 +1,16 @@
-# CURRENT_SPEC — earApp v5.17
+# CURRENT_SPEC — earApp v5.18
+
+## v5.18: Auth, unified diagnostics, news and typography
+- Groq chat dispatch uses its own `/openai/v1/chat/completions` origin; chat redirects fail closed. Bearer credentials are normalized locally.
+- One diagnostic control covers five providers and optional custom API; API reasons are redacted before display/copy.
+- Unified three-tier routing covers legacy text requests and News translation. Gemini starts with `gemini-3-flash-preview`; OpenRouter starts with `openrouter/free`.
+- Current-event Wikimedia news only; entity decoding is pure string processing. Live feeds are filtered by 24/48/168-hour preference, with dated HN queries.
+- Hub typography and News/Planner/Notes settings use allowlisted records with per-record timestamps in `hub_prefs`; AI credentials remain excluded.
+- Shell now includes `js/module_settings.js` (114 paths, library index last).
+- See `docs/RELEASE_v5_18.md` for exact verification limits and forensic findings.
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v517-1` (113 путей, `library.json` последним), `APP_RELEASE=5.17`, `APP_VERSION=5.17`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v518-1` (114 путей, `library.json` последним), `APP_RELEASE=5.18`, `APP_VERSION=5.18`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -393,12 +402,12 @@
 - Книги EN: «Словарь главы», полоса прогресса и нижняя навигация получают цвета бумаги — на ночной/чёрной бумаге без белой завесы, контраст текста и вкладок не ниже 4.5:1; `#ambient-fog` на ночной бумаге не рисуется.
 
 ## v5.12 — целостность данных, полная синхронизация и восстановление
-- Версии: `APP_VERSION=APP_RELEASE=5.12`, `SHELL_CACHE=ear-shell-v512-1`, 113 путей; добавлен `./js/sync_merge.js`, `./data/library.json` остаётся последним.
+- Версии: `APP_VERSION=APP_RELEASE=5.12`, `SHELL_CACHE=ear-shell-v512-1`, 114 путей; добавлен `./js/sync_merge.js`, `./data/library.json` остаётся последним.
 - Гидратация uid, защита владельца очереди, слияние перед записью, лимиты 850/980 КБ.
 - Сейф, карты и фото карт восстанавливаются из архива; приватные данные не уходят в Firebase.
 
-## v5.17 — мультипровайдерный трёхуровневый ИИ, живой статус и глубокие промпты
-- Версии: `APP_VERSION=APP_RELEASE=5.17`, `SHELL_CACHE=ear-shell-v517-1` (113 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
+## v5.18 — мультипровайдерный трёхуровневый ИИ, живой статус и глубокие промпты
+- Версии: `APP_VERSION=APP_RELEASE=5.18`, `SHELL_CACHE=ear-shell-v518-1` (114 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
 - Ключи: `ear_ai_keys_v1` хранит несколько ключей на каждого из пяти провайдеров (Gemini, Groq, OpenRouter, Cohere, Hugging Face) плюс необязательный `custom` `{ baseUrl, apiKey, model }`; старые одиночные строки читаются без миграции, дубликаты убираются, счётчики `countConfiguredKeys()` и `configuredProviderCount()` точные.
 - Движок: строгий Tier 1 → Tier 2 → Tier 3, внутри уровня сначала все ключи и модели провайдера в порядке задачи; `translate` начинает с Cohere `command-a-translate-08-2025` и `command-a-03-2025`, `reasoning` идёт Gemini → Groq → Cohere → OpenRouter → Hugging Face → custom. Слабый уровень не берётся, пока у другого провайдера остаётся флагман текущего.
 - Сбои: 429 ставит на паузу только `(provider, keyIndex, model)` на `Retry-After` или не меньше 90 с; 404/400 «модель недоступна» — `(provider, model)` на 30 минут; 401/403 — ключ на 15 минут, кроме модельного 403/Enterprise; CORS/TypeError — провайдера на 10 минут. Cohere v2 читает только `type: "text"`, thinking-блоки отбрасываются, `stripThinkingOutput` чистит `think`/`reasoning` перед JSON.
@@ -408,21 +417,21 @@
 - Приватность: все ключи и custom-поля остаются только в `ear_ai_keys_v1`, не входят в `cloud_sync.js`, `sync_merge.js` и USB-бэкап; `daily_phrases.js` и общая база `couple-expenses` не тронуты.
 
 ## v5.15 — люксовые призмы Планнера, диалог и быстрое удаление Расходов, полные карточки Новостей
-- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (113 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (114 путей, `./data/library.json` строго последним); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`.
 - Расходы: `.expenses-dialog` с `box-sizing`, `width/max-width: min(520px, calc(100vw - 16px))`, `overflow-x: hidden`; сетка категорий `repeat(3, minmax(0, 1fr))`, подписи 12 px с `overflow-wrap:anywhere`; строка с быстрым `✕` (`aria-label="Удалить расход"`, 36×36), тост «Расход удалён» / «Отменить» на 5 секунд, отмена без записи в Firestore, затем физический `.delete()` без надгробий.
 - Планнер: призмы Roadmap внутри `.planner-sphere-field` (SVG `viewBox="0 0 140 132"`, скруглённый путь, текст ниже вершины), 0/1/2 без наложений; `data-density="airy|balanced|dense"` по сумме дел, привычек и призм, dense-режим прокручивается и не скрывает дела.
 - Новости: `isRefusalText`, `parseNewsCardsResponse`, `sanitizeNewsUrl`, grounding-ссылки, Track A только Gemini с `google_search` (Flash → Flash-Lite → Pro, блоки 10 → 5 → 2), Track B — GDELT DOC 2.0 / Hacker News Algolia / Spaceflight News и бесплатный ИИ, при полном лимите — прямые карточки `Прямая лента · без ИИ-перевода`.
 - Карточки: бейдж сферы и домен/дата, заголовок 16/1.3, summary 14 px в 2–3 строки, `Подробнее ⌄`, `Первоисточник ↗` (`target="_blank" rel="noopener noreferrer"`) и `В заметки`; сырой текст сводки не выводится, ИИ-чат отвечает только по карточкам.
 
 ## v5.14 — доступ к Расходам, умная сводка новостей и полировка UI
-- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.15`, `SHELL_CACHE=ear-shell-v515-1` (114 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
 - Расходы: `cloudHandle()` ждёт `authReady()` из `cloud_sync.js`; автоподключение к `users/{uid}.workspaceId`; маркер `hub_expenses_left_ws_v1` дополнен uid и не блокирует другой аккаунт; `joinWorkspaceSequence` пробрасывает исходный код ошибки, а `permission` показывается только для `permission-denied` (код в скобках).
 - Новости: `cooldownKey` включает модель; 429 ставит на паузу только пару (ключ, модель); каскад `10 → 5 → 2 → 1` сфера и живая строка `newsStatusText` (модель, блок, секунды).
 - Планнер: `roadmapPlannerTasks` отдаёт задачи дня, `roadmapWidgetLayout` — раскладку 1×1 / 2×1; карточки с квадратным, ромбовым и треугольным маркером.
 - UI: `.hub-signout-dialog` (рамка, радиус 18, равные кнопки), точные тексты облака и USB-бэкапа без дубля, общие высоты карточек Ридера/ИИ-репетитора.
 
 ## v5.13 — стабильность продакшена, паритет синхронизации и совместимость расходов пары
-- Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-3` (113 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
+- Версии: `APP_VERSION=APP_RELEASE=5.13`, `SHELL_CACHE=ear-shell-v513-3` (114 путей, `library.json` последним); `SHELL_PATHS` совпадает в `sw.js` и `offline.js`.
 - Гидратация привязана к uid (`hydratingPromise` по uid, проверки `activeUser?.uid`), первый вход без владельца усыновляет `user.uid` без предупреждения о чужом аккаунте.
 - LWW по настоящим меткам времени (`mergeValue(local, remote, localTime, remoteTime)`), без max/OR/«длиннее»; `SECTION_FIELDS` без фантомных полей.
 - Секция `reading_state`: EN прогресс и закладки, RU полка `{version, books}`, прогресс, закладки, цитаты и настройки; отпечатки содержимого (`contentFingerprint`, `bookFingerprint`) перепривязывают записи.
@@ -430,6 +439,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

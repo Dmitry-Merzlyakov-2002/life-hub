@@ -107,7 +107,7 @@ export const SECTION_FIELDS = Object.freeze({
   reading_state: ["books", "bookmarks", "settings", "ru", "updatedAt", "deviceId"],
   srs_summary: ["cards", "updatedAt", "deviceId"],
   roadmap: ["version", "title", "days", "updatedAt", "deviceId"],
-  hub_prefs: ["moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "updatedAt", "deviceId"],
+  hub_prefs: ["typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "updatedAt", "deviceId"],
   math: ["progress", "updatedAt", "deviceId"],
   notes: ["notes", "folders", "tombstones", "updatedAt", "deviceId"],
   pronunciation: ["progress", "accent", "updatedAt", "deviceId"],
@@ -696,4 +696,5 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
+
 

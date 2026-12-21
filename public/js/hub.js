@@ -1,3 +1,4 @@
+import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
    - приложение всегда стартует в Английском Ридере; Хаб — отдельный слой поверх;
@@ -1513,7 +1514,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.17" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.18" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1673,6 +1674,7 @@ export function installHub(app, options = {}) {
     const wideRow = (label, testId, onClick) => { const b = el("button", { type: "button", class: "hub-set-wide", "data-testid": testId }); b.append(el("span", { class: "hub-set-wide-text", text: label }), chevron()); b.addEventListener("click", onClick); return b; };
 
     /* 1. Интерфейс и темы */
+    const typography = applyTypography(readPreference(TYPOGRAPHY_LS));
     const uiCard = card("Внешний вид и Хаб", "hub-set-ui"); uiCard.dataset.section = "hub-sec-ui";
     const startSelect = el("select", { "aria-label": "Стартовый экран", id: "hub-start-view", "data-testid": "hub-start-view" });
     startSelect.append(el("option", { value: "hub", text: "Хаб" }), el("option", { value: "reader_en", text: "Книги EN" }));
@@ -1730,6 +1732,16 @@ export function installHub(app, options = {}) {
       modeSelect.addEventListener("change", () => setMode(module.id, modeSelect.value));
       themeRow.append(el("span", { class: "hub-theme-row-name", text: module.title }), select, modeSelect);
       themeList.append(themeRow);
+    }
+    for (const [field, label, options] of [
+      ["fontFamily", "Шрифт интерфейса", [["system","Системный"],["editorial","Редакционный"],["geometric","Мягкий"]]],
+      ["fontScale", "Размер текста", [["sm","Компактный"],["md","Обычный"],["lg","Крупный"]]]
+    ]) {
+      const select = el("select", { "aria-label": label, "data-testid": `hub-${field}` });
+      for (const [value,text] of options) select.append(el("option", {value,text}));
+      select.value = typography[field];
+      select.addEventListener("change", () => { typography[field] = select.value; Object.assign(typography,saveTypography(typography)); });
+      uiCard.append(row(label,select));
     }
     const themeHost = el("div", { class: "hub-set-theme-host" }); uiCard.append(themeHost); adopt("settings-mood", themeHost);
     uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундучок дня", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList);
@@ -1805,6 +1817,9 @@ export function installHub(app, options = {}) {
       try {
         const data = await archive.json("hub_prefs.json");
         let touched = 0;
+        for (const [field,key] of [["typography","hub_typography_v1"],["newsPrefs","hub_news_prefs_v1"],["plannerPrefs","hub_planner_prefs_v1"],["notesPrefs","hub_notes_prefs_v1"]]) {
+          if(data?.[field]) { const value=field === "typography"?normalizeTypography(data[field]):normalizeModulePrefs(field.replace("Prefs",""),data[field]); localStorage.setItem(key,JSON.stringify(value)); if(field === "typography")applyTypography(value); touched++; }
+        }
         if (data?.moduleThemes) { state.themes = normalizeModuleThemes(data.moduleThemes); persistThemes(); touched += 1; }
         if (data?.moduleModes) { state.modes = normalizeModuleModes(data.moduleModes); persistModes(); touched += 1; }
         /* v5.6 (P0-02): строку "open" | "daily" | "off" восстанавливаем дословно; boolean — только легаси. */
@@ -2137,3 +2152,9 @@ export function installHub(app, options = {}) {
 
 
 
+
+
+if (typeof document !== "undefined") {
+  applyTypography(readPreference(TYPOGRAPHY_LS));
+  globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
+}

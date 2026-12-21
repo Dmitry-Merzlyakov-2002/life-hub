@@ -1,3 +1,4 @@
+import { normalizeTypography, normalizeModulePrefs, applyTypography } from "./module_settings.js";
 /* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
    Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
    вызывает его после pull, а очередь — только после полной гидратации uid. */
@@ -29,6 +30,7 @@ const PRIVATE_LOCAL_KEYS = Object.freeze([
 ]);
 
 const SAFE_LOCAL_KEYS = Object.freeze([
+  "hub_typography_v1", "hub_news_prefs_v1", "hub_planner_prefs_v1", "hub_notes_prefs_v1",
   "hub_roadmap_v1", "hub_notes_db", "hub_planner_mirror_v1",
   "hub_module_themes_v1", "hub_module_modes_v1", "hub_daily_quote_pref",
   "hub_fullscreen_quote_v1", "hub_pulse_hidden_v1", "hub_pulse_open_v1",
@@ -401,7 +403,7 @@ function mergeMath(local, remote, now) {
 
 /* v5.13 (I-01): только реально хранимые настройки Хаба — без мёртвых полей. */
 const HUB_PREFS_FIELDS = Object.freeze([
-  "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration"
+  "typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration"
 ]);
 
 function mergeHubPrefs(local, remote) {
@@ -410,7 +412,12 @@ function mergeHubPrefs(local, remote) {
   const lTime = timeOf(l), rTime = timeOf(r);
   const out = {};
   for (const key of HUB_PREFS_FIELDS) {
-    if (key in l || key in r) out[key] = mergeValue(l[key], r[key], lTime, rTime);
+    if (key in l || key in r) {
+      if (["typography","newsPrefs","plannerPrefs","notesPrefs"].includes(key)) {
+        const chosen = !l[key] ? r[key] : !r[key] ? l[key] : timeOf(r[key]) > timeOf(l[key]) ? r[key] : l[key];
+        out[key] = key === "typography" ? normalizeTypography(chosen) : normalizeModulePrefs(key.replace("Prefs", ""), chosen);
+      } else out[key] = mergeValue(l[key], r[key], lTime, rTime);
+    }
   }
   out.updatedAt = Math.max(lTime, rTime, Date.now());
   return out;
@@ -657,6 +664,9 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
           mark(writeLS(store, "hub_pronunciation_prefs_v1", { ...(plain(prefs) ? prefs : {}), accent: merged.accent }));
         }
       } else if (section === "hub_prefs") {
+        for (const [field,key] of [["typography","hub_typography_v1"],["newsPrefs","hub_news_prefs_v1"],["plannerPrefs","hub_planner_prefs_v1"],["notesPrefs","hub_notes_prefs_v1"]]) {
+          if (merged[field] !== undefined) { mark(writeLS(store,key,merged[field])); if(field === "typography") applyTypography(merged[field]); }
+        }
         if (merged.moduleThemes !== undefined) mark(writeLS(store, "hub_module_themes_v1", merged.moduleThemes));
         if (merged.moduleModes !== undefined) mark(writeLS(store, "hub_module_modes_v1", merged.moduleModes));
         if (merged.dailyQuotePref !== undefined) mark(writeLS(store, "hub_daily_quote_pref", merged.dailyQuotePref));
@@ -775,6 +785,10 @@ export async function collectLocalSection(section, { storage = null } = {}) {
   }
   if (section === "hub_prefs") {
     const payload = {
+      typography: readLS(store, "hub_typography_v1", null),
+      newsPrefs: readLS(store, "hub_news_prefs_v1", null),
+      plannerPrefs: readLS(store, "hub_planner_prefs_v1", null),
+      notesPrefs: readLS(store, "hub_notes_prefs_v1", null),
       moduleThemes: readLS(store, "hub_module_themes_v1", null),
       moduleModes: readLS(store, "hub_module_modes_v1", null),
       dailyQuotePref: readLS(store, "hub_daily_quote_pref", null),
@@ -844,3 +858,4 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
+

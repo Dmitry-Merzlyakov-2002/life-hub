@@ -259,3 +259,10 @@
 
 /* v5.2 (DEV-26): чипы, табы и фильтры ≥ 42px без поломки сетки 360px */
 .notes-chip, .notes-mini { min-height: 42px; }
+
+
+/* v5.18 note typography, including top-layer editor. */
+.notes-root, .notes-dialog { font-family: var(--module-font,var(--app-font)); }
+.notes-root .notes-note-body, .notes-dialog textarea { font-family: var(--module-font,var(--app-font)); font-size: calc(1rem * var(--module-font-scale,1)); }
+
+.notes-root .notes-preview { font-family: var(--module-font,var(--app-font)); font-size: calc(14px * var(--app-font-scale,1) * var(--module-font-scale,1)); }

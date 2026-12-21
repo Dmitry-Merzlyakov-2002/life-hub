@@ -687,3 +687,10 @@
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-mid { stop-color: #292825; }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-base { stop-color: #171716; }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-shape { stroke: color-mix(in srgb, #d8b46a 60%, var(--muted)); }
+
+
+/* v5.18 module preferences */
+.planner-root[data-sphere-size="large"] .planner-sphere { width: 140px; height: 140px; min-height: 140px; }
+.planner-root[data-sphere-size="compact"] .planner-sphere { width: 96px; height: 96px; min-height: 96px; }
+.planner-top { flex: 0 0 auto; min-height: 44px; }
+.planner-top-title { min-width: 0; }

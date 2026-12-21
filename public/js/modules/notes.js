@@ -1,3 +1,4 @@
+import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
    - обычные заметки: живут локально, попадают в облако и в бэкап;
@@ -496,7 +497,10 @@ export async function mount(container, ctx = {}) {
     document.removeEventListener("visibilitychange", onVisibility);
   };
   const root = el("div", { class: "notes-root", "data-testid": "notes-root" });
+  let prefs=normalizeModulePrefs("notes",readPreference("hub_notes_prefs_v1"));
+  applyModulePrefs("notes",prefs,root);
   const head = el("header", { class: "notes-top" });
+  head.append(settingsButton("notes",()=>openModuleSettings("notes",{root,onChange:next=>{prefs=next;}})));
   const back = el("button", { type: "button", class: "notes-btn notes-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
@@ -667,6 +671,7 @@ export async function mount(container, ctx = {}) {
 
     const titleInput = el("input", { type: "text", placeholder: "Заголовок", "aria-label": "Заголовок", "data-testid": "notes-title", value: existing?.title || "" });
     const bodyInput = el("textarea", { rows: 10, placeholder: "Текст заметки. Теги — через #, списки — «- [ ] пункт»", "aria-label": "Текст заметки", "data-testid": "notes-body" });
+    applyModulePrefs("notes",prefs,dialog);
     bodyInput.value = existing?.body || "";
     const tagLine = el("p", { class: "notes-meta", text: "Теги: —" });
     const refreshTags = () => {
@@ -818,5 +823,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
