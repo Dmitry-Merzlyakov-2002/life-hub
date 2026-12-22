@@ -126,10 +126,12 @@ export function localDayKey(date = new Date()) {
 /* v5.24: завершение хранится календарным днём YYYY-MM-DD; старые ms читаются мягко. */
 export function roadmapCompletedDay(value, done = false) {
   const raw = String(value ?? "").trim();
+  if (raw === "prior") return "prior";
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return normalizeIsoDate(raw, "");
   const stamp = Number(raw);
   if (Number.isFinite(stamp) && stamp > 0) return localDayKey(new Date(stamp));
-  return done ? localDayKey() : "";
+  /* v5.28: legacy-done без даты больше не притворяется «сегодня» — это prior. */
+  return "";
 }
 
 /* Только реальная дата завершения. Пустая/битая дата не превращается в «сегодня». */
@@ -275,7 +277,7 @@ export function roadmapPlannerTasks(roadmap, isoDate, fallbackStart = ROADMAP_ST
   };
 }
 
-/* v5.27: проекция Планнера идёт по той же очереди, что Today/List. */
+/* v5.28: проекция Планнера читает ту же очередь, что «Сегодня» и «Карта». */
 export function roadmapQueuePlannerTasks(roadmap, isoDate, {
   todayIso = localDayKey(),
   paceMode = roadmapPaceMode(roadmap),
@@ -283,8 +285,20 @@ export function roadmapQueuePlannerTasks(roadmap, isoDate, {
 } = {}) {
   const day0 = normalizeIsoDate(isoDate, "");
   if (!day0) return null;
-  const schedule = computeRoadmapQueueSchedule(roadmap, { todayIso, paceMode, examDate });
-  const bucket = schedule.buckets.get(day0) || [];
+  const today = normalizeIsoDate(todayIso, localDayKey());
+  let bucket = [];
+  if (day0 === today) {
+    const queue = roadmapTodayQueue(roadmap, { todayIso: today, paceMode, examDate });
+    bucket = queue.visible.map(item => ({
+      id: item.id,
+      title: item.title,
+      done: Boolean(item.done),
+      dayIndex: item.dayIndex
+    }));
+  } else {
+    const schedule = computeRoadmapQueueSchedule(roadmap, { todayIso, paceMode, examDate });
+    bucket = schedule.buckets.get(day0) || [];
+  }
   if (!bucket.length) return null;
   const items = bucket.map((entry, index) => ({
     id: String(entry.id || `rm_${index}`).slice(0, 80),
@@ -297,7 +311,7 @@ export function roadmapQueuePlannerTasks(roadmap, isoDate, {
   return {
     dayIndex: Number(first?.dayIndex) || 0,
     date: day0,
-    label: `Очередь · ${items.length} ${items.length === 1 ? "дело" : "дел"}`,
+    label: `Очередь · ${items.length} ${roadmapPluralRu(items.length, "дело", "дела", "дел")}`,
     tasks: items,
     done,
     total: items.length,
@@ -348,6 +362,422 @@ export function roadmapBaseQuota(isoDate) {
 
 export function roadmapPaceMode(roadmap) {
   return roadmap?.paceMode === "catchup" ? "catchup" : "normal";
+}
+
+/* ---------- v5.28: прозрачная механика очереди, старта и карты ---------- */
+export const ROADMAP_PRIOR_MARKER = "prior";
+
+const RU_MONTHS_GENITIVE = Object.freeze(["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]);
+const RU_MONTHS_SHORT = Object.freeze(["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]);
+
+/* Русская плюрализация без «3 дел»: 1 дело, 2 дела, 5 дел, 21 дело. */
+export function roadmapPluralRu(count, one, few, many) {
+  const abs = Math.abs(Math.trunc(Number(count) || 0));
+  const tail100 = abs % 100;
+  const tail10 = abs % 10;
+  if (tail100 > 10 && tail100 < 20) return many;
+  if (tail10 === 1) return one;
+  if (tail10 >= 2 && tail10 <= 4) return few;
+  return many;
+}
+
+/* Дата без двойных точек: длинная «22 декабря 2026», короткая «22 дек». */
+export function formatRoadmapDate(isoDate, style = "long") {
+  const iso = normalizeIsoDate(isoDate, "");
+  if (!iso) return "";
+  const [year, month, day] = iso.split("-").map(Number);
+  if (style === "short") return `${day} ${RU_MONTHS_SHORT[month - 1]}`;
+  return `${day} ${RU_MONTHS_GENITIVE[month - 1]} ${year}`;
+}
+
+export function roadmapDaysBetween(fromIso, toIso) {
+  const from = normalizeIsoDate(fromIso, "");
+  const to = normalizeIsoDate(toIso, "");
+  if (!from || !to) return 0;
+  return Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
+}
+
+/* Квота дня: обычный ритм 1/2/2/2/2/1/0, нагон — ровно +1 к каждому дню. */
+export function roadmapDayQuota(isoDate, paceMode = "normal") {
+  const iso = normalizeIsoDate(isoDate, "");
+  if (!iso) return 0;
+  const base = roadmapBaseQuota(iso);
+  return paceMode === "catchup" ? base + 1 : base;
+}
+
+/* Три состояния дела: закрыто сегодня, закрыто раньше, ещё впереди. */
+export function roadmapTaskCompletionState(task, todayIso = localDayKey()) {
+  if (!task || !task.done) return "pending";
+  const today = normalizeIsoDate(todayIso, localDayKey());
+  const raw = String(task.completedAt ?? "").trim();
+  if (raw === ROADMAP_PRIOR_MARKER) return "prior";
+  const day = roadmapCompletionDay(raw);
+  if (!day) return "prior";
+  if (day === today) return "today";
+  return "prior";
+}
+
+function roadmapWeekNumber(day) {
+  const explicit = Number(day?.week);
+  if (Number.isFinite(explicit) && explicit > 0) return Math.trunc(explicit);
+  const match = String(day?.phase || "").match(/Неделя\s+(\d+)/i);
+  if (match) return Number(match[1]);
+  return 0;
+}
+
+function roadmapChapterTheme(phase) {
+  const text = String(phase || "").replace(/^\s*Неделя\s+\d+\s*[·:—-]?\s*/i, "").trim();
+  return text || "Этап маршрута";
+}
+
+/* Канонические уроки по порядку: #1 … #131, включая уже закрытые. */
+export function roadmapCanonicalLessons(roadmap) {
+  return roadmapQueueEntries(roadmap).map((entry, index) => ({
+    id: String(entry.task.id || entry.key),
+    key: entry.key,
+    index: index + 1,
+    title: String(entry.task.title || ""),
+    note: String(entry.task.note || ""),
+    section: String(entry.task.section || ""),
+    minutes: Number(entry.task.minutes) || 0,
+    done: Boolean(entry.task.done),
+    completedAt: String(entry.task.completedAt ?? ""),
+    dayIndex: Number(entry.day?.dayIndex) || 0,
+    week: roadmapWeekNumber(entry.day),
+    phase: String(entry.day?.phase || ""),
+    task: entry.task,
+    day: entry.day
+  }));
+}
+
+function roadmapTodayExtraMap(roadmap) {
+  const raw = roadmap?.todayExtra;
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [key, value] of Object.entries(raw)) {
+    const iso = normalizeIsoDate(key, "");
+    const count = Math.max(0, Math.trunc(Number(value) || 0));
+    if (iso && count) out[iso] = count;
+  }
+  return out;
+}
+
+/* Стабильные слоты «Сегодня»: закрытое сегодня + первые незакрытые до квоты.
+   Снятие галочки никогда не удаляет и не переносит дело. */
+export function roadmapTodayQueue(roadmap, {
+  todayIso = localDayKey(),
+  paceMode = roadmapPaceMode(roadmap),
+  extraSlots,
+  examDate = ""
+} = {}) {
+  const today = normalizeIsoDate(todayIso, localDayKey());
+  const mode = paceMode === "catchup" ? "catchup" : "normal";
+  const quota = roadmapDayQuota(today, mode);
+  const extraFromRoadmap = roadmapTodayExtraMap(roadmap)[today] || 0;
+  const extra = Math.max(0, Math.trunc(Number(extraSlots == null ? extraFromRoadmap : extraSlots) || 0));
+  const totalSlots = Math.max(0, quota + extra);
+  const items = roadmapCanonicalLessons(roadmap).map(item => ({
+    ...item,
+    state: roadmapTaskCompletionState(item.task, today)
+  }));
+  const doneToday = items.filter(item => item.done && item.state === "today");
+  const priorDone = items.filter(item => item.done && item.state !== "today");
+  const pending = items.filter(item => !item.done);
+  const slotsLeft = Math.max(0, totalSlots - doneToday.length);
+  const pendingToday = pending.slice(0, slotsLeft);
+  const visible = [...doneToday, ...pendingToday];
+  const doneTotal = doneToday.length + priorDone.length;
+  const percent = items.length ? Math.round((doneTotal / items.length) * 100) : 0;
+  return {
+    todayIso: today,
+    examIso: normalizeIsoDate(examDate || roadmap?.examDate, ""),
+    paceMode: mode,
+    quota,
+    extraSlots: extra,
+    totalSlots,
+    effectiveSlots: Math.max(totalSlots, doneToday.length),
+    items,
+    doneToday,
+    priorDone,
+    pending,
+    pendingToday,
+    visible,
+    doneTodayCount: doneToday.length,
+    doneTotal,
+    total: items.length,
+    percent,
+    quotaReached: totalSlots > 0 && doneToday.length >= totalSlots,
+    restDay: totalSlots === 0,
+    canTakeExtra: doneToday.length >= totalSlots && pending.length > pendingToday.length,
+    nextPending: pending[0] || null
+  };
+}
+
+/* Мягкий план вперёд: сегодня добираем остаток квоты, дальше — по квоте дня.
+   Пропущенный день не создаёт долг: очередь просто начинается с первого незакрытого. */
+export function roadmapForwardPlan(roadmap, {
+  todayIso = localDayKey(),
+  paceMode = roadmapPaceMode(roadmap),
+  extraSlots,
+  queue = null,
+  limitDays = 900
+} = {}) {
+  const base = queue || roadmapTodayQueue(roadmap, { todayIso, paceMode, extraSlots });
+  const dates = new Map();
+  let cursor = base.todayIso;
+  let index = 0;
+  let offset = 0;
+  let lastIso = "";
+  const firstCapacity = Math.max(0, base.totalSlots - base.doneTodayCount);
+  while (index < base.pending.length && offset < limitDays) {
+    const capacity = offset === 0 ? firstCapacity : roadmapDayQuota(cursor, base.paceMode);
+    for (let slot = 0; slot < capacity && index < base.pending.length; slot += 1) {
+      const item = base.pending[index];
+      dates.set(item.id, cursor);
+      lastIso = cursor;
+      index += 1;
+    }
+    offset += 1;
+    cursor = shiftIsoDate(cursor, 1);
+  }
+  return {
+    dates,
+    finishIso: lastIso,
+    days: offset,
+    pendingLeft: base.pending.length - index,
+    queue: base
+  };
+}
+
+/* Текст ритма без двойных точек: «Финиш: … · нагон N дн. · При обычном ритме: …». */
+export function roadmapPaceStatus(roadmap, {
+  todayIso = localDayKey(),
+  paceMode = roadmapPaceMode(roadmap),
+  extraSlots,
+  examDate = ""
+} = {}) {
+  const today = normalizeIsoDate(todayIso, localDayKey());
+  const mode = paceMode === "catchup" ? "catchup" : "normal";
+  const queue = roadmapTodayQueue(roadmap, { todayIso: today, paceMode: mode, extraSlots });
+  if (!queue.pending.length) return { text: "Все дела закрыты — очередь пуста.", mode, finishIso: "", normalFinishIso: "", catchUpDays: 0 };
+  const exam = normalizeIsoDate(examDate || roadmap?.examDate, IELTS_PLAN_EXAM);
+  const ownPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: mode, extraSlots: queue.extraSlots, queue });
+  const normalPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: "normal", extraSlots: 0 });
+  const segments = [];
+  if (mode === "catchup") {
+    const catchPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: "catchup", extraSlots: 0 });
+    const catchUpDays = Math.max(0, roadmapDaysBetween(catchPlan.finishIso, normalPlan.finishIso));
+    segments.push(`Финиш: ${formatRoadmapDate(catchPlan.finishIso) || "—"}`);
+    if (catchUpDays > 0) segments.push(`нагон ${catchUpDays} дн.`);
+    if (normalPlan.finishIso) segments.push(`При обычном ритме: ${formatRoadmapDate(normalPlan.finishIso)}`);
+    return {
+      text: segments.join(" · "),
+      mode,
+      finishIso: catchPlan.finishIso,
+      normalFinishIso: normalPlan.finishIso,
+      catchUpDays
+    };
+  }
+  segments.push(`Финиш: ${formatRoadmapDate(ownPlan.finishIso) || "—"}`);
+  segments.push(`осталось ${queue.pending.length} ${roadmapPluralRu(queue.pending.length, "урок", "урока", "уроков")}`);
+  if (exam && ownPlan.finishIso && ownPlan.finishIso > exam) segments.push(`экзамен ${formatRoadmapDate(exam)}`);
+  return {
+    text: segments.join(" · "),
+    mode,
+    finishIso: ownPlan.finishIso,
+    normalFinishIso: normalPlan.finishIso,
+    catchUpDays: 0
+  };
+}
+
+export function roadmapTodayLabel(count) {
+  const n = Math.max(0, Math.trunc(Number(count) || 0));
+  return `${n} ${roadmapPluralRu(n, "дело", "дела", "дел")} на сегодня`;
+}
+
+/* Отметка/снятие отметки без удаления: в сегодняшней очереди — сегодня,
+   вне очереди — «prior» (пройдено ранее), поэтому слоты не съезжают. */
+export function setRoadmapTaskDone(roadmap, taskId, done, {
+  todayIso = localDayKey(),
+  paceMode = roadmapPaceMode(roadmap)
+} = {}) {
+  const today = normalizeIsoDate(todayIso, localDayKey());
+  const queue = roadmapTodayQueue(roadmap, { todayIso: today, paceMode });
+  const inQueue = new Set([...queue.pendingToday, ...queue.doneToday].map(item => item.id));
+  let hit = null;
+  for (const day of Array.isArray(roadmap?.days) ? roadmap.days : []) {
+    for (const task of Array.isArray(day.tasks) ? day.tasks : []) {
+      if (task && String(task.id) === String(taskId)) { hit = task; break; }
+    }
+    if (hit) break;
+  }
+  if (!hit) return null;
+  if (!done) {
+    hit.done = false;
+    hit.completedAt = "";
+    return hit;
+  }
+  hit.done = true;
+  hit.completedAt = inQueue.has(String(taskId)) ? today : ROADMAP_PRIOR_MARKER;
+  return hit;
+}
+
+const roadmapTitleKey = (task, section = "") => `${String(task?.title || "").trim().toLowerCase()}|${String(section || "").trim()}`;
+
+/* Восстановление всех 131 встроенных уроков без потери отметок. */
+export function restoreRoadmapCurriculum(roadmap) {
+  const canonical = buildIeltsRoadmap();
+  const donePool = new Map();
+  for (const day of Array.isArray(roadmap?.days) ? roadmap.days : []) {
+    for (const task of Array.isArray(day?.tasks) ? day.tasks : []) {
+      if (!task || !task.done) continue;
+      const key = roadmapTitleKey(task, task.section);
+      if (!donePool.has(key)) donePool.set(key, []);
+      donePool.get(key).push(String(task.completedAt ?? ""));
+    }
+  }
+  for (const day of canonical.days) {
+    for (const task of day.tasks) {
+      const pool = donePool.get(roadmapTitleKey(task, task.section));
+      if (!pool || !pool.length) continue;
+      const previous = pool.shift();
+      const day0 = roadmapCompletionDay(previous);
+      task.done = true;
+      task.completedAt = day0 || ROADMAP_PRIOR_MARKER;
+    }
+  }
+  return {
+    ...canonical,
+    paceMode: roadmapPaceMode(roadmap),
+    startDate: roadmapStartDate(roadmap, IELTS_PLAN_START),
+    todayExtra: {},
+    recoveredAt: Date.now()
+  };
+}
+
+/* Точка старта: все 131 урок, первые N — пройдены ранее, дальше — в Today. */
+export function calibrateRoadmapStart(roadmap, priorCount = 0, {
+  paceMode,
+  startDate = ""
+} = {}) {
+  const canonical = buildIeltsRoadmap();
+  const total = canonical.days.reduce((sum, day) => sum + day.tasks.length, 0);
+  const count = Math.max(0, Math.min(total, Math.trunc(Number(priorCount) || 0)));
+  let index = 0;
+  for (const day of canonical.days) {
+    for (const task of day.tasks) {
+      index += 1;
+      if (index <= count) {
+        task.done = true;
+        task.completedAt = ROADMAP_PRIOR_MARKER;
+      } else {
+        task.done = false;
+        task.completedAt = "";
+      }
+    }
+  }
+  return {
+    ...canonical,
+    paceMode: paceMode === "catchup" || paceMode === "normal" ? paceMode : roadmapPaceMode(roadmap),
+    startDate: normalizeIsoDate(startDate, "") || roadmapStartDate(roadmap, IELTS_PLAN_START),
+    todayExtra: {},
+    calibration: { priorCount: count, total, at: Date.now() }
+  };
+}
+
+function roadmapStopBadge(item, { todayIso, tomorrowIso, scheduledIso, queuedToday }) {
+  if (item.done) return "Пройдено";
+  if (queuedToday) return "Сегодня";
+  if (!scheduledIso) return "";
+  if (scheduledIso === todayIso) return "Сегодня";
+  if (scheduledIso === tomorrowIso) return "Завтра";
+  return formatRoadmapDate(scheduledIso, "short");
+}
+
+/* Визуальная карта: 13 недельных глав, одна «Вы здесь», финишный маяк. */
+export function buildRoadmapJourney(roadmap, {
+  todayIso = localDayKey(),
+  paceMode = roadmapPaceMode(roadmap),
+  extraSlots,
+  filter = "all"
+} = {}) {
+  const queue = roadmapTodayQueue(roadmap, { todayIso, paceMode, extraSlots });
+  const plan = roadmapForwardPlan(roadmap, { todayIso: queue.todayIso, paceMode: queue.paceMode, extraSlots: queue.extraSlots, queue });
+  const tomorrowIso = shiftIsoDate(queue.todayIso, 1);
+  const queuedIds = new Set(queue.pendingToday.map(item => item.id));
+  const firstPendingId = queue.pending[0]?.id || "";
+  const chapters = [];
+  const byWeek = new Map();
+  for (const item of queue.items) {
+    const week = item.week || Math.ceil(item.index / 7);
+    let chapter = byWeek.get(week);
+    if (!chapter) {
+      chapter = {
+        week,
+        number: week,
+        title: `Глава ${week} · ${roadmapChapterTheme(item.phase)}`,
+        theme: roadmapChapterTheme(item.phase),
+        lessons: [],
+        total: 0,
+        done: 0,
+        status: "future",
+        active: false,
+        fromIso: "",
+        toIso: ""
+      };
+      byWeek.set(week, chapter);
+      chapters.push(chapter);
+    }
+    const scheduledIso = item.done
+      ? (item.state === "today" ? queue.todayIso : roadmapCompletionDay(item.completedAt))
+      : (plan.dates.get(item.id) || "");
+    const queuedToday = queuedIds.has(item.id);
+    const stop = {
+      ...item,
+      scheduledIso,
+      queuedToday,
+      activeChapter: false,
+      badge: roadmapStopBadge(item, { todayIso: queue.todayIso, tomorrowIso, scheduledIso, queuedToday })
+    };
+    chapter.lessons.push(stop);
+    chapter.total += 1;
+    if (item.done) chapter.done += 1;
+    if (scheduledIso) {
+      if (!chapter.fromIso || scheduledIso < chapter.fromIso) chapter.fromIso = scheduledIso;
+      if (!chapter.toIso || scheduledIso > chapter.toIso) chapter.toIso = scheduledIso;
+    }
+  }
+  const activeChapter = chapters.find(chapter => chapter.lessons.some(lesson => lesson.id === firstPendingId)) || null;
+  for (const chapter of chapters) {
+    chapter.status = chapter.total > 0 && chapter.done === chapter.total ? "done" : chapter === activeChapter ? "current" : "future";
+    chapter.active = chapter === activeChapter;
+    chapter.dateLabel = chapter.fromIso
+      ? (chapter.fromIso === chapter.toIso ? formatRoadmapDate(chapter.fromIso, "short") : `${formatRoadmapDate(chapter.fromIso, "short")} — ${formatRoadmapDate(chapter.toIso, "short")}`)
+      : "";
+    chapter.lessonLabel = `${chapter.total} ${roadmapPluralRu(chapter.total, "урок", "урока", "уроков")}`;
+    chapter.meta = [chapter.dateLabel, chapter.lessonLabel].filter(Boolean).join(" · ");
+    for (const lesson of chapter.lessons) lesson.activeChapter = chapter.active;
+  }
+  const visibleChapters = filter === "week"
+    ? chapters.filter(chapter => chapter.active)
+    : filter === "done"
+      ? chapters.filter(chapter => chapter.status === "done")
+      : chapters;
+  return {
+    queue,
+    plan,
+    chapters,
+    visibleChapters,
+    activeChapter,
+    activeChapterIndex: activeChapter ? chapters.indexOf(activeChapter) : -1,
+    finishIso: plan.finishIso,
+    todayIso: queue.todayIso,
+    tomorrowIso,
+    total: queue.total,
+    done: queue.doneTotal,
+    percent: queue.percent,
+    examIso: queue.examIso
+  };
 }
 
 /* v5.27: единая очередь. Выполненные остаются на реальной дате завершения;
@@ -1049,10 +1479,16 @@ export function parseIeltsTask(raw) {
 }
 
 export function buildIeltsRoadmap(previous = null) {
-  const doneKey = new Set();
+  /* v5.28: закрытые уроки переносятся вместе со своей датой (или маркером prior),
+     поэтому перенос плана больше не выдаёт старые отметки за «сегодня». */
+  const doneKey = new Map();
   if (previous && Array.isArray(previous.days) && previous.kind === "ielts") {
     const start = roadmapStartDate(previous, IELTS_PLAN_START);
-    for (const day of previous.days) for (const task of day.tasks || []) if (task.done) doneKey.add(dateForDayIndex(start, day.dayIndex) + "|" + task.title);
+    for (const day of previous.days) for (const task of day.tasks || []) {
+      if (!task.done) continue;
+      const key = dateForDayIndex(start, day.dayIndex) + "|" + task.title;
+      if (!doneKey.has(key)) doneKey.set(key, String(task.completedAt ?? ""));
+    }
   }
   const days = [];
   IELTS_WEEKS.forEach(([phase, weekDays], weekIndex) => {
@@ -1063,10 +1499,15 @@ export function buildIeltsRoadmap(previous = null) {
       const mon = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"][mm - 1];
       days.push({
         dayIndex, dateLabel: `${wd} ${dd} ${mon}`, phase, week: weekIndex + 1,
-        tasks: tasksRaw.split(" ;; ").map(parseIeltsTask).map(task => ({
-          id: nextId(), title: task.title, note: task.note, url: "", section: task.section, minutes: task.minutes, link: task.link,
-          done: doneKey.has(iso + "|" + task.title), completedAt: doneKey.has(iso + "|" + task.title) ? localDayKey() : ""
-        }))
+        tasks: tasksRaw.split(" ;; ").map(parseIeltsTask).map(task => {
+          const key = iso + "|" + task.title;
+          const previousDoneAt = doneKey.has(key) ? doneKey.get(key) : null;
+          return {
+            id: nextId(), title: task.title, note: task.note, url: "", section: task.section, minutes: task.minutes, link: task.link,
+            done: previousDoneAt !== null,
+            completedAt: previousDoneAt === null ? "" : (roadmapCompletionDay(previousDoneAt) || ROADMAP_PRIOR_MARKER)
+          };
+        })
       });
     }
   });
@@ -1105,6 +1546,7 @@ function normalizeRoadmap(raw) {
     dayIndex: Number.isFinite(Number(day.dayIndex)) ? Number(day.dayIndex) : index + 1,
     dateLabel: cleanText(day.dateLabel || `День ${index + 1}`, 80),
     phase: cleanText(day.phase || "", 80),
+    week: Number(day.week) > 0 ? Math.trunc(Number(day.week)) : 0,
     tasks: (Array.isArray(day.tasks) ? day.tasks : []).filter(task => task && typeof task === "object").map(task => ({
       id: typeof task.id === "string" && task.id ? task.id.slice(0, 60) : nextId(),
       title: cleanText(task.title, 160),
@@ -1123,6 +1565,7 @@ function normalizeRoadmap(raw) {
     startDate: normalizeIsoDate(raw.startDate, localDayKey()),
     source: cleanText(raw.source || "", 300),
     paceMode: raw.paceMode === "catchup" ? "catchup" : "normal",
+    todayExtra: roadmapTodayExtraMap(raw),
     ...(raw.kind === "ielts" ? { kind: "ielts", examDate: normalizeIsoDate(raw.examDate, IELTS_PLAN_EXAM), target: cleanText(raw.target || IELTS_PLAN_TARGET, 120), weeklyHours: Number(raw.weeklyHours) || IELTS_PLAN_WEEKLY_HOURS, totalHours: Number(raw.totalHours) || IELTS_PLAN_TOTAL_HOURS } : {}),
     days,
     ...(raw.catchUp && typeof raw.catchUp === "object" && raw.catchUp.originalDatesById && typeof raw.catchUp.originalDatesById === "object" ? {
@@ -1205,7 +1648,9 @@ export async function mount(container, ctx = {}) {
   unmount();
   const root = el("div", { class: "roadmap-root" });
   let roadmap = readRoadmap();
-  let filter = "all";
+  let mapFilter = "all";
+  const mapOpenState = new Map();
+  let mapScrolled = false;
   let view = "today";
   const todayStamp = new Date();
   let calYear = todayStamp.getFullYear();
@@ -1222,9 +1667,6 @@ export async function mount(container, ctx = {}) {
     } catch { /* облако не блокирует локальное сохранение */ }
   };
   const rerender = () => { if (mounted) paint(); };
-  const queueSchedule = (mode = roadmapPaceMode(roadmap)) => computeRoadmapQueueSchedule(roadmap, {
-    todayIso: localDayKey(), paceMode: mode, examDate: roadmap.examDate || IELTS_PLAN_EXAM
-  });
 
   const header = () => {
     const bar = el("header", { class: "roadmap-top" });
@@ -1243,21 +1685,27 @@ export async function mount(container, ctx = {}) {
     return bar;
   };
 
-  function taskRow(task, day) {
-    const row = el("div", { class: "roadmap-task" });
-    row.dataset.done = String(Boolean(task.done));
-    const check = el("button", { type: "button", class: "roadmap-check", role: "checkbox", "aria-checked": String(Boolean(task.done)), "aria-label": "Отметить: " + task.title });
-    check.addEventListener("click", () => {
-      task.done = !task.done;
-      task.completedAt = task.done ? localDayKey() : "";
-      save();
-      /* v4.7: закрытое дело → авто-отметка привязанной привычки (hub:activity {type:"roadmap"}). */
-      if (task.done && typeof window !== "undefined" && typeof CustomEvent !== "undefined") {
+  /* v5.28: единая безопасная отметка. Снятие галочки никогда не удаляет дело. */
+  function toggleTask(task) {
+    const next = !task.done;
+    const updated = setRoadmapTaskDone(roadmap, task.id, next, { todayIso: localDayKey(), paceMode: roadmapPaceMode(roadmap) });
+    if (!updated) { task.done = next; task.completedAt = next ? localDayKey() : ""; }
+    save();
+    /* v4.7: закрытое дело → авто-отметка привязанной привычки (hub:activity {type:"roadmap"}). */
+    if (next) {
+      if (typeof window !== "undefined" && typeof CustomEvent !== "undefined") {
         try { window.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "roadmap" } })); } catch { /* шина недоступна */ }
-        habitPulse = Date.now();
       }
-      rerender();
-    });
+      habitPulse = Date.now();
+    }
+    rerender();
+  }
+
+  function taskRow(task, day) {
+    const row = el("div", { class: "roadmap-task", "data-testid": "roadmap-task" });
+    row.dataset.done = String(Boolean(task.done));
+    const check = el("button", { type: "button", class: "roadmap-check", role: "checkbox", "aria-checked": String(Boolean(task.done)), "aria-label": (task.done ? "Снять отметку: " : "Отметить: ") + task.title });
+    check.addEventListener("click", () => toggleTask(task));
     const body = el("div", { class: "roadmap-task-body" });
     body.append(el("p", { class: "roadmap-task-title", text: task.title }));
     if (task.note) body.append(el("p", { class: "roadmap-task-note", text: task.note }));
@@ -1276,18 +1724,10 @@ export async function mount(container, ctx = {}) {
       body.append(deep);
     }
     const actions = el("div", { class: "roadmap-task-actions" });
-    const edit = el("button", { type: "button", class: "roadmap-mini", "aria-label": "Изменить задачу" });
+    const edit = el("button", { type: "button", class: "roadmap-mini", "aria-label": "Редактировать", "data-testid": "roadmap-task-edit" });
     const editIcon = createUiIcon("edit", 15); if (editIcon) edit.append(editIcon);
     edit.addEventListener("click", () => openTaskEditor(day, task));
-    const del = el("button", { type: "button", class: "roadmap-mini", "aria-label": "Удалить задачу" });
-    const delIcon = createUiIcon("close", 15); if (delIcon) del.append(delIcon);
-    del.addEventListener("click", () => {
-      const index = day.tasks.indexOf(task);
-      if (index >= 0) day.tasks.splice(index, 1);
-      save();
-      rerender();
-    });
-    actions.append(edit, del);
+    actions.append(edit);
     row.append(check, body, actions);
     return row;
   }
@@ -1341,15 +1781,13 @@ export async function mount(container, ctx = {}) {
     return list;
   }
 
-  function entryList(entries) {
-    const list = el("div", { class: "roadmap-focus-list" });
-    for (const entry of entries) list.append(taskRow(entry.task, entry.day));
-    return list;
-  }
-
   function paceBar() {
-    const schedule = queueSchedule();
-    const normalSchedule = queueSchedule("normal");
+    const mode = roadmapPaceMode(roadmap);
+    const status = roadmapPaceStatus(roadmap, {
+      todayIso: localDayKey(),
+      paceMode: mode,
+      examDate: roadmap.examDate || IELTS_PLAN_EXAM
+    });
     const wrap = el("section", { class: "roadmap-pace", "data-testid": "roadmap-pace", "aria-label": "Ритм Roadmap" });
     const head = el("div", { class: "roadmap-pace-head" });
     head.append(el("span", { class: "roadmap-pace-label", text: "Ритм" }));
@@ -1357,9 +1795,9 @@ export async function mount(container, ctx = {}) {
     for (const [id, label] of [["normal", "Обычный (1–2/день)"], ["catchup", "Нагон (+1/день)"]]) {
       const btn = el("button", {
         type: "button", class: "roadmap-pace-btn", text: label,
-        "data-testid": `roadmap-pace-${id}`, "aria-pressed": String(schedule.mode === id)
+        "data-testid": `roadmap-pace-${id}`, "aria-pressed": String(mode === id)
       });
-      if (schedule.mode === id) btn.classList.add("is-active");
+      if (mode === id) btn.classList.add("is-active");
       btn.addEventListener("click", () => {
         if (roadmapPaceMode(roadmap) === id) return;
         roadmap.paceMode = id;
@@ -1369,20 +1807,8 @@ export async function mount(container, ctx = {}) {
       buttons.append(btn);
     }
     head.append(buttons);
-    const status = el("p", { class: "roadmap-pace-status", "data-testid": "roadmap-pace-status" });
-    const finish = schedule.finishIso ? formatRuDate(schedule.finishIso) : "";
-    if (!schedule.pendingTotal) {
-      status.textContent = "Все дела закрыты — очередь пуста.";
-    } else if (schedule.mode === "catchup") {
-      const days = schedule.catchUpDays ? ` · нагон ${schedule.catchUpDays} дн.` : "";
-      const normal = normalSchedule.finishIso ? ` При обычном ритме: ${formatRuDate(normalSchedule.finishIso)}.` : "";
-      status.textContent = `Финиш: ${finish || "—"}${days}.${normal}`;
-    } else {
-      const examHint = schedule.examIso && (!schedule.finishIso || schedule.finishIso > schedule.examIso)
-        ? ` · экзамен ${formatRuDate(schedule.examIso)}` : "";
-      status.textContent = `Финиш: ${finish || "—"} · очередь ${schedule.pendingTotal} дел${examHint}.`;
-    }
-    wrap.append(head, status);
+    const line = el("p", { class: "roadmap-pace-status", "data-testid": "roadmap-pace-status", text: status.text });
+    wrap.append(head, line);
     return wrap;
   }
 
@@ -1487,34 +1913,217 @@ export async function mount(container, ctx = {}) {
     return chip;
   }
 
+  function todayQueue() {
+    return roadmapTodayQueue(roadmap, {
+      todayIso: localDayKey(),
+      paceMode: roadmapPaceMode(roadmap),
+      examDate: roadmap.examDate || IELTS_PLAN_EXAM
+    });
+  }
+
+  function extraSlotButton() {
+    const btn = el("button", { type: "button", class: "roadmap-btn roadmap-extra-slot", "data-testid": "roadmap-extra-slot", text: "+ Взять ещё 1 урок вперёд" });
+    btn.addEventListener("click", () => {
+      const today = localDayKey();
+      const next = { ...roadmapTodayExtraMap(roadmap) };
+      next[today] = (Number(next[today]) || 0) + 1;
+      roadmap.todayExtra = next;
+      save();
+      rerender();
+    });
+    return btn;
+  }
+
   function todayView() {
     const today = localDayKey();
-    const schedule = queueSchedule();
-    const entries = schedule.buckets.get(today) || [];
+    const queue = todayQueue();
     const card = el("section", { class: "roadmap-focus", "aria-label": "Задачи на сегодня" });
     card.append(el("p", { class: "roadmap-kicker", text: `Сегодня · ${formatRuDate(today)}` }));
     card.append(paceBar());
     const habitChip = linkedHabitChip();
     if (habitChip) card.append(habitChip);
-    if (!entries.length) {
-      const nextIso = [...schedule.buckets.keys()].filter(iso => iso > today).sort()[0] || "";
-      if (!schedule.pendingTotal) {
-        card.append(el("h2", { class: "roadmap-focus-day", text: "Очередь закрыта" }));
-        card.append(el("p", { class: "roadmap-done-line", text: "Все дела закрыты. Спокойно закрывайте день." }));
-      } else if (nextIso) {
-        card.append(el("h2", { class: "roadmap-focus-day", text: "Свободный день" }));
-        card.append(el("p", { class: "roadmap-muted", text: `Сегодня по квоте задач нет. Следующий шаг: ${formatRuDate(nextIso)}.` }));
-      } else {
-        card.append(el("h2", { class: "roadmap-focus-day", text: "Свободный день" }));
-        card.append(el("p", { class: "roadmap-muted", text: "На сегодня задач нет — можно отдохнуть." }));
-      }
+    card.append(el("h2", { class: "roadmap-focus-day", "data-testid": "roadmap-today-headline", text: roadmapTodayLabel(queue.visible.length) }));
+
+    if (!queue.total) {
+      card.append(el("p", { class: "roadmap-muted", text: "План пуст — загрузите IELTS-план или откройте ⚙ и восстановите уроки." }));
       return card;
     }
-    const pending = entries.filter(entry => !entry.done);
-    card.append(el("h2", { class: "roadmap-focus-day", text: `${entries.length} ${entries.length === 1 ? "дело" : "дел"} в очереди на сегодня` }));
-    if (!pending.length) card.append(el("p", { class: "roadmap-done-line", text: "На сегодня всё сделано. Спокойно закрывайте день." }));
-    card.append(entryList(entries));
+    if (queue.doneTotal >= queue.total) {
+      card.append(el("p", { class: "roadmap-done-line", "data-testid": "roadmap-today-done", text: "Все дела маршрута закрыты. Спокойно закрывайте день." }));
+      return card;
+    }
+    if (queue.restDay && !queue.visible.length) {
+      card.append(el("p", { class: "roadmap-muted", text: "Сегодня по плану день отдыха — очередь не копится. Если хочется, возьмите урок вперёд." }));
+      card.append(extraSlotButton());
+      return card;
+    }
+    card.append(el("p", { class: "roadmap-today-counter", "data-testid": "roadmap-today-counter", text: `Сделано ${queue.doneTodayCount} из ${queue.effectiveSlots}` }));
+    if (queue.quotaReached) {
+      card.append(el("p", { class: "roadmap-done-line", "data-testid": "roadmap-today-done", text: `На сегодня всё сделано (${queue.doneTodayCount} из ${queue.effectiveSlots}). Спокойно закрывайте день.` }));
+      if (queue.canTakeExtra) card.append(extraSlotButton());
+    }
+    const list = el("div", { class: "roadmap-focus-list" });
+    for (const item of queue.visible) list.append(taskRow(item.task, item.day));
+    card.append(list);
     return card;
+  }
+
+  /* ---------- v5.28: визуальная карта маршрута ---------- */
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs = {}, ...children) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value == null || value === false) continue;
+      node.setAttribute(key, String(value));
+    }
+    for (const child of children.flat(3)) if (child) node.append(child);
+    return node;
+  }
+
+  function compassRose() {
+    const svg = svgEl("svg", { class: "roadmap-map-compass", viewBox: "0 0 64 64", "aria-hidden": "true", focusable: "false" });
+    svg.append(
+      svgEl("circle", { cx: 32, cy: 32, r: 26, class: "roadmap-map-compass-ring" }),
+      svgEl("circle", { cx: 32, cy: 32, r: 16, class: "roadmap-map-compass-inner" }),
+      svgEl("path", { d: "M32 5 L37 27 L59 32 L37 37 L32 59 L27 37 L5 32 L27 27 Z", class: "roadmap-map-compass-needle" }),
+      svgEl("circle", { cx: 32, cy: 32, r: 3, class: "roadmap-map-compass-core" })
+    );
+    return svg;
+  }
+
+  function mapBanner(journey) {
+    const banner = el("section", { class: "roadmap-map-banner", "data-testid": "roadmap-map-banner", "aria-label": "Маршрут IELTS" });
+    const text = el("div", { class: "roadmap-map-banner-text" });
+    text.append(el("p", { class: "roadmap-map-title", text: "Маршрут IELTS · Band 7.5" }));
+    text.append(el("p", { class: "roadmap-map-progress", "data-testid": "roadmap-map-progress", text: `Пройдено ${journey.done} из ${journey.total} · ${journey.percent}%` }));
+    if (journey.examIso) {
+      const days = Math.max(0, roadmapDaysBetween(journey.todayIso, journey.examIso));
+      text.append(el("p", { class: "roadmap-map-meta", text: `До экзамена: ${days} дн.` }));
+    }
+    text.append(el("span", { class: "roadmap-map-pace", "data-testid": "roadmap-map-pace", text: journey.queue.paceMode === "catchup" ? "Нагон +1/день" : "Обычный ритм" }));
+    banner.append(compassRose(), text);
+    return banner;
+  }
+
+  function mapFilters() {
+    const bar = el("div", { class: "roadmap-map-filters", "data-testid": "roadmap-map-filters", role: "group", "aria-label": "Фильтр карты" });
+    for (const [id, label] of [["all", "Весь путь"], ["week", "Текущая неделя"], ["done", "Пройденные"]]) {
+      const btn = el("button", { type: "button", class: "roadmap-map-pill", "data-testid": `roadmap-map-filter-${id}`, text: label, "aria-pressed": String(mapFilter === id) });
+      if (mapFilter === id) btn.classList.add("is-active");
+      btn.addEventListener("click", () => { mapFilter = id; rerender(); });
+      bar.append(btn);
+    }
+    return bar;
+  }
+
+  function locateHere() {
+    const target = root.querySelector('.roadmap-map-chapter[data-here="true"]');
+    if (target && typeof target.scrollIntoView === "function") {
+      try { target.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* старый движок */ }
+    }
+  }
+
+  function locateChip() {
+    const btn = el("button", { type: "button", class: "roadmap-map-locate", "data-testid": "roadmap-map-locate", text: "К точке «Вы здесь»" });
+    btn.addEventListener("click", locateHere);
+    return btn;
+  }
+
+  function mapTrailSegment(state, flip) {
+    const svg = svgEl("svg", { class: `roadmap-map-trail is-${state}`, viewBox: "0 0 100 56", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" });
+    const d = flip ? "M80 0 C 64 16, 42 36, 20 56" : "M20 0 C 36 16, 58 36, 80 56";
+    svg.append(svgEl("path", { d, class: "roadmap-map-trail-path" }));
+    return svg;
+  }
+
+  function mapStop(lesson) {
+    const row = el("div", { class: "roadmap-map-stop", "data-testid": "roadmap-map-stop", "data-done": String(Boolean(lesson.done)) });
+    const check = el("button", {
+      type: "button", class: "roadmap-check roadmap-check-sm", role: "checkbox",
+      "aria-checked": String(Boolean(lesson.done)),
+      "aria-label": (lesson.done ? "Снять отметку: " : "Отметить: ") + lesson.title
+    });
+    check.addEventListener("click", () => toggleTask(lesson.task));
+    const body = el("div", { class: "roadmap-map-stop-body" });
+    const head = el("p", { class: "roadmap-map-stop-title" });
+    head.append(el("span", { class: "roadmap-map-stop-index", text: `#${lesson.index}` }), document.createTextNode(" " + lesson.title));
+    body.append(head);
+    const meta = [IELTS_SECTIONS[lesson.section] || "", lesson.minutes ? `${lesson.minutes} мин` : ""].filter(Boolean).join(" · ");
+    if (meta) body.append(el("p", { class: "roadmap-map-stop-meta", text: meta }));
+    const tail = el("div", { class: "roadmap-map-stop-tail" });
+    if (lesson.queuedToday) tail.append(el("span", { class: "roadmap-today-pill", "data-testid": "roadmap-map-today-pill", text: "Сегодня" }));
+    if (lesson.badge && !lesson.queuedToday) tail.append(el("span", { class: "roadmap-map-stop-badge", text: lesson.badge }));
+    row.append(check, body, tail);
+    return row;
+  }
+
+  function chapterCard(chapter) {
+    const article = el("article", { class: "roadmap-map-chapter", "data-testid": "roadmap-map-chapter", "data-state": chapter.status });
+    article.dataset.week = String(chapter.week);
+    if (chapter.active) article.dataset.here = "true";
+    const node = el("div", { class: "roadmap-map-node", "aria-hidden": "true" });
+    node.dataset.state = chapter.status;
+    node.append(el("span", { class: "roadmap-map-node-mark", text: chapter.status === "done" ? "✓" : String(chapter.number).padStart(2, "0") }));
+    const details = el("details", { class: "roadmap-map-card" });
+    details.dataset.state = chapter.status;
+    const summary = el("summary", { class: "roadmap-map-summary" });
+    summary.append(
+      el("span", { class: "roadmap-map-chapter-title", text: chapter.title }),
+      el("span", { class: "roadmap-map-chapter-meta", text: chapter.meta })
+    );
+    if (chapter.active) {
+      summary.append(el("span", { class: "roadmap-map-here", "data-testid": "roadmap-map-here", text: "Вы здесь" }));
+    }
+    details.append(summary);
+    const stops = el("div", { class: "roadmap-map-stops" });
+    for (const lesson of chapter.lessons) stops.append(mapStop(lesson));
+    details.append(stops);
+    const openState = mapOpenState.has(chapter.week) ? mapOpenState.get(chapter.week) : chapter.status === "current";
+    if (openState) details.setAttribute("open", "");
+    details.addEventListener("toggle", () => { mapOpenState.set(chapter.week, details.open); });
+    article.append(node, details);
+    return article;
+  }
+
+  function mapFinale(journey) {
+    const wrap = el("article", { class: "roadmap-map-finale", "data-testid": "roadmap-map-finale", "aria-label": "Финиш маршрута" });
+    const svg = svgEl("svg", { class: "roadmap-map-finale-mark", viewBox: "0 0 64 64", "aria-hidden": "true", focusable: "false" });
+    svg.append(
+      svgEl("path", { d: "M12 46 L20 18 L32 30 L44 18 L52 46 Z", class: "roadmap-map-finale-crown" }),
+      svgEl("circle", { cx: 32, cy: 51, r: 3.2, class: "roadmap-map-finale-gem" })
+    );
+    const text = el("div", { class: "roadmap-map-finale-text" });
+    text.append(el("p", { class: "roadmap-map-finale-title", text: "Финиш · Экзамен IELTS Band 7.5" }));
+    text.append(el("p", { class: "roadmap-map-finale-meta", "data-testid": "roadmap-map-finale-date", text: `Ожидаемый финиш: ${journey.finishIso ? formatRoadmapDate(journey.finishIso) : "дата уточняется"}` }));
+    wrap.append(svg, text);
+    return wrap;
+  }
+
+  function mapView() {
+    const journey = buildRoadmapJourney(roadmap, {
+      todayIso: localDayKey(),
+      paceMode: roadmapPaceMode(roadmap),
+      filter: mapFilter
+    });
+    const wrap = el("section", { class: "roadmap-map", "aria-label": "Карта маршрута" });
+    wrap.append(mapBanner(journey), mapFilters(), locateChip(), paceBar());
+    const trail = el("div", { class: "roadmap-map-trail-list", "data-testid": "roadmap-map-trail" });
+    let previousStatus = "";
+    journey.visibleChapters.forEach((chapter, index) => {
+      if (index > 0) {
+        const state = chapter.status === "current" || previousStatus === "current" ? "active" : chapter.status === "done" ? "done" : "future";
+        trail.append(mapTrailSegment(state, index % 2 === 1));
+      }
+      trail.append(chapterCard(chapter));
+      previousStatus = chapter.status;
+    });
+    if (!journey.visibleChapters.length) trail.append(el("p", { class: "roadmap-muted", text: "В этом фильтре пока нет глав." }));
+    wrap.append(trail, mapFinale(journey));
+    if (!mapScrolled) {
+      mapScrolled = true;
+      setTimeout(locateHere, 80);
+    }
+    return wrap;
   }
 
   function calendarView() {
@@ -1570,15 +2179,9 @@ export async function mount(container, ctx = {}) {
     return wrap;
   }
 
-  function listView() {
-    const wrap = el("div", { class: "roadmap-list-view" });
-    wrap.append(paceBar(), filterBar(), daySections());
-    return wrap;
-  }
-
   function viewSwitcher() {
     const bar = el("div", { class: "roadmap-views", role: "tablist", "aria-label": "Вид Roadmap" });
-    for (const [id, label] of [["today", "Сегодня"], ["calendar", "Календарь"], ["list", "Список"]]) {
+    for (const [id, label] of [["today", "Сегодня"], ["map", "Карта"], ["calendar", "Календарь"]]) {
       const btn = el("button", { type: "button", class: "roadmap-view-btn", text: label, role: "tab", "aria-selected": String(view === id) });
       if (view === id) btn.classList.add("is-active");
       btn.addEventListener("click", () => { view = id; rerender(); });
@@ -1607,37 +2210,6 @@ export async function mount(container, ctx = {}) {
     return block;
   }
 
-  function filterBar() {
-    const bar = el("div", { class: "roadmap-filter", role: "radiogroup", "aria-label": "Фильтр задач" });
-    for (const [id, label] of [["all", "Все"], ["active", "Активные"], ["done", "Выполненные"]]) {
-      const btn = el("button", { type: "button", class: "roadmap-filter-btn", text: label, role: "radio", "aria-checked": String(filter === id) });
-      if (filter === id) btn.classList.add("is-active");
-      btn.addEventListener("click", () => { filter = id; rerender(); });
-      bar.append(btn);
-    }
-    return bar;
-  }
-
-  function daySections() {
-    const wrap = el("div", { class: "roadmap-days" });
-    const schedule = queueSchedule();
-    const isos = [...schedule.buckets.keys()].sort();
-    for (const iso of isos) {
-      const all = schedule.buckets.get(iso) || [];
-      const entries = all.filter(entry => filter === "all" || (filter === "done" ? entry.done : !entry.done));
-      if (!entries.length) continue;
-      const details = el("details", { class: "roadmap-day", id: "roadmap-day-" + iso, "data-iso": iso });
-      const doneCount = all.filter(entry => entry.done).length;
-      const summary = el("summary", { class: "roadmap-day-summary" });
-      summary.append(el("span", { text: formatRuDate(iso) }), el("small", { text: `${doneCount}/${all.length}` }));
-      details.append(summary);
-      details.append(entryList(entries));
-      wrap.append(details);
-    }
-    if (!wrap.childNodes.length) wrap.append(el("p", { class: "roadmap-muted", text: "В этом фильтре пока нет задач." }));
-    return wrap;
-  }
-
   function openTaskEditor(day, task) {
     const dialog = el("dialog", { class: "roadmap-dialog", "aria-label": "Задача Roadmap" });
     const head = el("div", { class: "sheet-heading" });
@@ -1645,30 +2217,106 @@ export async function mount(container, ctx = {}) {
     closeBtn.addEventListener("click", () => dialog.close());
     head.append(el("h2", { text: task ? "Изменить задачу" : "Новая задача" }), closeBtn);
     const titleInput = el("input", { type: "text", value: task?.title || "", placeholder: "Название задачи", "aria-label": "Название" });
+    const minutesInput = el("input", { type: "number", min: "0", max: "600", step: "5", value: task?.minutes ? String(task.minutes) : "", placeholder: "60", "aria-label": "Время в минутах" });
     const noteInput = el("textarea", { placeholder: "Заметка (необязательно)", "aria-label": "Заметка" });
     noteInput.value = task?.note || "";
-    const urlInput = el("input", { type: "url", value: task?.url || "", placeholder: "https://… (необязательно)", "aria-label": "Ссылка" });
     const error = el("p", { class: "roadmap-error", hidden: true });
     const submit = el("button", { type: "button", class: "roadmap-primary", text: task ? "Сохранить" : "Добавить" });
     submit.addEventListener("click", () => {
       const title = cleanText(titleInput.value, 160);
       if (!title) { error.hidden = false; error.textContent = "Нужно название задачи."; return; }
-      const rawUrl = urlInput.value.trim();
-      const url = rawUrl ? safeHttpUrl(rawUrl) : "";
-      if (rawUrl && !url) { error.hidden = false; error.textContent = "Ссылка должна начинаться с http:// или https://."; return; }
-      if (task) { task.title = title; task.note = cleanText(noteInput.value, 300); task.url = url; }
-      else day.tasks.push({ id: nextId(), title, note: cleanText(noteInput.value, 300), url, done: false, completedAt: 0 });
+      const minutes = Math.max(0, Math.min(600, Math.trunc(Number(minutesInput.value) || 0)));
+      const note = cleanText(noteInput.value, 300);
+      if (task) {
+        task.title = title;
+        task.note = note;
+        task.minutes = minutes || undefined;
+      } else {
+        day.tasks.push({ id: nextId(), title, note, url: "", minutes: minutes || undefined, done: false, completedAt: "" });
+      }
       save();
       dialog.close();
       rerender();
     });
-    dialog.append(head, el("label", { class: "roadmap-field" }, el("span", { text: "Название" }), titleInput),
+    const actions = el("div", { class: "roadmap-editor-actions" });
+    actions.append(submit);
+    if (task) {
+      const priorBtn = el("button", { type: "button", class: "roadmap-btn", "data-testid": "roadmap-mark-prior", text: "Отметить как пройденное ранее" });
+      priorBtn.addEventListener("click", () => {
+        task.done = true;
+        task.completedAt = ROADMAP_PRIOR_MARKER;
+        save();
+        dialog.close();
+        rerender();
+        if (typeof ctx.notify === "function") ctx.notify("Отмечено как пройденное ранее — сегодняшние слоты не заняты.");
+      });
+      const deleteBtn = el("button", { type: "button", class: "roadmap-btn roadmap-danger", "data-testid": "roadmap-delete-task", text: "Удалить из плана" });
+      const confirmRow = el("div", { class: "roadmap-confirm", hidden: true, "data-testid": "roadmap-delete-confirm" });
+      confirmRow.append(el("p", { class: "roadmap-confirm-text", text: "Удалить это дело из плана? Вернуть его можно только восстановлением уроков." }));
+      const yes = el("button", { type: "button", class: "roadmap-btn roadmap-danger", "data-testid": "roadmap-delete-confirm-yes", text: "Да, удалить" });
+      yes.addEventListener("click", () => {
+        if (Array.isArray(day?.tasks)) {
+          const index = day.tasks.indexOf(task);
+          if (index >= 0) day.tasks.splice(index, 1);
+        }
+        save();
+        dialog.close();
+        rerender();
+      });
+      const no = el("button", { type: "button", class: "roadmap-btn", text: "Оставить" });
+      no.addEventListener("click", () => { confirmRow.hidden = true; });
+      confirmRow.append(yes, no);
+      deleteBtn.addEventListener("click", () => { confirmRow.hidden = false; });
+      actions.append(priorBtn, deleteBtn, confirmRow);
+    }
+    dialog.append(head,
+      el("label", { class: "roadmap-field" }, el("span", { text: "Название" }), titleInput),
+      el("label", { class: "roadmap-field" }, el("span", { text: "Время, мин" }), minutesInput),
       el("label", { class: "roadmap-field" }, el("span", { text: "Заметка" }), noteInput),
-      el("label", { class: "roadmap-field" }, el("span", { text: "Ссылка" }), urlInput), error, submit);
+      error, actions);
     document.body.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
     return dialog;
+  }
+
+  /* v5.28: восстановление 131 урока и точка старта — без потери отметок. */
+  function recoveryBlock() {
+    const block = el("section", { class: "roadmap-recovery", "data-testid": "roadmap-recovery", "aria-label": "Восстановление и точка старта" });
+    block.append(
+      el("h3", { class: "roadmap-h3", text: "Восстановление и точка старта" }),
+      el("p", { class: "roadmap-muted", text: "Удалили уроки или перепутали прогресс? Верните все 131 урок плана IELTS или отметьте этап, который уже пройден ранее: такие отметки не займут сегодняшние слоты." })
+    );
+    const restore = el("button", { type: "button", class: "roadmap-btn", "data-testid": "roadmap-restore-curriculum", text: "Восстановить все 131 урок" });
+    restore.addEventListener("click", () => {
+      roadmap = restoreRoadmapCurriculum(roadmap);
+      save();
+      rerender();
+      if (typeof ctx.notify === "function") ctx.notify("Все 131 урок восстановлены. Отметки сохранены.");
+    });
+    block.append(restore);
+    const batch = el("div", { class: "roadmap-recovery-batch" });
+    const input = el("input", {
+      type: "number", min: "0", max: "131", step: "1", value: "4",
+      class: "roadmap-start-point", "data-testid": "roadmap-start-point",
+      "aria-label": "Сколько уроков уже пройдено"
+    });
+    const preset = el("button", { type: "button", class: "roadmap-btn roadmap-preset", "data-testid": "roadmap-preset-4", text: "Первые 4 урока (Дни 1–2: self-assessment + Summary & Multiple Choice)" });
+    preset.addEventListener("click", () => { input.value = "4"; });
+    const apply = el("button", { type: "button", class: "roadmap-primary", "data-testid": "roadmap-apply-start", text: "Применить точку старта" });
+    apply.addEventListener("click", () => {
+      const count = Math.max(0, Math.min(131, Math.trunc(Number(input.value) || 0)));
+      roadmap = calibrateRoadmapStart(roadmap, count);
+      save();
+      view = "today";
+      rerender();
+      if (typeof ctx.notify === "function") ctx.notify(`Точка старта: ${count} ${roadmapPluralRu(count, "урок", "урока", "уроков")} пройдено ранее.`);
+    });
+    const label = el("label", { class: "roadmap-field roadmap-field-inline" });
+    label.append(el("span", { text: "Сколько уроков уже пройдено (0–131)" }), input);
+    batch.append(label, preset, apply);
+    block.append(batch);
+    return block;
   }
 
   function manageView() {
@@ -1788,7 +2436,7 @@ export async function mount(container, ctx = {}) {
     const bridges = el("div", { class: "roadmap-bridges" }, plannerToggle, habitBtn);
 
     const info = el("p", { class: "roadmap-muted", text: roadmap.source || "Свой маршрут: дни, задачи, заметки и ссылки." });
-    wrap.append(flexible, bridges, mdLabel, actions, info);
+    wrap.append(flexible, recoveryBlock(), bridges, mdLabel, actions, info);
     return wrap;
   }
 
@@ -1796,7 +2444,7 @@ export async function mount(container, ctx = {}) {
     const body = el("div", { class: "roadmap-body" });
     if (view === "manage") body.append(manageView());
     else if (view === "calendar") body.append(viewSwitcher(), progressBlock(), calendarView());
-    else if (view === "list") body.append(viewSwitcher(), progressBlock(), listView());
+    else if (view === "map") body.append(viewSwitcher(), mapView());
     else body.append(viewSwitcher(), todayView(), progressBlock());
     root.replaceChildren(header(), body);
   }

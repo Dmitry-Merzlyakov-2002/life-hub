@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.27
+# English Audio Reader (`earApp`) · MONOLITH v5.28
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -186,6 +186,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+
+## MONOLITH v5.28
+
+Roadmap gets a zero-surprise daily queue and a drawn journey map. Today now runs on stable slots: tasks completed today plus the first unfinished lessons up to the weekday quota (`Mon 1, Tue–Fri 2, Sat 1, Sun 0`, catch-up `+1/day`), while lessons completed earlier — including `"prior"` and legacy completions without a date — never consume a slot. Unchecking a task in place keeps the queue stable and never deletes anything: every card has only the left checkbox and a quiet `Редактировать` action, and rename, time, note, «Отметить как пройденное ранее» and «Удалить из плана» live in the editor behind an explicit confirmation. The `Список` tab is replaced by a visual `Карта`: an SVG compass header, `Пройдено X из 131 · Y%`, exam countdown, pace badge, unclipped filter pills, a winding trail through 13 weekly chapters with sealed done chapters, a single glowing «Вы здесь» beacon, dotted future chapters with date ranges, per-lesson mini-stops and a crowned finale. Roadmap `⚙` gains «Восстановление и точка старта»: restore all 131 lessons without wiping completions, or mark the first N as passed earlier via `calibrateRoadmapStart`. Version 5.28 / `ear-shell-v528-1`; icons, data, audio, fonts and `daily_phrases.js` are untouched.
 
 ## MONOLITH v5.27
 
