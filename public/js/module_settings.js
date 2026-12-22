@@ -1,4 +1,5 @@
 /* v5.18: allowlisted preferences, local persistence and accessible module sheets. */
+import { createUiIcon } from "./ui_icons.js";
 export const TYPOGRAPHY_LS = "hub_typography_v1";
 export const PREF_KEYS = Object.freeze({ news: "hub_news_prefs_v1", planner: "hub_planner_prefs_v1", notes: "hub_notes_prefs_v1" });
 export const SPHERES = Object.freeze(["world", "ai", "tech", "science", "economy", "serbia", "russia", "health", "culture", "unexpected"]);
@@ -9,7 +10,7 @@ export function normalizeTypography(v = {}) {
 export function normalizeModulePrefs(module, v = {}) {
   const updatedAt = Math.max(0, Number(v?.updatedAt) || 0);
   if (module === "news") return { activeSpheres: Array.isArray(v?.activeSpheres) ? SPHERES.filter(id => v.activeSpheres.includes(id)) : [...SPHERES], spheres: Array.isArray(v?.spheres) ? SPHERES.filter(id => v.spheres.includes(id)) : [...SPHERES], autoTranslate: v?.autoTranslate !== false, depth: choose(v?.depth, ["brief", "detailed"], "detailed"), fontFamily: choose(v?.fontFamily, ["hub", "serif", "sans"], "hub"), fontScale: choose(v?.fontScale, ["sm", "md", "lg"], "md"), horizon: choose(Number(v?.horizon), [24,48,168],48), updatedAt };
-  if (module === "planner") return { showRoadmap: v?.showRoadmap !== false, showHabits: v?.showHabits !== false, sphereSize: choose(v?.sphereSize, ["auto", "large", "compact"], "auto"), completionSound: v?.completionSound === true, updatedAt };
+  if (module === "planner") return { showRoadmap: v?.showRoadmap !== false, showHabits: v?.showHabits !== false, sphereSize: choose(v?.sphereSize, ["auto", "large", "compact"], "auto"), completionSound: v?.completionSound === true, rolloverMode: choose(v?.rolloverMode, ["ask", "auto"], "ask"), updatedAt };
   return { fontFamily: choose(v?.fontFamily, ["hub", "sans", "serif", "mono"], "hub"), fontScale: choose(v?.fontScale, ["sm", "md", "lg"], "md"), updatedAt };
 }
 export function readPreference(key, storage = globalThis.localStorage) {
@@ -41,7 +42,8 @@ export function applyModulePrefs(module, value, root) {
 }
 const node = (tag,text) => {const e=document.createElement(tag);if(text)e.textContent=text;return e;};
 export function settingsButton(module, onClick) {
-  const b=node("button","⚙");b.type="button";b.className="module-settings-button";
+  const b=node("button");b.type="button";b.className="module-settings-button";
+  const gear=createUiIcon("settings",20);if(gear)b.append(gear);
   b.setAttribute("aria-label",`Настройки ${module}`);b.dataset.testid=`${module}-settings`;b.addEventListener("click",onClick);return b;
 }
 export function openModuleSettings(module, { root, onChange = () => {}, onTranslate, onClear } = {}) {
@@ -67,7 +69,8 @@ export function openModuleSettings(module, { root, onChange = () => {}, onTransl
     body.append(node("h3","Типографика ленты"));field("Шрифт новостей","fontFamily",[["hub","Как в Хабе"],["serif","Газетный Serif"],["sans","Чистый Sans"]]);field("Размер текста","fontScale",scales);
     body.append(node("h3","Свежесть и кэш"));field("Горизонт новостей","horizon",[[24,"24 ч"],[48,"48 ч"],[168,"7 дней"]]);action("Очистить текущую сводку",onClear);
   }else if(module==="planner"){
-    field("Показывать задачи Roadmap в Сферах","showRoadmap");field("Показывать привычки в Сферах","showHabits");field("Размер сфер","sphereSize",[["auto","Авто"],["large","Крупнее"],["compact","Компактнее"]]);field("Звук завершения дела","completionSound");
+    field("Показывать задачи Roadmap в Сферах","showRoadmap");field("Показывать привычки в Сферах","showHabits");field("Размер сфер","sphereSize",[["auto","Авто"],["large","Крупнее"],["compact","Компактнее"]]);field("Звук завершения дела","completionSound");field("Невыполненные дела", "rolloverMode", [["ask","Спрашивать"],["auto","Переносить автоматически"]]);
   }else{field("Шрифт редактора","fontFamily",[["hub","Как в Хабе"],["sans","Sans"],["serif","Serif"],["mono","Mono"]]);field("Размер текста в заметках","fontScale",scales);}
   d.append(head,body);d.addEventListener("close",()=>d.remove(),{once:true});document.body.append(d);d.showModal();return d;
 }
+

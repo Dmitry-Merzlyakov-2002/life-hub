@@ -156,22 +156,29 @@ export function addDaysISO(dateISO, days) {
 /* v5.9 (FIX-06): плавающее окно дат. offset — сдвиг последней ячейки относительно «сегодня» в днях (отрицательный — в прошлое, положительный — в будущее). */
 export const HABIT_DATE_MODES = Object.freeze(["both", "dates", "days"]);
 export const HABIT_DATE_MODE_LS = "hub_habits_datemode_v1";
-/* v5.11 (POL-05): фиксированные окна «сегодня — первый день»: 3 / 5 / 7 / 10 дней. */
-export const HABIT_WINDOW_DAYS = Object.freeze([3, 5, 7, 10]);
+/* v5.26: окна 3 / 5 / 7 / 9 дней, сегодня строго в центре. */
+export const HABIT_WINDOW_DAYS = Object.freeze([3, 5, 7, 9]);
 export const HABIT_WINDOW_DEFAULT = 7;
-export const HABIT_WINDOW_LEGACY = Object.freeze({ 2: 3 });
+export const HABIT_WINDOW_LEGACY = Object.freeze({ 2: 3, 10: 9 });
 export function normalizeHabitWindow(value) {
   const size = Number(value);
   if (Object.prototype.hasOwnProperty.call(HABIT_WINDOW_LEGACY, size)) return HABIT_WINDOW_LEGACY[size];
   return HABIT_WINDOW_DAYS.includes(size) ? size : HABIT_WINDOW_DEFAULT;
 }
-/* Сегодня — всегда нулевая (левая) ячейка; дальше только вперёд. История живёт в «Сетке». */
+/* v5.26: симметричное окно — половина в прошлом, сегодня ровно в центре, половина в будущем. */
 export function habitWindowDates(todayISOValue, windowSize = HABIT_WINDOW_DEFAULT, offset = 0) {
   const size = normalizeHabitWindow(windowSize);
-  const start = Math.max(0, Math.trunc(Number(offset) || 0));
+  const half = Math.floor(size / 2);
+  const startShift = Math.trunc(Number(offset) || 0) - half;
   const out = [];
-  for (let step = 0; step < size; step += 1) out.push(addDaysISO(todayISOValue, start + step));
+  for (let step = 0; step < size; step += 1) out.push(addDaysISO(todayISOValue, startShift + step));
   return out;
+}
+/* Три различимых состояния теплокарты: выполнено, по плану, отдых. */
+export function habitHeatmapState(cell = {}) {
+  if (cell.done) return "done";
+  if (cell.scheduled) return "scheduled";
+  return "rest";
 }
 export function shiftHabitWindow(offset, windowSize, direction) {
   const size = normalizeHabitWindow(windowSize);
@@ -339,10 +346,10 @@ export function calculateBestHabitStreak(habit, logsMap, todayISO) {
   return Math.max(best, current);
 }
 
-/* Спокойная подпись серии: вместо резкого «🔥 0» — «Новая серия · Лучшая: N». */
+/* Спокойная подпись серии: вместо резкого «серия 0» — «Новая серия · Лучшая: N». */
 export function habitStreakLabel(habit, logsMap, todayISO) {
   const { current, best } = computeHabitStreaks(habit, logsMap, todayISO);
-  if (current >= 2) return { kind: "active", text: `🔥 ${current}`, current, best: Math.max(best, current) };
+  if (current >= 2) return { kind: "active", text: `Серия ${current}`, current, best: Math.max(best, current) };
   if (current < 2 && best >= 3) return { kind: "fresh", text: `Новая серия · Лучшая: ${best}`, current, best };
   return { kind: "none", text: "", current, best: Math.max(best, current) };
 }
@@ -581,6 +588,38 @@ function idbDelete(db, store, key) {
     request.onsuccess = () => resolve(true);
     request.onerror = () => reject(request.error);
   });
+}
+
+/* v5.24: восстановление привычек, которые старый Планнер пометил удалёнными
+   или архивными. Обычный архив пользователя не трогаем — только явные маркеры. */
+export const PLANNER_HABIT_RESTORE_MIGRATION = "v524_restore_planner_deleted_habits";
+export function isPlannerDeletedHabit(raw) {
+  if (!raw || typeof raw !== "object") return false;
+  return raw.plannerDeleted === true || raw.plannerArchived === true ||
+    raw.deletedBy === "planner" || raw.archivedBy === "planner" ||
+    raw.deletedSource === "planner" || raw.archivedSource === "planner";
+}
+export function restorePlannerDeletedHabits(list) {
+  const restoredIds = [];
+  const habits = (Array.isArray(list) ? list : []).map(raw => {
+    if (!isPlannerDeletedHabit(raw) || !raw?.id) return raw;
+    restoredIds.push(String(raw.id));
+    return {
+      ...raw,
+      archived: false,
+      deleted: false,
+      deletedAt: 0,
+      plannerDeleted: false,
+      plannerArchived: false,
+      deletedBy: raw.deletedBy === "planner" ? "" : raw.deletedBy,
+      archivedBy: raw.archivedBy === "planner" ? "" : raw.archivedBy,
+      deletedSource: raw.deletedSource === "planner" ? "" : raw.deletedSource,
+      archivedSource: raw.archivedSource === "planner" ? "" : raw.archivedSource,
+      restoredBy: PLANNER_HABIT_RESTORE_MIGRATION,
+      updatedAt: Math.max(Date.now(), Number(raw.updatedAt || 0) + 1)
+    };
+  });
+  return { habits, restoredIds };
 }
 
 function createStore() {
@@ -896,6 +935,42 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+/* v5.26: MONOLITH duotone fine-line flame for every visible streak. */
+function createHabitFlameIcon(size = 13, className = "habits-flame", testId = "") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", className);
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.7");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  if (testId) svg.setAttribute("data-testid", testId);
+  const flame = document.createElementNS(SVG_NS, "path");
+  flame.setAttribute("d", "M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5Z");
+  flame.setAttribute("fill", "currentColor");
+  flame.setAttribute("fill-opacity", "0.16");
+  svg.append(flame);
+  return svg;
+}
+
+function habitStreakWithFlame(text, className = "habits-streak", testId = "") {
+  const wrap = el("span", { class: className });
+  wrap.append(createHabitFlameIcon(13, "habits-flame", testId), el("span", { class: "habits-streak-text", text }));
+  return wrap;
+}
+
+function habitSmallWithFlame(text, showFlame = false, testId = "") {
+  const small = el("small", { class: "habits-subline" + (showFlame ? " has-flame" : "") });
+  if (showFlame) small.append(createHabitFlameIcon(12, "habits-flame", testId));
+  small.append(el("span", { text }));
+  return small;
+}
+
 /* ---------- UI ---------- */
 let mounted = null;
 
@@ -938,6 +1013,24 @@ export async function mount(container, ctx = {}) {
     state.logs = buildHabitLogsMap(logs);
   }
 
+  async function recoverPlannerDeletedHabits() {
+    try {
+      if (globalThis.localStorage?.getItem("hub_habits_migration_" + PLANNER_HABIT_RESTORE_MIGRATION) === "1") return 0;
+      const raw = await store.all("habits");
+      const result = restorePlannerDeletedHabits(raw);
+      if (!result.restoredIds.length) {
+        try { globalThis.localStorage?.setItem("hub_habits_migration_" + PLANNER_HABIT_RESTORE_MIGRATION, "1"); } catch { /* приватный режим */ }
+        return 0;
+      }
+      const byId = new Map(result.habits.map(habit => [habit.id, habit]));
+      for (const id of result.restoredIds) await store.put("habits", byId.get(id));
+      try { globalThis.localStorage?.setItem("hub_habits_migration_" + PLANNER_HABIT_RESTORE_MIGRATION, "1"); } catch { /* приватный режим */ }
+      scheduleCloudSync();
+      notify("Восстановлены привычки, скрытые старым Планнером.");
+      return result.restoredIds.length;
+    } catch { return 0; }
+  }
+
   function saveHabitRecord(habit) {
     return store.put("habits", { ...habit });
   }
@@ -967,27 +1060,72 @@ export async function mount(container, ctx = {}) {
     paint();
   }
 
-  /* v5.21: мини-фейерверк из отмеченной ячейки — 16 искр в цвете привычки. */
+  /* v5.26: фейерверк живёт в fixed-слое document.body, поэтому paint() его не стирает. */
   function triggerHabitFirework(anchor, color = "#d8b46a") {
     try {
-      if (!anchor?.getBoundingClientRect) return null;
-      if (globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return null;
-      const rect = anchor.getBoundingClientRect();
-      const host = el("span", { class: "habits-firework", "aria-hidden": "true", "data-testid": "habit-firework" });
-      host.style.left = `${rect.left + rect.width / 2}px`;
-      host.style.top = `${rect.top + rect.height / 2}px`;
-      for (let i = 0; i < 16; i += 1) {
-        const spark = el("i", { class: "habits-firework-spark" });
-        const angle = (Math.PI * 2 * i) / 16 + (Math.random() - .5) * .3;
-        const distance = 18 + Math.random() * 24;
-        spark.style.setProperty("--fx", `${Math.cos(angle) * distance}px`);
-        spark.style.setProperty("--fy", `${Math.sin(angle) * distance}px`);
-        spark.style.background = i % 3 === 0 ? "#f6df9e" : color;
-        spark.style.animationDelay = `${Math.random() * 70}ms`;
-        host.append(spark);
+      const rect = anchor?.getBoundingClientRect?.();
+      const visible = rect && (rect.width > 0 || rect.height > 0);
+      const cx = visible ? rect.left + rect.width / 2 : globalThis.innerWidth / 2;
+      const cy = visible ? rect.top + rect.height / 2 : globalThis.innerHeight / 2;
+      const reduced = Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+      const host = el("div", {
+        class: "habits-firework-layer" + (reduced ? " is-reduced" : ""),
+        "aria-hidden": "true",
+        "data-testid": "habit-firework-layer"
+      });
+      host.style.setProperty("--fx-accent", color);
+      if (reduced) {
+        const halo = el("span", { class: "habits-firework-halo" });
+        halo.style.left = `${cx}px`;
+        halo.style.top = `${cy}px`;
+        host.append(halo);
+        document.body.append(host);
+        setTimeout(() => host.remove(), 290);
+        return host;
+      }
+      const ring = el("span", { class: "habits-firework-ring" });
+      ring.style.left = `${cx}px`;
+      ring.style.top = `${cy}px`;
+      if (typeof ring.animate === "function") {
+        ring.animate([
+          { transform: "scale(1)", opacity: .86 },
+          { transform: "scale(4.22)", opacity: 0 }
+        ], { duration: 760, easing: "cubic-bezier(.12,.68,.22,1)", fill: "forwards" });
+      } else ring.classList.add("is-css-fallback");
+      host.append(ring);
+      const palette = [color, "#E6C27A", "#FFF7E8", "#F6DF9E"];
+      for (let i = 0; i < 20; i += 1) {
+        const star = i % 3 === 0;
+        const particle = el(star ? "i" : "span", {
+          class: "habits-firework-particle " + (star ? "is-star" : "is-spark"),
+          "data-kind": star ? "star" : "spark"
+        });
+        const angle = (Math.PI * 2 * i) / 20 + (Math.random() - .5) * .34;
+        const distance = 36 + Math.random() * 52;
+        const dx = Math.cos(angle) * distance;
+        const dy = Math.sin(angle) * distance;
+        const gravity = 12 + Math.random() * 12;
+        particle.style.left = `${cx}px`;
+        particle.style.top = `${cy}px`;
+        particle.style.background = palette[i % palette.length];
+        particle.style.color = palette[i % palette.length];
+        particle.style.setProperty("--fx-x", `${dx.toFixed(1)}px`);
+        particle.style.setProperty("--fx-y", `${(dy + gravity).toFixed(1)}px`);
+        particle.style.setProperty("--fx-mx", `${(dx * .32).toFixed(1)}px`);
+        particle.style.setProperty("--fx-my", `${(dy * .32).toFixed(1)}px`);
+        const duration = 750 + Math.random() * 80;
+        const delay = Math.random() * 35;
+        if (typeof particle.animate === "function") {
+          particle.animate([
+            { transform: "translate(0, 0) scale(.34)", opacity: 0, offset: 0 },
+            { transform: `translate(${(dx * .32).toFixed(1)}px, ${(dy * .32).toFixed(1)}px) scale(1)`, opacity: 1, offset: .14 },
+            { transform: `translate(${dx.toFixed(1)}px, ${(dy + gravity).toFixed(1)}px) scale(.16)`, opacity: 0, offset: 1 }
+          ], { duration, delay, easing: "cubic-bezier(.14,.72,.2,1)", fill: "forwards" });
+        } else particle.classList.add("is-css-fallback");
+        host.append(particle);
       }
       document.body.append(host);
-      setTimeout(() => host.remove(), 700);
+      setTimeout(() => host.remove(), 900);
       return host;
     } catch { return null; }
   }
@@ -1109,7 +1247,14 @@ export async function mount(container, ctx = {}) {
     const head = el("div", { class: "sheet-heading" });
     const closeBtn = el("button", { type: "button", text: "Закрыть" });
     closeBtn.addEventListener("click", () => dialog.close());
-    head.append(el("h2", { text: existing ? "Изменить привычку" : "Новая привычка" }), closeBtn);
+    const existingStreak = existing ? calculateHabitStreak(existing, state.logs, todayISO()) : 0;
+    if (existing && existingStreak >= 1) {
+      head.append(
+        el("h2", { text: "Изменить привычку" }),
+        habitStreakWithFlame(`Серия ${existingStreak}`, "habits-dialog-streak", "habit-dialog-flame"),
+        closeBtn
+      );
+    } else head.append(el("h2", { text: existing ? "Изменить привычку" : "Новая привычка" }), closeBtn);
 
     const nameInput = el("input", { type: "text", placeholder: "Например: вода 8 стаканов", "aria-label": "Название привычки", "data-testid": "habit-name", value: draft.name });
     const noteInput = el("input", { type: "text", placeholder: "Заметка (необязательно)", "aria-label": "Заметка", value: draft.note });
@@ -1307,7 +1452,7 @@ export async function mount(container, ctx = {}) {
 
     const actions = el("div", { class: "habits-dialog-actions" });
     if (existing) {
-      const archive = el("button", { type: "button", class: "habits-secondary", text: existing.archived ? "Вернуть из архива" : "В архив" });
+      const archive = el("button", { type: "button", class: "habits-secondary", text: existing.archived ? "Восстановить" : "В архив" });
       archive.addEventListener("click", () => {
         void saveHabit({ ...draft, name: String(nameInput.value || draft.name).trim() || draft.name, archived: !existing.archived })
           .then(() => { dialog.close(); notify(existing.archived ? "Привычка возвращена." : "Привычка в архиве."); });
@@ -1384,7 +1529,7 @@ export async function mount(container, ctx = {}) {
       : scheduledToday.length ? `Сегодня ${doneToday} из ${scheduledToday.length}` : habitScheduleLabel(list[0] || {});
     title.append(
       el("strong", { text: state.screen === "analytics" ? "Аналитика" : "Привычки" }),
-      el("small", { text: subtitle })
+      habitSmallWithFlame(subtitle, streakTotal > 0, "habit-header-flame")
     );
     const themeBtn = el("button", { type: "button", class: "habits-btn", "aria-label": "День или ночь", "data-testid": "habit-theme-cycle" });
     const modeIcon = createUiIcon(ctx.mode?.() === "dark" ? "sun" : "moon", 20);
@@ -1420,8 +1565,8 @@ export async function mount(container, ctx = {}) {
     const autoBadge = HABIT_AUTO_BADGES[habit.autoEvent];
     if (autoBadge) strip.append(el("span", { class: "habits-auto-badge", "data-testid": "habit-auto-badge", title: HABIT_AUTO_LABELS[habit.autoEvent] || "", "aria-label": HABIT_AUTO_LABELS[habit.autoEvent] || "Авто-отметка", text: autoBadge }));
     const streakInfo = habitStreakLabel(habit, state.logs, todayISO());
-    if (streakInfo.kind === "active") strip.append(el("span", { class: "habits-streak", text: streakInfo.text }));
-    else if (streakInfo.kind === "fresh") strip.append(el("span", { class: "habits-streak habits-streak-calm", text: streakInfo.text }));
+    if (streakInfo.kind === "active") strip.append(habitStreakWithFlame(streakInfo.text, "habits-streak", "habit-streak-flame"));
+    else if (streakInfo.kind === "fresh") strip.append(habitStreakWithFlame(streakInfo.text, "habits-streak habits-streak-calm", "habit-streak-flame"));
     strip.addEventListener("click", () => openHabitDialog(habit));
     const cells = el("div", { class: "habits-cells", "data-testid": "habit-cells" });
     cells.dataset.window = String(normalizeHabitWindow(days));
@@ -1436,7 +1581,7 @@ export async function mount(container, ctx = {}) {
         type: "button", class: "habits-cell", "data-testid": "habit-cell", "data-date": iso,
         "aria-label": `${habit.name}: ${formatHabitDateLabel(iso, "both").text}${scheduled ? ", по расписанию" : ""}`, "aria-pressed": String(done)
       });
-      if (iso === today) cell.dataset.today = "true";
+      if (iso === today && scheduled) cell.dataset.today = "true";
       cell.dataset.done = String(done);
       cell.dataset.scheduled = String(scheduled);
       if (future) cell.dataset.future = "true";
@@ -1468,8 +1613,8 @@ export async function mount(container, ctx = {}) {
 
   function listView() {
     const wrap = el("div", { class: "habits-list" });
-    /* v5.11 (POL-05): одна симметричная сегментная полоса окон + аккуратная строка формата дат.
-       Стрелки, «Сегодня» и отдельная полоса дней недели убраны: сегодня всегда первая ячейка. */
+    /* v5.26: одна сегментная полоса окон 3/5/7/9; сегодня ровно в центре каждой полосы.
+       Стрелки и отдельная полоса дней недели убраны. */
     const toolbar = el("div", { class: "habits-toolbar habits-toolbar-v511" });
     const windowSwitch = el("div", { class: "habits-window habits-window-segmented", role: "radiogroup", "aria-label": "Окно дней", "data-testid": "habit-window-bar" });
     for (const value of HABIT_WINDOW_DAYS) {
@@ -1510,18 +1655,25 @@ export async function mount(container, ctx = {}) {
     const title = el("div", { class: "habits-heat-title" });
     title.append(
       el("strong", { text: habit.name }),
-      el("small", { text: streak >= 1 || best < 3 ? `${habitScheduleLabel(habit)} · сейчас ${streak} · рекорд ${best}` : `${habitScheduleLabel(habit)} · Новая серия · Лучшая: ${best}` })
+      habitSmallWithFlame(
+        streak >= 1 || best < 3 ? `${habitScheduleLabel(habit)} · сейчас ${streak} · рекорд ${best}` : `${habitScheduleLabel(habit)} · Новая серия · Лучшая: ${best}`,
+        streak >= 1,
+        "habit-heat-flame"
+      )
     );
     head.append(badge, title);
     const scroller = el("div", { class: "habits-heat-scroll" });
     const matrix = buildHabitHeatmapMatrix(habit, state.logs, 16, todayISO());
     const grid = el("div", { class: "habits-heat-grid" });
+    grid.style.gridTemplateColumns = `repeat(${matrix.length}, minmax(0, 1fr))`;
+    grid.style.setProperty("--heat-weeks", String(matrix.length));
     for (const week of matrix) {
       const column = el("div", { class: "habits-heat-col" });
       for (const cell of week) {
         const sq = el("button", { type: "button", class: "habits-heat-cell", "data-testid": "habit-heat-cell", "data-date": cell.date, "aria-label": `${habit.name}: ${cell.date}` });
         sq.dataset.level = String(cell.level);
         sq.dataset.off = String(!cell.scheduled);
+        sq.dataset.state = habitHeatmapState(cell);
         if (cell.level === 2) { sq.style.background = color; }
         else if (cell.level === 1) { sq.style.background = color; sq.style.opacity = "0.45"; }
         sq.addEventListener("click", (event) => { void toggleHabit(habit, cell.date, event.currentTarget); });
@@ -1536,6 +1688,13 @@ export async function mount(container, ctx = {}) {
 
   function gridView() {
     const wrap = el("div", { class: "habits-heats" });
+    const legend = el("div", { class: "habits-heat-legend", "data-testid": "habits-heat-legend" });
+    for (const [mark, label, state] of [["■", "выполнено", "done"], ["□", "по плану", "scheduled"], ["·", "отдых", "rest"]]) {
+      const item = el("span", { class: "habits-heat-legend-item", "data-state": state });
+      item.append(el("b", { "aria-hidden": "true", text: mark }), el("span", { text: label }));
+      legend.append(item);
+    }
+    wrap.append(legend);
     const habits = activeHabits();
     if (!habits.length) { wrap.append(emptyState()); return wrap; }
     for (const habit of habits) wrap.append(heatmapCard(habit));
@@ -1681,8 +1840,8 @@ export async function mount(container, ctx = {}) {
     for (const habit of archived) {
       const row = el("div", { class: "habits-archive-row" });
       const title = el("div", { class: "habits-archive-name" }, el("strong", { text: habit.name }), el("small", { text: habitScheduleLabel(habit) }));
-      const back = el("button", { type: "button", class: "habits-secondary", text: "Вернуть", "data-testid": "habit-restore-" + habit.id });
-      back.addEventListener("click", () => { void saveHabit({ ...habit, archived: false }).then(() => notify("Привычка возвращена из архива.")); });
+      const back = el("button", { type: "button", class: "habits-primary habits-archive-restore", text: "Восстановить", "data-testid": "habit-restore-" + habit.id });
+      back.addEventListener("click", () => { void saveHabit({ ...habit, archived: false, deleted: false }).then(() => notify("Привычка восстановлена из архива.")); });
       row.append(title, back);
       box.append(row);
     }
@@ -1753,6 +1912,7 @@ export async function mount(container, ctx = {}) {
     }
   };
 
+  await recoverPlannerDeletedHabits();
   await loadAll();
   paint();
   try {
@@ -1785,6 +1945,7 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 
 
 

@@ -85,12 +85,12 @@
   gap: 6px;
   padding: 0 14px 2px;
   overflow-x: auto;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+.ambience-tabs::-webkit-scrollbar, .ambience-scene-row::-webkit-scrollbar, .ambience-category-tabs::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .ambience-tab {
   flex: none;
   min-height: 44px;
@@ -370,7 +370,7 @@ body.ambience-open { overflow: hidden; }
 
 .ambience-scenes { display: grid; gap: 5px; }
 .ambience-section-title { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
-.ambience-scene-row { display: flex; gap: 7px; overflow-x: auto; padding: 1px 0 5px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.ambience-scene-row { display: flex; gap: 7px; overflow-x: auto; padding: 1px 0 5px; scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; }
 .ambience-scene {
   flex: 0 0 auto; min-height: 40px; padding: 7px 12px; border-radius: 999px;
   border: 1px solid var(--border); background: var(--surface); color: var(--text);
@@ -402,12 +402,13 @@ body.ambience-open { overflow: hidden; }
   box-sizing: border-box;
   margin: 0 0 3px;
   padding: 0 0 4px;
-  overflow-x: auto;
+  overflow-x: visible;
   overflow-y: hidden;
   scroll-behavior: smooth;
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 .ambience-sheet .ambience-category-tabs .ambience-category-tab {
   flex: 0 0 auto;
@@ -439,3 +440,393 @@ body.ambience-open { overflow: hidden; }
   .ambience-now-hint { display: none; }
   .ambience-sheet .ambience-category-tabs .ambience-category-tab { padding: 5px 10px; font-size: 12px; }
 }
+
+
+
+/* ===== v5.24: 48 каналов, 6 категорий, два верхних режима и компактные карточки ===== */
+.ambience-top-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  margin: 0 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--surface) 82%, var(--bg));
+}
+.ambience-top-tab {
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ambience-top-tab.is-active {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 7px rgb(0 0 0 / 16%);
+}
+.ambience-pane { min-width: 0; }
+.ambience-pane[hidden] { display: none !important; }
+.ambience-pane[data-pane="music"] {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 4px 0 2px;
+}
+.ambience-music-track {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 76%, var(--bg));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ambience-scenes-select { width: 100%; min-width: 0; }
+.ambience-scenes-select.ui-select-native { width: 1px; }
+.ambience-scene-row .ui-select { width: 100%; }
+.ambience-sleep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ambience-sleep-label { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.ambience-sleep-pills { display: flex; flex-wrap: nowrap; gap: 5px; }
+.ambience-sleep-pill { min-height: 34px; padding: 4px 9px; font-size: 11.5px; }
+.ambience-sleep .ambience-reset {
+  flex: 0 0 auto;
+  min-height: 34px;
+  min-width: 0;
+  margin-left: 0;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+  background: color-mix(in srgb, var(--surface) 80%, var(--bg));
+  font-size: 11.5px;
+}
+.ambience-channel-grid { gap: 7px; }
+.ambience-channel-grid .ambience-card { min-height: 132px; padding: 6px 6px 7px; gap: 3px; }
+.ambience-channel-grid .ambience-layer-btn { min-height: 74px; padding: 5px 3px 1px; font-size: 11.5px; }
+.ambience-channel-grid .ambience-layer-btn svg { width: 25px; height: 25px; }
+.ambience-channel-grid .ambience-layer-slider { min-height: 24px; }
+@media (min-width: 620px) {
+  .ambience-channel-grid .ambience-card { min-height: 142px; }
+  .ambience-channel-grid .ambience-layer-btn { min-height: 82px; }
+}
+@media (max-width: 360px) {
+  .ambience-top-tab { font-size: 12.5px; padding-inline: 5px; }
+  .ambience-sleep-label { display: none; }
+  .ambience-sleep-pill, .ambience-sleep .ambience-reset { padding-inline: 7px; }
+  .ambience-channel-grid { gap: 6px; }
+  .ambience-channel-grid .ambience-card { min-height: 126px; }
+}
+
+/* ===== v5.25: Zero-Jump grid, icon rail, fixed transport, mix sheet ===== */
+.ambience-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.ambience-live-readout {
+  margin: 2px 0 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .01em;
+}
+.ambience-mix-chip {
+  flex: none;
+  min-height: 34px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 86%, var(--bg));
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+/* Иконочный фильтр без горизонтальной прокрутки и серого скроллбара. */
+.ambience-sheet .ambience-category-tabs {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 0;
+  overflow: visible;
+  padding: 0 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+}
+.ambience-sheet .ambience-category-tabs .ambience-category-tab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: color-mix(in srgb, var(--muted) 86%, var(--text));
+  font-size: 0;
+}
+.ambience-sheet .ambience-category-tabs .ambience-category-tab svg { width: 19px; height: 19px; }
+.ambience-sheet .ambience-category-tabs .ambience-category-tab::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 32%;
+  right: 32%;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+}
+.ambience-sheet .ambience-category-tabs .ambience-category-tab.is-active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.ambience-sheet .ambience-category-tabs .ambience-category-tab.is-active::after { background: var(--accent); }
+
+/* Три колонки, фиксированная высота, медальоны 58/62 px. */
+.ambience-channel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 8px;
+  align-items: stretch;
+}
+.ambience-channel-grid .ambience-card {
+  display: grid;
+  grid-template-rows: 62px 34px;
+  align-items: center;
+  justify-items: stretch;
+  height: 112px;
+  min-height: 112px;
+  padding: 6px 4px;
+  gap: 4px;
+  border-radius: 14px;
+}
+.ambience-channel-grid .ambience-layer-btn {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  align-self: center;
+  width: 58px;
+  height: 58px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--border) 84%, transparent);
+  background: color-mix(in srgb, var(--surface) 88%, var(--bg));
+  color: color-mix(in srgb, var(--muted) 90%, var(--text));
+  font-size: 0;
+  transition: width .16s ease, height .16s ease, color .16s ease, background .16s ease;
+}
+.ambience-channel-grid .ambience-card.is-active .ambience-layer-btn {
+  width: 62px;
+  height: 62px;
+  border-color: color-mix(in srgb, var(--accent) 64%, transparent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  color: var(--accent);
+}
+.ambience-medallion { position: relative; display: grid; place-items: center; width: 100%; height: 100%; }
+.ambience-medallion > svg { width: 24px; height: 24px; }
+.ambience-hz {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 54%, transparent);
+  color: color-mix(in srgb, var(--text) 88%, transparent);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.ambience-card-slot { position: relative; width: 100%; height: 34px; min-height: 34px; }
+.ambience-layer-name,
+.ambience-channel-grid .ambience-layer-slider {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.ambience-layer-name {
+  display: grid;
+  place-items: center;
+  padding: 0 2px;
+  color: var(--text);
+  font-size: 10.5px;
+  line-height: 1.18;
+  text-align: center;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ambience-channel-grid .ambience-layer-slider {
+  align-self: center;
+  height: 24px;
+  min-height: 24px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ambience-channel-grid .ambience-card.is-active .ambience-layer-name { opacity: 0; }
+.ambience-channel-grid .ambience-card.is-active .ambience-layer-slider { opacity: 1; pointer-events: auto; }
+
+/* Компактный чип микса и лист с полными названиями. */
+.ambience-now-playing.is-open {
+  display: grid;
+  position: fixed;
+  left: 50%;
+  bottom: 70px;
+  z-index: 8;
+  width: min(560px, 100vw);
+  max-height: min(68svh, 520px);
+  overflow-y: auto;
+  transform: translateX(-50%);
+  padding: 12px 14px 14px;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface-raised, var(--surface));
+  box-shadow: 0 -12px 36px rgb(0 0 0 / 34%);
+}
+.ambience-mix-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ambience-mix-close {
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.ambience-now-fav {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+}
+.ambience-now-fav[aria-pressed="true"] { color: var(--accent); }
+.ambience-mix-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 4px; }
+
+/* Сцены: десять курируемых плюс сохранённые миксы. */
+.ambience-scene-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.ambience-scene-card {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-height: 64px;
+  padding: 8px 9px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 86%, var(--bg));
+  color: var(--text);
+  text-align: left;
+}
+.ambience-scene-card strong { font-size: 11.5px; line-height: 1.25; }
+.ambience-scene-card small { color: var(--muted); font-size: 9.5px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ambience-scene-card.is-custom { border-color: color-mix(in srgb, var(--accent) 46%, var(--border)); }
+
+/* Фиксированный нижний транспорт. */
+.ambience-dock-transport {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 9;
+  display: grid;
+  grid-template-columns: 1fr 56px 1fr;
+  align-items: center;
+  gap: 4px;
+  width: min(560px, 100vw);
+  min-height: 64px;
+  padding: 7px 8px max(7px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  border-top: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 96%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.ambience-dock-transport .ambience-play { justify-self: center; width: 48px; height: 48px; min-height: 48px; }
+.ambience-dock-btn {
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+}
+.ambience-dock-btn[aria-expanded="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ambience-transport-pop {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 8px);
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised, var(--surface));
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 28%);
+}
+.ambience-transport-pop[hidden] { display: none; }
+.ambience-volume-pop .ambience-volume { flex: 1 1 160px; }
+.ambience-pane[data-pane="atmosphere"] { padding-bottom: 74px; }
+@media (max-width: 380px) {
+  .ambience-channel-grid { gap: 10px 6px; }
+  .ambience-channel-grid .ambience-card { height: 108px; min-height: 108px; padding-inline: 3px; }
+  .ambience-live-readout { max-width: 122px; }
+  .ambience-mix-chip { font-size: 10px; padding-inline: 7px; }
+  .ambience-dock-btn { font-size: 10.5px; }
+}
+.ambience-binaural-note {
+  margin: -2px 0 0;
+  color: color-mix(in srgb, var(--muted) 92%, var(--text));
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+.ambience-channel-grid .ambience-card { position: relative; }
+.ambience-sheet .ambience-card-fav {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 72%, transparent);
+  color: color-mix(in srgb, var(--muted) 80%, transparent);
+}
+.ambience-sheet .ambience-card-fav[aria-pressed="true"] { color: var(--accent); }

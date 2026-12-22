@@ -479,11 +479,37 @@ export function phonemeGuide(id) {
 }
 
 /* Чистая анатомическая модель: удобно проверять /θ/ ↔ /ð/ и носовой /ŋ/ без DOM. */
+export const PRONUNCIATION_AIRFLOW_RU = Object.freeze({
+  oral: "Ротовой",
+  nasal: "Носовой",
+  glide: "Скользящий",
+  stop: "Смычный",
+  fricative: "Щелевой",
+  lateral: "Боковой"
+});
+
+function airflowKind(item) {
+  const id = String(item?.id || "");
+  const raw = String(item?.airflow || "oral");
+  if (raw === "nasal") return "nasal";
+  if (raw === "glide") return "glide";
+  if (raw === "stop") return "stop";
+  if (["s", "z", "sh", "zh", "f", "v", "th_voiceless", "th_voiced", "h"].includes(id)) return "fricative";
+  if (id === "l") return "lateral";
+  return "oral";
+}
+
+export function airflowRuFor(phoneme) {
+  const item = typeof phoneme === "string" ? (phonemeGuide(phoneme) || { id: phoneme }) : phoneme;
+  return PRONUNCIATION_AIRFLOW_RU[airflowKind(item)] || PRONUNCIATION_AIRFLOW_RU.oral;
+}
+
 export function vocalTractModel(phoneme) {
   const item = typeof phoneme === "string" ? phonemeGuide(phoneme) : phoneme;
   const id = String(item?.id || "");
   const airflow = String(item?.airflow || "oral");
-  const nasal = airflow === "nasal" || id === "ng";
+  const kind = airflowKind(item);
+  const nasal = kind === "nasal" || id === "ng";
   const dental = id === "th_voiceless" || id === "th_voiced";
   const labial = ["p", "b", "m", "w", "v", "f"].includes(id);
   const velar = ["k", "g", "ng"].includes(id);
@@ -492,15 +518,19 @@ export function vocalTractModel(phoneme) {
   const low = ["ae", "aa", "o_short", "wedge", "au"].includes(id);
   const high = ["ii", "ih", "uu", "uh", "j", "w"].includes(id);
   const round = ["uu", "uh", "or", "o_short", "w", "ou", "ure", "oi"].includes(id) || labial;
-  const tipX = dental ? 48 : labial ? 54 : alveolar ? 62 : palatal ? 62 : 58;
-  const tipY = dental ? 78 : alveolar ? 70 : labial ? 76 : high ? 58 : low ? 84 : 72;
-  const backY = velar ? 44 : high ? 50 : low ? 76 : 60;
-  const tonguePath = `M 30 98 C 38 92, ${tipX - 8} ${tipY + 7}, ${tipX} ${tipY} C ${tipX + 14} ${tipY - 8}, ${tipX + 26} ${backY + 18}, ${tipX + 42} ${backY} C 108 ${backY - 2}, 112 88, 112 98 Z`;
+  const tipX = dental ? 53 : alveolar ? 65 : palatal ? 73 : labial ? 56 : velar ? 58 : 59;
+  const tipY = dental ? 96 : alveolar ? 91 : palatal ? 88 : labial ? 96 : velar ? 102 : high ? 97 : low ? 105 : 100;
+  const backX = velar ? 145 : palatal ? 137 : 132;
+  const backY = velar ? 74 : high ? 84 : low ? 105 : 98;
+  const bladeX = Math.round((tipX + backX) / 2);
+  const bladeY = Math.round((tipY + backY) / 2) + 6;
+  const tonguePath = `M ${tipX} ${tipY} C ${tipX + 8} ${tipY + 10}, ${bladeX - 12} 122, 104 124 C 122 122, ${backX - 9} 112, ${backX} ${backY + 8} C ${backX + 7} ${backY - 4}, ${backX - 2} ${backY - 11}, ${backX - 13} ${backY - 4} C ${bladeX + 8} ${bladeY - 5}, ${tipX + 24} ${tipY + 5}, ${tipX} ${tipY} Z`;
   return {
-    id, ipa: String(item?.ipa || ""), voiced: Boolean(item?.voiced), airflow,
+    id, ipa: String(item?.ipa || ""), voiced: Boolean(item?.voiced), airflow, airflowKind: kind,
+    airflowRu: PRONUNCIATION_AIRFLOW_RU[kind] || PRONUNCIATION_AIRFLOW_RU.oral,
     nasal, dental, labial, velar, alveolar, palatal, high, low, round,
     constriction: nasal ? "velum" : dental ? "teeth" : labial ? "lips" : alveolar ? "alveolar" : velar ? "velum" : palatal ? "palate" : "open",
-    tonguePath, tongueTip: [tipX, tipY], tongueBack: [tipX + 42, backY],
+    tonguePath, tongueTip: [tipX, tipY], tongueBlade: [bladeX, bladeY], tongueBack: [backX, backY],
     velumOpen: nasal, voiceWave: Boolean(item?.voiced), hollowRing: !item?.voiced
   };
 }
@@ -513,52 +543,81 @@ function svg(doc, tag, attrs = {}, text = "") {
   return node;
 }
 
-/* Настоящий разрез: лицо смотрит влево, видны нос, губы, зубы, альвеолы, нёбо и велум. */
-export function renderVocalTractSvg(phoneme, { doc = globalThis.document } = {}) {
+/* Плавный профиль лицом влево: лоб, нос, губы, подбородок и горло без рамки. */
+export function renderVocalTractSvg(phoneme, { doc = globalThis.document, showLabels = false } = {}) {
   if (!doc?.createElementNS) return null;
   const item = typeof phoneme === "string" ? phonemeGuide(phoneme) : phoneme;
   const model = vocalTractModel(item);
   const root = svg(doc, "svg", {
-    viewBox: "0 0 180 124", class: "vocal-tract", role: "img",
+    viewBox: "0 0 240 165", class: "vocal-tract", role: "img",
     "aria-label": `Артикуляция ${item?.ipa || ""}`,
-    "data-phoneme": model.id, "data-voiced": String(model.voiced), "data-airflow": model.airflow
+    "data-phoneme": model.id, "data-voiced": String(model.voiced), "data-airflow": model.airflow,
+    "data-airflow-kind": model.airflowKind, "data-labels": String(Boolean(showLabels))
   });
   root.append(svg(doc, "path", {
-    d: "M 24 22 C 38 10, 72 10, 102 18 L 160 28 L 160 118 L 92 118 C 62 116, 42 105, 32 90 C 26 81, 22 72, 20 64 L 22 62 C 14 58, 12 54, 13 50 L 24 48 L 22 42 C 14 39, 14 34, 18 30 L 24 34 L 25 28 Z",
-    class: "vocal-outline"
+    d: "M 62 18 C 48 24 40 35 38 47 C 37 55 40 59 37 63 C 29 68 21 76 18 83 C 23 87 31 87 37 84 C 35 90 33 94 36 98 C 41 101 46 99 48 96 C 47 103 46 108 50 114 C 57 124 68 130 80 133 C 88 142 90 149 89 158 L 188 158 C 194 136 191 119 179 103 C 184 84 180 65 168 49 C 151 28 120 13 92 14 C 80 14 70 15 62 18 Z",
+    class: "vocal-outline vocal-profile"
   }));
-  root.append(svg(doc, "path", { d: "M 21 64 C 34 58, 46 58, 57 64", class: "vocal-lips" }));
-  root.append(svg(doc, "path", { d: "M 21 76 C 34 82, 46 82, 57 76", class: "vocal-lips" }));
-  root.append(svg(doc, "path", { d: "M 23 48 C 16 44, 15 39, 20 35", class: "vocal-nose" }));
-  root.append(svg(doc, "rect", { x: "29", y: "65", width: "11", height: "8", rx: "2", class: "vocal-teeth" }));
-  root.append(svg(doc, "rect", { x: "29", y: "76", width: "11", height: "8", rx: "2", class: "vocal-teeth" }));
-  root.append(svg(doc, "path", { d: "M 40 64 C 48 56, 58 53, 70 52", class: "vocal-alveolar" }));
-  root.append(svg(doc, "path", { d: "M 55 48 C 74 43, 98 44, 118 53", class: "vocal-palate" }));
+  root.append(svg(doc, "path", { d: "M 50 85 C 63 82 76 84 88 90 C 77 99 62 101 49 96 Z", class: "vocal-mouth-cavity" }));
+  root.append(svg(doc, "path", { d: "M 37 84 C 43 88 48 89 53 87", class: "vocal-lips" }));
+  root.append(svg(doc, "path", { d: "M 36 98 C 42 101 47 100 51 97", class: "vocal-lips" }));
+  root.append(svg(doc, "path", { d: "M 31 73 C 35 78 36 81 37 84", class: "vocal-nose" }));
+  root.append(svg(doc, "path", { d: "M 52 86 C 58 84 64 85 68 87 L 67 92 C 62 91 57 91 53 92 Z", class: "vocal-teeth vocal-teeth-upper" }));
+  root.append(svg(doc, "path", { d: "M 51 98 C 57 97 63 98 68 100 L 67 105 C 62 104 57 104 52 104 Z", class: "vocal-teeth vocal-teeth-lower" }));
+  root.append(svg(doc, "path", { d: "M 70 86 C 88 80 112 80 132 86", class: "vocal-palate vocal-hard-palate" }));
+  root.append(svg(doc, "path", { d: "M 132 86 C 145 87 155 92 161 101", class: "vocal-soft-palate" }));
   root.append(svg(doc, "path", {
-    d: model.velumOpen ? "M 118 53 C 128 55, 135 62, 137 72" : "M 118 53 C 128 55, 132 59, 128 64",
+    d: model.velumOpen ? "M 157 94 C 164 103 164 114 155 123" : "M 157 94 C 151 102 145 101 140 96",
     class: model.velumOpen ? "vocal-velum is-open" : "vocal-velum"
   }));
   root.append(svg(doc, "path", { d: model.tonguePath, class: "vocal-tongue" }));
-  root.append(svg(doc, "circle", { cx: String(model.tongueTip[0]), cy: String(model.tongueTip[1]), r: "2.6", class: "vocal-tongue-tip" }));
+  root.append(svg(doc, "ellipse", {
+    cx: String(model.tongueTip[0]), cy: String(model.tongueTip[1]), rx: "7", ry: "5",
+    class: "vocal-tongue-tip", transform: `rotate(-18 ${model.tongueTip[0]} ${model.tongueTip[1]})`
+  }));
+  root.append(svg(doc, "ellipse", {
+    cx: String(model.tongueBlade[0]), cy: String(model.tongueBlade[1]), rx: "10", ry: "6",
+    class: "vocal-tongue-blade", transform: `rotate(-8 ${model.tongueBlade[0]} ${model.tongueBlade[1]})`
+  }));
+  root.append(svg(doc, "ellipse", {
+    cx: String(model.tongueBack[0]), cy: String(model.tongueBack[1] + 7), rx: "12", ry: "8",
+    class: "vocal-tongue-back", transform: `rotate(14 ${model.tongueBack[0]} ${model.tongueBack[1] + 7})`
+  }));
   const air = svg(doc, "g", { class: model.nasal ? "vocal-air vocal-air-nasal" : "vocal-air vocal-air-oral" });
   if (model.nasal) {
-    air.append(svg(doc, "path", { d: "M 118 58 C 112 44, 100 34, 82 31 C 62 27, 38 31, 20 39", class: "vocal-nasal-flow" }));
-    air.append(svg(doc, "path", { d: "M 28 38 L 19 39 L 24 31", class: "vocal-air-arrow" }));
+    air.append(svg(doc, "path", { d: "M 154 78 C 139 56 116 43 91 42 C 67 41 44 53 30 72", class: "vocal-nasal-flow" }));
+    air.append(svg(doc, "path", { d: "M 31 72 L 24 82 L 36 81", class: "vocal-air-arrow" }));
+  } else if (model.airflowKind === "stop") {
+    air.append(svg(doc, "path", { d: "M 47 93 L 12 93", class: "vocal-oral-flow is-stop" }));
+    air.append(svg(doc, "path", { d: "M 19 88 L 10 93 L 19 98", class: "vocal-air-arrow" }));
   } else {
-    air.append(svg(doc, "path", { d: "M 28 72 L 5 72", class: "vocal-oral-flow" }));
-    air.append(svg(doc, "path", { d: "M 11 67 L 4 72 L 11 77", class: "vocal-air-arrow" }));
+    air.append(svg(doc, "path", { d: "M 47 93 C 34 90 22 92 10 94", class: "vocal-oral-flow" }));
+    air.append(svg(doc, "path", { d: "M 18 89 L 9 94 L 18 99", class: "vocal-air-arrow" }));
   }
   root.append(air);
   const voice = svg(doc, "g", { class: "vocal-voice" });
-  voice.append(svg(doc, "rect", { x: "119", y: "83", width: "14", height: "18", rx: "7", class: "vocal-larynx" }));
+  voice.append(svg(doc, "rect", { x: "145", y: "119", width: "18", height: "24", rx: "9", class: "vocal-larynx" }));
   if (model.voiceWave) {
-    voice.append(svg(doc, "path", { d: "M 120 92 C 123 85, 126 99, 129 92 C 132 85, 135 99, 138 92", class: "vocal-throat-wave" }));
-    voice.append(svg(doc, "text", { x: "121", y: "112", class: "vocal-voice-label" }, "Голос"));
+    voice.append(svg(doc, "path", { d: "M 147 130 C 151 121 155 139 159 130 C 162 122 166 138 170 130", class: "vocal-throat-wave" }));
   } else {
-    voice.append(svg(doc, "circle", { cx: "128", cy: "92", r: "4", class: "vocal-voiceless-ring" }));
-    voice.append(svg(doc, "text", { x: "112", y: "112", class: "vocal-voice-label" }, "Без голоса"));
+    voice.append(svg(doc, "circle", { cx: "154", cy: "130", r: "5", class: "vocal-voiceless-ring" }));
   }
   root.append(voice);
+
+  if (showLabels) {
+    const labels = svg(doc, "g", { class: "vocal-callouts", "aria-hidden": "true" });
+    const addLabel = (x, y, text, lineD) => {
+      if (lineD) labels.append(svg(doc, "path", { d: lineD, class: "vocal-callout-line" }));
+      labels.append(svg(doc, "text", { x: String(x), y: String(y), class: "vocal-callout" }, text));
+    };
+    addLabel(92, 73, "губы", "M 92 76 L 64 92");
+    addLabel(83, 111, "зубы", "M 83 107 L 61 97");
+    addLabel(118, 61, "нёбо", "M 118 65 L 116 79");
+    addLabel(95, 142, "язык", "M 95 138 L 104 123");
+    addLabel(190, 82, "связки", "M 184 85 L 160 126");
+    if (model.nasal) addLabel(74, 34, "нос", "M 76 38 L 45 63");
+    root.append(labels);
+  }
   return root;
 }
 
@@ -598,3 +657,4 @@ export function uniquePronunciationWords(list = PRONUNCIATION_PHONEMES) {
   }
   return out;
 }
+

@@ -2,7 +2,7 @@
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
 
-import { createUiIcon } from "../ui_icons.js";
+import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 
 export const ROADMAP_LS = "hub_roadmap_v1";
 export const ROADMAP_VERSION = 1;
@@ -122,23 +122,61 @@ export function localDayKey(date = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/* v5.24: завершение хранится календарным днём YYYY-MM-DD; старые ms читаются мягко. */
+export function roadmapCompletedDay(value, done = false) {
+  const raw = String(value ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return normalizeIsoDate(raw, "");
+  const stamp = Number(raw);
+  if (Number.isFinite(stamp) && stamp > 0) return localDayKey(new Date(stamp));
+  return done ? localDayKey() : "";
+}
+
+function roadmapTaskKey(task, dayIndex = "") {
+  const title = String(task?.title || "").replace(/\s+/g, " ").trim();
+  return `${dayIndex}|${title}`;
+}
+
+/* Детерминированный итог: одинаковые (день, название) не удваиваются. */
+export function roadmapTaskStats(roadmap) {
+  const days = Array.isArray(roadmap?.days) ? roadmap.days.filter(day => day && Array.isArray(day.tasks)) : [];
+  const total = new Set();
+  const done = new Set();
+  for (const day of days) {
+    for (const task of day.tasks) {
+      if (!task) continue;
+      const key = roadmapTaskKey(task, Number(day.dayIndex) || 0);
+      total.add(key);
+      if (task.done) done.add(key);
+    }
+  }
+  return { total: total.size, done: done.size, percent: total.size ? Math.round((done.size / total.size) * 100) : 0 };
+}
+
 /* ---------- «Сегодня»: 1–2 актуальных дела ---------- */
 export function getTodayRoadmapTasks(roadmap) {
   const days = Array.isArray(roadmap?.days) ? roadmap.days.filter(day => day && Array.isArray(day.tasks)) : [];
-  const total = days.reduce((sum, day) => sum + day.tasks.length, 0);
-  const done = days.reduce((sum, day) => sum + day.tasks.filter(task => task?.done).length, 0);
-  const percent = total ? Math.round((done / total) * 100) : 0;
-  if (!days.length) return { day: null, tasks: [], done, total, percent, allDone: false };
+  const stats = roadmapTaskStats(roadmap);
+  if (!days.length) return { day: null, tasks: [], done: stats.done, total: stats.total, percent: stats.percent, allDone: false };
   const activeDay = days.find(day => day.tasks.some(task => !task.done)) || days[days.length - 1];
-  const tasks = activeDay.tasks.filter(task => !task.done).slice(0, 2);
-  return { day: activeDay, tasks, done, total, percent, allDone: done >= total && total > 0 };
+  const seen = new Set();
+  const tasks = activeDay.tasks.filter(task => {
+    if (!task || task.done) return false;
+    const key = roadmapTaskKey(task, activeDay.dayIndex);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 2);
+  return { day: activeDay, tasks, done: stats.done, total: stats.total, percent: stats.percent, allDone: stats.done >= stats.total && stats.total > 0 };
 }
 
 export function roadmapStreak(roadmap, now = new Date()) {
   const days = Array.isArray(roadmap?.days) ? roadmap.days : [];
   const marks = new Set();
   for (const day of days) for (const task of day.tasks || []) {
-    if (task?.done && task.completedAt) marks.add(localDayKey(new Date(task.completedAt)));
+    if (task?.done && task.completedAt) {
+      const day = roadmapCompletedDay(task.completedAt, false);
+      if (day) marks.add(day);
+    }
   }
   if (!marks.size) return 0;
   let streak = 0;
@@ -282,7 +320,7 @@ export function roadmapCatchUpItems(roadmap) {
    с квотой base+1, затем обычный ритм с normalResumeIso. */
 export function computeRoadmapCatchUp(items, { startIso, completedIds = [] } = {}) {
   const start = normalizeIsoDate(startIso, "");
-  if (!start) return { planDatesById: {}, overdueCount: 0, catchUpEndIso: "", normalResumeIso: "" };
+  if (!start) return { planDatesById: {}, overdueCount: 0, catchUpDays: 0, catchUpEndIso: "", normalResumeIso: "" };
   const completed = new Set((Array.isArray(completedIds) ? completedIds : []).map(String));
   const list = (Array.isArray(items) ? items : [])
     .filter(item => item && item.id != null)
@@ -307,12 +345,24 @@ export function computeRoadmapCatchUp(items, { startIso, completedIds = [] } = {
     .sort((a, b) => (a.date === b.date ? a.index - b.index : a.date < b.date ? -1 : 1));
   for (const item of future) planDatesById[item.id] = item.date;
   const overdueCount = overdue.length;
-  for (let i = 0; i < overdueCount; i += 1) planDatesById[overdue[i].id] = shiftIsoDate(start, i);
+  let cursor = start;
+  let assigned = 0;
+  let catchUpDays = 0;
+  while (assigned < overdueCount && catchUpDays < 730) {
+    const capacity = Math.max(1, roadmapBaseQuota(cursor) + 1);
+    for (let slot = 0; slot < capacity && assigned < overdueCount; slot += 1) {
+      planDatesById[overdue[assigned].id] = cursor;
+      assigned += 1;
+    }
+    catchUpDays += 1;
+    if (assigned < overdueCount) cursor = shiftIsoDate(cursor, 1);
+  }
   return {
     planDatesById,
     overdueCount,
-    catchUpEndIso: overdueCount ? shiftIsoDate(start, overdueCount - 1) : "",
-    normalResumeIso: shiftIsoDate(start, overdueCount)
+    catchUpDays,
+    catchUpEndIso: overdueCount ? cursor : "",
+    normalResumeIso: overdueCount ? shiftIsoDate(cursor, 1) : start
   };
 }
 
@@ -819,7 +869,7 @@ export function buildIeltsRoadmap(previous = null) {
         dayIndex, dateLabel: `${wd} ${dd} ${mon}`, phase, week: weekIndex + 1,
         tasks: tasksRaw.split(" ;; ").map(parseIeltsTask).map(task => ({
           id: nextId(), title: task.title, note: task.note, url: "", section: task.section, minutes: task.minutes, link: task.link,
-          done: doneKey.has(iso + "|" + task.title), completedAt: doneKey.has(iso + "|" + task.title) ? Date.now() : 0
+          done: doneKey.has(iso + "|" + task.title), completedAt: doneKey.has(iso + "|" + task.title) ? localDayKey() : ""
         }))
       });
     }
@@ -865,7 +915,7 @@ function normalizeRoadmap(raw) {
       note: cleanText(task.note, 300),
       url: safeHttpUrl(task.url),
       done: Boolean(task.done),
-      completedAt: Number(task.completedAt) || 0,
+      completedAt: roadmapCompletedDay(task.completedAt, Boolean(task.done)),
       section: cleanText(task.section || "", 8),
       minutes: Number.isFinite(Number(task.minutes)) ? Number(task.minutes) : undefined,
       link: task.link === "ielts" || task.link === "pronunciation" ? task.link : ""
@@ -924,7 +974,7 @@ export function completeRoadmapTask(taskOrId, { done = true } = {}) {
   }
   if (!hit) return false;
   hit.done = Boolean(done);
-  hit.completedAt = done ? Date.now() : 0;
+  hit.completedAt = done ? localDayKey() : "";
   const ok = writeRoadmap(roadmap);
   if (ok) {
     try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "roadmap" } })); } catch { /* шина */ }
@@ -999,7 +1049,7 @@ export async function mount(container, ctx = {}) {
     const check = el("button", { type: "button", class: "roadmap-check", role: "checkbox", "aria-checked": String(Boolean(task.done)), "aria-label": "Отметить: " + task.title });
     check.addEventListener("click", () => {
       task.done = !task.done;
-      task.completedAt = task.done ? Date.now() : 0;
+      task.completedAt = task.done ? localDayKey() : "";
       save();
       /* v4.7: закрытое дело → авто-отметка привязанной привычки (hub:activity {type:"roadmap"}). */
       if (task.done && typeof window !== "undefined" && typeof CustomEvent !== "undefined") {
@@ -1026,9 +1076,11 @@ export async function mount(container, ctx = {}) {
       body.append(deep);
     }
     const actions = el("div", { class: "roadmap-task-actions" });
-    const edit = el("button", { type: "button", class: "roadmap-mini", text: "✎", "aria-label": "Изменить задачу" });
+    const edit = el("button", { type: "button", class: "roadmap-mini", "aria-label": "Изменить задачу" });
+    const editIcon = createUiIcon("edit", 15); if (editIcon) edit.append(editIcon);
     edit.addEventListener("click", () => openTaskEditor(day, task));
-    const del = el("button", { type: "button", class: "roadmap-mini", text: "✕", "aria-label": "Удалить задачу" });
+    const del = el("button", { type: "button", class: "roadmap-mini", "aria-label": "Удалить задачу" });
+    const delIcon = createUiIcon("close", 15); if (delIcon) del.append(delIcon);
     del.addEventListener("click", () => {
       const index = day.tasks.indexOf(task);
       if (index >= 0) day.tasks.splice(index, 1);
@@ -1057,6 +1109,19 @@ export async function mount(container, ctx = {}) {
     const [year, month, day] = clean.split("-").map(Number);
     const months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
     return `${day} ${months[month - 1]} ${year}`;
+  }
+
+  function dayDisplayLabel(day) {
+    const iso = isoForDay(day);
+    const clean = normalizeIsoDate(iso, "");
+    if (!clean) return String(day?.dateLabel || "");
+    const [year, month, date] = clean.split("-").map(Number);
+    const weekdays = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+    const months = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+    const weekday = weekdays[new Date(Date.UTC(year, month - 1, date)).getUTCDay()];
+    const weekMatch = String(day?.phase || "").match(/Неделя\s+(\d+)/i);
+    const week = Number(day?.week) || (weekMatch ? Number(weekMatch[1]) : 0);
+    return `${weekday}, ${date} ${months[month - 1]}${week ? ` · Неделя ${week}` : day?.phase ? ` · ${day.phase}` : ""}`;
   }
 
   function dayState(day, today) {
@@ -1116,13 +1181,14 @@ export async function mount(container, ctx = {}) {
 
   /* v5.20: «Догнать график (+1/день)» — предпросмотр и применение сдвига. */
   function catchUpCard(today) {
-    const startIso = shiftIsoDate(today, 1);
+    const startIso = today;
     const plan = computeRoadmapCatchUp(roadmapCatchUpItems(roadmap), { startIso });
     if (!plan.overdueCount) return el("p", { class: "roadmap-catchup-hint", text: "Просроченных дел нет — график ровный." });
     const card = el("section", { class: "roadmap-catchup", "data-testid": "roadmap-catchup" });
     card.append(el("h3", { class: "roadmap-catchup-title", text: "Догнать график (+1/день)" }));
     const total = plan.overdueCount;
-    const preview = `Пропущено дел: ${total} · сдвиг на завтра (${formatRuDate(startIso)}) · нагон +1/день в течение ${total} дн. → возврат к обычному ритму с ${formatRuDate(plan.normalResumeIso)}`;
+    const days = Number(plan.catchUpDays) || 0;
+    const preview = `Пропущено дел: ${total} · нагон с сегодня (${formatRuDate(startIso)}) · +1 дело к дневной норме ${days ? `на ${days} дн.` : ""} → обычный ритм с ${formatRuDate(plan.normalResumeIso)}`;
     card.append(el("p", { class: "roadmap-catchup-text", text: preview, "data-testid": "roadmap-catchup-preview" }));
     const apply = el("button", { type: "button", class: "roadmap-btn roadmap-catchup-apply", text: "Применить сдвиг", "data-testid": "roadmap-catchup-apply" });
     apply.addEventListener("click", () => {
@@ -1188,13 +1254,12 @@ export async function mount(container, ctx = {}) {
       card.append(el("h2", { class: "roadmap-focus-day", text: upcoming ? `Ближайший день: ${formatRuDate(isoForDay(upcoming))}` : "Свободный день" }));
       card.append(el("p", { class: "roadmap-muted", text: upcoming ? "На сегодня задач нет — впереди ближайший учебный день." : "На сегодня задач нет. Можно отдохнуть или сдвинуть старт плана." }));
       if (upcoming) {
-        card.append(el("p", { class: "roadmap-focus-day", text: upcoming.dateLabel + (upcoming.phase ? " · " + upcoming.phase : "") }));
+        card.append(el("p", { class: "roadmap-focus-day", text: dayDisplayLabel(upcoming) }));
         card.append(taskList(upcoming.tasks, upcoming));
       }
-      card.append(startDateRow());
       return card;
     }
-    card.append(el("h2", { class: "roadmap-focus-day", text: `${day.dateLabel}${day.phase ? " · " + day.phase : ""}` }));
+    card.append(el("h2", { class: "roadmap-focus-day", text: dayDisplayLabel(day) }));
     const pending = day.tasks.filter(task => !task.done);
     if (!pending.length) card.append(el("p", { class: "roadmap-done-line", text: "На сегодня всё сделано. Спокойно закрывайте день." }));
     else card.append(taskList(day.tasks, day));
@@ -1202,7 +1267,6 @@ export async function mount(container, ctx = {}) {
     if (overdue) card.append(overdue);
     const resetRow = catchUpResetRow();
     if (resetRow) card.append(resetRow);
-    card.append(startDateRow());
     return card;
   }
 
@@ -1210,8 +1274,10 @@ export async function mount(container, ctx = {}) {
     const today = localDayKey();
     const wrap = el("section", { class: "roadmap-calendar-block", "aria-label": "Календарь маршрута" });
     const head = el("div", { class: "roadmap-cal-head" });
-    const prev = el("button", { type: "button", class: "roadmap-btn roadmap-cal-nav", text: "←", "aria-label": "Предыдущий месяц" });
-    const next = el("button", { type: "button", class: "roadmap-btn roadmap-cal-nav", text: "→", "aria-label": "Следующий месяц" });
+    const prev = el("button", { type: "button", class: "roadmap-btn roadmap-cal-nav", "aria-label": "Предыдущий месяц" });
+    const prevIcon = createUiArrowSvg("left", 18); if (prevIcon) prev.append(prevIcon);
+    const next = el("button", { type: "button", class: "roadmap-btn roadmap-cal-nav", "aria-label": "Следующий месяц" });
+    const nextIcon = createUiArrowSvg("right", 18); if (nextIcon) next.append(nextIcon);
     const months = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
     head.append(prev, el("strong", { class: "roadmap-cal-month", text: `${months[calMonth - 1]} ${calYear}` }), next);
 
@@ -1231,7 +1297,7 @@ export async function mount(container, ctx = {}) {
         if (!iso) { grid.append(el("span", { class: "roadmap-cal-empty" })); continue; }
         const day = dayByIso(iso);
         const state = dayState(day, today);
-        const cell = el("button", { type: "button", class: "roadmap-cal-day", "aria-label": `${formatRuDate(iso)}${day ? " · " + day.dateLabel : ""}` });
+        const cell = el("button", { type: "button", class: "roadmap-cal-day", "aria-label": `${formatRuDate(iso)}${day ? " · " + dayDisplayLabel(day) : ""}` });
         cell.dataset.state = state;
         cell.dataset.iso = iso;
         if (iso === today) cell.dataset.today = "true";
@@ -1249,7 +1315,7 @@ export async function mount(container, ctx = {}) {
       panel.append(el("p", { class: "roadmap-kicker", text: formatRuDate(selectedIso) }));
       if (!day) panel.append(el("p", { class: "roadmap-muted", text: "В этот день по плану задач нет." }));
       else {
-        panel.append(el("h3", { class: "roadmap-cal-panel-title", text: `${day.dateLabel}${day.phase ? " · " + day.phase : ""}` }));
+        panel.append(el("h3", { class: "roadmap-cal-panel-title", text: dayDisplayLabel(day) }));
         panel.append(taskList(day.tasks, day));
       }
       wrap.append(panel);
@@ -1279,10 +1345,13 @@ export async function mount(container, ctx = {}) {
     const streak = roadmapStreak(roadmap);
     const block = el("section", { class: "roadmap-progress", "aria-label": "Прогресс маршрута" });
     const head = el("div", { class: "roadmap-progress-head" });
-    head.append(
-      el("strong", { text: `Выполнено ${info.done} из ${info.total} · ${info.percent}%` }),
-      el("span", { class: "roadmap-streak", text: streak ? `🔥 ${streak} дн. подряд` : "Серия ещё не начата" })
-    );
+    const streakLine = el("span", { class: "roadmap-streak" });
+    if (streak) {
+      const flame = createUiIcon("flame", 15);
+      if (flame) streakLine.append(flame);
+      streakLine.append(el("span", { text: `${streak} дн. подряд` }));
+    } else streakLine.textContent = "Серия ещё не начата";
+    head.append(el("strong", { text: `Выполнено ${info.done} из ${info.total} · ${info.percent}%` }), streakLine);
     const bar = el("div", { class: "roadmap-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(info.percent) });
     const fill = el("span", { class: "roadmap-bar-fill" });
     fill.style.width = info.percent + "%";
@@ -1315,7 +1384,7 @@ export async function mount(container, ctx = {}) {
       const details = el("details", { class: "roadmap-day", id: "roadmap-day-" + day.dayIndex });
       const doneCount = day.tasks.filter(task => task.done).length;
       const summary = el("summary", { class: "roadmap-day-summary" });
-      summary.append(el("span", { text: day.dateLabel }), el("small", { text: `${doneCount}/${day.tasks.length}` }));
+      summary.append(el("span", { text: dayDisplayLabel(day) }), el("small", { text: `${doneCount}/${day.tasks.length}` }));
       details.append(summary);
       const list = el("div", { class: "roadmap-day-tasks" });
       for (const task of tasks) list.append(taskRow(task, day));
@@ -1363,6 +1432,12 @@ export async function mount(container, ctx = {}) {
   function manageView() {
     const wrap = el("div", { class: "roadmap-manage" });
     wrap.append(el("h2", { class: "roadmap-h2", text: "Импорт и редактирование" }));
+    const flexible = el("section", { class: "roadmap-flexible", "data-testid": "roadmap-flexible", "aria-label": "Гибкий график и праздники" });
+    flexible.append(
+      el("h3", { class: "roadmap-h3", text: "Гибкий график и праздники" }),
+      el("p", { class: "roadmap-muted", text: "Старт плана и сдвиг на сегодня живут здесь, чтобы не сбивать фокус ежедневного экрана." }),
+      startDateRow()
+    );
 
     const mdLabel = el("label", { class: "roadmap-field" });
     const md = el("textarea", { class: "roadmap-md", placeholder: "Вставьте Markdown: # Неделя 1, День 1, - [ ] Задача [ссылка](https://…)", "aria-label": "Markdown маршрута" });
@@ -1471,7 +1546,7 @@ export async function mount(container, ctx = {}) {
     const bridges = el("div", { class: "roadmap-bridges" }, plannerToggle, habitBtn);
 
     const info = el("p", { class: "roadmap-muted", text: roadmap.source || "Свой маршрут: дни, задачи, заметки и ссылки." });
-    wrap.append(bridges, mdLabel, actions, info);
+    wrap.append(flexible, bridges, mdLabel, actions, info);
     return wrap;
   }
 
@@ -1495,6 +1570,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

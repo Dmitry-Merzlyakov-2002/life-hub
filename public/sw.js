@@ -1,6 +1,6 @@
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v523-1";
+const SHELL_CACHE = "ear-shell-v526-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -121,6 +121,7 @@ const SHELL_PATHS = [
   "./js/time.js",
   "./js/playback_controller.js",
   "./js/ui_icons.js",
+  "./js/ui_select.js",
   "./js/daily_phrases.js",
   "./js/sync_merge.js",
   "./js/packs.js",
@@ -208,6 +209,7 @@ const CRITICAL_PATHS = [
   "./js/time.js",
   "./js/playback_controller.js",
   "./js/ui_icons.js",
+  "./js/ui_select.js",
   "./js/daily_phrases.js",
   "./js/sync_merge.js",
   "./js/packs.js",
@@ -465,6 +467,7 @@ self.addEventListener("fetch", event => {
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE).catch(() => Response.error()));
 });
+
 
 
 

@@ -1,8 +1,7 @@
-/* v5.23 MONOLITH — Atmosphere Pro.
+/* v5.25 MONOLITH — Binaural Studio.
    Zero-XSS: этот модуль не трогает DOM. Микшер строит ambient_fx.js только через createElement.
-   Звук: 32 студийных канала в 5 категориях, настоящий луп из Cache Storage/IndexedDB либо
-   различимая процедурная физическая модель с дискретными событиями.
-   brown_noise и pink_noise — чистый Web Audio 48 кГц и никогда не запрашивают MP3. */
+   Звук: 56 каналов в 7 категориях. Восемь бинауральных каналов — чистые стерео-синусы Web Audio
+   без файлов и запросов; 44 акустических канала по-прежнему берут CC0-луп или процедурную модель. */
 
 export const AMBIENT_CACHE = "ear-ambient-v1";
 export const AMBIENT_CUSTOM_DB = "hub_ambient_custom_v1";
@@ -18,15 +17,28 @@ export const AMBIENT_CATEGORIES = Object.freeze([
   { id: "nature", name: "Природа" },
   { id: "cozy", name: "Уют и дом" },
   { id: "city", name: "Город и дорога" },
-  { id: "focus", name: "Фокус" }
+  { id: "focus", name: "Фокус" },
+  { id: "exotic", name: "Далёкие миры" },
+  { id: "binaural", name: "Бинауральные ритмы" }
 ]);
 
 const acoustic = (id, name, short, profile, category, icon) => Object.freeze({
   id, name, short, profile, category, icon, loop: `./audio/ambient/${id}.mp3`
 });
-const synth = (id, name, short, profile, category, icon) => Object.freeze({
-  id, name, short, profile, category, icon, synthOnly: true, loop: ""
+const synth = (id, name, short, profile, category, icon, beatHz = 0) => Object.freeze({
+  id, name, short, profile, category, icon, synthOnly: true, loop: "", beatHz
 });
+const binaural = (id, name, short, beatHz) => synth(id, name, short, `binaural-${beatHz}hz`, "binaural", "binaural_focus", beatHz);
+export const AMBIENT_BINAURAL_BEATS = Object.freeze({
+  bin_sleep_25: 2.5, bin_rest_35: 3.5, bin_breath_54: 5.4, bin_create_6: 6,
+  bin_calm_86: 8.6, bin_alpha_10: 10, bin_clarity_12: 12, bin_focus_40: 40
+});
+/* Чистая функция для тестов и аудио: два синуса расходятся ровно на beatHz. */
+export function binauralPairFrequencies(beatHz, carrier = 200) {
+  const beat = Math.min(40, Math.max(0.1, Number(beatHz) || 10));
+  const base = Math.min(220, Math.max(180, Number(carrier) || 200));
+  return { left: Math.round((base - beat / 2) * 1000) / 1000, right: Math.round((base + beat / 2) * 1000) / 1000, beat };
+}
 
 export const AMBIENT_CHANNELS = Object.freeze([
   acoustic("rain_window", "Дождь по стеклу", "Дождь", "droplet-plinks", "water", "rain"),
@@ -36,6 +48,8 @@ export const AMBIENT_CHANNELS = Object.freeze([
   acoustic("ocean_waves", "Морской прибой", "Прибой", "asymmetric-surf", "water", "waves"),
   acoustic("forest_stream", "Лесной ручей", "Ручей", "bubble-chirps", "water", "stream"),
   acoustic("waterfall", "Водопад", "Водопад", "roaring-cascade", "water", "waterfall"),
+  acoustic("rain_roof", "Дождь по крыше", "Крыша", "roof-tin-droplet-mesh", "water", "rain_roof"),
+  acoustic("underwater", "Под водой", "Под водой", "submerged-pressure-bubbles", "water", "underwater"),
 
   acoustic("night_forest", "Ночной лес", "Ночной лес", "cricket-phrases", "nature", "crickets"),
   acoustic("morning_birds", "Утренние птицы", "Птицы", "fm-bird-song", "nature", "birds"),
@@ -43,6 +57,8 @@ export const AMBIENT_CHANNELS = Object.freeze([
   acoustic("rustling_leaves", "Шелест листвы", "Листва", "leaf-rustle-bursts", "nature", "leaves"),
   acoustic("winter_blizzard", "Метель и вьюга", "Метель", "blizzard-whistles", "nature", "winter_blizzard"),
   acoustic("night_owls", "Ночные совы", "Совы", "owl-hoot-phrases", "nature", "night_owls"),
+  acoustic("frogs_pond", "Пруд и лягушки", "Пруд", "frog-pond-croaks", "nature", "frogs_pond"),
+  acoustic("summer_meadow", "Летний луг и пчёлы", "Луг", "meadow-bee-drone", "nature", "summer_meadow"),
 
   acoustic("fireplace", "Живой камин", "Камин", "hearth-snaps", "cozy", "fireplace"),
   acoustic("campfire", "Ночной костёр", "Костёр", "campfire-quick-snaps", "cozy", "campfire"),
@@ -51,6 +67,8 @@ export const AMBIENT_CHANNELS = Object.freeze([
   acoustic("wall_clock", "Тиканье часов", "Часы", "clock-tick-tock", "cozy", "wall_clock"),
   acoustic("mech_keyboard", "Клавиатура", "Клавиатура", "tactile-key-clicks", "cozy", "keyboard"),
   acoustic("soft_fan", "Тихий вентилятор", "Вентилятор", "fan-hum", "cozy", "fan"),
+  acoustic("page_turns", "Шелест страниц", "Страницы", "paper-page-flutter", "cozy", "page_turns"),
+  acoustic("boiling_kettle", "Уютный чайник", "Чайник", "kettle-rolling-boil", "cozy", "boiling_kettle"),
 
   acoustic("cafe_ambience", "Уютная кофейня", "Кофейня", "murmur-ceramic", "city", "coffee_shop"),
   acoustic("night_train", "Поезд в ночи", "Поезд", "rail-clack-hum", "city", "train"),
@@ -58,13 +76,33 @@ export const AMBIENT_CHANNELS = Object.freeze([
   acoustic("rain_car", "Дождь в машине", "Машина", "car-roof-droplets", "city", "car"),
   acoustic("city_night", "Ночной город", "Город", "urban-night-rumble", "city", "city"),
   acoustic("quiet_library", "Тихая библиотека", "Библиотека", "hushed-room-pages", "city", "library"),
+  acoustic("harbor_seagulls", "Порт и чайки", "Порт", "harbor-gull-calls", "city", "harbor_seagulls"),
+  acoustic("city_tram", "Вечерний трамвай", "Трамвай", "tram-rail-rattle", "city", "city_tram"),
 
   acoustic("singing_bowl", "Тибетская чаша", "Чаша", "bowl-partials", "focus", "zone_drone"),
   acoustic("wind_chimes", "Колокольчики ветра", "Колокольчики", "pentatonic-chimes", "focus", "chimes"),
   acoustic("deep_pad", "Глубокий эмбиент", "Эмбиент", "fifth-ninth-drone", "focus", "zone_drone"),
   synth("brown_noise", "Бархатный шум", "Бархат", "velvet-brown-noise", "focus", "noise_brown"),
   synth("pink_noise", "Мягкий шум", "Мягкий шум", "kellet-pink-noise", "focus", "noise_soft"),
-  acoustic("temple_bells", "Храмовые колокола", "Колокола", "bronze-bell-partials", "focus", "temple_bell")
+  acoustic("temple_bells", "Храмовые колокола", "Колокола", "bronze-bell-partials", "focus", "temple_bell"),
+  synth("white_velvet", "Белый шёлк", "Шёлк", "white-velvet-air", "focus", "white_velvet"),
+  synth("binaural_focus", "Альфа-фокус 10 Гц", "Альфа 10 Гц", "binaural-alpha-10hz", "focus", "binaural_focus"),
+
+  binaural("bin_sleep_25", "Глубокий сон", "Сон", 2.5),
+  binaural("bin_rest_35", "Отдых и покой", "Покой", 3.5),
+  binaural("bin_breath_54", "Ровное дыхание", "Дыхание", 5.4),
+  binaural("bin_create_6", "Творчество", "Творчество", 6),
+  binaural("bin_calm_86", "Снятие напряжения", "Покой", 8.6),
+  binaural("bin_alpha_10", "Альфа-спокойствие", "Альфа", 10),
+  binaural("bin_clarity_12", "Ясность ума", "Ясность", 12),
+  binaural("bin_focus_40", "Концентрация", "Фокус", 40),
+
+  acoustic("distant_thunder", "Далёкая гроза", "Далёкая гроза", "far-thunder-roll", "exotic", "distant_thunder"),
+  acoustic("creek_stones", "Ручей среди камней", "Камни и вода", "stone-creek-gurgle", "exotic", "creek_stones"),
+  acoustic("bamboo_forest", "Бамбуковый лес", "Бамбук", "bamboo-hollow-knocks", "exotic", "bamboo_forest"),
+  acoustic("spaceship_hum", "Гул корабля", "Корабль", "starship-deep-hum", "exotic", "spaceship_hum"),
+  acoustic("cave_drops", "Капли в пещере", "Пещера", "cave-cavern-drips", "exotic", "cave_drops"),
+  acoustic("desert_wind", "Пустынный ветер", "Пустыня", "dry-dune-wind", "exotic", "desert_wind")
 ]);
 
 export const AMBIENT_CHANNEL_IDS = Object.freeze(AMBIENT_CHANNELS.map(channel => channel.id));
@@ -355,6 +393,25 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     if (target) amp.connect(target);
     try { src.start(); } catch { /* контекст закрыт */ }
     return [src, filter, amp];
+  }
+
+  function binauralPair(beatHz, { target = null, gain = 0.014, carrier = 200 } = {}) {
+    if (!ctx) return [];
+    const pair = binauralPairFrequencies(beatHz, carrier);
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass"; filter.frequency.value = 1400; filter.Q.value = 0.45;
+    const amp = ctx.createGain(); amp.gain.value = gain;
+    filter.connect(amp); if (target) amp.connect(target);
+    const nodes = [filter, amp];
+    for (const [freq, pan] of [[pair.left, -1], [pair.right, 1]]) {
+      const osc = ctx.createOscillator(); osc.type = "sine"; osc.frequency.value = freq;
+      const stereo = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      if (stereo) { stereo.pan.value = pan; osc.connect(stereo); stereo.connect(filter); nodes.push(stereo); }
+      else osc.connect(filter);
+      try { osc.start(); } catch { /* контекст закрыт */ }
+      nodes.push(osc);
+    }
+    return nodes;
   }
 
   function sine(freq, { target = null, gain = 0.03, type = "sine", detune = 0 } = {}) {
@@ -665,7 +722,10 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
   function addBase(layer, id) {
     const target = layer.proc;
     const add = nodes => layer.nodes.push(...nodes);
-    if (id === "rain_window") {
+    const beatHz = Number(AMBIENT_CHANNEL_BY_ID[id]?.beatHz) || 0;
+    if (beatHz) {
+      add(binauralPair(beatHz, { target, gain: 0.016, carrier: 200 }));
+    } else if (id === "rain_window") {
       add(noiseNode("white", { type: "bandpass", freq: 2600, q: 0.5, gain: 0.18, target }));
       add(noiseNode("pink", { type: "highpass", freq: 700, q: 0.6, gain: 0.055, target }));
     } else if (id === "thunderstorm") {
@@ -795,6 +855,70 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     } else if (id === "pink_noise") {
       add(noiseNode("pink", { type: "lowpass", freq: 6200, q: 0.3, gain: 0.105, target }));
       add(noiseNode("pink", { type: "highpass", freq: 190, q: 0.35, gain: 0.03, target }));
+    } else if (id === "rain_roof") {
+      add(noiseNode("brown", { type: "lowpass", freq: 340, q: 0.55, gain: 0.075, target }));
+      add(noiseNode("white", { type: "bandpass", freq: 3300, q: 1.2, gain: 0.032, target }));
+      add(sine(74, { target, gain: 0.006 }));
+    } else if (id === "underwater") {
+      add(noiseNode("pink", { type: "lowpass", freq: 280, q: 0.7, gain: 0.13, target }));
+      add(noiseNode("brown", { type: "lowpass", freq: 120, q: 0.8, gain: 0.09, target }));
+      add(sine(38, { target, gain: 0.012, detune: -4 }));
+    } else if (id === "frogs_pond") {
+      add(noiseNode("pink", { type: "bandpass", freq: 480, q: 1.6, gain: 0.026, target }));
+      add(noiseNode("brown", { type: "lowpass", freq: 190, q: 0.6, gain: 0.052, target }));
+      add(sine(214, { target, gain: 0.004, type: "triangle" }));
+    } else if (id === "summer_meadow") {
+      add(noiseNode("pink", { type: "highpass", freq: 2600, q: 0.45, gain: 0.02, target }));
+      add(noiseNode("brown", { type: "lowpass", freq: 210, q: 0.5, gain: 0.035, target }));
+      add(sine(190, { target, gain: 0.004, type: "sine" }));
+    } else if (id === "page_turns") {
+      add(noiseNode("pink", { type: "bandpass", freq: 1800, q: 0.9, gain: 0.014, target }));
+      add(noiseNode("white", { type: "highpass", freq: 4200, q: 0.5, gain: 0.003, target }));
+      add(sine(60, { target, gain: 0.002 }));
+    } else if (id === "boiling_kettle") {
+      add(noiseNode("white", { type: "bandpass", freq: 1400, q: 0.8, gain: 0.022, target }));
+      add(noiseNode("brown", { type: "lowpass", freq: 220, q: 0.6, gain: 0.06, target }));
+      add(sine(118, { target, gain: 0.004, type: "triangle" }));
+    } else if (id === "harbor_seagulls") {
+      add(noiseNode("white", { type: "bandpass", freq: 1800, q: 0.6, gain: 0.023, target }));
+      add(noiseNode("pink", { type: "lowpass", freq: 400, q: 0.55, gain: 0.055, target }));
+      add(sine(210, { target, gain: 0.003, type: "triangle" }));
+    } else if (id === "city_tram") {
+      add(noiseNode("brown", { type: "lowpass", freq: 180, q: 0.65, gain: 0.1, target }));
+      add(noiseNode("pink", { type: "bandpass", freq: 900, q: 1.4, gain: 0.018, target }));
+      add(sine(52, { target, gain: 0.01 }));
+    } else if (id === "white_velvet") {
+      add(noiseNode("brown", { type: "lowpass", freq: 700, q: 0.32, gain: 0.12, target }));
+      add(noiseNode("pink", { type: "lowpass", freq: 2800, q: 0.25, gain: 0.045, target }));
+      add(sine(196, { target, gain: 0.0015, type: "sine", detune: 5 }));
+    } else if (id === "binaural_focus") {
+      add(binauralPair(10, { target, gain: 0.016, carrier: 205 }));
+      add(noiseNode("pink", { type: "lowpass", freq: 900, q: 0.28, gain: 0.008, target }));
+    } else if (id === "distant_thunder") {
+      add(noiseNode("brown", { type: "lowpass", freq: 90, q: 0.8, gain: 0.12, target }));
+      add(noiseNode("pink", { type: "lowpass", freq: 300, q: 0.5, gain: 0.038, target }));
+      add(sine(35, { target, gain: 0.016 }));
+    } else if (id === "creek_stones") {
+      add(noiseNode("pink", { type: "bandpass", freq: 1600, q: 0.7, gain: 0.055, target }));
+      add(noiseNode("white", { type: "highpass", freq: 3000, q: 0.5, gain: 0.018, target }));
+      add(sine(92, { target, gain: 0.004 }));
+    } else if (id === "bamboo_forest") {
+      add(noiseNode("pink", { type: "bandpass", freq: 900, q: 6, gain: 0.03, target }));
+      add(noiseNode("white", { type: "bandpass", freq: 2200, q: 3.4, gain: 0.012, target }));
+      add(sine(150, { target, gain: 0.004, type: "triangle" }));
+    } else if (id === "spaceship_hum") {
+      add(sine(55, { target, gain: 0.018 }));
+      add(sine(110, { target, gain: 0.009, type: "triangle" }));
+      add(sine(165, { target, gain: 0.004, type: "sine", detune: 6 }));
+      add(noiseNode("brown", { type: "lowpass", freq: 120, q: 0.5, gain: 0.045, target }));
+    } else if (id === "cave_drops") {
+      add(noiseNode("pink", { type: "lowpass", freq: 400, q: 0.55, gain: 0.018, target }));
+      add(noiseNode("white", { type: "bandpass", freq: 2400, q: 3.2, gain: 0.009, target }));
+      add(sine(70, { target, gain: 0.004 }));
+    } else if (id === "desert_wind") {
+      add(noiseNode("white", { type: "bandpass", freq: 550, q: 4, gain: 0.045, target }));
+      add(noiseNode("pink", { type: "bandpass", freq: 320, q: 2.4, gain: 0.052, target }));
+      add(sine(190, { target, gain: 0.003, type: "triangle" }));
     } else if (id === "temple_bells") {
       add(noiseNode("pink", { type: "lowpass", freq: 520, q: 0.45, gain: 0.008, target }));
       add(sine(52, { target, gain: 0.003 }));
@@ -1043,3 +1167,4 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
 
   return { sync, startLayer, stopLayer, setLayerGain, setVolume, fadeMaster, cancelFade, pause, resume, clear, level, reloadLoop, destroy, getContext: () => ctx, get active() { return [...layers.keys()]; } };
 }
+

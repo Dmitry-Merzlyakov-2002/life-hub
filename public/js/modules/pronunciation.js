@@ -7,18 +7,18 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { playback } from "../playback_controller.js";
-import { createUiIcon } from "../ui_icons.js";
+import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { PACK_FILES, loadPackJson, loadPackAudioUrl, resolvePronClip, findPronClipByText, findPronClipInSound } from "../packs.js";
 import {
   PRONUNCIATION_PHONEMES, PRONUNCIATION_TOP14, PRONUNCIATION_FILTERS,
   phonemesForFilter, nextPhoneme, renderVocalTractSvg, selectUkAudioUrl,
-  dictionaryApiUrl, uniquePronunciationWords
+  dictionaryApiUrl, uniquePronunciationWords, airflowRuFor, PRONUNCIATION_AIRFLOW_RU
 } from "./pronunciation_data.js";
 
 export {
   PRONUNCIATION_PHONEMES, PRONUNCIATION_TOP14, PRONUNCIATION_FILTERS,
   phonemesForFilter, renderVocalTractSvg, selectUkAudioUrl,
-  dictionaryApiUrl, uniquePronunciationWords
+  dictionaryApiUrl, uniquePronunciationWords, airflowRuFor, PRONUNCIATION_AIRFLOW_RU
 };
 
 /* v5.1: студийные эталоны Kokoro (bf_emma / bm_george) из public/audio/pronunciation; чистые резолверы — для unit-тестов. */
@@ -551,7 +551,7 @@ export async function mount(container, ctx = {}) {
       card.append(el("p", { class: "pron-muted", text: "Из Беглой речи в книге" }));
       if (preload.ipa) card.append(el("p", { class: "pron-preload-ipa", text: preload.ipa }));
       if (preload.audio) {
-        const play = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-preload-play", text: "🎧 Голос рассказчика" });
+        const play = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-preload-play", text: "Голос рассказчика" });
         let rate = 1;
         const ladder = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-preload-rate", text: "1.00×", "aria-label": "Скорость: 0.75×, 1.00×, 1.15×" });
         ladder.addEventListener("click", () => { rate = rate === 0.75 ? 1 : rate === 1 ? 1.15 : 0.75; ladder.textContent = rate.toFixed(2) + "×"; });
@@ -611,6 +611,10 @@ export async function mount(container, ctx = {}) {
     return rows;
   }
 
+  function navChevron(direction) {
+    return createUiArrowSvg(direction === "prev" ? "left" : "right", 18);
+  }
+
   function openPhonemeSheet(phoneme) {
     if (!phoneme) return;
     closePhonemeSheet();
@@ -625,13 +629,15 @@ export async function mount(container, ctx = {}) {
     const ipa = el("strong", { class: "pron-studio-sheet-ipa", id: "pron-studio-title", text: phoneme.ipa });
     const title = el("span", { class: "pron-studio-sheet-title", text: phoneme.titleRu });
     const voicePill = el("span", { class: "pron-studio-voice-pill", "data-voiced": String(phoneme.voiced), text: phoneme.voiced ? "Звонкий" : "Глухой" });
-    const badge = el("span", { class: "pron-audio-badge", "data-testid": "pron-audio-badge", "data-source": "tts", text: "TTS" });
+    const badge = el("span", { class: "pron-audio-badge", "data-testid": "pron-audio-badge", "data-source": "tts", text: "Голос устройства" });
     studioBadge = badge;
     identity.append(ipa, title, voicePill, badge);
     const controls = el("div", { class: "pron-studio-sheet-controls" });
-    const prev = el("button", { type: "button", class: "pron-studio-nav", "data-testid": "pron-studio-prev", "aria-label": "Предыдущий звук", text: "←" });
+    const prev = el("button", { type: "button", class: "pron-studio-nav", "data-testid": "pron-studio-prev", "aria-label": "Предыдущий звук" });
+    prev.append(navChevron("prev"));
     prev.addEventListener("click", () => openPhonemeSheet(previous));
-    const next = el("button", { type: "button", class: "pron-studio-nav", "data-testid": "pron-studio-next", "aria-label": "Следующий звук", text: "→" });
+    const next = el("button", { type: "button", class: "pron-studio-nav", "data-testid": "pron-studio-next", "aria-label": "Следующий звук" });
+    next.append(navChevron("next"));
     next.addEventListener("click", () => openPhonemeSheet(following));
     const close = el("button", { type: "button", class: "pron-studio-close", "data-testid": "pron-studio-close", "aria-label": "Закрыть звук", text: "✕" });
     close.addEventListener("click", closePhonemeSheet);
@@ -639,7 +645,7 @@ export async function mount(container, ctx = {}) {
     head.append(identity, controls);
     const body = el("div", { class: "pron-studio-sheet-body" });
     const art = el("div", { class: "pron-studio-sheet-art", "data-testid": "pron-studio-art" });
-    const drawing = renderVocalTractSvg(phoneme);
+    const drawing = renderVocalTractSvg(phoneme, { showLabels: true });
     if (drawing) art.append(drawing);
     const legend = el("div", { class: "pron-studio-legend", "aria-label": "Обозначения схемы" });
     for (const [mark, label] of [["tongue", "Язык"], ["air", "Воздух"], ["voice", "Связки"]]) {
@@ -655,7 +661,7 @@ export async function mount(container, ctx = {}) {
       el("p", { class: "pron-studio-mistake", text: "Частая ошибка: " + phoneme.mistakeRu })
     );
     const anatomy = el("div", { class: "pron-studio-anatomy" });
-    for (const [label, value] of [["Язык", phoneme.tonguePose], ["Губы", phoneme.lipShape], ["Поток", phoneme.airflow], ["Точка", phoneme.contactPoint]]) {
+    for (const [label, value] of [["Язык", phoneme.tonguePose], ["Губы", phoneme.lipShape], ["Поток", airflowRuFor(phoneme)], ["Точка", phoneme.contactPoint]]) {
       const row = el("div", { class: "pron-studio-anatomy-row" });
       row.append(el("span", { class: "pron-studio-anatomy-label", text: label }), el("span", { class: "pron-studio-anatomy-value", text: value }));
       anatomy.append(row);
@@ -704,7 +710,7 @@ export async function mount(container, ctx = {}) {
 
   function soundView() {
     const wrap = el("div", { class: "pron-panel pron-studio-panel", "data-testid": "pron-sound" });
-    wrap.append(el("h2", { class: "pron-h2", text: "Pronunciation Studio 2.0" }));
+    wrap.append(el("h2", { class: "pron-h2", text: "Студия произношения" }));
     wrap.append(el("p", { class: "pron-muted", text: "44 звука British RP: анатомия, типичная ошибка, слова и минимальные пары. По умолчанию — топ-14 для русскоязычных." }));
     const tabs = el("div", { class: "pron-studio-filters", role: "tablist", "aria-label": "Фильтр звуков" });
     const grid = el("div", { class: "pron-catalog pron-studio-grid", "data-testid": "pron-catalog" });
@@ -854,8 +860,8 @@ export async function mount(container, ctx = {}) {
 
   function setStudioBadge(text, badge = studioBadge) {
     if (!badge || !badge.isConnected) return;
-    badge.textContent = String(text || "TTS");
-    badge.dataset.source = text === "UK · студия" ? "studio" : "tts";
+    badge.textContent = String(text || "Голос устройства");
+    badge.dataset.source = text === "Британская запись" ? "studio" : "tts";
   }
 
   function releaseStudioAudio() {
@@ -872,7 +878,7 @@ export async function mount(container, ctx = {}) {
     studioAudio = new Audio(studioAudioUrl);
     studioAudio.addEventListener("ended", () => releaseStudioAudio(), { once: true });
     studioAudio.addEventListener("error", () => releaseStudioAudio(), { once: true });
-    try { await studioAudio.play(); setStudioBadge("UK · студия", badge); return true; }
+    try { await studioAudio.play(); setStudioBadge("Британская запись", badge); return true; }
     catch { releaseStudioAudio(); return false; }
   }
 
@@ -881,7 +887,7 @@ export async function mount(container, ctx = {}) {
     const phrase = String(text || "").slice(0, 300);
     try {
       const synth = window.speechSynthesis;
-      if (!synth) { setStudioBadge("TTS", badge); speakFallback(phrase); return false; }
+      if (!synth) { setStudioBadge("Голос устройства", badge); speakFallback(phrase); return false; }
       synth.cancel();
       const utterance = new SpeechSynthesisUtterance(phrase);
       utterance.lang = "en-GB";
@@ -891,10 +897,10 @@ export async function mount(container, ctx = {}) {
       const preferred = ["Emma", "George", "Google UK English Female", "Google UK English Male", "Daniel", "Kate", "Serena"];
       const chosen = gb.find(voice => preferred.some(name => String(voice.name || "").includes(name))) || gb[0];
       if (chosen) utterance.voice = chosen;
-      setStudioBadge("TTS", badge);
+      setStudioBadge("Голос устройства", badge);
       synth.speak(utterance);
       return true;
-    } catch { setStudioBadge("TTS", badge); speakFallback(phrase); return false; }
+    } catch { setStudioBadge("Голос устройства", badge); speakFallback(phrase); return false; }
   }
 
   async function playStudioWord(word, button = null, badge = studioBadge) {
@@ -913,14 +919,14 @@ export async function mount(container, ctx = {}) {
         studioAudio = new Audio(found.url);
         studioAudio.addEventListener("ended", () => releaseStudioAudio(), { once: true });
         studioAudio.addEventListener("error", () => releaseStudioAudio(), { once: true });
-        try { await studioAudio.play(); setStudioBadge("UK · студия", badge); return true; } catch { releaseStudioAudio(); }
+        try { await studioAudio.play(); setStudioBadge("Британская запись", badge); return true; } catch { releaseStudioAudio(); }
       }
       const clip = pronClipFor(pronManifest, clean);
       if (clip) {
         const ok = await playClip(clip, button);
-        if (ok) { setStudioBadge("UK · студия", badge); return true; }
+        if (ok) { setStudioBadge("Британская запись", badge); return true; }
       }
-      setStudioBadge("TTS", badge);
+      setStudioBadge("Голос устройства", badge);
       speakBritish(clean, badge);
       return true;
     } finally { done(); }
@@ -1354,6 +1360,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

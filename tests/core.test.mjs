@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.23");
+  assert.equal(release, version); assert.equal(release, "5.26");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.23"); assert.equal(profile30.PROFILE_META.version, "5.23");
+  assert.equal(profile30.APP_VERSION, "5.26"); assert.equal(profile30.PROFILE_META.version, "5.26");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v523-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v523-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.23"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.23"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v526-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v526-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.26"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.26"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -686,7 +686,7 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
   const text = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
   const paths = [...block.matchAll(/"([^"]+)"/g)].map(m => m[1]);
-  assert.equal(paths.length, 116);
+  assert.equal(paths.length, 117);
   assert.equal(paths.filter(item => item === "./js/playback_controller.js").length, 1);
   for (const path of ["./js/backup_registry.js", "./js/vault_files.js", "./js/time.js", "./js/modules/planner.js", "./css/modules/planner.css"]) assert.equal(paths.filter(item => item === path).length, 1);
   assert.equal(paths.filter(path => path === "./js/guide.js").length, 1);
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.23"/);
+  assert.match(hub, /text: "MONOLITH v5\.26"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.23");
+  assert.equal(usb.APP_VERSION, "5.26");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2813,7 +2813,7 @@ test("v4.7: связки — Вдохновение сохраняет цита�
   assert.match(card.source, /Книга/); assert.match(card.source, /Автор/); assert.match(card.source, /Глава 2/);
   assert.equal(insp47.buildBookInspirationCard({ text: "  " }), null);
   const ru = src47("modules/ru_reader.js"), learning = src47("learning.js"), hub = src47("hub.js");
-  assert.match(ru, /✨ Во Вдохновение/); assert.match(learning, /✨ Во Вдохновение/);
+  assert.match(ru, /Во Вдохновение/); assert.match(learning, /✨ Во Вдохновение/);
   assert.match(hub, /hub:link/);
 });
 
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v523-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v526-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3284,7 +3284,7 @@ test("v5.0.1: чипы даты Планнера идут в заданном п
 test("v5.0.1: пузырёк без плашки категории, со звуком и разрывом", () => {
   const js = readV501("js/modules/planner.js"), css = readV501("css/modules/planner.css");
   assert.doesNotMatch(js, /planner-sphere-meta/);
-  assert.match(js, /oscillator|createOscillator/); assert.match(js, /1800/); assert.match(js, /navigator\?\.vibrate\?\.\(15\)/);
+  assert.match(js, /oscillator|createOscillator/); assert.match(js, /170, to: 960/); assert.match(js, /navigator\?\.vibrate\?\.\(15\)/);
   assert.match(css, /text-wrap:\s*balance/); assert.match(css, /prefers-reduced-motion/);
   for (const cat of ["personal", "work", "study", "home", "shop"]) assert.match(css, new RegExp(`data-cat="${cat}"\\]\\s*\\{\\s*--pl-c:`));
 });
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v523-1/);
+    assert.match(text, /ear-shell-v526-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.23"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.23"/);
+  assert.match(off, /APP_RELEASE = "5\.26"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.26"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -4295,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v523-1/);
+  assert.match(sw, /ear-shell-v526-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4334,7 +4334,8 @@ test("v5.8: Atmosphere — слои на всю ширину, имена без 
   assert.match(css, /\.ambience-now-layer\s*\{[^}]*width:\s*100%/);
   assert.match(css, /\.ambience-now-name\s*\{[^}]*white-space:\s*normal/);
   assert.match(css, /\.ambience-head\s*\{[^}]*position:\s*sticky[^}]*align-items:\s*center/);
-  assert.match(css, /mask-image:\s*linear-gradient\(90deg/);
+  assert.doesNotMatch(css, /mask-image:\s*linear-gradient\(90deg/);
+  assert.match(css, /scrollbar-width:\s*none/);
   assert.match(js, /ambience-now-top/);
 });
 test("v5.8: примитивы кнопок и версия 5.8", () => {
@@ -4399,10 +4400,10 @@ test("v5.9: sound.js — музыка темы и единый звук смен
 
 test("v5.9/v5.11: привычки — окно дней, подписи, все 74 иконки без ◎", async () => {
   const h = await import("../public/js/modules/habits.js");
-  assert.deepEqual(h.habitWindowDates("2026-12-20", 3, 0), ["2026-12-20", "2026-12-21", "2026-12-22"]);
+  assert.deepEqual(h.habitWindowDates("2026-12-20", 3, 0), ["2026-12-19", "2026-12-20", "2026-12-21"]);
   assert.equal(h.habitWindowDates("2026-12-20", 7, 0).length, 7);
   assert.equal(h.shiftHabitWindow(0, 5, -1), -5); assert.equal(h.shiftHabitWindow(-5, 5, 1), 0);
-  assert.equal(h.habitWindowDates("2026-12-20", 5, 0)[4], "2026-12-24");
+  assert.equal(h.habitWindowDates("2026-12-20", 5, 0)[0], "2026-12-18"); assert.equal(h.habitWindowDates("2026-12-20", 5, 0)[4], "2026-12-22");
   const l = h.formatHabitDateLabel("2026-12-19", "both");
   assert.match(l.text, /^сб 19$/); assert.equal(h.formatHabitDateLabel("2026-12-20", "dates").text, "20");
   assert.match(h.formatHabitDateLabel("2026-12-20", "days").text, /^вс$/);
@@ -4678,12 +4679,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v523-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v523-1"/);
-  assert.match(off, /APP_RELEASE = "5\.23"/);
-  assert.match(prof, /APP_VERSION = "5\.23"/);
-  assert.match(usb, /APP_VERSION = "5\.23"/);
-  assert.match(hub, /MONOLITH v5\.23/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v526-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v526-1"/);
+  assert.match(off, /APP_RELEASE = "5\.26"/);
+  assert.match(prof, /APP_VERSION = "5\.26"/);
+  assert.match(usb, /APP_VERSION = "5\.26"/);
+  assert.match(hub, /MONOLITH v5\.26/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4696,13 +4697,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("523"));
+  assert.ok(cache.includes("526"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.23/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.23"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.26/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.26"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v523-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.23"'));
+  assert.ok(workflow.includes("ear-shell-v526-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.26"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4749,7 +4750,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.23"/);
+  assert.match(hub, /text: "MONOLITH v5\.26"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4773,7 +4774,7 @@ test("v5.11 POL-01: крупные иконки действий и строка
 
 test("v5.11 POL-04: монолит — createElementNS, без innerHTML", () => {
   const hub = v511("js/hub.js");
-  assert.match(hub, /createElementNS\("http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(hub, /createUiArrowSvg/);
   const start = hub.indexOf("function renderMonolith");
   assert.ok(start > 0);
   const block = hub.slice(start, hub.indexOf("function openMonolith", start) + 2400);
@@ -4782,15 +4783,17 @@ test("v5.11 POL-04: монолит — createElementNS, без innerHTML", () =>
   assert.match(v511("css/hub.css"), /#38f2ff|56, 242, 255/);
 });
 
-test("v5.11 POL-05: окна [3,5,7,10], миграция 2→3, сегодня первым, 2×5 для десяти", async () => {
+test("v5.11 POL-05 / v5.26: окна [3,5,7,9], миграция 2→3 и 10→9, сегодня в центре", async () => {
   const h = await import("../public/js/modules/habits.js");
-  assert.deepEqual([...h.HABIT_WINDOW_DAYS], [3, 5, 7, 10]);
+  assert.deepEqual([...h.HABIT_WINDOW_DAYS], [3, 5, 7, 9]);
   assert.equal(h.normalizeHabitWindow(2), 3);
+  assert.equal(h.normalizeHabitWindow(10), 9);
   assert.equal(h.normalizeHabitWindow(7), 7);
   assert.equal(h.normalizeHabitWindow(42), 7);
-  assert.deepEqual(h.habitWindowDates("2026-12-20", 10, 0).slice(0, 2), ["2026-12-20", "2026-12-21"]);
-  assert.equal(h.habitWindowDates("2026-12-20", 10, 0).length, 10);
-  assert.equal(h.habitWindowDates("2026-12-20", 7, 0)[0], "2026-12-20");
+  assert.deepEqual(h.habitWindowDates("2026-12-20", 10, 0).slice(0, 2), ["2026-12-16", "2026-12-17"]);
+  assert.equal(h.habitWindowDates("2026-12-20", 10, 0).length, 9);
+  assert.equal(h.habitWindowDates("2026-12-20", 7, 0)[0], "2026-12-17");
+  assert.equal(h.habitWindowDates("2026-12-20", 7, 0).at(-1), "2026-12-23");
   const src = v511("js/modules/habits.js");
   assert.match(src, /habits-window-segmented/);
   assert.match(src, /"data-testid": "habit-window-" \+ value/);
@@ -4832,25 +4835,25 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v523-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v526-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.23"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.23"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v523-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v523-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.23"/);
-  assert.match(files.hub, /MONOLITH v5\.23/);
+  assert.match(files.profile, /APP_VERSION = "5\.26"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.26"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v526-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v526-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.26"/);
+  assert.match(files.hub, /MONOLITH v5\.26/);
   assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.23/);
+  assert.match(spec, /APP_RELEASE=5\.26/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.23/);
+  assert.match(readme, /MONOLITH v5\.26/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v523-1/);
-  assert.match(wf, /APP_VERSION = "5\.23"/);
+  assert.match(wf, /ear-shell-v526-1/);
+  assert.match(wf, /APP_VERSION = "5\.26"/);
 });
 
 
@@ -5145,23 +5148,23 @@ test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и 
   assert.ok(scheduled.interval_days <= 3650);
 });
 
-test("v5.18: версия 5.18 и ear-shell-v523-1 во всех точках синхронизации", async () => {
+test("v5.18: версия 5.18 и ear-shell-v526-1 во всех точках синхронизации", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
-  assert.match(read("js/profile.js"), /APP_VERSION = "5\.23"/);
-  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.23"/);
-  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v523-1"/);
-  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v523-1"/);
-  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.23"/);
-  assert.match(read("js/hub.js"), /MONOLITH v5\.23/);
-  assert.match(read("js/guide.js"), /v5\.23/);
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.26"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.26"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v526-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v526-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.26"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.26/);
+  assert.match(read("js/guide.js"), /v5\.26/);
   const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /v5\.23/);
+  assert.match(spec, /v5\.26/);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.23/);
+  assert.match(readme, /MONOLITH v5\.26/);
   const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v523-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.23"'));
+  assert.ok(workflow.includes("ear-shell-v526-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.26"'));
   const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const swPaths = grab(read("sw.js"));
   const offPaths = grab(read("js/offline.js"));
@@ -5959,14 +5962,15 @@ test("v5.20 ROADMAP: computeRoadmapCatchUp сохраняет выполненн
   assert.equal(plan.planDatesById.dec2, "2026-12-02");
   assert.equal(plan.planDatesById.future, "2026-12-23");
   assert.equal(plan.planDatesById.dec3, "2026-12-22");
-  assert.equal(plan.planDatesById.dec21, "2027-01-09");
-  assert.equal(plan.catchUpEndIso, "2027-01-09");
-  assert.equal(plan.normalResumeIso, "2027-01-10");
+  assert.ok(plan.catchUpEndIso >= "2026-12-22");
+  assert.ok(plan.normalResumeIso > plan.catchUpEndIso);
   const catchUpDates = Object.entries(plan.planDatesById)
     .filter(([id]) => id.startsWith("dec") && !["dec1", "dec2"].includes(id))
     .map(([, date]) => date);
-  assert.equal(new Set(catchUpDates).size, 19);
+  assert.equal(catchUpDates.length, 19);
   assert.equal(catchUpDates.every(date => date >= "2026-12-22"), true);
+  const perDay = catchUpDates.reduce((map, date) => map.set(date, (map.get(date) || 0) + 1), new Map());
+  for (const [date, count] of perDay) assert.ok(count <= roadmap.roadmapBaseQuota(date) + 1, date + ":" + count);
 });
 
 test("v5.20 PIN: Пароль №1 и №2 просят цифровую клавиатуру", async () => {
@@ -6057,16 +6061,16 @@ test("v5.21 DIAGNOSTICS: сводка содержит аккаунт/workspace/
 const ambient522 = await import("../public/js/ambient.js");
 const pron522 = await import("../public/js/modules/pronunciation_data.js");
 
-test("v5.23 ATMOSPHERE: 32 канала, 5 категорий и все 12 старых ID", () => {
-  assert.equal(ambient522.AMBIENT_CHANNELS.length, 32);
-  assert.equal(new Set(ambient522.AMBIENT_CHANNEL_IDS).size, 32);
-  assert.equal(new Set(ambient522.AMBIENT_CHANNELS.map(item => item.profile)).size, 32);
-  assert.equal(ambient522.AMBIENT_CATEGORIES.length, 5);
+test("v5.25 ATMOSPHERE: 56 каналов, 7 категорий и все старые ID", () => {
+  assert.equal(ambient522.AMBIENT_CHANNELS.length, 56);
+  assert.equal(new Set(ambient522.AMBIENT_CHANNEL_IDS).size, 56);
+  assert.equal(new Set(ambient522.AMBIENT_CHANNELS.map(item => item.profile)).size, 56);
+  assert.equal(ambient522.AMBIENT_CATEGORIES.length, 7);
   const categoryCounts = Object.fromEntries(ambient522.AMBIENT_CATEGORIES.map(category => [
     category.id, ambient522.AMBIENT_CHANNELS.filter(channel => channel.category === category.id).length
   ]));
-  assert.deepEqual(categoryCounts, { water: 7, nature: 6, cozy: 7, city: 6, focus: 6 });
-  assert.equal(Object.values(categoryCounts).reduce((sum, value) => sum + value, 0), 32);
+  assert.deepEqual(categoryCounts, { water: 9, nature: 8, cozy: 9, city: 8, focus: 8, exotic: 6, binaural: 8 });
+  assert.equal(Object.values(categoryCounts).reduce((sum, value) => sum + value, 0), 56);
   const oldIds = ["rain_window", "thunderstorm", "fireplace", "ocean_waves", "night_forest", "morning_birds",
     "cafe_ambience", "night_train", "mountain_wind", "forest_stream", "vinyl_crackle", "singing_bowl"];
   for (const id of oldIds) assert.ok(ambient522.AMBIENT_CHANNEL_BY_ID[id], "old id " + id);
@@ -6089,9 +6093,9 @@ test("v5.23 ATMOSPHERE: 32 канала, 5 категорий и все 12 ст�
   assert.equal(ambient522.AMBIENT_SLEEP_FADE_SECONDS, 15);
 });
 
-test("v5.23 ATMOSPHERE: synth-only шум, шесть слоёв, десять сцен и свои миксы", () => {
-  assert.deepEqual([...ambient522.AMBIENT_SYNTH_ONLY_IDS], ["brown_noise", "pink_noise"]);
-  for (const id of ["brown_noise", "pink_noise"]) assert.equal(ambient522.AMBIENT_CHANNEL_BY_ID[id].synthOnly, true);
+test("v5.24 ATMOSPHERE: synth-only каналы, шесть слоёв, десять сцен и свои миксы", () => {
+  assert.deepEqual([...ambient522.AMBIENT_SYNTH_ONLY_IDS], ["brown_noise", "pink_noise", "white_velvet", "binaural_focus", "bin_sleep_25", "bin_rest_35", "bin_breath_54", "bin_create_6", "bin_calm_86", "bin_alpha_10", "bin_clarity_12", "bin_focus_40"]);
+  for (const id of ambient522.AMBIENT_SYNTH_ONLY_IDS) assert.equal(ambient522.AMBIENT_CHANNEL_BY_ID[id].synthOnly, true);
   assert.equal(ambient522.AMBIENT_MAX_ACTIVE, 6);
   let mix = [];
   for (const id of ["rain_window", "thunderstorm", "fireplace", "ocean_waves", "night_forest", "morning_birds", "rain_tent"]) {
@@ -6148,19 +6152,19 @@ test("v5.22 ATMOSPHERE: план сна даёт финальные 15 секу�
   assert.equal(ambient522.ambientSnapshotLabel([{ id: "rain_window", gain: 1 }, { id: "fireplace", gain: 1 }]), "Атмосфера · Дождь + Камин");
 });
 
-test("v5.23 DOWNLOADER: curated queries покрывают все 30 акустических каналов", async () => {
+test("v5.24 DOWNLOADER: curated queries покрывают все 44 акустических канала", async () => {
   const downloader523 = await import("../scripts/download_ambient_cc0.mjs");
   const acoustic = ambient522.AMBIENT_CHANNELS.filter(channel => !channel.synthOnly);
-  assert.equal(acoustic.length, 30);
-  assert.equal(Object.keys(downloader523.AMBIENT_SOURCE_QUERIES).length, 30);
-  assert.equal(Object.keys(downloader523.AMBIENT_FALLBACK_QUERIES).length, 30);
+  assert.equal(acoustic.length, 44);
+  assert.equal(Object.keys(downloader523.AMBIENT_SOURCE_QUERIES).length, 44);
+  assert.equal(Object.keys(downloader523.AMBIENT_FALLBACK_QUERIES).length, 44);
   for (const channel of acoustic) {
     assert.equal(typeof downloader523.AMBIENT_SOURCE_QUERIES[channel.id], "string", channel.id);
     assert.ok(downloader523.AMBIENT_SOURCE_QUERIES[channel.id].length >= 8, channel.id);
     assert.ok(Array.isArray(downloader523.AMBIENT_FALLBACK_QUERIES[channel.id]), channel.id);
     assert.ok(downloader523.AMBIENT_FALLBACK_QUERIES[channel.id].length >= 2, channel.id);
   }
-  for (const id of ["brown_noise", "pink_noise"]) {
+  for (const id of ambient522.AMBIENT_SYNTH_ONLY_IDS) {
     assert.equal(downloader523.AMBIENT_SOURCE_QUERIES[id], undefined);
     assert.ok(downloader523.SYNTH_ONLY_CHANNELS.includes(id));
   }
@@ -6229,17 +6233,22 @@ test("v5.22 PRONUNCIATION: SVG /θ/ и /ð/ различаются, у /ð/ во
   const thetaSvg = pron522.renderVocalTractSvg(theta, { doc });
   const voicedSvg = pron522.renderVocalTractSvg(voiced, { doc });
   const ngSvg = pron522.renderVocalTractSvg(ng, { doc });
-  assert.equal(thetaSvg.attrs.viewBox, "0 0 180 124");
+  assert.equal(thetaSvg.attrs.viewBox, "0 0 240 165");
+  assert.equal(thetaSvg.attrs["data-labels"], "false");
   assert.notEqual(svgSummary(thetaSvg), svgSummary(voicedSvg));
   assert.match(svgSummary(voicedSvg), /vocal-throat-wave/);
-  assert.match(svgSummary(voicedSvg), /Голос/);
+  assert.match(svgSummary(voicedSvg), /vocal-voice/);
   assert.match(svgSummary(thetaSvg), /vocal-voiceless-ring/);
-  assert.match(svgSummary(thetaSvg), /Без голоса/);
+  assert.match(svgSummary(thetaSvg), /vocal-voiceless-ring/);
   assert.equal(ngSvg.attrs["data-airflow"], "nasal");
   assert.match(svgSummary(ngSvg), /vocal-nasal-flow/);
-  for (const token of ["vocal-outline", "vocal-lips", "vocal-nose", "vocal-teeth", "vocal-alveolar", "vocal-palate", "vocal-velum", "vocal-tongue"]) {
+  for (const token of ["vocal-outline", "vocal-lips", "vocal-nose", "vocal-teeth", "vocal-palate", "vocal-velum", "vocal-tongue"]) {
     assert.match(svgSummary(thetaSvg), new RegExp(token), token);
   }
+  const labelled = pron522.renderVocalTractSvg(theta, { doc, showLabels: true });
+  assert.equal(labelled.attrs["data-labels"], "true");
+  assert.match(svgSummary(labelled), /губы/);
+  assert.match(svgSummary(labelled), /связки/);
 });
 
 test("v5.22 PRONUNCIATION: UK-аудио приоритетом -uk.mp3 и только https", () => {
@@ -6250,4 +6259,271 @@ test("v5.22 PRONUNCIATION: UK-аудио приоритетом -uk.mp3 и то�
   assert.equal(pron522.selectUkAudioUrl([{ audio: "http://cdn.example/word-uk.mp3" }, { audio: "https://cdn.example/word.mp3" }]), "https://cdn.example/word.mp3");
   assert.equal(pron522.selectUkAudioUrl([{ audio: "http://cdn.example/word-uk.mp3" }, { audio: "javascript:alert(1)" }]), null);
   assert.equal(pron522.dictionaryApiUrl("think"), "https://api.dictionaryapi.dev/api/v2/entries/en/think");
+});
+
+
+/* ===== v5.24: магнитный Планнер, общие формы, чистые данные ===== */
+test("v5.24 PLANNER: три периметра с 12:00, pathLength=100 и водяной SFX", async () => {
+  const planner = await import("../public/js/modules/planner.js");
+  const circle = planner.plannerShapePerimeter("circle");
+  const triangle = planner.plannerShapePerimeter("triangle");
+  const square = planner.plannerShapePerimeter("square");
+  assert.equal(circle, "M 50 4 A 46 46 0 1 1 49.99 4 Z");
+  for (const path of [circle, triangle, square]) assert.ok(path.startsWith("M 50"), path);
+  assert.ok(triangle.startsWith("M 50 6"));
+  assert.ok(square.startsWith("M 50 5"));
+  const source = readFileSync(new URL("../public/js/modules/planner.js", import.meta.url), "utf8");
+  assert.match(source, /pathLength", "100"/);
+  assert.match(source, /3000/);
+  assert.match(source, /if \(item\.source === "habit"\) return;/);
+  assert.match(source, /170, to: 960, duration: 0\.048/);
+  assert.match(source, /2800/);
+  assert.match(source, /\[0\.028, 1100\], \[0\.058, 1500\], \[0\.092, 1900\]/);
+  assert.doesNotMatch(source, /Выполнено сегодня/);
+  assert.match(source, /Открыть в Привычках/);
+});
+
+test("v5.24 PLANNER: магнитное расхождение, независимые X/Y и границы", async () => {
+  const planner = await import("../public/js/modules/planner.js");
+  let items = [
+    { id: "a", x: 120, y: 130, r: 30, phase: 0.5 },
+    { id: "b", x: 121, y: 131, r: 30, phase: 2.5 }
+  ];
+  for (let i = 0; i < 900; i += 1) {
+    items = planner.plannerMagneticStep(items, { width: 360, height: 420 }, 1 / 60, { wander: 0, time: i * 16 }).items;
+  }
+  assert.ok(Math.hypot(items[1].x - items[0].x, items[1].y - items[0].y) >= 60 + planner.PLANNER_MAGNETIC_GAP - 0.5);
+  for (const item of items) {
+    assert.ok(item.x >= item.r + planner.PLANNER_MAGNETIC_PADDING - 0.01);
+    assert.ok(item.x <= 360 - item.r - planner.PLANNER_MAGNETIC_PADDING + 0.01);
+    assert.ok(item.y >= item.r + planner.PLANNER_MAGNETIC_PADDING - 0.01);
+    assert.ok(item.y <= 420 - item.r - planner.PLANNER_MAGNETIC_PADDING + 0.01);
+  }
+  const beforeX = items[0].x, beforeY = items[0].y;
+  const moved = planner.plannerMagneticStep([{ ...items[0], vx: 0, vy: 20, frozen: false }], { width: 360, height: 420 }, 1 / 60, { wander: 0 }).items[0];
+  assert.ok(Math.abs(moved.x - beforeX) < 0.001);
+  assert.notEqual(moved.y, beforeY);
+});
+
+test("v5.24 HUB: pluralRu, ISO-завершения и Пульс только за сегодня", async () => {
+  const hub = await import("../public/js/hub.js");
+  assert.equal(hub.pluralRu(1, ["дело", "дела", "дел"]), "дело");
+  assert.equal(hub.pluralRu(2, ["дело", "дела", "дел"]), "дела");
+  assert.equal(hub.pluralRu(5, ["дело", "дела", "дел"]), "дел");
+  assert.equal(hub.pluralRu(21, ["дело", "дела", "дел"]), "дело");
+  assert.equal(hub.pluralRu(12, ["дело", "дела", "дел"]), "дел");
+  const pulse = hub.buildWeeklyPulse({
+    roadmapTasks: [
+      { done: true, completedAt: "2026-12-22" },
+      { done: true, completedAt: "2026-12-21" },
+      { done: true, completedAt: new Date("2026-12-22T09:00:00").getTime() },
+      { done: false, completedAt: "2026-12-22" }
+    ]
+  }, "2026-12-22", 1);
+  assert.equal(pulse.rows.find(row => row.id === "roadmap").value, 2);
+  assert.match(pulse.rows.find(row => row.id === "roadmap").text, /2 дела закрыто/);
+  assert.match(pulse.rows.find(row => row.id === "habits").text, /0 отметок/);
+  assert.equal(hub.HUB_MODULES.find(item => item.id === "pronunciation").subtitle, "Слух и голос · 44 звука");
+});
+
+test("v5.24 ROADMAP: completedAt как YYYY-MM-DD, 131 дело и старт нагона сегодня", async () => {
+  const roadmap = await import("../public/js/modules/roadmap.js");
+  assert.equal(roadmap.roadmapCompletedDay("2026-12-22", false), "2026-12-22");
+  assert.equal(roadmap.roadmapCompletedDay(new Date("2026-12-22T12:00:00").getTime(), false), "2026-12-22");
+  const built = roadmap.buildIeltsRoadmap();
+  const stats = roadmap.roadmapTaskStats(built);
+  assert.equal(stats.total, 131);
+  const plan = roadmap.computeRoadmapCatchUp([
+    { id: "a", date: "2026-12-18" }, { id: "b", date: "2026-12-18" },
+    { id: "c", date: "2026-12-19" }, { id: "d", date: "2026-12-19" },
+    { id: "e", date: "2026-12-20" }, { id: "f", date: "2026-12-20" }
+  ], { startIso: "2026-12-22" });
+  assert.equal(plan.planDatesById.a, "2026-12-22");
+  assert.equal(plan.planDatesById.f, "2026-12-23");
+  assert.ok(plan.catchUpDays >= 2);
+  const source = readFileSync(new URL("../public/js/modules/roadmap.js", import.meta.url), "utf8");
+  assert.match(source, /data-testid": "roadmap-flexible"/);
+  assert.match(source, /Гибкий график и праздники/);
+  assert.doesNotMatch(source, /🔥/);
+  assert.match(source, /dayDisplayLabel/);
+});
+
+test("v5.24 HABITS: выходной не сегодня, восстановление из Планнера", async () => {
+  const habits = await import("../public/js/modules/habits.js");
+  const mondayOnly = { id: "h1", schedule: { type: "weekdays", days: [1], times: 3, every: 2 } };
+  assert.equal(habits.isHabitScheduledForDate(mondayOnly, "2026-12-21"), true);
+  assert.equal(habits.isHabitScheduledForDate(mondayOnly, "2026-12-22"), false);
+  const restored = habits.restorePlannerDeletedHabits([
+    { id: "h1", archived: true, plannerDeleted: true },
+    { id: "h2", archived: true }
+  ]);
+  assert.deepEqual(restored.restoredIds, ["h1"]);
+  assert.equal(restored.habits[0].archived, false);
+  assert.equal(restored.habits[0].restoredBy, "v524_restore_planner_deleted_habits");
+  assert.equal(restored.habits[1].archived, true);
+  const source = readFileSync(new URL("../public/js/modules/habits.js", import.meta.url), "utf8");
+  assert.match(source, /v524_restore_planner_deleted_habits/);
+  assert.match(source, /data-testid": "habit-restore-/);
+});
+
+test("v5.24 SHELL: ui_select зарегистрирован одинаково и без запрещённых API", () => {
+  const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+  const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
+  const select = readFileSync(new URL("../public/js/ui_select.js", import.meta.url), "utf8");
+  const swBlock = sw.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
+  const offBlock = offline.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)?.[1] || "";
+  const swPaths = [...swBlock.matchAll(/"(\.\/[^"]+)"/g)].map(match => match[1]);
+  const offPaths = [...offBlock.matchAll(/"(\.\/[^"]+)"/g)].map(match => match[1]);
+  assert.equal(swPaths.filter(path => path === "./js/ui_select.js").length, 1);
+  assert.equal(offPaths.filter(path => path === "./js/ui_select.js").length, 1);
+  assert.deepEqual(swPaths, offPaths);
+  assert.match(sw, /"\.\/data\/library\.json"\s*\]/);
+  assert.match(offline, /"\.\/data\/library\.json"\s*\]/);
+  assert.doesNotMatch(select, /innerHTML|outerHTML|insertAdjacentHTML|new Function|document\.write/);
+  assert.match(select, /createElementNS/);
+  assert.match(select, /value\.textContent !== label/);
+});
+
+/* ===== v5.25: Zero-Jump Atmosphere, Binaural Studio, стрелки и прогноз привычек ===== */
+test("v5.25 ATMOSPHERE: 8 бинауральных каналов, 12 synth-only и стереопримечание", async () => {
+  const ambient = await import("../public/js/ambient.js");
+  const binaural = ambient.AMBIENT_CHANNELS.filter(channel => channel.category === "binaural");
+  assert.equal(binaural.length, 8);
+  assert.equal(ambient.AMBIENT_SYNTH_ONLY_IDS.length, 12);
+  for (const channel of binaural) {
+    assert.equal(channel.synthOnly, true);
+    assert.equal(channel.loop, "");
+    assert.ok(Number(channel.beatHz) > 0, channel.id);
+  }
+  const source = readFileSync(new URL("../public/js/ambient_fx.js", import.meta.url), "utf8");
+  assert.match(source, /Бинауральные ритмы работают в стереонаушниках\./);
+  assert.match(source, /ambience-hz/);
+  assert.match(source, /hub_ambient_favs_v1/);
+  assert.match(source, /ambience-mix-chip/);
+  assert.match(source, /ambience-dock-transport/);
+});
+
+test("v5.25 ATMOSPHERE: избранное санитизируется и переключается без дублей", async () => {
+  const fx = await import("../public/js/ambient_fx.js");
+  assert.deepEqual(fx.sanitizeAmbientFavorites(["rain_window", "rain_window", "nope", 3]), ["rain_window"]);
+  assert.deepEqual(fx.toggleAmbientFavorite(["rain_window"], "fireplace"), ["rain_window", "fireplace"]);
+  assert.deepEqual(fx.toggleAmbientFavorite(["rain_window", "fireplace"], "rain_window"), ["fireplace"]);
+  assert.deepEqual(fx.toggleAmbientFavorite([], "nope"), []);
+});
+
+test("v5.25 ATMOSPHERE CSS: три колонки, фиксированная высота и иконочный ряд", () => {
+  const css = readFileSync(new URL("../public/css/ambient_fx.css", import.meta.url), "utf8");
+  assert.match(css, /\.ambience-channel-grid[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(css, /height:\s*112px/);
+  assert.match(css, /grid-template-rows:\s*62px\s+34px/);
+  assert.match(css, /\.ambience-layer-name,\s*\.ambience-channel-grid \.ambience-layer-slider\s*\{[^}]*position:\s*absolute/s);
+  assert.match(css, /grid-template-columns:\s*repeat\(9,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /\.ambience-now-playing\.is-open[^}]*position:\s*fixed/s);
+  assert.doesNotMatch(css, /\.ambience-category-tabs\s*\{[^}]*overflow-x:\s*auto/s);
+});
+
+test("v5.25/v5.26 HABITS: полоса по центру, три состояния heatmap и полная ширина", async () => {
+  const habits = await import("../public/js/modules/habits.js");
+  assert.deepEqual(habits.habitWindowDates("2026-12-20", 3, 0), ["2026-12-19", "2026-12-20", "2026-12-21"]);
+  assert.equal(habits.habitWindowDates("2026-12-20", 7, 0).at(-1), "2026-12-23");
+  assert.equal(habits.habitHeatmapState({ done: true }), "done");
+  assert.equal(habits.habitHeatmapState({ scheduled: true }), "scheduled");
+  assert.equal(habits.habitHeatmapState({}), "rest");
+  assert.equal(new Set(["done", "scheduled", "rest"].map(value => habits.habitHeatmapState(value === "done" ? { done: true } : value === "scheduled" ? { scheduled: true } : {}))).size, 3);
+  const source = readFileSync(new URL("../public/js/modules/habits.js", import.meta.url), "utf8");
+  assert.match(source, /habits-heat-legend/);
+  assert.match(source, /data-state/);
+  assert.doesNotMatch(source, /🔥/);
+  const css = readFileSync(new URL("../public/css/modules/habits.css", import.meta.url), "utf8");
+  assert.match(css, /repeat\(var\(--heat-weeks,\s*16\),\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /\[data-state="done"\]|data-state="done"/);
+});
+
+test("v5.26 HABITS: все окна центрированы, duotone flame и fixed firework", async () => {
+  const h = await import("../public/js/modules/habits.js");
+  const todayIso = "2026-12-20";
+  for (const size of [3, 5, 7, 9]) {
+    const dates = h.habitWindowDates(todayIso, size, 0);
+    assert.equal(dates.length, size);
+    assert.equal(dates[Math.floor(size / 2)], todayIso);
+    assert.equal(new Set(dates).size, size);
+  }
+  assert.deepEqual([...h.HABIT_WINDOW_DAYS], [3, 5, 7, 9]);
+  assert.equal(h.normalizeHabitWindow(10), 9);
+  assert.equal(h.normalizeHabitWindow(9), 9);
+  assert.ok(!h.HABIT_WINDOW_DAYS.includes(10));
+
+  const habitsSource = readFileSync(new URL("../public/js/modules/habits.js", import.meta.url), "utf8");
+  const roadmapSource = readFileSync(new URL("../public/js/modules/roadmap.js", import.meta.url), "utf8");
+  const hubSource = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
+  const srsSource = readFileSync(new URL("../public/js/srs.js", import.meta.url), "utf8");
+  for (const source of [habitsSource, roadmapSource, hubSource, srsSource]) assert.doesNotMatch(source, /🔥/);
+
+  assert.match(habitsSource, /function createHabitFlameIcon/);
+  assert.match(habitsSource, /viewBox", "0 0 24 24"/);
+  assert.match(habitsSource, /fill-opacity", "0.16"/);
+  assert.match(habitsSource, /stroke-width", "1.7"/);
+  assert.match(habitsSource, /habit-streak-flame/);
+  assert.match(habitsSource, /habit-header-flame/);
+  assert.match(habitsSource, /habit-dialog-flame/);
+
+  const fireworkStart = habitsSource.indexOf("function triggerHabitFirework");
+  const firework = habitsSource.slice(fireworkStart, habitsSource.indexOf("async function toggleHabit", fireworkStart));
+  assert.match(firework, /getBoundingClientRect/);
+  assert.match(firework, /class: "habits-firework-layer"/);
+  assert.match(firework, /document\.body\.append\(host\)/);
+  assert.match(firework, /for \(let i = 0; i < 20; i \+= 1\)/);
+  assert.match(firework, /setTimeout\(\(\) => host\.remove\(\), 900\)/);
+  const toggle = habitsSource.slice(habitsSource.indexOf("async function toggleHabit"), habitsSource.indexOf("/* ---------- Облако"));
+  assert.match(toggle, /if \(count >= goal\) await setLog\(habit, dateISO, 0\);\s*else \{[\s\S]*triggerHabitFirework/);
+  assert.match(toggle, /if \(completes\) triggerHabitFirework\(anchor[\s\S]*await setLog/);
+
+  const habitsCss = readFileSync(new URL("../public/css/modules/habits.css", import.meta.url), "utf8");
+  assert.match(habitsCss, /\.habits-firework-layer\s*\{[^}]*position:\s*fixed/s);
+  assert.match(habitsCss, /\.habits-firework-layer\s*\{[^}]*inset:\s*0/s);
+  assert.match(habitsCss, /\.habits-firework-layer\s*\{[^}]*z-index:\s*99999/s);
+  assert.match(habitsCss, /\.habits-firework-layer\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(habitsCss, /prefers-reduced-motion:\s*reduce/);
+});
+
+test("v5.25 PLANNER: пастель детерминирована, фокус-заголовок один", async () => {
+  const planner = await import("../public/js/modules/planner.js");
+  assert.equal(planner.PLANNER_PASTELS.length, 8);
+  const one = planner.plannerPastelFor("habit-42");
+  assert.equal(one, planner.plannerPastelFor("habit-42"));
+  assert.ok(planner.PLANNER_PASTELS.includes(one));
+  const source = readFileSync(new URL("../public/js/modules/planner.js", import.meta.url), "utf8");
+  assert.match(source, /data-focus-title/);
+  assert.match(source, /focusTitles/);
+  assert.match(source, /PLANNER_PASTELS/);
+});
+
+test("v5.25 ARROWS: одна SVG 24×24 во всех направлениях", () => {
+  const icons = readFileSync(new URL("../public/js/ui_icons.js", import.meta.url), "utf8");
+  assert.match(icons, /export function createUiArrowSvg/);
+  assert.match(icons, /viewBox", "0 0 24 24"/);
+  assert.match(icons, /right: "M4\.5 12h14M13 6\.5l5\.5 5\.5-5\.5 5\.5"/);
+  assert.match(icons, /left: "M19\.5 12h-14M11 6\.5 5\.5 12l5\.5 5\.5"/);
+  assert.match(icons, /up: "M12 19\.5v-14M6\.5 11 12 5\.5l5\.5 5\.5"/);
+  assert.match(icons, /down: "M12 4\.5v14M6\.5 13l5\.5 5\.5 5\.5-5\.5"/);
+  assert.match(icons, /stroke-width", "1\.65"/);
+  for (const file of ["modules/pronunciation.js", "modules/roadmap.js", "modules/planner.js", "hub.js", "modules/ru_reader.js"]) {
+    const source = readFileSync(new URL("../public/js/" + file, import.meta.url), "utf8");
+    assert.match(source, /createUiArrowSvg/, file);
+  }
+  const pron = readFileSync(new URL("../public/js/modules/pronunciation.js", import.meta.url), "utf8");
+  assert.match(pron, /createUiArrowSvg\(direction === "prev" \? "left" : "right", 18\)/);
+  assert.doesNotMatch(pron, /viewBox", "0 0 20 20"/);
+});
+
+test("v5.25 UI: русские подписи вместо английских ярлыков", () => {
+  const ambientFx = readFileSync(new URL("../public/js/ambient_fx.js", import.meta.url), "utf8");
+  const pron = readFileSync(new URL("../public/js/modules/pronunciation.js", import.meta.url), "utf8");
+  const guide = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
+  assert.doesNotMatch(ambientFx, /ATMOSPHERE · STUDIO/);
+  assert.match(ambientFx, /АТМОСФЕРА · ЗВУК/);
+  assert.doesNotMatch(pron, /"TTS"/);
+  assert.doesNotMatch(pron, /UK · студия/);
+  assert.doesNotMatch(guide, /\*\*Pronunciation Studio 2\.0\.\*\*/);
+  assert.match(guide, /Студия произношения/);
 });

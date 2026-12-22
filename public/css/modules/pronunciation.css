@@ -352,7 +352,7 @@
 .pron-studio-panel { display: grid; gap: 10px; }
 .pron-studio-filters {
   display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 6px;
-  scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+  scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch;
 }
 .pron-studio-filter {
   flex: 0 0 auto; min-height: 40px; padding: 7px 13px;
@@ -374,7 +374,7 @@
 }
 .pron-studio-tile[hidden] { display: none; }
 .pron-studio-tile .pron-studio-mini { display: grid; place-items: center; width: 100%; height: 82px; overflow: hidden; }
-.pron-studio-mini .vocal-tract { width: 112px; height: 78px; display: block; }
+.pron-studio-mini .vocal-tract { width: 116px; height: 80px; display: block; }
 .pron-studio-anchor { font-size: 11.5px; color: var(--muted); text-align: center; overflow-wrap: anywhere; }
 .pron-studio-voiced-dot {
   position: absolute; top: 7px; right: 8px; width: 6px; height: 6px; border-radius: 50%;
@@ -506,3 +506,60 @@
 @media (prefers-reduced-motion: reduce) {
   .pron-studio-sheet, .pron-studio-sheet-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
+
+
+
+/* ===== v5.24: анатомический профиль 240×165 и студийные подписи ===== */
+.pron-studio-filters::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.pron-studio-nav {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 50%;
+}
+.pron-studio-nav svg { display: block; width: 18px; height: 18px; }
+.vocal-profile {
+  fill: color-mix(in srgb, var(--surface-raised, var(--surface)) 94%, var(--text) 3%);
+  stroke: color-mix(in srgb, var(--text) 54%, transparent);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+.vocal-mouth-cavity { fill: color-mix(in srgb, var(--text) 9%, var(--surface)); stroke: none; }
+.vocal-teeth { fill: #f4eedc; stroke: color-mix(in srgb, #8c8066 60%, transparent); stroke-width: .8; }
+.vocal-hard-palate { stroke: color-mix(in srgb, #d49a83 62%, var(--text)); stroke-width: 5; opacity: .72; }
+.vocal-soft-palate { fill: none; stroke: color-mix(in srgb, #c47779 60%, var(--text)); stroke-width: 5; stroke-linecap: round; opacity: .72; }
+.vocal-velum { fill: none; stroke: color-mix(in srgb, #c47779 72%, var(--text)); stroke-width: 4; stroke-linecap: round; }
+.vocal-velum.is-open { stroke: color-mix(in srgb, var(--accent) 74%, #c47779); }
+.vocal-tongue { fill: color-mix(in srgb, #e77f73 48%, var(--surface)); stroke: #d86e68; stroke-width: 1.8; stroke-linejoin: round; }
+.vocal-tongue-tip { fill: #ea8178; opacity: .92; }
+.vocal-tongue-blade { fill: #e47770; opacity: .82; }
+.vocal-tongue-back { fill: #d96d69; opacity: .76; }
+.vocal-oral-flow, .vocal-nasal-flow {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 76%, var(--text));
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 4 4;
+}
+.vocal-oral-flow.is-stop { stroke-dasharray: 2 3; }
+.vocal-air-arrow { fill: none; stroke: color-mix(in srgb, var(--accent) 76%, var(--text)); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.vocal-larynx { fill: color-mix(in srgb, var(--text) 11%, transparent); stroke: color-mix(in srgb, var(--text) 42%, transparent); stroke-width: 1; }
+.vocal-throat-wave { fill: none; stroke: var(--accent); stroke-width: 2.2; stroke-linecap: round; }
+.vocal-voiceless-ring { fill: none; stroke: color-mix(in srgb, var(--muted) 82%, transparent); stroke-width: 1.7; stroke-dasharray: 2 2; }
+.vocal-callout {
+  fill: var(--muted);
+  font: 600 8px/1 var(--font-ui, sans-serif);
+  letter-spacing: .01em;
+  text-anchor: middle;
+}
+.vocal-callout-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted) 48%, transparent);
+  stroke-width: .8;
+  stroke-dasharray: 2 2;
+}
+.pron-studio-sheet-art .vocal-tract { max-width: 430px; }

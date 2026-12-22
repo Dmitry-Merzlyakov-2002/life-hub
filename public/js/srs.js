@@ -1258,6 +1258,11 @@ export function mountSRS(container,app,service){
     for(const [tag,attrs]of [["circle",{cx:24,cy:24,r:20}],["circle",{cx:24,cy:24,r:15}],["path",{d:"M15 25l6 6 12-14"}],["path",{d:"M24 2v5M24 41v5M2 24h5M41 24h5"}]]){const e=document.createElementNS(svgNS,tag);for(const [k,v]of Object.entries(attrs))e.setAttribute(k,String(v));svg.append(e);}
     return svg;
   }
+  function streakFlameIcon(){
+    const svg=svgEl("svg",{viewBox:"0 0 24 24",width:14,height:14,class:"srs-streak-flame","aria-hidden":"true",focusable:"false"});
+    svg.append(svgEl("path",{d:"M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5Z",fill:"currentColor","fill-opacity":"0.16",stroke:"currentColor","stroke-width":"1.7","stroke-linecap":"round","stroke-linejoin":"round"}));
+    return svg;
+  }
   function renderStudy(){
     stopStudyAudio();try{activeDict?.dispose?.();}catch{}activeDict=null;if(!session||!alive)return;
     const byKey=new Map(service.cards.map(c=>[c.key,c]));
@@ -1274,7 +1279,9 @@ export function mountSRS(container,app,service){
     if(!current){
       const mastered=service.getDeckStats().find(d=>d.name===session.deck)?.mastered??0;
       const end=node("section",undefined,"srs-complete"),stack=node("div",undefined,"srs-complete-actions");
-      end.append(completeIcon(),node("h2","Сессия завершена"),node("p",`Пройдено: ${session.completed} · 🔥 ${activityStreak(o.history)} дн. · Освоено: ${mastered}`,"srs-complete-sum"));
+      const completeSum=node("p",undefined,"srs-complete-sum");
+      completeSum.append(node("span",`Пройдено: ${session.completed} · `),streakFlameIcon(),node("span",` ${activityStreak(o.history)} дн. · Освоено: ${mastered}`));
+      end.append(completeIcon(),node("h2","Сессия завершена"),completeSum);
       stack.append(button("К колодам",()=>study.close(),"srs-primary"));
       if(service.cards.some(c=>c.status!=="known"&&c.fsrs_state==="new"&&deckMatches(c,session.deck)))stack.append(button("Ещё +5 новых",async()=>{const date=dayKey(),count=(o.bonusNew.date===date?o.bonusNew.count:0)+5;await service.setOptions({bonusNew:{date,count}});await startStudy(session.deck,"day");},"srs-secondary"));
       end.append(stack);study.replaceChildren(makeTop(""),end);return;
@@ -1969,6 +1976,7 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 
 
 

@@ -134,7 +134,9 @@
   text-align: left;
 }
 .habits-strip-title { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.habits-streak { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.habits-streak { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.habits-streak .habits-flame, .habits-dialog-streak .habits-flame, .habits-subline .habits-flame { flex: 0 0 auto; color: color-mix(in srgb, var(--accent) 58%, #E6C27A); filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 30%, transparent)); }
+.habits-streak-text { line-height: 1; }
 .habits-cells {
   grid-area: cells;
   display: grid;
@@ -524,6 +526,9 @@
 
 /* v4.6: заморозка серии — спокойно, без очков и штрафов */
 .habits-streak-calm { color: var(--muted); font-style: normal; }
+.habits-subline { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.habits-subline > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.habits-dialog-streak { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border)); border-radius: 999px; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .habits-root .habits-cell[data-frozen="true"] { border-style: dashed; opacity: .75; }
 .habits-root .habits-cell[data-frozen="true"]::after { content: "❄"; font-size: 10px; color: var(--muted); }
 .habits-freeze { display: grid; gap: 8px; }
@@ -691,8 +696,104 @@
 .habits-dialog-actions .habits-mini,
 .habits-dialog-actions .habits-secondary { min-height: 44px; }
 
-/* v5.21: искры привычки */
-.habits-firework { position: fixed; z-index: 120; width: 0; height: 0; pointer-events: none; }
-.habits-firework-spark { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; opacity: 0; animation: habit-spark 620ms cubic-bezier(.15,.7,.25,1) forwards; box-shadow: 0 0 6px currentColor; }
-@keyframes habit-spark { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--fx), var(--fy)) scale(.25); } }
-@media (prefers-reduced-motion: reduce) { .habits-firework { display: none; } }
+/* v5.26: luxury dreamdust над всем приложением, вне перерисовываемого Habits DOM. */
+.habits-firework-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint style;
+}
+.habits-firework-ring,
+.habits-firework-particle,
+.habits-firework-halo {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.habits-firework-ring {
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 1px solid color-mix(in srgb, var(--fx-accent, #d8b46a) 55%, #E6C27A);
+  border-radius: 50%;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--fx-accent, #d8b46a) 42%, transparent);
+  opacity: .86;
+  transform: scale(1);
+}
+.habits-firework-particle {
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  opacity: 0;
+  box-shadow: 0 0 7px currentColor;
+}
+.habits-firework-particle.is-star {
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border-radius: 0;
+  clip-path: polygon(50% 0%, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0% 50%, 39% 38%);
+}
+.habits-firework-particle.is-css-fallback { animation: habit-firework-dust 780ms cubic-bezier(.14,.72,.2,1) forwards; }
+.habits-firework-ring.is-css-fallback { animation: habit-firework-ring 740ms cubic-bezier(.12,.68,.22,1) forwards; }
+.habits-firework-halo {
+  width: 54px;
+  height: 54px;
+  left: 0;
+  top: 0;
+  margin: -27px 0 0 -27px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--fx-accent, #d8b46a) 36%, #E6C27A) 0%, transparent 68%);
+  animation: habit-firework-halo 250ms ease-out forwards;
+}
+@keyframes habit-firework-dust {
+  0% { opacity: 0; transform: translate(0, 0) scale(.34); }
+  14% { opacity: 1; transform: translate(var(--fx-mx), var(--fx-my)) scale(1); }
+  100% { opacity: 0; transform: translate(var(--fx-x), var(--fx-y)) scale(.16); }
+}
+@keyframes habit-firework-ring {
+  0% { opacity: .86; transform: scale(1); }
+  100% { opacity: 0; transform: scale(4.22); }
+}
+@keyframes habit-firework-halo {
+  0% { opacity: .62; transform: scale(.62); }
+  100% { opacity: 0; transform: scale(1.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .habits-firework-particle, .habits-firework-ring { display: none; }
+}
+
+
+/* ===== v5.24: полная теплокарта, спокойные пустые дни и чистый лист привычки ===== */
+.habits-heat-scroll { width: 100%; overflow-x: visible; padding-bottom: 0; scrollbar-width: none; -ms-overflow-style: none; }
+.habits-heat-scroll::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.habits-heat-grid { display: grid; grid-auto-flow: row; gap: 3px; width: 100%; min-width: 0; }
+.habits-heat-col { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 3px; min-width: 0; }
+.habits-root .habits-heat-cell { width: 100%; min-width: 0; height: auto; min-height: 8px; aspect-ratio: 1; border-color: color-mix(in srgb, var(--border) 88%, transparent); background: color-mix(in srgb, var(--surface) 82%, var(--border) 18%); }
+.habits-root .habits-heat-cell[data-off="true"] { border-style: dotted; opacity: .64; background: color-mix(in srgb, var(--surface) 94%, transparent); }
+.habits-heat-card::before, .habits-heat-card::after, .habits-card::before, .habits-card::after { content: none !important; display: none !important; }
+.habits-dialog::backdrop { background: rgb(8 8 10 / 84%); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.habits-dialog-body .habits-field { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 6px; }
+.habits-dialog-body .habits-field > input,
+.habits-dialog-body .habits-field > select { width: 100%; flex: none; min-height: 44px; box-sizing: border-box; }
+.habits-dialog .sheet-heading { border-bottom-color: color-mix(in srgb, var(--border) 82%, transparent); }
+.habits-archive-restore { flex: 0 0 auto; min-height: 42px; padding: 0 16px; border-radius: 999px; }
+.habits-archive-row { display: flex; align-items: center; gap: 10px; }
+.habits-badge svg, .habits-icon-chip svg, .habits-heat-title svg { filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--accent) 32%, transparent)); }
+
+
+/* ===== v5.25: три состояния теплокарты и компактная легенда ===== */
+.habits-heat-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 2px 2px 4px; color: var(--muted); font-size: 11.5px; }
+.habits-heat-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.habits-heat-legend-item b { font-size: 12px; line-height: 1; color: var(--habit-color, var(--accent)); }
+.habits-heat-legend-item[data-state="scheduled"] b { color: color-mix(in srgb, var(--habit-color, var(--accent)) 52%, var(--muted)); }
+.habits-heat-legend-item[data-state="rest"] b { color: var(--muted); }
+.habits-root .habits-heat-cell[data-state="scheduled"] { border-color: color-mix(in srgb, var(--habit-color, var(--accent)) 42%, var(--border)); background: color-mix(in srgb, var(--habit-color, var(--accent)) 8%, var(--surface)); border-style: solid; opacity: .9; }
+.habits-root .habits-heat-cell[data-state="rest"] { border-style: dotted; opacity: .52; background: color-mix(in srgb, var(--surface) 94%, transparent); }
+.habits-root .habits-heat-cell[data-state="done"] { border-style: solid; opacity: 1; }
+
+.habits-heat-grid { grid-template-columns: repeat(var(--heat-weeks, 16), minmax(0, 1fr)); width: 100%; }

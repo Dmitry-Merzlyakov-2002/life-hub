@@ -6,7 +6,7 @@ import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton,
    - данные: IndexedDB hub_planner_db + облако users/{uid}/hub_sync/planner;
    - тема и режим приходят из общей системы тем (data-module="planner"). */
 
-import { createUiIcon } from "../ui_icons.js";
+import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { registerBackupProvider } from "../backup_registry.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
 import { readPlannerLinkedHabits, setHabitDoneForDate } from "./habits.js";
@@ -15,6 +15,14 @@ import { readRoadmapForProjection, roadmapPlannerTasks, ROADMAP_PLANNER_LS, comp
 
 export const PLANNER_TAGS = Object.freeze(["Личное", "Работа", "Учёба", "Дом", "Покупки"]);
 export const PLANNER_VIEWS = Object.freeze(["spheres", "list", "calendar"]);
+/* v5.25: спокойная пастель, детерминированная по id, а не по случайному цвету. */
+export const PLANNER_PASTELS = Object.freeze(["#C9BDF4", "#B9D6F2", "#F2D6A8", "#BFE3CF", "#F2C7D5", "#CFD8F2", "#E4D2C3", "#C8E4E8"]);
+export function plannerPastelFor(id = "") {
+  const text = String(id || "");
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619) >>> 0;
+  return PLANNER_PASTELS[hash % PLANNER_PASTELS.length];
+}
 export const PLANNER_DB_NAME = "hub_planner_db";
 export const PLANNER_STORE = "tasks";
 export const PLANNER_MIRROR_LS = "hub_planner_mirror_v1";
@@ -166,6 +174,128 @@ export function rolloverOverdueTasks(tasks, todayIso) {
     return { ...task, originalDate: task.originalDate || task.date, date: today, updatedAt: Date.now() };
   });
   return { tasks: next, moved };
+}
+
+/* v5.24: одинаковые ручные дела не размножаются от двойного тапа.
+   Ключ ровно (title, time, date); completedAt и служебные поля не влияют. */
+export function plannerTaskIdentity(task = {}) {
+  return [String(task.title || "").trim().toLocaleLowerCase("ru"), String(task.time || ""), String(task.date || "")].join("\u0001");
+}
+export function dedupePlannerTasks(tasks) {
+  const out = new Map();
+  for (const raw of Array.isArray(tasks) ? tasks : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const key = plannerTaskIdentity(raw);
+    const prev = out.get(key);
+    if (!prev) { out.set(key, raw); continue; }
+    if (prev.deleted && !raw.deleted) { out.set(key, raw); continue; }
+    if (raw.deleted) continue;
+    out.set(key, {
+      ...prev,
+      ...raw,
+      id: prev.id || raw.id,
+      done: Boolean(prev.done || raw.done),
+      main: Boolean(prev.main || raw.main),
+      createdAt: Math.min(Number(prev.createdAt) || Infinity, Number(raw.createdAt) || Infinity) || Date.now()
+    });
+  }
+  return [...out.values()];
+}
+export function findPlannerDuplicate(tasks, candidate) {
+  if (!candidate) return null;
+  const key = plannerTaskIdentity(candidate);
+  return (Array.isArray(tasks) ? tasks : []).find(task => task && !task.deleted && task.id !== candidate.id && plannerTaskIdentity(task) === key) || null;
+}
+
+/* v5.24: спокойная магнитная физика без CSS-дрейфа.
+   Позиции и скорости независимы; пары мягко расталкиваются на r1+r2+18 px,
+   стены возвращают внутрь поля, удержанная пальцем фигура заморожена. */
+export const PLANNER_MAGNETIC_GAP = 18;
+export const PLANNER_MAGNETIC_PADDING = 12;
+export const PLANNER_MAGNETIC_MAX_SPEED = 46;
+export function plannerMagneticStep(items, bounds = {}, dt = 1 / 60, options = {}) {
+  const width = Math.max(120, Number(bounds.width) || 360);
+  const height = Math.max(160, Number(bounds.height) || 420);
+  const padding = Math.max(0, Number(options.padding ?? PLANNER_MAGNETIC_PADDING));
+  const gap = Math.max(0, Number(options.gap ?? PLANNER_MAGNETIC_GAP));
+  const step = Math.max(1 / 240, Math.min(1 / 20, Number(dt) || 1 / 60));
+  const time = Number(options.time) || 0;
+  const friction = Math.max(0.82, Math.min(0.99, Number(options.friction) || 0.94));
+  const wander = Math.max(0, Number(options.wander) || 5.2);
+  const wall = Math.max(0, Number(options.wall) || 38);
+  const list = (Array.isArray(items) ? items : []).filter(item => item && typeof item === "object").map((item, index) => {
+    const r = Math.max(8, Number(item.r) || 54);
+    const minX = r + padding, maxX = Math.max(minX, width - r - padding);
+    const minY = r + padding, maxY = Math.max(minY, height - r - padding);
+    return {
+      ...item,
+      index,
+      r,
+      x: Math.max(minX, Math.min(maxX, Number(item.x) || minX)),
+      y: Math.max(minY, Math.min(maxY, Number(item.y) || minY)),
+      vx: Number(item.vx) || 0,
+      vy: Number(item.vy) || 0,
+      frozen: Boolean(item.frozen),
+      phase: Number.isFinite(Number(item.phase)) ? Number(item.phase) : index * 1.37
+    };
+  });
+  let collisions = 0;
+  for (let i = 0; i < list.length; i += 1) {
+    const a = list[i];
+    if (a.frozen) continue;
+    const phase = a.phase + time * 0.00034;
+    a.vx += Math.cos(phase * 1.91) * wander * step;
+    a.vy += Math.sin(phase * 1.43) * wander * step;
+    const minX = a.r + padding, maxX = width - a.r - padding;
+    const minY = a.r + padding, maxY = height - a.r - padding;
+    if (a.x - minX < wall) a.vx += (wall - (a.x - minX)) * 0.012 * step * 60;
+    if (maxX - a.x < wall) a.vx -= (wall - (maxX - a.x)) * 0.012 * step * 60;
+    if (a.y - minY < wall) a.vy += (wall - (a.y - minY)) * 0.012 * step * 60;
+    if (maxY - a.y < wall) a.vy -= (wall - (maxY - a.y)) * 0.012 * step * 60;
+    a.vx *= Math.pow(friction, step * 60);
+    a.vy *= Math.pow(friction, step * 60);
+    const speed = Math.hypot(a.vx, a.vy);
+    if (speed > PLANNER_MAGNETIC_MAX_SPEED) {
+      a.vx = (a.vx / speed) * PLANNER_MAGNETIC_MAX_SPEED;
+      a.vy = (a.vy / speed) * PLANNER_MAGNETIC_MAX_SPEED;
+    }
+    a.x += a.vx * step;
+    a.y += a.vy * step;
+  }
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < list.length; i += 1) {
+      const a = list[i];
+      for (let j = i + 1; j < list.length; j += 1) {
+        const b = list[j];
+        const minDist = a.r + b.r + gap;
+        let dx = b.x - a.x, dy = b.y - a.y;
+        let dist = Math.hypot(dx, dy);
+        if (dist >= minDist) continue;
+        collisions += pass === 0 ? 1 : 0;
+        if (dist < 0.0001) {
+          const angle = ((i + 1) * 2.399 + (j + 1) * 1.117);
+          dx = Math.cos(angle) * 0.01; dy = Math.sin(angle) * 0.01; dist = 0.01;
+        }
+        const nx = dx / dist, ny = dy / dist;
+        const overlap = minDist - dist;
+        const aShare = a.frozen ? 0 : b.frozen ? 1 : 0.5;
+        const bShare = b.frozen ? 0 : a.frozen ? 1 : 0.5;
+        a.x -= nx * overlap * aShare; a.y -= ny * overlap * aShare;
+        b.x += nx * overlap * bShare; b.y += ny * overlap * bShare;
+        if (!a.frozen) { a.vx -= nx * 2.8; a.vy -= ny * 2.8; }
+        if (!b.frozen) { b.vx += nx * 2.8; b.vy += ny * 2.8; }
+      }
+    }
+    for (const item of list) {
+      const minX = item.r + padding, maxX = width - item.r - padding;
+      const minY = item.r + padding, maxY = height - item.r - padding;
+      if (item.x < minX) { item.x = minX; item.vx = Math.abs(item.vx) * 0.42; }
+      if (item.x > maxX) { item.x = maxX; item.vx = -Math.abs(item.vx) * 0.42; }
+      if (item.y < minY) { item.y = minY; item.vy = Math.abs(item.vy) * 0.42; }
+      if (item.y > maxY) { item.y = maxY; item.vy = -Math.abs(item.vy) * 0.42; }
+    }
+  }
+  return { items: list, collisions, bounds: { width, height, padding, gap } };
 }
 
 /* v5.14: раскладка виджета Roadmap. Одна задача — одна широкая карточка,
@@ -322,7 +452,7 @@ function mirrorRead() {
   try {
     const raw = globalThis.localStorage?.getItem(PLANNER_MIRROR_LS);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.map(normalizePlannerTask).filter(Boolean) : [];
+    return Array.isArray(parsed) ? dedupePlannerTasks(parsed.map(normalizePlannerTask).filter(Boolean)) : [];
   } catch { return []; }
 }
 
@@ -365,7 +495,7 @@ export async function readPlannerTasks() {
   if (!db) return mirrorRead();
   const rows = await idbRequest(db, "readonly", (store) => store.getAll());
   if (!Array.isArray(rows)) return mirrorRead();
-  const tasks = rows.map(normalizePlannerTask).filter(Boolean);
+  const tasks = dedupePlannerTasks(rows.map(normalizePlannerTask).filter(Boolean));
   return tasks.length ? tasks : mirrorRead();
 }
 
@@ -412,9 +542,24 @@ function visualPulse(target) {
   target.classList.add("is-pulse");
   setTimeout(() => target.classList.remove("is-pulse"), 220);
 }
-function popSound(target) {
-  const gainScale = plannerPopGain(readPopContext());
-  const canVibrate = typeof globalThis.navigator?.vibrate === "function" && plannerPopVibrate({ ...readPopContext(), gain: gainScale });
+function bubbleVoice(ctx, t, { from = 170, to = 960, duration = 0.048, type = "sine", level = 0.24 } = {}) {
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, t);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), t + duration);
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, level), t + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(t); osc.stop(t + duration + 0.005);
+}
+/* v5.24: «водяной шарик» — три слоя вместо одного щелчка:
+   sine+triangle 170→960 Гц / 48 мс, шумовой bandpass 2.8 кГц / 12 мс,
+   и три капли 1100–1900 Гц на 28/58/92 мс. */
+export function playWaterPopSound(target) {
+  const settings = readPopContext();
+  const gainScale = plannerPopGain(settings);
+  const canVibrate = typeof globalThis.navigator?.vibrate === "function" && plannerPopVibrate({ ...settings, gain: gainScale });
   if (gainScale <= 0 || !canVibrate) visualPulse(target);
   try {
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -423,15 +568,8 @@ function popSound(target) {
       const ctx = audioCtx;
       if (ctx.state === "suspended") void ctx.resume();
       const t = ctx.currentTime + 0.002;
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(220, t);
-      osc.frequency.exponentialRampToValueAtTime(780, t + 0.072);
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.34 * gainScale, t + 0.006);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(t); osc.stop(t + 0.1);
+      bubbleVoice(ctx, t, { from: 170, to: 960, duration: 0.048, type: "sine", level: 0.25 * gainScale });
+      bubbleVoice(ctx, t, { from: 170, to: 960, duration: 0.048, type: "triangle", level: 0.11 * gainScale });
       if (!clickBuf || clickBuf.sampleRate !== ctx.sampleRate) {
         const len = Math.max(1, Math.ceil(ctx.sampleRate * 0.012));
         clickBuf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -440,15 +578,20 @@ function popSound(target) {
       }
       const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), cg = ctx.createGain();
       src.buffer = clickBuf;
-      band.type = "bandpass"; band.frequency.value = 1800; band.Q.value = 1.4;
-      cg.gain.setValueAtTime(0.5 * gainScale, t);
+      band.type = "bandpass"; band.frequency.value = 2800; band.Q.value = 2.1;
+      cg.gain.setValueAtTime(0.42 * gainScale, t);
       cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
       src.connect(band).connect(cg).connect(ctx.destination);
       src.start(t);
+      const droplets = [[0.028, 1100], [0.058, 1500], [0.092, 1900]];
+      droplets.forEach(([offset, freq], index) => {
+        bubbleVoice(ctx, t + offset, { from: freq, to: freq * 1.34, duration: 0.026, type: "sine", level: (0.11 - index * 0.02) * gainScale });
+      });
     }
   } catch { /* звук не критичен */ }
   if (gainScale > 0) { try { globalThis.navigator?.vibrate?.(15); } catch { /* вибрация не критична */ } }
 }
+function popSound(target) { return playWaterPopSound(target); }
 
 function prefersReducedMotion() {
   try { return Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches); } catch { return false; }
@@ -475,9 +618,9 @@ export function plannerHoldDecision({ elapsed = 0, dragPx = 0, released = false 
 /* v5.21: единый контур формы для 3-секундного удержания.
    pathLength="100" делает прогресс одинаковым для круга, квадрата и треугольника. */
 export function plannerShapePerimeter(shape = "circle") {
-  if (shape === "triangle") return "M70 9 C76 9 81 12 85 19 L128 95 C133 104 127 118 116 121 L24 121 C13 118 7 104 12 95 L55 19 C59 12 64 9 70 9 Z";
-  if (shape === "square") return "M28 6 H72 Q94 6 94 28 V72 Q94 94 72 94 H28 Q6 94 6 72 V28 Q6 6 28 6 Z";
-  return "M50 4 A46 46 0 1 1 50 96 A46 46 0 1 1 50 4 Z";
+  if (shape === "triangle") return "M 50 6 L 94 90 Q 96 96 90 96 H 10 Q 4 96 6 90 Z";
+  if (shape === "square") return "M 50 5 H 90 Q 96 5 96 11 V 89 Q 96 95 90 95 H 10 Q 4 95 4 89 V 11 Q 4 5 10 5 Z";
+  return "M 50 4 A 46 46 0 1 1 49.99 4 Z";
 }
 
 function holdPerimeterSvg(shape) {
@@ -485,7 +628,7 @@ function holdPerimeterSvg(shape) {
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", "planner-hold-perimeter");
   svg.setAttribute("data-hold-perimeter", shape || "circle");
-  svg.setAttribute("viewBox", shape === "triangle" ? "0 0 140 132" : "0 0 100 100");
+  svg.setAttribute("viewBox", "0 0 100 100");
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("aria-hidden", "true");
   const track = document.createElementNS(NS, "path");
@@ -553,16 +696,17 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
       if (!prefersReducedMotion()) {
         try { pulse = button.animate([{ transform: "scale(1)" }, { transform: "scale(1.035)" }, { transform: "scale(1)" }], { duration: 900, iterations: Infinity, easing: "ease-in-out" }); } catch { pulse = null; }
       }
-      const start = performance.now();
+      const startTs = performance.now();
       const arc = ring.__arc;
       const tick = now => {
         if (!hold) return;
-        const progress = Math.min(1, Math.max(0, (now - start) / HOLD_POP_MS));
+        const elapsed = Math.max(0, Number(now) - startTs);
+        const progress = Math.min(1, elapsed / 3000);
         arc.setAttribute("stroke-dashoffset", String(100 - progress * 100));
         if (progress < 1) raf = requestAnimationFrame(tick);
       };
       hold = {
-        x: event.clientX, y: event.clientY, start: Date.now(), ring, raf,
+        x: event.clientX, y: event.clientY, start: Date.now(), startTs, ring, raf,
         timer: setTimeout(complete, HOLD_POP_MS)
       };
       raf = requestAnimationFrame(tick);
@@ -592,6 +736,84 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
     if (!pointerSeen || tapCandidate) { tapCandidate = false; onTap?.(); }
   });
   return { cancel, complete };
+}
+
+/* v5.24: один rAF на поле, 60 fps, без CSS-анимации дрейфа.
+   Позиция через left/top, поэтому масштаб удержания не спорит с физикой. */
+let magneticCleanup = null;
+function startMagneticField(field) {
+  if (typeof magneticCleanup === "function") magneticCleanup();
+  magneticCleanup = null;
+  if (!field || typeof field.querySelectorAll !== "function") return;
+  const nodes = [...field.querySelectorAll("[data-shape]")];
+  if (!nodes.length) return;
+  field.classList.add("is-magnetic");
+  const padding = PLANNER_MAGNETIC_PADDING, gap = PLANNER_MAGNETIC_GAP;
+  let width = Math.max(200, field.clientWidth || field.getBoundingClientRect?.().width || 320);
+  const measured = nodes.map((node, index) => {
+    const rect = node.getBoundingClientRect?.() || { width: 112, height: 112 };
+    const w = Math.max(46, rect.width || node.offsetWidth || 112);
+    const h = Math.max(46, rect.height || node.offsetHeight || 112);
+    return { node, index, r: Math.max(w, h) / 2 + 2, w, h };
+  });
+  const maxR = measured.reduce((m, item) => Math.max(m, item.r), 0);
+  const cell = maxR * 2 + gap;
+  const cols = Math.max(1, Math.min(3, Math.floor((width - padding * 2 + gap) / (cell + gap))));
+  const rows = Math.ceil(measured.length / cols);
+  const height = Math.max(240, rows * cell + padding * 2 + gap);
+  field.style.height = Math.ceil(height) + "px";
+  const items = measured.map((item, index) => {
+    const col = index % cols, row = Math.floor(index / cols);
+    const x = padding + item.r + col * (width - padding * 2 - item.r * 2) / Math.max(1, cols - 1 || 1);
+    const y = padding + item.r + row * cell;
+    item.node.style.position = "absolute";
+    item.node.style.margin = "0";
+    return { el: item.node, x, y, vx: 0, vy: 0, r: item.r, frozen: false, phase: index * 1.37 };
+  });
+  const unfreeze = new WeakMap();
+  for (const item of items) {
+    const down = () => { item.frozen = true; };
+    const up = () => { item.frozen = false; };
+    item.el.addEventListener("pointerdown", down, { capture: true });
+    item.el.addEventListener("pointerup", up, { capture: true });
+    item.el.addEventListener("pointercancel", up, { capture: true });
+    item.el.addEventListener("pointerleave", up, { capture: true });
+    unfreeze.set(item.el, () => {
+      item.el.removeEventListener("pointerdown", down, { capture: true });
+      item.el.removeEventListener("pointerup", up, { capture: true });
+      item.el.removeEventListener("pointercancel", up, { capture: true });
+      item.el.removeEventListener("pointerleave", up, { capture: true });
+    });
+  }
+  let raf = 0, last = 0, live = true;
+  let bounds = { width, height };
+  const onResize = () => {
+    width = Math.max(200, field.clientWidth || width);
+    bounds = { width, height };
+  };
+  globalThis.addEventListener?.("resize", onResize, { passive: true });
+  const paint = now => {
+    if (!live || !field.isConnected) { if (live) raf = requestAnimationFrame(paint); return; }
+    const dt = last ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 1 / 60;
+    last = now;
+    const next = plannerMagneticStep(items, bounds, dt, { time: now, padding, gap, wander: 5.2, wall: 42 });
+    next.items.forEach(item => {
+      item.el.style.left = (item.x - item.r) + "px";
+      item.el.style.top = (item.y - item.r) + "px";
+      item.x = item.x; item.y = item.y;
+    });
+    items.forEach((item, i) => { item.x = next.items[i].x; item.y = next.items[i].y; item.vx = next.items[i].vx; item.vy = next.items[i].vy; });
+    raf = requestAnimationFrame(paint);
+  };
+  raf = requestAnimationFrame(paint);
+  magneticCleanup = () => {
+    live = false;
+    if (raf) cancelAnimationFrame(raf);
+    globalThis.removeEventListener?.("resize", onResize);
+    for (const item of items) unfreeze.get(item.el)?.();
+    field.classList.remove("is-magnetic");
+    magneticCleanup = null;
+  };
 }
 
 /* Разрыв: кольцо-волна (≈2×) + 12 капель радиально; только transform/opacity. */
@@ -624,22 +846,63 @@ export async function mount(container, ctx = {}) {
   let calMonth = new Date().getMonth() + 1;
   let editing = null;
 
-  /* v5.20: просроченные незакрытые дела один раз переезжают на сегодня и синхронизируются. */
-  const rolloverNow = (today = plannerTodayISO()) => {
+  /* v5.24: rolloverMode "ask" показывает мягкий выбор, "auto" переносит сразу. */
+  const dismissedRollover = new Set();
+  const rolloverCandidates = (today = plannerTodayISO()) => {
     const rolled = rolloverOverdueTasks(tasks, today);
-    if (!rolled.moved.length) return false;
-    tasks = rolled.tasks;
-    for (const entry of rolled.moved) {
-      const task = tasks.find(item => item && item.id === entry.id);
-      if (task) void writePlannerTask(task);
+    return rolled.moved.map(entry => {
+      const source = tasks.find(item => item && item.id === entry.id);
+      const moved = rolled.tasks.find(item => item && item.id === entry.id);
+      return source ? { source, moved, from: entry.from } : null;
+    }).filter(Boolean).filter(entry => !dismissedRollover.has(entry.source.id));
+  };
+  const applyRollover = (entries, { silent = false } = {}) => {
+    if (!Array.isArray(entries) || !entries.length) return false;
+    const byId = new Map(entries.map(entry => [entry.source.id, entry.moved]));
+    tasks = tasks.map(item => byId.get(item?.id) || item);
+    for (const entry of entries) {
+      const moved = byId.get(entry.source.id);
+      if (moved) void writePlannerTask(moved);
+      dismissedRollover.delete(entry.source.id);
     }
     try {
       const api = globalThis.__monolithCloud;
       if (api && typeof api.requestSync === "function") api.requestSync("planner");
     } catch { /* облако недоступно */ }
+    if (!silent) rerender();
     return true;
   };
+  const rolloverNow = (today = plannerTodayISO()) => {
+    const entries = rolloverCandidates(today);
+    if (!entries.length) return false;
+    if (prefs.rolloverMode === "auto") return applyRollover(entries, { silent: true });
+    return false;
+  };
   rolloverNow(todayIso);
+
+  function rolloverCard() {
+    if (prefs.rolloverMode !== "ask") return null;
+    const entries = rolloverCandidates(todayIso);
+    if (!entries.length) return null;
+    const card = el("section", { class: "planner-rollover", "data-testid": "planner-rollover-ask", "aria-label": "Невыполненные дела" });
+    const head = el("div", { class: "planner-rollover-head" });
+    head.append(el("strong", { text: "Невыполненные дела (" + entries.length + ")" }));
+    const all = el("button", { type: "button", class: "planner-rollover-all", text: "Перенести все" });
+    all.addEventListener("click", () => applyRollover(entries));
+    head.append(all);
+    card.append(head);
+    for (const entry of entries) {
+      const row = el("div", { class: "planner-rollover-row" });
+      row.append(el("span", { class: "planner-rollover-title", text: entry.source.title || "Дело" }), el("span", { class: "planner-rollover-from", text: entry.from }));
+      const today = el("button", { type: "button", class: "planner-rollover-today", text: "На сегодня" });
+      today.addEventListener("click", () => applyRollover([entry]));
+      const cancel = el("button", { type: "button", class: "planner-rollover-cancel", text: "Отменить" });
+      cancel.addEventListener("click", () => { dismissedRollover.add(entry.source.id); rerender(); });
+      row.append(today, cancel);
+      card.append(row);
+    }
+    return card;
+  }
 
   /* ---------- v5.10: живые данные привычек, подписок и сроков Сейфа ---------- */
   const habitCache = new Map();
@@ -764,6 +1027,7 @@ export async function mount(container, ctx = {}) {
       "data-cat": PLANNER_CAT[projection.tag] || "personal",
       "aria-label": (projection.done ? "Привычка выполнена: " : "Привычка: ") + projection.title + ". Удерживайте 3 секунды, чтобы выполнить"
     });
+    if (!projection.color && !PLANNER_CAT[projection.tag]) button.style.setProperty("--pl-c", plannerPastelFor(projection.habitId || projection.id || projection.title));
     const orb = el("span", { class: "planner-sphere-orb" });
     const body = el("span", { class: "planner-sphere-body" });
     body.append(el("span", { class: "planner-sphere-title", text: projection.title }));
@@ -816,6 +1080,7 @@ export async function mount(container, ctx = {}) {
       "data-shape": "triangle",
       "data-done": String(Boolean(task.done)),
       "data-legacy-testid": "planner-roadmap-anchor",
+      "data-focus-title": String(task.title || ""),
       "aria-label": `${task.title}: ${task.done ? "готово" : "открыть в Roadmap. Удерживайте 3 секунды, чтобы выполнить"}`
     });
     const SVG = "http://www.w3.org/2000/svg";
@@ -832,15 +1097,18 @@ export async function mount(container, ctx = {}) {
     gradient.setAttribute("y1", "0");
     gradient.setAttribute("x2", "0.72");
     gradient.setAttribute("y2", "1");
+    const pastel = plannerPastelFor(task.id || task.title);
+    button.style.setProperty("--pl-c", pastel);
     const stops = [
-      ["0", "planner-prism-stop-top"],
-      [".5", "planner-prism-stop-mid"],
-      ["1", "planner-prism-stop-base"]
+      ["0", "planner-prism-stop-top", "#FBF8F1"],
+      [".5", "planner-prism-stop-mid", pastel],
+      ["1", "planner-prism-stop-base", `color-mix(in srgb, ${pastel} 78%, #8d7b61)`]
     ];
-    for (const [offset, cls] of stops) {
+    for (const [offset, cls, color] of stops) {
       const stop = document.createElementNS(SVG, "stop");
       stop.setAttribute("offset", offset);
       stop.setAttribute("class", cls);
+      stop.setAttribute("style", `stop-color:${color}`);
       gradient.append(stop);
     }
     defs.append(gradient);
@@ -848,6 +1116,7 @@ export async function mount(container, ctx = {}) {
     shape.setAttribute("class", "planner-prism-shape");
     shape.setAttribute("d", "M70 9 C76 9 81 12 85 19 L128 95 C133 104 127 118 116 121 L24 121 C13 118 7 104 12 95 L55 19 C59 12 64 9 70 9 Z");
     shape.setAttribute("fill", `url(#${gid})`);
+    shape.setAttribute("style", `stroke:color-mix(in srgb, ${pastel} 55%, #8d7b61)`);
     const sheen = document.createElementNS(SVG, "path");
     sheen.setAttribute("class", "planner-prism-sheen");
     sheen.setAttribute("d", "M61 19 C68 14 78 17 81 24 C71 26 62 32 54 44 C52 34 55 25 61 19 Z");
@@ -913,7 +1182,10 @@ export async function mount(container, ctx = {}) {
   const save = async (task) => {
     const clean = normalizePlannerTask({ ...task, updatedAt: Date.now() });
     if (!clean) return;
-    tasks = [...tasks.filter((item) => item.id !== clean.id), clean];
+    /* v5.24: второй тап/второй submit не создаёт дело-близнеца. */
+    const duplicate = findPlannerDuplicate(tasks, clean);
+    if (duplicate) { rerender(); return duplicate; }
+    tasks = dedupePlannerTasks([...tasks.filter((item) => item.id !== clean.id), clean]);
     rerender();
     await writePlannerTask(clean);
     try {
@@ -1002,7 +1274,10 @@ export async function mount(container, ctx = {}) {
     } catch { /* приватный режим */ }
   }
 
-  const removeTask = (task, { undo = false } = {}) => {
+  const removeTask = (item, { undo = false } = {}) => {
+    if (item.source === "habit") return;
+    if (item.source === "roadmap" || item.habitId || item.habit || item.roadmapId || item.roadmap || item.kind === "habit" || item.kind === "roadmap") return;
+    const task = item;
     const now = Date.now();
     const next = { ...task, deleted: true, deletedAt: now, updatedAt: now };
     tasks = [...tasks.filter((item) => item.id !== task.id), next];
@@ -1022,7 +1297,7 @@ export async function mount(container, ctx = {}) {
     themeBtn.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
     const add = iconButton("plus", "Новое дело");
     add.addEventListener("click", () => openDialog({ date: cursorISO }));
-    const settings=settingsButton("planner",()=>openModuleSettings("planner",{root,onChange:next=>{prefs=next;rerender();}}));
+    const settings=settingsButton("planner",()=>openModuleSettings("planner",{root,onChange:next=>{prefs=next;if(prefs.rolloverMode==="auto") rolloverNow(todayIso);rerender();}}));
     bar.append(back, title, settings, themeBtn, add);
     return bar;
   }
@@ -1049,11 +1324,8 @@ export async function mount(container, ctx = {}) {
       "data-cat": PLANNER_CAT[task.tag] || "personal",
       "aria-label": (task.done ? "Вернуть дело: " : "Выполнить: ") + task.title
     });
-    /* дрейф: у каждого пузырька свои фаза, период и амплитуда */
-    button.style.setProperty("--dur", (6 + Math.random() * 4).toFixed(2) + "s");
-    button.style.setProperty("--delay", (-Math.random() * 8).toFixed(2) + "s");
-    button.style.setProperty("--dx", (3 + Math.random() * 6).toFixed(1) + "px");
-    button.style.setProperty("--dy", (4 + Math.random() * 6).toFixed(1) + "px");
+    if (!PLANNER_CAT[task.tag]) button.style.setProperty("--pl-c", plannerPastelFor(task.id || task.title));
+    button.dataset.magnetic = "true";
     const orb = el("span", { class: "planner-sphere-orb" });
     const body = el("span", { class: "planner-sphere-body" });
     body.append(el("span", { class: "planner-sphere-title", text: task.title }));
@@ -1079,21 +1351,24 @@ export async function mount(container, ctx = {}) {
   function spheresView() {
     const wrap = el("div", { class: "planner-spheres" });
     const nav = el("div", { class: "planner-day-nav" });
-    const prev = el("button", { type: "button", class: "planner-day-btn", text: "‹", "aria-label": "Предыдущий день" });
+    const prev = el("button", { type: "button", class: "planner-day-btn", "aria-label": "Предыдущий день" });
+    prev.append(createUiArrowSvg("left"));
     prev.addEventListener("click", () => { cursorISO = plannerAddDays(cursorISO, -1); rerender(); });
     const label = el("div", { class: "planner-day-label" });
     label.append(
       el("strong", { text: plannerDayTitle(cursorISO, todayIso) }),
       el("small", { text: plannerDaySubtitle(cursorISO, todayIso) })
     );
-    const next = el("button", { type: "button", class: "planner-day-btn", text: "›", "aria-label": "Следующий день" });
+    const next = el("button", { type: "button", class: "planner-day-btn", "aria-label": "Следующий день" });
+    next.append(createUiArrowSvg("right"));
     next.addEventListener("click", () => { cursorISO = plannerAddDays(cursorISO, 1); rerender(); });
     nav.append(prev, label, next);
 
     const active = getPlannerTasksForDate(tasks, cursorISO).filter((task) => !task.done);
     const done = getPlannerTasksForDate(tasks, cursorISO).filter((task) => task.done);
-    const linked = (prefs.showHabits ? habitsFor(cursorISO) : []).filter(projection => !projection.done);
-    const prisms = (prefs.showRoadmap ? roadmapPrisms(roadmapAnchorFor(cursorISO)) : []).filter(prism => prism?.dataset?.done !== "true");
+    const focusTitles = new Set(active.filter(task => task.main).map(task => String(task.title || "").trim().toLocaleLowerCase("ru")));
+    const linked = (prefs.showHabits ? habitsFor(cursorISO) : []).filter(projection => !projection.done && !focusTitles.has(String(projection.title || "").trim().toLocaleLowerCase("ru")));
+    const prisms = (prefs.showRoadmap ? roadmapPrisms(roadmapAnchorFor(cursorISO)) : []).filter(prism => prism?.dataset?.done !== "true" && !focusTitles.has(String(prism?.dataset?.focusTitle || "").trim().toLocaleLowerCase("ru")));
     const density = plannerDensity(active.length + linked.length + prisms.length);
     const field = el("div", { class: "planner-sphere-field", "data-density": density });
     if (!active.length && !linked.length && !prisms.length) {
@@ -1108,24 +1383,10 @@ export async function mount(container, ctx = {}) {
     }
     for (const projection of linked) field.append(habitBubble(projection));
     for (const prism of prisms) field.append(prism);
+    startMagneticField(field);
     wrap.append(nav, field);
     const quiet = quietRows(cursorISO);
     if (quiet) wrap.append(quiet);
-    if (done.length) {
-      const details = el("details", { class: "planner-done" });
-      const summary = el("summary", { class: "planner-done-summary" });
-      summary.append(el("span", { text: "Выполнено сегодня (" + done.length + ")" }), el("span", { class: "planner-done-caret", text: "▾" }));
-      details.append(summary);
-      for (const task of done) {
-        const row = el("div", { class: "planner-done-row" });
-        row.append(el("span", { class: "planner-done-title", text: task.title }));
-        const undo = el("button", { type: "button", class: "planner-undo", text: "Вернуть", "aria-label": "Вернуть дело: " + task.title });
-        undo.addEventListener("click", () => toggleDone(task));
-        row.append(undo);
-        details.append(row);
-      }
-      wrap.append(details);
-    }
     return wrap;
   }
 
@@ -1207,9 +1468,11 @@ export async function mount(container, ctx = {}) {
   function calendarView() {
     const wrap = el("div", { class: "planner-calendar" });
     const head = el("div", { class: "planner-cal-head" });
-    const prev = el("button", { type: "button", class: "planner-day-btn", text: "‹", "aria-label": "Предыдущий месяц" });
+    const prev = el("button", { type: "button", class: "planner-day-btn", "aria-label": "Предыдущий месяц" });
+    prev.append(createUiArrowSvg("left"));
     prev.addEventListener("click", () => { calMonth -= 1; if (calMonth < 1) { calMonth = 12; calYear -= 1; } rerender(); });
-    const next = el("button", { type: "button", class: "planner-day-btn", text: "›", "aria-label": "Следующий месяц" });
+    const next = el("button", { type: "button", class: "planner-day-btn", "aria-label": "Следующий месяц" });
+    next.append(createUiArrowSvg("right"));
     next.addEventListener("click", () => { calMonth += 1; if (calMonth > 12) { calMonth = 1; calYear += 1; } rerender(); });
     head.append(prev, el("strong", { text: MONTHS[calMonth - 1] + " " + calYear }), next);
     wrap.append(head);
@@ -1384,6 +1647,8 @@ export async function mount(container, ctx = {}) {
 
   function paint() {
     root.replaceChildren(header(), viewSwitch());
+    const rollover = rolloverCard();
+    if (rollover) root.append(rollover);
     if (view === "spheres") root.append(spheresView());
     else if (view === "list") root.append(listView());
     else root.append(calendarView());
@@ -1426,10 +1691,12 @@ export async function importPlannerBackup(payload) {
 try { registerBackupProvider("planner", exportPlannerBackup, importPlannerBackup); } catch { /* реестр недоступен */ }
 
 export function unmount() {
+  if (typeof magneticCleanup === "function") magneticCleanup();
   if (typeof visibilityCleanup === "function") { visibilityCleanup(); visibilityCleanup = null; }
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 
 

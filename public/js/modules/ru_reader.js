@@ -5,7 +5,7 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { playback } from "../playback_controller.js";
-import { createUiIcon } from "../ui_icons.js";
+import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { contentFingerprint } from "../sync_merge.js";
 import { crc32 } from "../zip.js";
 
@@ -1577,7 +1577,7 @@ export async function mount(container, ctx = {}) {
       notify("Закладка сохранена.");
     });
     /* v4.7: «Книга → Вдохновение» — выделенный абзац или первые строки текущей главы. */
-    const inspire = el("button", { type: "button", class: "rur-btn rur-inspire", "data-testid": "rur-inspire", text: "✨ Во Вдохновение" });
+    const inspire = el("button", { type: "button", class: "rur-btn rur-inspire", "data-testid": "rur-inspire", text: "Во Вдохновение" });
     inspire.addEventListener("click", () => {
       let text = "";
       try { text = String(window.getSelection?.()?.toString() || "").trim(); } catch { text = ""; }
@@ -1690,8 +1690,8 @@ export async function mount(container, ctx = {}) {
     const play = el("button", { type: "button", class: "rur-play", "data-testid": "rur-play", "aria-label": playing ? "Пауза" : "Слушать" });
     paintPlay();
     const forward = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-forward", text: "+15 с", "aria-label": "Вперёд 15 секунд" });
-    const prevChapter = el("button", { type: "button", class: "rur-btn rur-step", "data-testid": "rur-prev", text: "‹", "aria-label": "Предыдущая глава" });
-    const nextChapter = el("button", { type: "button", class: "rur-btn rur-step", "data-testid": "rur-next", text: "›", "aria-label": "Следующая глава" });
+    const prevChapter = el("button", { type: "button", class: "rur-btn rur-step", "data-testid": "rur-prev", "aria-label": "Предыдущая глава" }); { const arrow = createUiArrowSvg("left", 18); if (arrow) prevChapter.append(arrow); }
+    const nextChapter = el("button", { type: "button", class: "rur-btn rur-step", "data-testid": "rur-next", "aria-label": "Следующая глава" }); { const arrow = createUiArrowSvg("right", 18); if (arrow) nextChapter.append(arrow); }
     prevChapter.disabled = chapterIndex <= 0;
     nextChapter.disabled = chapterIndex >= (book.chapters?.length || 1) - 1;
 
@@ -2411,7 +2411,7 @@ export async function mount(container, ctx = {}) {
         ? "Для художественной книги карта персонажей строится только по прочитанному фрагменту — без спойлеров."
         : "Факты собираются по содержанию главы и проверяются по источникам." })
     );
-    const fast = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-facts-fast", text: "⚡ Быстро" });
+    const fast = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-facts-fast", text: "Быстро" });
     const deep = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-facts-deep", text: "✦ Глубоко" });
     const run = profile => {
       const prompt = buildRuFunFactsPrompt(book.genre, book.title, chapter().title, chapter().text.slice(0, 1200));
@@ -2486,6 +2486,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

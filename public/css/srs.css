@@ -152,6 +152,7 @@
 .srs-complete { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; flex:1 1 auto; min-height:0; margin:auto; }
 .srs-complete h2 { font-size:28px; margin-bottom:8px; }
 .srs-complete-sum { color:var(--muted); margin-bottom:22px; }
+.srs-streak-flame { display:inline-block; vertical-align:-2px; margin:0 1px; color:color-mix(in srgb, var(--accent) 58%, #E6C27A); filter:drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 30%, transparent)); }
 .srs-complete-icon { width:92px; height:92px; margin-bottom:14px; fill:none; stroke:var(--accent); stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; opacity:.85; }
 .srs-complete-actions { display:flex; flex-direction:column; gap:10px; width:100%; max-width:280px; margin-inline:auto; }
 .srs-complete-actions > button { width:100%; max-width:280px; }
@@ -529,3 +530,4 @@
 /* v5.6 (LUX-02): мягкие, но заметные границы оценки без второго акцента. */
 .srs-root .srs-grade { border-color: color-mix(in srgb, var(--accent) 34%, var(--border)); }
 .srs-root .srs-grade:active { transform: scale(.98); }
+

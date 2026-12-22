@@ -25,7 +25,7 @@ import {
   checkBackupCompat, USB_LAST_TS_LS, buildDataDiagnostics, dataDiagnosticsSummary
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
-import { createUiIcon, createHubIcon } from "./ui_icons.js";
+import { createUiIcon, createHubIcon, createUiArrowSvg } from "./ui_icons.js";
 import { getDailyC1PhraseForDate } from "./daily_phrases.js";
 import { buildMaintenancePanel } from "./offline.js";
 import { createAppFooter } from "./profile.js";
@@ -101,7 +101,7 @@ export const HUB_MODULES = Object.freeze([
   { id: "roadmap", icon: "roadmap", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
   { id: "reader_ru", icon: "book_ru", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
   { id: "translator", icon: "translator", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
-  { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 14 звуков" },
+  { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 44 звука" },
   { id: "math", icon: "math", title: "Живая математика", group: "tools", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" },
   { id: "expenses", icon: "expenses", title: "Расходы", group: "personal", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "notes", icon: "notes", title: "Заметки", group: "personal", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
@@ -417,10 +417,33 @@ function pulseCount(value) {
   const n = Math.round(Number(value));
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
-function pulseDayOfMs(ms) {
-  const value = Number(ms);
-  if (!Number.isFinite(value) || value <= 0) return "";
-  return localDayKeyFor(new Date(value));
+function pulseDayOfValue(value) {
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) return value.trim();
+  const stamp = Number(value);
+  if (!Number.isFinite(stamp) || stamp <= 0) return "";
+  return localDayKeyFor(new Date(stamp));
+}
+
+/* v5.24: одна форма для всех счётчиков Пульса и Хаба. */
+export function pluralRu(n, forms = ["", "", ""]) {
+  const count = Math.abs(Math.trunc(Number(n) || 0));
+  const list = Array.isArray(forms) ? forms : ["", "", ""];
+  const mod100 = count % 100;
+  const mod10 = count % 10;
+  const index = mod100 >= 11 && mod100 <= 14 ? 2 : mod10 === 1 ? 0 : mod10 >= 2 && mod10 <= 4 ? 1 : 2;
+  return String(list[index] ?? list[2] ?? "");
+}
+
+const PULSE_UNITS = Object.freeze({
+  books: ["слово", "слова", "слов"],
+  habits: ["отметка", "отметки", "отметок"],
+  roadmap: ["дело", "дела", "дел"],
+  planner: ["дело", "дела", "дел"],
+  math: ["задача", "задачи", "задач"]
+});
+
+function pulseUnit(id, value) {
+  return pluralRu(value, PULSE_UNITS[id] || ["", "", ""]);
 }
 export function pulseFormatMoney(cents, currency) {
   const whole = Math.round(Number(cents));
@@ -439,12 +462,12 @@ export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor(), days
   const from = pulseShiftDay(to, -(span - 1));
   const inWindow = day => typeof day === "string" && day >= from && day <= to;
 
-  const words = (Array.isArray(src.srsCards) ? src.srsCards : []).filter(card => card && inWindow(pulseDayOfMs(card.last_review_at))).length;
+  const words = (Array.isArray(src.srsCards) ? src.srsCards : []).filter(card => card && inWindow(pulseDayOfValue(card.last_review_at))).length;
   const readingMinutes = pulseCount(src.readingMinutes);
   const marks = (Array.isArray(src.habitLogs) ? src.habitLogs : []).reduce((sum, log) => (
     log && !log.deleted && inWindow(String(log.date || "")) ? sum + pulseCount(log.count) : sum
   ), 0);
-  const tasks = (Array.isArray(src.roadmapTasks) ? src.roadmapTasks : []).filter(task => task && task.done !== false && inWindow(pulseDayOfMs(task.completedAt))).length;
+  const tasks = (Array.isArray(src.roadmapTasks) ? src.roadmapTasks : []).filter(task => task && task.done !== false && inWindow(pulseDayOfValue(task.completedAt))).length;
   const math = pulseCount(src.mathSolved);
   const plannerDone = (Array.isArray(src.plannerTasks) ? src.plannerTasks : []).filter(task => (
     task && task.done === true && !task.deleted && inWindow(String(task.date || "").slice(0, 10))
@@ -460,11 +483,12 @@ export function buildWeeklyPulse(sources = {}, todayISO = localDayKeyFor(), days
   }
   const totals = [...byCurrency.entries()].sort((a, b) => b[1] - a[1]).map(([currency, cents]) => ({ currency, cents, text: pulseFormatMoney(cents, currency) }));
 
+  const readingUnit = pluralRu(readingMinutes, ["минута", "минуты", "минут"]);
   const rows = [
-    { id: "books", icon: "📖", label: "Книги EN", text: `${words} слов повторено${readingMinutes ? ` · ${readingMinutes} мин чтения` : ""}`, value: words },
-    { id: "habits", icon: "✅", label: "Привычки", text: `${marks} ${span === 1 ? "отметок за сегодня" : "отметок за 7 дней"}`, value: marks },
-    { id: "roadmap", icon: "🗺️", label: "Roadmap", text: `${tasks} дел закрыто`, value: tasks },
-    { id: "math", icon: "∑", label: "Математика", text: `${math} задач решено`, value: math }
+    { id: "books", icon: "book_en", label: "Книги EN", text: `${words} ${pulseUnit("books", words)} повторено${readingMinutes ? ` · ${readingMinutes} ${readingUnit} чтения` : ""}`, value: words },
+    { id: "habits", icon: "habits", label: "Привычки", text: `${marks} ${pulseUnit("habits", marks)} ${span === 1 ? "за сегодня" : "за 7 дней"}`, value: marks },
+    { id: "roadmap", icon: "roadmap", label: "Roadmap", text: `${tasks} ${pulseUnit("roadmap", tasks)} закрыто`, value: tasks },
+    { id: "math", icon: "math", label: "Математика", text: `${math} ${pulseUnit("math", math)} решено`, value: math }
   ];
   const moneyText = totals.length ? totals.map(item => item.text).join(" · ") : "0";
   const quiet = rows.every(row => row.value === 0);
@@ -1300,14 +1324,13 @@ export function installHub(app, options = {}) {
     card.append(summary, body);
 
     const rowIcon = { books: "book_en", habits: "habits", roadmap: "roadmap", math: "math", planner: "planner" };
-    const rowUnits = { books: "слов", habits: "прив.", roadmap: "дел", math: "задач", planner: "дел" };
     const paint = sources => {
       const span = mode === "week" ? 7 : 1;
       const pulse = buildWeeklyPulse(sources, localDayKeyFor(), span);
       title.textContent = mode === "week" ? "Пульс недели" : "Пульс дня";
       const grid = el("div", { class: "hub-pulse-grid" });
       const metrics = [];
-      const rows = [pulse.rows[0], { id: "planner", icon: "planner", label: "Планнер", text: `${pulse.plannerDone} дел сделано`, value: pulse.plannerDone }, ...pulse.rows.slice(1).filter(row => row.id !== "math")]; /* v5.0.1: ровно 4 карточки 2×2 — «Математика» живёт только плиткой модуля */
+      const rows = [pulse.rows[0], { id: "planner", icon: "planner", label: "Планнер", text: `${pulse.plannerDone} ${pulseUnit("planner", pulse.plannerDone)} сделано`, value: pulse.plannerDone }, ...pulse.rows.slice(1).filter(row => row.id !== "math")]; /* v5.0.1: ровно 4 карточки 2×2 — «Математика» живёт только плиткой модуля */
       for (const row of rows) {
         const cell = el("div", { class: "hub-pulse-cell", "data-pulse": row.id });
         const iconHost = el("span", { class: "hub-pulse-icon", "aria-hidden": "true" });
@@ -1315,7 +1338,7 @@ export function installHub(app, options = {}) {
         if (icon) iconHost.append(icon);
         cell.append(iconHost, el("span", { class: "hub-pulse-label", text: row.label }), el("span", { class: "hub-pulse-text", text: row.text }));
         grid.append(cell);
-        metrics.push(`${row.value} ${rowUnits[row.id] || ""}`.trim());
+        metrics.push(`${row.value} ${pulseUnit(row.id, row.value)}`.trim());
       }
       mini.textContent = metrics.slice(0, 3).join(" · ");
       let shown = false;
@@ -1516,7 +1539,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.23" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.26" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1790,7 +1813,7 @@ export function installHub(app, options = {}) {
     const fold = (title, testId, open = false) => { const d = el("details", { class: "hub-set-card hub-set-fold", "data-testid": testId }); d.open = open; d.append(el("summary", { class: "hub-set-fold-title", text: title })); return d; };
     const row = (label, control, { stack = false } = {}) => { const r = el("div", { class: "hub-set-row" + (stack ? " is-stack" : "") }); r.append(el("span", { class: "hub-set-label", text: label }), control); return r; };
     const switchEl = (testId, label) => { const i = el("input", { type: "checkbox", role: "switch", class: "hub-switch", "aria-label": label }); if (testId) i.setAttribute("data-testid", testId); return i; };
-    const chevron = () => { const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", "18"); svg.setAttribute("height", "18"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.8"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true"); const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", "M9 6l6 6-6 6"); svg.append(path); return svg; };
+    const chevron = () => createUiArrowSvg("right", 18);
     const wideRow = (label, testId, onClick) => { const b = el("button", { type: "button", class: "hub-set-wide", "data-testid": testId }); b.append(el("span", { class: "hub-set-wide-text", text: label }), chevron()); b.addEventListener("click", onClick); return b; };
 
     /* 1. Интерфейс и темы */
@@ -2292,6 +2315,7 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
 
 
 

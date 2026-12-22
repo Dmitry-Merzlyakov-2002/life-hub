@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /*
-  v5.23 MONOLITH — Atmosphere Pro CC0 downloader.
+  v5.25 MONOLITH — Atmosphere CC0 downloader.
   Zero external npm dependencies: Node 18+ fetch + node:child_process only.
 
   - skips an existing public/audio/ambient/<id>.mp3 BEFORE any Openverse request;
-  - searches with curated primary + fallback queries and HQ scoring for 30 acoustic channels;
+  - searches with curated primary + fallback queries and HQ scoring for 44 acoustic channels;
   - retries HTTP 429/5xx with Retry-After or exponential backoff (up to 4 attempts);
   - masters with FFmpeg: steady trim, 3 s equal-power loop seam, loudnorm and 96 kbps stereo MP3;
   - falls back to the raw source when FFmpeg is absent on PATH or in standard Windows locations.
@@ -16,7 +16,7 @@
     node scripts/download_ambient_cc0.mjs --dry-run
 */
 
-import { mkdir, writeFile, access, stat, rename, unlink, copyFile, readdir } from "node:fs/promises";
+import { mkdir, writeFile, access, stat, rename, unlink, copyFile, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
@@ -25,10 +25,41 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_OUT = path.join(ROOT, "public", "audio", "ambient");
 const OPENVERSE = "https://api.openverse.org/v1/audio/";
-const UA = "MONOLITH-Ambient-CC0/5.23 (offline study app)";
+const UA = "MONOLITH-Ambient-CC0/5.25 (offline study app)";
 const CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/";
 
-export const SYNTH_ONLY_CHANNELS = Object.freeze(["brown_noise", "pink_noise"]);
+export const SYNTH_ONLY_CHANNELS = Object.freeze([
+  "brown_noise", "pink_noise", "white_velvet", "binaural_focus",
+  "bin_sleep_25", "bin_rest_35", "bin_breath_54", "bin_create_6",
+  "bin_calm_86", "bin_alpha_10", "bin_clarity_12", "bin_focus_40"
+]);
+
+let openverseTokenCache;
+export async function readOpenverseToken() {
+  if (openverseTokenCache !== undefined) return openverseTokenCache;
+  try {
+    const raw = (await readFile(path.join(os.homedir(), ".openverse_token.json"), "utf8")).replace(/^\uFEFF/, "");
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { parsed = raw; }
+    const value = typeof parsed === "string"
+      ? parsed
+      : parsed?.token || parsed?.access_token || parsed?.api_token || "";
+    openverseTokenCache = String(value || "").trim();
+  } catch {
+    openverseTokenCache = "";
+  }
+  return openverseTokenCache;
+}
+
+async function openverseHeaders(url) {
+  const headers = { "User-Agent": UA };
+  const host = new URL(String(url)).hostname;
+  if (host === "api.openverse.org") {
+    const token = await readOpenverseToken();
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
 
 export const AMBIENT_SOURCE_QUERIES = Object.freeze({
   rain_window: "rain on window glass ambience stereo",
@@ -38,6 +69,8 @@ export const AMBIENT_SOURCE_QUERIES = Object.freeze({
   ocean_waves: "ocean waves shore surf ambience",
   forest_stream: "forest stream creek water ambience",
   waterfall: "waterfall nature ambience field recording",
+  rain_roof: "rain on roof metal ambience",
+  underwater: "underwater bubbles ambience",
 
   night_forest: "night forest crickets ambience",
   morning_birds: "morning birds forest ambience",
@@ -45,6 +78,8 @@ export const AMBIENT_SOURCE_QUERIES = Object.freeze({
   rustling_leaves: "leaves rustling wind nature",
   winter_blizzard: "blizzard snowstorm wind ambience",
   night_owls: "owl hooting night ambience",
+  frogs_pond: "frogs pond night ambience",
+  summer_meadow: "summer meadow bees ambience",
 
   fireplace: "fireplace crackling fire ambience",
   campfire: "campfire crackling fire night",
@@ -53,6 +88,8 @@ export const AMBIENT_SOURCE_QUERIES = Object.freeze({
   wall_clock: "clock ticking room ambience",
   mech_keyboard: "mechanical keyboard typing loop",
   soft_fan: "quiet fan hum ambience",
+  page_turns: "book pages turning sound",
+  boiling_kettle: "boiling kettle water sound",
 
   cafe_ambience: "coffee shop cafe ambience murmur",
   night_train: "train interior ride ambience",
@@ -60,11 +97,19 @@ export const AMBIENT_SOURCE_QUERIES = Object.freeze({
   rain_car: "rain on car roof ambience",
   city_night: "city night traffic ambience",
   quiet_library: "quiet library room ambience",
+  harbor_seagulls: "harbor seagulls ambience",
+  city_tram: "tram ride city ambience",
 
   singing_bowl: "tibetan singing bowl meditation",
   wind_chimes: "wind chimes ambience",
   deep_pad: "ambient drone pad loop",
-  temple_bells: "temple bells ambience"
+  temple_bells: "temple bells ambience",
+  distant_thunder: "distant thunder storm ambience",
+  creek_stones: "creek stones water ambience",
+  bamboo_forest: "bamboo forest wind ambience",
+  spaceship_hum: "spaceship engine hum ambience",
+  cave_drops: "cave water drops ambience",
+  desert_wind: "desert wind ambience"
 });
 
 export const AMBIENT_FALLBACK_QUERIES = Object.freeze({
@@ -75,6 +120,8 @@ export const AMBIENT_FALLBACK_QUERIES = Object.freeze({
   ocean_waves: ["sea waves ambience", "ocean surf"],
   forest_stream: ["river stream water", "brook water"],
   waterfall: ["waterfall sound", "cascade water"],
+  rain_roof: ["rain roof", "rain on metal"],
+  underwater: ["underwater sound", "bubbles water"],
 
   night_forest: ["crickets night ambience", "night nature"],
   morning_birds: ["birds chirping nature", "dawn chorus birds"],
@@ -82,6 +129,8 @@ export const AMBIENT_FALLBACK_QUERIES = Object.freeze({
   rustling_leaves: ["leaves wind", "tree leaves rustle"],
   winter_blizzard: ["winter wind snowstorm", "blizzard wind"],
   night_owls: ["owl night", "owl call nature"],
+  frogs_pond: ["frogs croaking", "pond frogs"],
+  summer_meadow: ["meadow birds insects", "summer field ambience"],
 
   fireplace: ["campfire crackle", "burning fire"],
   campfire: ["campfire", "fire crackle night"],
@@ -90,6 +139,8 @@ export const AMBIENT_FALLBACK_QUERIES = Object.freeze({
   wall_clock: ["clock tick", "ticking clock"],
   mech_keyboard: ["keyboard typing", "mechanical keyboard"],
   soft_fan: ["fan noise", "electric fan hum"],
+  page_turns: ["turning pages", "paper pages"],
+  boiling_kettle: ["kettle boiling", "water kettle"],
 
   cafe_ambience: ["cafe ambience", "restaurant background"],
   night_train: ["train travelling", "railroad train"],
@@ -97,11 +148,19 @@ export const AMBIENT_FALLBACK_QUERIES = Object.freeze({
   rain_car: ["rain car", "rain inside car"],
   city_night: ["city traffic night", "urban night ambience"],
   quiet_library: ["library ambience", "quiet room"],
+  harbor_seagulls: ["seagulls harbor", "gulls sea"],
+  city_tram: ["tram city", "tram bell"],
 
   singing_bowl: ["singing bowl", "tibetan bowl"],
   wind_chimes: ["wind chime", "chimes wind"],
   deep_pad: ["ambient pad", "drone ambient"],
-  temple_bells: ["temple bell", "bells temple"]
+  temple_bells: ["temple bell", "bells temple"],
+  distant_thunder: ["thunder distant", "thunder rumble"],
+  creek_stones: ["creek water", "stream stones"],
+  bamboo_forest: ["bamboo wind", "bamboo forest"],
+  spaceship_hum: ["space engine hum", "spaceship sound"],
+  cave_drops: ["cave drips", "water drops cave"],
+  desert_wind: ["desert wind", "wind sand"]
 });
 
 const BAD_WORDS_RE = /\b(music|song|piano|guitar|drums|beat|synth|melody|jingle|intro|outro|logo|podcast|dialogue|interview|speech|talk|audiobook|scream|alarm)\b/i;
@@ -131,7 +190,7 @@ async function fetchWithRetry(url, { timeoutMs = 45000, attempts = 4, label = "f
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const response = await fetch(url, {
-        headers: { "User-Agent": UA },
+        headers: await openverseHeaders(url),
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (response.status === 429 || response.status >= 500) {
@@ -548,3 +607,4 @@ if (invokedDirectly) {
     process.exitCode = 1;
   });
 }
+

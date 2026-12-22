@@ -54,19 +54,19 @@ export function uiIconShapes(name) {
 /* d-пути для каждой иконки. Один и тот же набор координат 24×24. */
 export const UI_ICON_PATHS = Object.freeze({
   /* --- 12 модулей Хаба --- */
-  book_en: ["M6 3h9.5L20 7.5V21H6z", "M15 3v4.5h5", "M9 12h8M9 15.5h5"],
+  book_en: ["M12 6.3C10.6 4.8 8.6 4.1 5 4.1v13.6c3.6 0 5.6.7 7 2.2", "M12 6.3c1.4-1.5 3.4-2.2 7-2.2v13.6c-3.6 0-5.6.7-7 2.2", "M12 6.3v13.6", "M8 8.5h2M8 11h2M15 8.5h2M15 11h2"],
   roadmap: ["M9 4 3 6.5v13L9 17l6 2.5 6-2.5v-13L15 6.5z", "M9 4v13", "M15 6.5v13"],
   expenses: ["M3 7.5h18v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M3 7.5A2 2 0 0 1 5 5.5h14a2 2 0 0 1 2 2", "M3 11.5h18", "M6.5 16h4"],
   habits: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M8 12.2l2.6 2.6L16 9.4"],
   book_ru: ["M5 4.5A1.5 1.5 0 0 1 6.5 3H18a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6.5A1.5 1.5 0 0 1 5 19.5z", "M9 3v18", "M12.5 8h4M12.5 12h4"],
   translator: ["M4 5.5h8.5v7H8L5 15v-2.5H4z", "M11.5 10.5H20v6h-2v2.5l-3-2.5h-3.5z"],
   pronunciation: ["M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3z", "M6 11.5a6 6 0 0 0 12 0", "M12 17.5V21", "M9 21h6"],
-  notes: ["M7 3h9l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M15.5 3v5h4.5", "M9.5 13h6M9.5 16.5h4"],
+  notes: ["M5.5 4.5h9L19 9v10.5H5.5z", "M14.5 4.5V9H19", "M8.5 12h5M8.5 15h5", "M13 17.5h2"],
   vault: ["M4 6h16v13H4z", "M9 6V3.5h6V6", "M12 10a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8z", "M12 14.8v2.2"],
   news: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M3.5 9.5h17M3.5 14.5h17", "M12 3c2.6 2.5 4 5.6 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.6-4-9s1.4-6.5 4-9z"],
   inspiration: ["M4.5 4.5h15v15h-15z", "M12 7.5l1.3 3.2 3.2 1.3-3.2 1.3L12 16.5l-1.3-3.2L7.5 12l3.2-1.3z"],
   math: ["M18 5.5H6.5l5.8 6.5-5.8 6.5H18"],
-  planner: ["M12 5a2.6 2.6 0 1 0 0 5.2A2.6 2.6 0 0 0 12 5z", "M6.8 13.4a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z", "M17.2 14a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6z", "M9.8 6.8l1.5 1.5 3.2-3.2"],
+  planner: ["M4 5h16v14H4z", "M4 8.5h16", "M8 12.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z", "M12 11.5l1.7 2.9h-3.4z", "M14.9 13.2h2.3v2.3h-2.3z"],
 
   /* --- системная навигация --- */
   home: HOME_PATHS,
@@ -81,6 +81,10 @@ export const UI_ICON_PATHS = Object.freeze({
   plus: ["M12 5v14", "M5 12h14"],
   close: ["M6 6l12 12", "M18 6 6 18"],
   chevron_down: ["M6 9.5 12 15.5 18 9.5"],
+  chevron_left: ["M14.5 6 8.5 12l6 6"],
+  chevron_right: ["M9.5 6l6 6-6 6"],
+  flame: ["M12 3.5c2.5 2.8 4.1 5 4.1 7.5a4.1 4.1 0 1 1-8.2 0c0-1.7.7-3.1 2-4.8.2 1.4.8 2.2 1.8 2.8.6-1.8 1.1-3.5.3-5.5z", "M12 18.4c-1.1-1.2-1.7-2.1-1.7-3.1a1.7 1.7 0 0 1 3.4 0c0 1-.6 1.9-1.7 3.1z"],
+  edit: ["M5 16.5 16.8 4.7l2.5 2.5L7.5 19H5z", "M14.8 6.7l2.5 2.5"],
   eye: ["M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z", "M12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z"],
   eye_off: ["M4 4l16 16", "M9.9 5.2A9.9 9.9 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-3.3 4.1", "M6.4 7.3A16.6 16.6 0 0 0 2.5 12S6 19 12 19a9.6 9.6 0 0 0 4.4-1.1", "M10 10.2a2.6 2.6 0 0 0 3.6 3.6"],
   refresh: ["M20 12a8 8 0 1 1-2.4-5.7", "M20 4.5V9h-4.5"],
@@ -198,6 +202,37 @@ export function createHubIcon(name, size = 24) {
   return svg;
 }
 
+/* v5.25: единая стрелка навигации 24×24 для всех модулей.
+   direction: left | right | up | down. Геометрия и вес не зависят от размера кнопки. */
+export function createUiArrowSvg(direction = "right", size = 18) {
+  if (typeof document === "undefined" || typeof document.createElementNS !== "function") return null;
+  const dir = ["left", "right", "up", "down"].includes(direction) ? direction : "right";
+  const px = Math.max(10, Math.min(48, Math.round(Number(size) || 18)));
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(px));
+  svg.setAttribute("height", String(px));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.65");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("class", "ui-icon ui-arrow");
+  svg.dataset.arrow = dir;
+  const path = document.createElementNS(SVG_NS, "path");
+  const d = {
+    right: "M4.5 12h14M13 6.5l5.5 5.5-5.5 5.5",
+    left: "M19.5 12h-14M11 6.5 5.5 12l5.5 5.5",
+    up: "M12 19.5v-14M6.5 11 12 5.5l5.5 5.5",
+    down: "M12 4.5v14M6.5 13l5.5 5.5 5.5-5.5"
+  }[dir];
+  path.setAttribute("d", d);
+  svg.append(path);
+  return svg;
+}
+
 export function createUiIcon(name, size = 20) {
   if (typeof document === "undefined" || typeof document.createElementNS !== "function") return null;
   const px = Math.max(8, Math.min(96, Math.round(Number(size) || 20)));
@@ -221,6 +256,7 @@ export function createUiIcon(name, size = 20) {
   }
   return svg;
 }
+
 
 
 

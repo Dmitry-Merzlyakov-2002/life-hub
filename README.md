@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.23
+# English Audio Reader (`earApp`) · MONOLITH v5.26
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -187,6 +187,18 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.26
+
+Habits windows now center today: the strip offers 3, 5, 7 or 9 days, keeps `today` in the exact middle and quietly maps an older saved `10` to `9`. Off-day centers stay calm while scheduled habits keep their highlight. Every visible streak uses a MONOLITH duotone fine-line SVG flame instead of a system emoji. Completion fireworks moved into a fixed `document.body` overlay, so list repaint cannot clip or erase the shockwave ring and twenty champagne-gold sparks. Version 5.26 / `ear-shell-v526-1`; all audio and data remain lazy and outside `SHELL_PATHS`.
+
+## MONOLITH v5.25
+
+Atmosphere becomes a zero-jump studio: a fixed three-column medallion grid keeps every card the same height, an icon-only category rail replaces the scrolling text tabs, and a header readout names the sound and its level. The catalogue grows to 56 channels across seven categories with eight pure-Web-Audio binaural beats, each showing its beat frequency and a stereo-headphones note, while the CC0 downloader skips every synth-only channel. Favorites persist in `hub_ambient_favs_v1`; a compact mix chip opens a full-name mix sheet, and a fixed bottom transport carries timer, play/pause and volume. Habits look forward from today, with a three-state heatmap legend and a full-width grid. Planner bubbles and Roadmap prisms receive deterministic pastel tints while focus titles appear once. Navigation arrows across Pronunciation, Roadmap, Planner, Hub and the RU reader share one 24×24 SVG. Version 5.25 / `ear-shell-v525-1`; all audio and data remain lazy and outside `SHELL_PATHS`.
+
+## MONOLITH v5.24
+
+Magnetic 2D physics and a 12-o'clock perimeter hold arrive in Planner: circles, triangles and rounded squares repel each other smoothly, wander independently on X and Y, stay inside padded walls and freeze under a held finger. The inline SVG perimeter completes exactly 3000 ms clockwise from 12:00 to 12:00 with water-pop and droplet sound design. Atmosphere grows to 48 channels across six categories while preserving every existing ID; the sheet now has two calm tabs, theme music keeps its own pane, and custom loops are gone. All 44 acoustic channels are covered by the CC0 downloader, while two synth-only channels stay in Web Audio. Pronunciation gains a smooth 240×165 midsagittal profile with Russian airflow labels and callouts, and a shared accessible custom select replaces native white Android popups across modules. Version 5.24 / `ear-shell-v524-1`; all audio and data remain lazy and outside `SHELL_PATHS`.
+
 ## MONOLITH v5.23
 
 Atmosphere Pro expands the studio mixer to 32 channels across five categories: water and rain, nature, home and comfort, city and road, and focus. Six channels can play together, the active-mix dock sits directly above the channel grid with per-channel sliders and one-tap removal, and ten curated scenes cover reading, focus, storms, travel, a cat by the fire, a library and meditation. Two channels — brown and pink noise — are pure 48 kHz Web Audio and never request an MP3. The other 30 keep IndexedDB custom loops, cached MP3s and the 2.5-second equal-power dual-deck crossfade. The zero-dependency CC0 downloader now searches 30 acoustic channels with curated fallbacks and HQ scoring, then uses FFmpeg for a steady trim, a 3-second equal-power loop seam, `loudnorm` and stereo 44100 Hz 96 kbps MP3. Version 5.23 / `ear-shell-v523-1`; all audio and data remain lazy and outside `SHELL_PATHS`.
@@ -210,6 +222,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 
