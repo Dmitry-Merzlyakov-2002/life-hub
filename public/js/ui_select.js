@@ -48,6 +48,12 @@ function selectedLabel(select) {
   return optionLabel(option) || "Выберите";
 }
 
+/* v5.31: список монтируется в открытый <dialog>, если триггер внутри него.
+   Иначе — в document.body. Так верхний слой диалога не перекрывает список. */
+export function resolveSelectPortalHost(trigger, doc = document) {
+  return trigger?.closest?.("dialog[open]") || doc?.body || null;
+}
+
 function closeOpen() {
   const open = document.querySelector(".ui-select-backdrop");
   if (!open) return;
@@ -56,15 +62,52 @@ function closeOpen() {
   open.remove();
 }
 
+function clampNumber(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+/* Фиксированные координаты от trigger с переворотом вверх и 8px-полями. */
+function placeSheet(sheet, trigger, doc) {
+  const win = doc?.defaultView || globalThis;
+  const rect = trigger.getBoundingClientRect();
+  const vw = Math.max(0, Number(win.innerWidth) || 0);
+  const vh = Math.max(0, Number(win.innerHeight) || 0);
+  const margin = 8;
+  const gap = 4;
+  const width = clampNumber(rect.width || 260, 220, Math.max(220, Math.min(460, vw - margin * 2)));
+  sheet.style.width = width + "px";
+  sheet.style.left = margin + "px";
+  sheet.style.top = margin + "px";
+  sheet.style.visibility = "hidden";
+  const below = Math.max(0, vh - rect.bottom - margin - gap);
+  const above = Math.max(0, rect.top - margin - gap);
+  const natural = Math.max(120, sheet.getBoundingClientRect().height || 240);
+  const flipUp = below < Math.min(220, natural) && above > below;
+  const available = Math.max(96, (flipUp ? above : below) - 2);
+  const maxHeight = Math.min(360, available);
+  sheet.style.maxHeight = maxHeight + "px";
+  const rendered = Math.min(natural, maxHeight);
+  let top = flipUp ? rect.top - gap - rendered : rect.bottom + gap;
+  top = clampNumber(top, margin, Math.max(margin, vh - margin - rendered));
+  const left = clampNumber(rect.left, margin, Math.max(margin, vw - margin - width));
+  sheet.style.top = Math.round(top) + "px";
+  sheet.style.left = Math.round(left) + "px";
+  sheet.style.visibility = "";
+  sheet.dataset.flip = flipUp ? "up" : "down";
+}
+
 function openSelect(select, trigger) {
   closeOpen();
   if (select.disabled) return;
   const options = Array.from(select.options || []);
   if (!options.length) return;
 
+  const doc = select.ownerDocument || document;
+  const host = resolveSelectPortalHost(trigger, doc);
+  if (!host) return;
   const title = select.dataset.uiSelectTitle || select.getAttribute("aria-label") || "Выберите значение";
-  const backdrop = node("div", { class: "ui-select-backdrop", "data-ui-select-backdrop": "true" });
-  const sheet = node("div", { class: "ui-select-sheet", role: "dialog", "aria-modal": "true", "aria-label": title });
+  const backdrop = node("div", { class: "ui-select-backdrop ui-select-portal", "data-ui-select-backdrop": "true" });
+  const sheet = node("div", { class: "ui-select-sheet ui-select-popover", role: "dialog", "aria-modal": "false", "aria-label": title });
   const head = node("div", { class: "ui-select-sheet-head" });
   head.append(node("p", { class: "ui-select-sheet-title", text: title }));
   const close = node("button", { type: "button", class: "ui-select-close", "aria-label": "Закрыть список" });
@@ -120,8 +163,9 @@ function openSelect(select, trigger) {
     }
   };
   backdrop.addEventListener("keydown", onKey);
-  document.body.append(backdrop);
+  host.append(backdrop);
   trigger.setAttribute("aria-expanded", "true");
+  placeSheet(sheet, trigger, doc);
   try { (selectedButton || list.querySelector(".ui-select-option"))?.focus({ preventScroll: true }); } catch { /* focus недоступен */ }
 }
 
@@ -194,3 +238,4 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (!event.target?.closest?.(".ui-select-backdrop") && !event.target?.closest?.(".ui-select-trigger")) closeOpen();
   }, true);
 }
+

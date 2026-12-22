@@ -399,6 +399,7 @@ function buildSheet() {
   const scenePanel = node("div", { class: "ambience-scene-cards", "data-testid": "ambience-scene-panel" });
   scenePanel.hidden = true;
   const binauralNote = node("p", { class: "ambience-binaural-note", "data-testid": "ambience-binaural-note", text: "Бинауральные ритмы работают в стереонаушниках." });
+  binauralNote.hidden = state.category !== "binaural";
 
   const findRow = node("div", { class: "ambience-find" });
   const count = node("p", { class: "ambience-count", "aria-live": "polite", text: state.mix.length + " / " + AMBIENT_MAX_ACTIVE });
@@ -472,14 +473,15 @@ function buildSheet() {
   atmosphereTab.addEventListener("click", () => setPane("atmosphere"));
   musicTab.addEventListener("click", () => setPane("music"));
   tabs.append(atmosphereTab, musicTab);
-  atmospherePane.append(findRow, categoryTabs, categoryCaption, binauralNote, nowPlaying, scenePanel, grid, presets, saveRow, saveHint, transport);
+  const presetArea = node("div", { class: "ambience-preset-area" }, presets, saveRow, saveHint);
+  atmospherePane.append(findRow, categoryTabs, categoryCaption, binauralNote, nowPlaying, scenePanel, grid, presetArea, transport);
   panel.append(head, tabs, atmospherePane, musicPane);
   sheet.append(panel);
   sheet.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
   document.body.append(sheet);
 
   state.sheet = sheet;
-  state.ui = { play, volume, duckInput, sleepPills: pills, sleepCountdown, grid, presets, saveHint, panel, nowPlaying, count, categoryTabs, categoryCaption, categoryButtons, readout, mixChip, scenePanel, timerPop, volumePop };
+  state.ui = { play, volume, duckInput, sleepPills: pills, sleepCountdown, grid, presets, saveHint, panel, nowPlaying, count, categoryTabs, categoryCaption, categoryButtons, readout, mixChip, scenePanel, timerPop, volumePop, binauralNote };
   state.built = true;
   paintPresets();
   paintCategory();
@@ -540,7 +542,9 @@ function buildLayerCard(channel) {
     const nowSlider = state.ui?.nowPlaying?.querySelector('[data-layer="' + channel.id + '"] .ambience-now-slider');
     if (nowSlider && nowSlider !== slider) nowSlider.value = slider.value;
   });
-  slot.append(name, slider);
+  const sliderWrap = node("div", { class: "ambience-slider-wrap" });
+  sliderWrap.append(slider);
+  slot.append(name, sliderWrap);
   const favButton = node("button", { type: "button", class: "ambience-card-fav", "aria-label": "В избранное: " + channel.name, "aria-pressed": String(favorite), "data-testid": "ambience-fav-" + channel.id });
   const favIcon = createUiIcon("star", 14); if (favIcon) favButton.append(favIcon);
   favButton.addEventListener("click", event => {
@@ -591,6 +595,7 @@ function paintCategory() {
   if (!state.ui) return;
   const active = state.category || "fav";
   const scenes = active === "scenes";
+  if (state.ui.binauralNote) state.ui.binauralNote.hidden = active !== "binaural";
   if (state.ui.scenePanel) state.ui.scenePanel.hidden = !scenes;
   if (state.ui.grid) state.ui.grid.hidden = scenes;
   for (const card of state.ui.grid?.children || []) {
@@ -677,6 +682,27 @@ function paintMix() {
     if (button) button.classList.toggle("is-active", state.sceneId === scene.id);
   }
   paintNowPlaying();
+  syncAtmosphereMediaSession();
+}
+
+/* v5.31: системные кнопки/локскрин управляют ровно текущей Атмосферой. */
+function syncAtmosphereMediaSession() {
+  const engine = sound();
+  if (typeof engine?.setAtmosphereMediaSession !== "function") return;
+  const active = state.mix.length > 0 && !state.paused;
+  try {
+    engine.setAtmosphereMediaSession({
+      active,
+      label: active ? ambientSnapshotLabel(layersFromMix()) : "Атмосфера",
+      play: () => {
+        if (!state.paused && state.mix.length) return true;
+        if (state.paused) return resumeAmbience();
+        return false;
+      },
+      pause: () => pauseAmbience(),
+      stop: () => pauseAmbience()
+    });
+  } catch { /* системная сессия необязательна */ }
 }
 
 /* v5.0: стеклянная полоса «Сейчас звучит» — все активные слои. */
@@ -1072,6 +1098,7 @@ export function pauseAmbience() {
   state.lastMix = state.mix.slice();
   applyMix([]);
   state.paused = true;
+  syncAtmosphereMediaSession();
   return true;
 }
 /* v5.20: возврат в Хаб по Back/Home не должен гасить Атмосферу.
@@ -1085,6 +1112,7 @@ export function resumeAmbience(mix = null) {
   state.lastMixLayers = [];
   state.lastMix = [];
   applyMix(next);
+  syncAtmosphereMediaSession();
   return true;
 }
 export function openAmbience() { return openSheet(); }
@@ -1116,6 +1144,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
 
 
 

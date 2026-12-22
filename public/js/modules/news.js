@@ -248,7 +248,7 @@ export function isRefusalText(value) {
 
 export function normalizeNewsItem(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const title = clampText(raw.title || raw.headline, 160);
+  const title = clampProse(raw.title || raw.headline, 160);
   if (!title) return null;
   const sphereId = NEWS_SPHERE_IDS.includes(raw.sphereId)
     ? raw.sphereId
@@ -298,7 +298,7 @@ export function parseNewsCardsResponse(raw, groundingChunks = [], options = {}) 
     if (!row || typeof row !== "object") continue;
     const sphere = newsSphereId(row.sphere || row.sphereId);
     if (!sphere) continue;
-    const title = clampText(row.title || row.headline, 160);
+    const title = clampProse(row.title || row.headline, 160);
     const summary = clampProse(row.summary || "", 600);
     const details = clampProse(row.details || "", 2000);
     if (!title || isRefusalText(title) || isRefusalText(summary) || isRefusalText(details)) continue;
@@ -701,7 +701,7 @@ export function buildLiveFeedRequests(activeSphereIds = null) {
 }
 
 function liveArticle(row, sphere, fallbackSource = "") {
-  const title = clampText(row?.title || "", 180);
+  const title = clampProse(row?.title || "", 180);
   const url = sanitizeNewsUrl(row?.url || row?.link || "");
   if (!title || !url || isRefusalText(title)) return null;
   const publishedAt = String(row?.publishedAt || row?.seendate || row?.published_at || row?.created_at || "");
@@ -710,8 +710,8 @@ function liveArticle(row, sphere, fallbackSource = "") {
     sphere,
     title,
     url,
-    summary: clampText(row?.summary || row?.description || "", 600),
-    details: clampText(row?.details || row?.description || row?.summary || "", 1200),
+    summary: clampProse(row?.summary || row?.description || "", 600),
+    details: clampProse(row?.details || row?.description || row?.summary || "", 1200),
     source: clampText(row?.source || row?.domain || fallbackSource || newsSourceDomain(url), 80),
     publishedAt
   };
@@ -756,7 +756,7 @@ const plainText = decodeHtmlEntities;
 
 export function parseRss2JsonPayload(payload, sphere) {
   const rows = Array.isArray(payload?.items) ? payload.items : [];
-  const feedTitle = clampText(payload?.feed?.title || "RSS", 80);
+  const feedTitle = clampProse(payload?.feed?.title || "RSS", 80);
   const out = [];
   for (const row of rows) {
     const item = liveArticle({
@@ -782,7 +782,7 @@ export function parseWikimediaFeaturedPayload(payload, sphere) {
     if (!url || seen.has(url)) continue;
     seen.add(url);
     const item = liveArticle({
-      title: clampText(row?.titles?.normalized || row?.title || "", 180),
+      title: clampProse(row?.titles?.normalized || row?.title || "", 180),
       url,
       summary: plainText(row?.extract || ""),
       details: plainText(row?.extract || ""),
@@ -800,9 +800,9 @@ export function parseWikimediaOnthisdayPayload(payload, sphere) {
     const page = Array.isArray(row?.pages) ? row.pages[0] : null;
     const url = sanitizeNewsUrl(page?.content_urls?.desktop?.page || page?.content_urls?.mobile?.page || "");
     if (!url) continue;
-    const pageTitle = clampText(page?.titles?.normalized || "", 90);
+    const pageTitle = clampProse(page?.titles?.normalized || "", 90);
     const item = liveArticle({
-      title: clampText([pageTitle, plainText(row?.text || "")].filter(Boolean).join(" · "), 180),
+      title: clampProse([pageTitle, plainText(row?.text || "")].filter(Boolean).join(" · "), 180),
       url,
       summary: plainText(row?.text || page?.extract || ""),
       details: plainText(page?.extract || row?.text || ""),
@@ -1069,6 +1069,16 @@ export async function mount(container, ctx = {}) {
   root.append(head, body);
   container.replaceChildren(root);
   mounted = { root };
+
+  function visibleDigestItems(items = state.items) {
+    const selected = state.spheres.filter(id => prefs.activeSpheres.includes(id));
+    return filterNews(items, { sphereIds: selected, query: state.query })
+      .filter(item => prefs.activeSpheres.includes(item.sphereId) && (!isAutoNewsItem(item) || isFreshNews(item.publishedAt, prefs.horizon)));
+  }
+  function visibleDigestStats(items = state.items) {
+    const visible = visibleDigestItems(items);
+    return { visible, itemCount: visible.length, sphereCount: new Set(visible.map(item => item.sphereId)).size };
+  }
 
   function saveItems(next) {
     state.items = next.slice(0, NEWS_MAX_ITEMS);
@@ -1343,6 +1353,36 @@ export async function mount(container, ctx = {}) {
     }
   }
 
+  /* v5.31: ровно один добор только для недостающих сфер. Одна попытка, 25 с,
+     по одной свежей реальной статье на сферу; энциклопедии отсекаются общим фильтром. */
+  async function runMissingSphereTopUp(missing, ai, elapsed, signal = null) {
+    const ids = (Array.isArray(missing) ? missing : []).filter(id => NEWS_SPHERE_IDS.includes(id));
+    if (!ids.length || !ai || typeof ai.callGroundedText !== "function" || signal?.aborted) return [];
+    state.summaryStatus = { mode: "search", model: "Точечный добор", total: ids.length, seconds: elapsed() };
+    paint();
+    const system = [
+      "Ты выпускающий редактор точечного добора. Используй поиск Google и верни только строгий JSON-массив.",
+      "Нужна ровно 1 свежая реальная новость на каждую перечисленную сферу.",
+      "Только крупные проверяемые издания и первоисточники: Reuters, Associated Press, BBC, Financial Times, The Guardian, DW, Euronews, РБК, Коммерсантъ, Ведомости, N1, Danas, Blic, Politika или официальные сайты организаций.",
+      "Запрещены Wikipedia, Wikimedia, Wiktionary, Britannica, Fandom, энциклопедии, агрегаторы без ссылки на первоисточник и выдуманные URL.",
+      ...NEWS_EDITOR_RULES
+    ].join("\n");
+    try {
+      const result = await ai.callGroundedText({
+        system,
+        user: buildNewsCardsPrompt(ids) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов. Ровно по одной карточке на каждую сферу из списка.`,
+        maxTokens: 3200,
+        timeoutMs: 25000,
+        search: true,
+        signal: signal || undefined
+      });
+      if (signal?.aborted) return [];
+      return parseGroundedCards(result, ids, "gemini-search")
+        .filter(card => ids.includes(card.sphereId))
+        .filter(card => !isBlockedNewsSource(card.url));
+    } catch { return []; }
+  }
+
   function runSummary() {
     digestAbort?.abort();
     const runAbort = new AbortController();
@@ -1367,14 +1407,21 @@ export async function mount(container, ctx = {}) {
       if (!active.length) { notify("Включите хотя бы одну сферу в настройках."); return; }
       let cards = capNewsPerSphere(await runTrackA(active, ai, elapsed, runAbort.signal), active);
       if (runAbort.signal.aborted || runId !== digestRunId) return;
-      const missing = active.filter(id => !cards.some(card => card.sphereId === id));
+      let missing = active.filter(id => !cards.some(card => card.sphereId === id));
       if (missing.length) {
         const fallback = await runTrackB(missing, ai, elapsed, runAbort.signal);
         cards = capNewsPerSphere([...cards, ...fallback], active);
       }
       if (runAbort.signal.aborted || runId !== digestRunId) return;
+      missing = active.filter(id => !cards.some(card => card.sphereId === id));
+      if (missing.length) {
+        const topUp = await runMissingSphereTopUp(missing, ai, elapsed, runAbort.signal);
+        cards = capNewsPerSphere([...cards, ...topUp], active);
+      }
+      if (runAbort.signal.aborted || runId !== digestRunId) return;
       if (!cards.length) {
-        state.statusText = `Собрано 0 из ${active.length} сфер`;
+        const view = visibleDigestStats();
+        state.statusText = `Показано ${view.sphereCount} из ${active.length} сфер`;
         state.statusHideAt = Date.now() + 4000;
         notify("Свежие карточки не собраны: поиск и живые ленты не дали материалов.");
         return;
@@ -1384,13 +1431,14 @@ export async function mount(container, ctx = {}) {
         if (!state.spheres.includes(card.sphereId)) state.spheres = [...state.spheres, card.sphereId];
       }
       writeJson(NEWS_PREFS_LS, { ...prefs, spheres: state.spheres, updatedAt: Date.now() });
-      const covered = new Set(cards.map(card => card.sphereId)).size;
-      state.statusText = `Обновлено: ${covered} из ${active.length} сфер · ${cards.length} карточек · ${Math.max(1, Math.round((Date.now() - started) / 1000))} с`;
-      notify(`Новых карточек: ${cards.length} · сфер: ${covered} из ${active.length}.`);
+      const view = visibleDigestStats();
+      state.statusText = `Показано ${view.sphereCount} из ${active.length} сфер · ${view.itemCount} карточек · ${Math.max(1, Math.round((Date.now() - started) / 1000))} с`;
+      notify(`Показано ${view.sphereCount} из ${active.length} сфер · карточек: ${view.itemCount}.`);
     })().catch(error => {
       if (runId !== digestRunId || runAbort.signal.aborted) return;
       const reason = error?.name === "AbortError" ? "ИИ не ответил за 25 секунд" : (error?.message || "нет сети или ключа");
-      state.statusText = `Собрано ${new Set(state.items.filter(item => active.includes(item.sphereId)).map(item => item.sphereId)).size} из ${active.length} сфер`;
+      const view = visibleDigestStats();
+      state.statusText = `Показано ${view.sphereCount} из ${active.length} сфер`;
       notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
     }).finally(() => {
       clearInterval(statusTimer);
@@ -1437,7 +1485,7 @@ export async function mount(container, ctx = {}) {
               return isCleanRussianCard(card) ? card : false;
             }
           });
-          const nextTitle = normalizeNewsText(data?.title).slice(0, 160);
+          const nextTitle = trimToCompleteSentence(normalizeNewsText(data?.title), 160);
           if (!nextTitle) continue;
           const nextSummary = trimToCompleteSentence(data?.summary, 600);
           const nextDetails = trimToCompleteSentence(data?.details, 2000);
@@ -1502,7 +1550,7 @@ export async function mount(container, ctx = {}) {
     /* v5.19: ровно три действия в одной строке — без кнопки чата сверху. */
     toolbar.append(summaryBtn, translateAll, addBtn);
 
-    const visible = filterNews(state.items, { sphereIds: state.spheres.filter(id=>prefs.activeSpheres.includes(id)), query: state.query }).filter(item => prefs.activeSpheres.includes(item.sphereId) && (!isAutoNewsItem(item) || isFreshNews(item.publishedAt,prefs.horizon)));
+    const visible = visibleDigestItems();
     /* v5.19: единственный статус на экране: строка с секундами, скрывается через 4 с. */
     const statusCard = el("p", { class: "news-status", "data-testid": "news-summary-status", "aria-live": "polite" });
     let statusText = "";
@@ -1654,7 +1702,7 @@ export async function mount(container, ctx = {}) {
             timeoutMs: 30000
           });
           const raw = typeof data === "string" ? data : (data?.answer || data?.text || "");
-          answer.textContent = String(raw || "Пустой ответ.").slice(0, 4000);
+          answer.textContent = trimToCompleteSentence(String(raw || "Пустой ответ."), 4000);
         } catch (error) {
           const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
           answer.textContent = "Ответ не получен: " + reason.replace(/\.$/, "") + ".";
@@ -1746,6 +1794,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

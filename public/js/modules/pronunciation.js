@@ -708,6 +708,45 @@ export async function mount(container, ctx = {}) {
     try { sheet.focus({ preventScroll: true }); } catch { /* фокус необязателен */ }
   }
 
+  /* v5.31: компактный значок вместо уменьшенной анатомии в сетке.
+     Для гласных — точка на квадранте, для дифтонгов — траектория, для согласных — место смычки. */
+  const VOWEL_GLYPH_POINTS = Object.freeze({
+    ii: [22, 6], ih: [20, 8], uh: [10, 8], uu: [8, 6], e: [20, 13], schwa: [15.5, 13],
+    er: [15.5, 11], or: [9, 13], ae: [21, 18], wedge: [16, 16], aa: [8, 19], o_short: [10, 16]
+  });
+  const DIPHTHONG_GLYPH_POINTS = Object.freeze({
+    ear: [[20, 8], [15.5, 13]], ure: [[10, 8], [15.5, 13]], ei: [[18, 13], [22, 7]],
+    oi: [[9, 11], [21, 7]], ou: [[15.5, 13], [10, 8]], air: [[20, 14], [15.5, 13]],
+    ai: [[21, 18], [22, 6]], au: [[21, 18], [9, 8]]
+  });
+  const CONSONANT_GLYPH_POINTS = Object.freeze({
+    p: [7, 16], b: [7, 16], m: [7, 16], w: [8, 14], f: [9, 16], v: [9, 16],
+    th_voiceless: [13, 17], th_voiced: [13, 17], t: [17, 15], d: [17, 15], s: [17, 15],
+    z: [17, 15], n: [17, 15], l: [17, 15], r: [18, 14], sh: [19, 13], zh: [19, 13],
+    tch: [19, 13], dzh: [19, 13], j: [20, 11], k: [23, 16], g: [23, 16], ng: [23, 16], h: [15, 21]
+  });
+
+  function compactPhonemeGlyph(phoneme) {
+    const kind = phoneme?.group === "consonant" ? "consonant" : (phoneme?.group === "diphthong" ? "diphthong" : "vowel");
+    const svg = svgEl("svg", { viewBox: "0 0 32 26", class: "pron-studio-glyph", "aria-hidden": "true", focusable: "false", "data-kind": kind });
+    if (kind === "consonant") {
+      svg.append(svgEl("path", { d: "M4 20 Q16 3 28 20", class: "pron-glyph-mouth" }));
+      svg.append(svgEl("path", { d: "M4 20 H28", class: "pron-glyph-base" }));
+      const point = CONSONANT_GLYPH_POINTS[phoneme?.id] || [16, 16];
+      const dot = svgEl("circle", { cx: point[0], cy: point[1], r: "2.6", class: "pron-glyph-dot" + (phoneme?.voiced ? " is-voiced" : "") });
+      svg.append(dot);
+    } else {
+      svg.append(svgEl("path", { d: "M5 4 V22 M5 22 H29", class: "pron-glyph-axis" }));
+      svg.append(svgEl("path", { d: "M5 13 H29 M17 4 V22", class: "pron-glyph-axis is-soft" }));
+      const points = kind === "diphthong" ? (DIPHTHONG_GLYPH_POINTS[phoneme?.id] || [[20, 16], [10, 8]]) : [VOWEL_GLYPH_POINTS[phoneme?.id] || [16, 13]];
+      if (points.length > 1) {
+        svg.append(svgEl("path", { d: `M${points[0][0]} ${points[0][1]} L${points[1][0]} ${points[1][1]}`, class: "pron-glyph-glide" }));
+      }
+      for (const [x, y] of points) svg.append(svgEl("circle", { cx: x, cy: y, r: "2.7", class: "pron-glyph-dot" }));
+    }
+    return svg;
+  }
+
   function soundView() {
     const wrap = el("div", { class: "pron-panel pron-studio-panel", "data-testid": "pron-sound" });
     wrap.append(el("h2", { class: "pron-h2", text: "Студия произношения" }));
@@ -740,12 +779,16 @@ export async function mount(container, ctx = {}) {
       tabs.append(button);
     }
     for (const phoneme of PRONUNCIATION_PHONEMES) {
-      const card = el("button", { type: "button", class: "pron-phoneme pron-studio-tile", "data-testid": "pron-phoneme-" + phoneme.id, "data-phoneme-id": phoneme.id, "aria-label": `${phoneme.ipa} — ${phoneme.anchorWord}` });
-      const art = el("span", { class: "pron-phoneme-art pron-studio-mini" });
-      const drawing = renderVocalTractSvg(phoneme);
-      if (drawing) art.append(drawing);
-      const dot = el("span", { class: "pron-studio-voiced-dot", "data-voiced": String(phoneme.voiced), "aria-hidden": "true" });
-      card.append(art, el("span", { class: "pron-phoneme-ipa", text: phoneme.ipa }), el("span", { class: "pron-studio-anchor", text: phoneme.anchorWord }), dot);
+      const card = el("button", { type: "button", class: "pron-phoneme pron-studio-tile", "data-testid": "pron-phoneme-" + phoneme.id, "data-phoneme-id": phoneme.id, "data-group": phoneme.group, "aria-label": `${phoneme.ipa} — ${phoneme.anchorWord}` });
+      const top = el("span", { class: "pron-studio-tile-top" });
+      const dot = el("span", { class: "pron-studio-voiced-dot", "data-voiced": String(phoneme.voiced), "data-group": phoneme.group, "aria-hidden": "true" });
+      top.append(dot, compactPhonemeGlyph(phoneme));
+      card.append(
+        top,
+        el("span", { class: "pron-phoneme-ipa pron-studio-ipa", text: phoneme.ipa }),
+        el("span", { class: "pron-studio-anchor", text: phoneme.anchorWord }),
+        el("span", { class: "pron-studio-cue", text: phoneme.cueRu || "" })
+      );
       card.addEventListener("click", () => openPhonemeSheet(phoneme));
       grid.append(card);
     }
@@ -1360,6 +1403,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

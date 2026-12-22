@@ -1,4 +1,16 @@
-# CURRENT_SPEC — earApp v5.30
+# CURRENT_SPEC — earApp v5.31
+## v5.31 — Root-Cause Fixes: Top-Layer ui_select Inside `<dialog>`, Continuous Background Atmosphere & MediaSession, Live Forward-Queue Roadmap Calendar, Honest 10/10 News Top-Up, Clean Settings Accordions, Spaced Atmosphere Cards & Clear Editorial Pronunciation Grid
+
+- Версии: `APP_VERSION=APP_RELEASE=5.31`, `SHELL_CACHE=ear-shell-v531-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+- `ui_select`: `resolveSelectPortalHost` монтирует `ui-select-portal` / `ui-select-popover` в открытый `<dialog>` или в `body`; `placeSheet` считает fixed-координаты от триггера, ширину `220–460px`, поля `8px`, максимум `360px` и переворот вверх при нехватке места. Лист привычки получает `height:auto`, `max-height:88dvh`, прокручиваемое тело и sticky-футер без пустой полосы под CTA.
+- Звук: `musicBusTarget` / `duckTarget` принимают `allowBackground`, `backgroundPlayback` сохраняется в `setOptions`, а `MusicEngine` держит тихий WAV keep-alive, `MediaSession` с title/artist/album/artwork и обработчиками play/pause/stop. Скрытая вкладка не сбрасывает таймеры и сцену, пока Атмосфера активна; книга по-прежнему имеет приоритет.
+- Roadmap: `buildRoadmapCalendarMap` строит календарь из `roadmapTodayQueue` и `roadmapForwardPlan`: прошлое — только реальные `completedAt` раньше сегодня (маркер `prior` игнорируется), сегодня — ровно `queue.visible`, будущее — только даты плана позже сегодня. Сетка, счётчики и список выбранного дня читают одну карту; календарные карточки не получают кнопку `×`.
+- Новости: `visibleDigestItems` / `visibleDigestStats` считают именно видимые сферы и карточки после фильтров; `runMissingSphereTopUp` делает ровно один grounded-запрос на недостающие сферы (25 000 мс, по одной свежей статье, крупные издания, без энциклопедий), а статус и уведомление показывают реальные `Показано X из N сфер · M карточек` вместо обещанных 10/10.
+- Настройки: `.settings-group` / `.settings-advanced` держат рамку, радиус `14px`, `overflow:hidden` и `background: var(--surface-alt, …)`; summary полностью прозрачен и без рамки. «Данные и бэкап» получает настоящую `.settings-card`, а сырой `›` справки заменяется на `16×16` MONOLITH SVG через `createElementNS` в `app.js`.
+- Атмосфера: карточки каналов получают фиксированные строки и высоту, медиальон `48×48`, обёртку слайдера; пресеты, сохранение и подсказка собраны в `.ambience-preset-area`; подпись бинаурального режима скрывается вне категории.
+- Произношение: сетка звуков больше не рисует мини-анатомию; у каждой плитки компактный квадрант гласного или глиф согласного, IPA `24px/700` в `--accent-ink`, пример и одна строка `cueRu` `11px` с ellipsis. `PRONUNCIATION_CUES_RU` покрывает все 44 фонемы, полная анатомия остаётся только в листе звука.
+- Тесты: портал ui_select, тихий keep-alive и background-контракт, карта календаря из живой очереди, единственный news-добор и честный статус, CSS аккордеонов/Атмосферы, 44 подсказки произношения; `node --check`, баланс CSS, `node --test`, Python Sanity/WCAG и один Playwright smoke 360×800.
+
 ## v5.30 — Grand Quiet-Luxury Polish & Bugfix: Visible Book Fog, RU Shelf Rework, Exact Roadmap Quota & Spine Map, Fast 10-Sphere News, Habits Archive, Pronunciation Anatomy, Atmosphere and Settings/Hub Harmony
 
 - Версии: `APP_VERSION=APP_RELEASE=5.30`, `SHELL_CACHE=ear-shell-v530-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
@@ -553,6 +565,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

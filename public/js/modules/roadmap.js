@@ -893,6 +893,81 @@ export function buildRoadmapJourney(roadmap, {
   };
 }
 
+/* v5.31: календарь строится тем же живым расчётом, что «Сегодня» и «Карта».
+   Прошлое — только реальные completedAt (prior игнорируется), сегодня — ровно
+   todayQueue.visible, будущее — ровно plan.dates с нагоном и возвратом к норме. */
+export function buildRoadmapCalendarMap(roadmap, {
+  todayIso = localDayKey(),
+  paceMode = roadmapPaceMode(roadmap),
+  extraSlots,
+  examDate = ""
+} = {}) {
+  const queue = roadmapTodayQueue(roadmap, { todayIso, paceMode, extraSlots, examDate });
+  const today = queue.todayIso;
+  const exam = normalizeIsoDate(examDate || queue.examIso || roadmap?.examDate, "");
+  const catchPlan = queue.paceMode === "catchup"
+    ? computeCatchUpDays(queue.pending.length, today, exam, {
+        doneTodayCount: queue.doneTodayCount,
+        extraSlots: queue.extraSlots
+      })
+    : { days: 0, finishIso: "", normalResumeIso: today };
+  const plan = roadmapForwardPlan(roadmap, {
+    todayIso: today,
+    paceMode: queue.paceMode,
+    extraSlots: queue.extraSlots,
+    queue,
+    catchUpDays: catchPlan.days
+  });
+  const map = new Map();
+  const itemsById = new Map(queue.items.map(item => [String(item.id), item]));
+  const dayIndex = (a, b) => (Number(a.dayIndex) || 0) - (Number(b.dayIndex) || 0) || (Number(a.index) || 0) - (Number(b.index) || 0);
+  const add = (iso, item, kind) => {
+    if (!iso || !item) return;
+    const task = item.task || item;
+    const row = {
+      id: String(item.id || task.id || ""),
+      title: String(item.title || task.title || "Дело Roadmap"),
+      note: String(item.note || task.note || ""),
+      url: String(task.url || ""),
+      link: String(task.link || ""),
+      minutes: Number(item.minutes ?? task.minutes) || 0,
+      done: Boolean(task.done),
+      completedAt: String(task.completedAt ?? ""),
+      dayIndex: Number(item.dayIndex ?? item.day?.dayIndex) || 0,
+      index: Number(item.index) || 0,
+      iso,
+      kind,
+      task,
+      day: item.day || null
+    };
+    if (!map.has(iso)) map.set(iso, []);
+    map.get(iso).push(row);
+  };
+  for (const item of queue.items) {
+    if (!item.done) continue;
+    const raw = String(item.task?.completedAt ?? "").trim();
+    if (!raw || raw === ROADMAP_PRIOR_MARKER) continue;
+    const iso = roadmapCompletionDay(raw);
+    if (!iso || iso >= today) continue;
+    add(iso, item, "completed");
+  }
+  for (const item of queue.visible) add(today, item, "today");
+  for (const [id, iso] of plan.dates) {
+    if (!iso || iso <= today) continue;
+    add(iso, itemsById.get(String(id)), "planned");
+  }
+  for (const rows of map.values()) rows.sort(dayIndex);
+  map.todayIso = today;
+  map.examIso = exam;
+  map.finishIso = plan.finishIso || catchPlan.finishIso || "";
+  map.catchUpDays = catchPlan.days;
+  map.normalResumeIso = catchPlan.normalResumeIso || today;
+  map.plan = plan;
+  map.queue = queue;
+  map.byIso = map;
+  return map;
+}
+
 /* v5.27: единая очередь. Выполненные остаются на реальной дате завершения;
    старые отметки без даты и будущие даты мягко уходят во вчера, но никогда в сегодня.
    Незакрытые дела идут от сегодня по недельной квоте — без накопления просрочки. */
@@ -1894,9 +1969,12 @@ export async function mount(container, ctx = {}) {
     return "open";
   }
 
-  function taskList(tasks, day) {
+  function taskList(items) {
     const list = el("div", { class: "roadmap-focus-list" });
-    for (const task of tasks) list.append(taskRow(task, day));
+    for (const item of items) {
+      const task = item?.task || item;
+      if (task) list.append(taskRow(task, item?.day || null));
+    }
     return list;
   }
 
@@ -2262,6 +2340,11 @@ export async function mount(container, ctx = {}) {
 
   function calendarView() {
     const today = localDayKey();
+    const calendarMap = buildRoadmapCalendarMap(roadmap, {
+      todayIso: today,
+      paceMode: roadmapPaceMode(roadmap),
+      examDate: roadmap?.examDate || ""
+    });
     const wrap = el("section", { class: "roadmap-calendar-block", "aria-label": "Календарь маршрута" });
     const head = el("div", { class: "roadmap-cal-head" });
     const prev = el("button", { type: "button", class: "roadmap-btn roadmap-cal-nav", "aria-label": "Предыдущий месяц" });
@@ -2280,16 +2363,25 @@ export async function mount(container, ctx = {}) {
     prev.addEventListener("click", () => shiftMonth(-1));
     next.addEventListener("click", () => shiftMonth(1));
 
+    const stateFor = (rows, iso) => {
+      if (!rows.length) return "empty";
+      const done = rows.filter(row => row.done).length;
+      if (done === rows.length) return "closed";
+      if (iso < today) return "overdue";
+      if (done > 0) return "partial";
+      return "open";
+    };
     const grid = el("div", { class: "roadmap-cal" });
     for (const label of ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]) grid.append(el("span", { class: "roadmap-cal-dow", text: label }));
     for (const week of buildMonthGrid(calYear, calMonth)) {
       for (const iso of week) {
         if (!iso) { grid.append(el("span", { class: "roadmap-cal-empty" })); continue; }
-        const day = dayByIso(iso);
-        const state = dayState(day, today);
-        const cell = el("button", { type: "button", class: "roadmap-cal-day", "aria-label": `${formatRuDate(iso)}${day ? " · " + dayDisplayLabel(day) : ""}` });
+        const rows = calendarMap.get(iso) || [];
+        const state = stateFor(rows, iso);
+        const cell = el("button", { type: "button", class: "roadmap-cal-day", "aria-label": `${formatRuDate(iso)}${rows.length ? ` · ${rows.length} ${roadmapPluralRu(rows.length, "дело", "дела", "дел")}` : ""}` });
         cell.dataset.state = state;
         cell.dataset.iso = iso;
+        cell.dataset.count = String(rows.length);
         if (iso === today) cell.dataset.today = "true";
         if (iso === selectedIso) cell.dataset.selected = "true";
         cell.append(el("span", { class: "roadmap-cal-num", text: String(Number(iso.slice(8, 10))) }));
@@ -2300,19 +2392,22 @@ export async function mount(container, ctx = {}) {
     wrap.append(head, grid);
 
     if (selectedIso) {
-      const day = dayByIso(selectedIso);
+      const rows = calendarMap.get(selectedIso) || [];
       const panel = el("div", { class: "roadmap-cal-panel" });
       panel.append(el("p", { class: "roadmap-kicker", text: formatRuDate(selectedIso) }));
-      if (!day) panel.append(el("p", { class: "roadmap-muted", text: "В этот день по плану задач нет." }));
+      if (!rows.length) panel.append(el("p", { class: "roadmap-muted", text: "В этот день по плану задач нет." }));
       else {
-        panel.append(el("h3", { class: "roadmap-cal-panel-title", text: dayDisplayLabel(day) }));
-        panel.append(taskList(day.tasks, day));
+        const done = rows.filter(row => row.done).length;
+        const title = selectedIso === today
+          ? `Сегодня · ${rows.length} ${roadmapPluralRu(rows.length, "дело", "дела", "дел")}`
+          : `${rows.length} ${roadmapPluralRu(rows.length, "дело", "дела", "дел")}${done ? ` · закрыто ${done}` : ""}`;
+        panel.append(el("h3", { class: "roadmap-cal-panel-title", text: title }));
+        panel.append(taskList(rows));
       }
       wrap.append(panel);
     }
     return wrap;
   }
-
   function viewSwitcher() {
     const bar = el("div", { class: "roadmap-views", role: "tablist", "aria-label": "Вид Roadmap" });
     for (const [id, label] of [["today", "Сегодня"], ["map", "Карта"], ["calendar", "Календарь"]]) {
@@ -2594,6 +2689,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

@@ -573,3 +573,66 @@
 .vocal-oral-flow:not(.is-stop), .vocal-nasal-flow { stroke-dasharray: 5 4; }
 .pron-studio-sheet-art .vocal-tract { max-width: 430px; }
 
+
+
+/* ===== v5.31: чистая сетка звуков — без мини-анатомии, крупная IPA и одна подсказка ===== */
+.pron-studio-filters {
+  padding: 2px 10px 8px;
+  scroll-padding-inline: 10px;
+}
+.pron-studio-tile {
+  min-height: 132px;
+  padding: 7px 6px 9px;
+  grid-template-rows: 32px auto auto auto;
+  gap: 2px;
+  align-items: center;
+}
+.pron-studio-tile .pron-studio-mini { display: none; }
+.pron-studio-tile-top {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+}
+.pron-studio-tile-top .pron-studio-voiced-dot {
+  position: absolute;
+  top: 3px;
+  left: 2px;
+  right: auto;
+  width: 6px;
+  height: 6px;
+}
+.pron-studio-glyph { display: block; width: 32px; height: 26px; overflow: visible; }
+.pron-glyph-axis { fill: none; stroke: color-mix(in srgb, var(--muted) 52%, transparent); stroke-width: 1; }
+.pron-glyph-axis.is-soft { stroke-dasharray: 2 2; opacity: .55; }
+.pron-glyph-mouth { fill: none; stroke: color-mix(in srgb, var(--text) 45%, transparent); stroke-width: 1.2; stroke-linecap: round; }
+.pron-glyph-base { fill: none; stroke: color-mix(in srgb, var(--muted) 34%, transparent); stroke-width: 1; stroke-linecap: round; }
+.pron-glyph-glide { fill: none; stroke: color-mix(in srgb, var(--accent) 54%, var(--muted)); stroke-width: 1.2; stroke-dasharray: 2 2; stroke-linecap: round; }
+.pron-glyph-dot { fill: var(--muted); opacity: .72; }
+.pron-glyph-dot.is-voiced { fill: var(--accent); opacity: .95; }
+.pron-studio-ipa {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--accent-ink, var(--accent));
+  text-align: center;
+  letter-spacing: -.02em;
+}
+.pron-studio-tile .pron-studio-anchor { font-size: 11.5px; line-height: 1.2; }
+.pron-studio-cue {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 360px) {
+  .pron-studio-tile { min-height: 128px; padding-inline: 4px; }
+  .pron-studio-cue { font-size: 10.5px; }
+}

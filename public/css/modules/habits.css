@@ -1292,3 +1292,24 @@
   .habits-picker-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .habits-root .habits-picker-tile { width: 100%; }
 }
+
+
+/* v5.31: лист привычки — естественная высота, прокручивается только тело,
+   футер прилипает к нижней кромке без пустой полосы под CTA. */
+.habits-dialog[open] {
+  height: auto;
+  max-height: 88dvh;
+  max-height: 88svh;
+}
+.habits-dialog[open] > .habits-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: 14px;
+}
+.habits-dialog-footer {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+}
+.habits-dialog-footer .habits-primary { margin-bottom: 0; }

@@ -919,3 +919,91 @@ body.ambience-open { overflow: hidden; }
   }
 }
 
+
+
+
+/* v5.31: бинауральная подсказка только в своей категории, аккуратные
+   активные карточки и ритмичные отступы блока пресетов. */
+.ambience-binaural-note[hidden] { display: none; }
+.ambience-channel-grid { margin-bottom: 18px; }
+.ambience-preset-area { display: grid; gap: 12px; margin-top: 14px; }
+.ambience-preset-area .ambience-presets { margin-top: 0; }
+
+.ambience-channel-grid .ambience-card {
+  grid-template-rows: 56px 42px;
+  height: 112px;
+  min-height: 112px;
+}
+.ambience-channel-grid .ambience-layer-btn,
+.ambience-channel-grid .ambience-card.is-active .ambience-layer-btn {
+  width: 48px;
+  height: 48px;
+}
+.ambience-card-slot {
+  position: relative;
+  width: 100%;
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  box-sizing: border-box;
+}
+.ambience-slider-wrap {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  box-sizing: border-box;
+}
+.ambience-channel-grid .ambience-slider-wrap .ambience-layer-slider {
+  position: static;
+  inset: auto;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  height: 24px;
+  min-height: 24px;
+}
+.ambience-channel-grid .ambience-card.is-active .ambience-card-slot {
+  display: grid;
+  grid-template-rows: 13px 24px;
+  align-content: center;
+  gap: 1px;
+}
+.ambience-channel-grid .ambience-card.is-active .ambience-layer-name {
+  position: static;
+  inset: auto;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+  opacity: 1;
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+}
+.ambience-channel-grid .ambience-card.is-active .ambience-slider-wrap {
+  position: static;
+  inset: auto;
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+.ambience-channel-grid .ambience-card.is-active .ambience-layer-slider {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (max-width: 380px) {
+  .ambience-channel-grid .ambience-card,
+  .ambience-channel-grid .ambience-card.is-active {
+    height: 112px;
+    min-height: 112px;
+  }
+}

@@ -1647,7 +1647,32 @@ async function start() {
       body.replaceChildren(...[first, rest].filter(Boolean).map(t => { const p = make("p"); p.textContent = t; return p; }));
     }
   }
-  function mountFontPreview() {
+  /* v5.31: Справка и форматы книг — 16×16 MONOLITH-шеврон вместо сырого «›».
+   index.html вне правок v5.31, поэтому слот обновляется безопасным DOM здесь. */
+function mountSettingsMonolithChevrons(doc = document) {
+  if (!doc?.querySelectorAll) return;
+  const ns = "http://www.w3.org/2000/svg";
+  for (const slot of doc.querySelectorAll(".settings-wide-chevron")) {
+    if (slot.querySelector("svg")) continue;
+    const svg = doc.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const path = doc.createElementNS(ns, "path");
+    path.setAttribute("d", "M6.2 3.4 10.8 8l-4.6 4.6");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.7");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+    slot.replaceChildren(svg);
+  }
+}
+
+function mountFontPreview() {
     const grid = $("setting-font-family");
     if (!grid || fontPreview) return;
     const box = make("div", undefined, "font-live-preview"); box.setAttribute("aria-label", "Предпросмотр шрифта");
@@ -2013,7 +2038,7 @@ async function start() {
     });
   } catch { /* шина недоступна — приложение работает как раньше */ }
   try { hubApi = installHub(api); } catch (error) { notify("Хаб не запустился: " + error.message); }
-  mountFontPreview(); mountScenarioRows();
+  mountFontPreview(); mountScenarioRows(); mountSettingsMonolithChevrons();
   initHeaderDeclutter();
   initTocShelfButton();
   initReaderLanguageSwitch();
@@ -2048,6 +2073,7 @@ start().catch(error => {
 
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
+
 
 
 

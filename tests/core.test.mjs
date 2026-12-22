@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.30");
+  assert.equal(release, version); assert.equal(release, "5.31");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.30"); assert.equal(profile30.PROFILE_META.version, "5.30");
+  assert.equal(profile30.APP_VERSION, "5.31"); assert.equal(profile30.PROFILE_META.version, "5.31");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v530-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v530-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.30"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.30"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v531-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v531-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.31"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.31"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.30"/);
+  assert.match(hub, /text: "MONOLITH v5\.31"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.30");
+  assert.equal(usb.APP_VERSION, "5.31");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v530-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v531-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v530-1/);
+    assert.match(text, /ear-shell-v531-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.30"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.30"/);
+  assert.match(off, /APP_RELEASE = "5\.31"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.31"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -4295,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v530-1/);
+  assert.match(sw, /ear-shell-v531-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4686,12 +4686,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v530-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v530-1"/);
-  assert.match(off, /APP_RELEASE = "5\.30"/);
-  assert.match(prof, /APP_VERSION = "5\.30"/);
-  assert.match(usb, /APP_VERSION = "5\.30"/);
-  assert.match(hub, /MONOLITH v5\.30/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(off, /APP_RELEASE = "5\.31"/);
+  assert.match(prof, /APP_VERSION = "5\.31"/);
+  assert.match(usb, /APP_VERSION = "5\.31"/);
+  assert.match(hub, /MONOLITH v5\.31/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4704,13 +4704,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("530"));
+  assert.ok(cache.includes("531"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.30/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.30"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.31/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.31"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v530-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.30"'));
+  assert.ok(workflow.includes("ear-shell-v531-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.31"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4757,7 +4757,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.30"/);
+  assert.match(hub, /text: "MONOLITH v5\.31"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4842,25 +4842,25 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v530-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v531-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.30"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.30"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v530-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v530-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.30"/);
-  assert.match(files.hub, /MONOLITH v5\.30/);
+  assert.match(files.profile, /APP_VERSION = "5\.31"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.31"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.31"/);
+  assert.match(files.hub, /MONOLITH v5\.31/);
   assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.30/);
+  assert.match(spec, /APP_RELEASE=5\.31/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.30/);
+  assert.match(readme, /MONOLITH v5\.31/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v530-1/);
-  assert.match(wf, /APP_VERSION = "5\.30"/);
+  assert.match(wf, /ear-shell-v531-1/);
+  assert.match(wf, /APP_VERSION = "5\.31"/);
 });
 
 
@@ -5155,23 +5155,23 @@ test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и 
   assert.ok(scheduled.interval_days <= 3650);
 });
 
-test("v5.18: версия 5.18 и ear-shell-v530-1 во всех точках синхронизации", async () => {
+test("v5.18: версия 5.18 и ear-shell-v531-1 во всех точках синхронизации", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
-  assert.match(read("js/profile.js"), /APP_VERSION = "5\.30"/);
-  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.30"/);
-  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v530-1"/);
-  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v530-1"/);
-  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.30"/);
-  assert.match(read("js/hub.js"), /MONOLITH v5\.30/);
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.31"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.31"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.31"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.31/);
   assert.match(read("js/guide.js"), /v5\.27/);
   const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
   assert.match(spec, /v5\.27/);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.30/);
+  assert.match(readme, /MONOLITH v5\.31/);
   const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v530-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.30"'));
+  assert.ok(workflow.includes("ear-shell-v531-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.31"'));
   const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const swPaths = grab(read("sw.js"));
   const offPaths = grab(read("js/offline.js"));
@@ -7000,4 +7000,159 @@ test("v5.30: emoji:🪥 хранится строкой, рисуется textCo
   const src = fsPicker530.readFileSync(new URL("../public/js/modules/habits.js", import.meta.url), "utf8");
   assert.match(src, /span\.textContent = info\.text/);
   assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|new Function|document\.write/.test(src), false);
+});
+
+
+/* ===== v5.31: root-cause regression checks ===== */
+const read531 = path => fsPicker530.readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+
+test("v5.31 UI SELECT: портал в открытый dialog, fixed popover и высокий лист привычки", async () => {
+  const ui = await import("../public/js/ui_select.js");
+  const dialog = { open: true };
+  const fakeTrigger = { closest: selector => selector === "dialog[open]" ? dialog : null };
+  assert.equal(ui.resolveSelectPortalHost(fakeTrigger, { body: "body" }), dialog);
+  assert.equal(ui.resolveSelectPortalHost({ closest: () => null }, { body: "body" }), "body");
+  assert.equal(ui.resolveSelectPortalHost(null, { body: "body" }), "body");
+  const js = read531("js/ui_select.js");
+  const layout = read531("css/layout.css");
+  const habits = read531("css/modules/habits.css");
+  assert.match(js, /class: "ui-select-backdrop ui-select-portal"/);
+  assert.match(js, /class: "ui-select-sheet ui-select-popover"/);
+  assert.match(js, /host\.append\(backdrop\)/);
+  assert.match(js, /function placeSheet\(/);
+  assert.match(js, /dataset\.flip = flipUp \? "up" : "down"/);
+  assert.match(layout, /\.ui-select-portal\s*\{[\s\S]*?position: fixed;[\s\S]*?background: transparent;/);
+  assert.match(layout, /\.ui-select-popover\s*\{[\s\S]*?position: fixed;[\s\S]*?border-radius: 14px;/);
+  assert.match(habits, /\.habits-dialog\[open\]\s*\{[\s\S]*?height: auto;[\s\S]*?max-height: 88dvh;/);
+  assert.match(habits, /\.habits-dialog-footer\s*\{[\s\S]*?position: sticky;[\s\S]*?bottom: 0;/);
+  assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|new Function|document\.write/.test(js), false);
+});
+
+test("v5.31 SOUND: background-контракт и тихий WAV keep-alive около 1 КБ", async () => {
+  const sound = await import("../public/js/sound.js");
+  assert.equal(sound.musicBusTarget({ enabled: true, volume: 0.5, hidden: true, allowBackground: false }), 0);
+  assert.ok(sound.musicBusTarget({ enabled: true, volume: 0.5, hidden: true, allowBackground: true }) > 0);
+  assert.equal(sound.duckTarget({ enabled: true, hidden: true, bookActive: false, duck: true, volume: 0.5 }), 0);
+  assert.ok(sound.duckTarget({ enabled: true, hidden: true, bookActive: false, duck: false, volume: 0.5, allowBackground: true }) > 0);
+  const bytes = sound.buildSilentKeepAliveWavBytes();
+  assert.ok(bytes.length >= 44 && bytes.length <= 2048, String(bytes.length));
+  const ascii = (start, length) => String.fromCharCode(...bytes.slice(start, start + length));
+  assert.equal(ascii(0, 4), "RIFF");
+  assert.equal(ascii(8, 4), "WAVE");
+  assert.equal(ascii(36, 4), "data");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  assert.equal(view.getUint32(24, true), 8000);
+  assert.equal(view.getUint32(40, true), bytes.length - 44);
+  const engine = new sound.SoundEngine({ win: {}, doc: null, backgroundPlayback: false });
+  assert.equal(engine.backgroundAllowed(), false);
+  engine.setOptions({ ambientEnabled: true, ambientVolume: 0.4 });
+  assert.equal(engine.backgroundActive(), false);
+  engine.setOptions({ backgroundPlayback: true });
+  assert.equal(engine.backgroundActive(), true);
+  engine.dispose();
+  const js = read531("js/sound.js");
+  assert.match(js, /setAtmosphereMediaSession\(/);
+  assert.match(js, /navigator\?\.mediaSession/);
+  assert.match(js, /data-monolith-keepalive/);
+});
+
+test("v5.31 ROADMAP CALENDAR: сегодня ровно queue.visible, будущее ровно plan.dates", async () => {
+  const rm = await import("../public/js/modules/roadmap.js");
+  const roadmap = rm.buildIeltsRoadmap();
+  const todayIso = "2026-12-22";
+  const map = rm.buildRoadmapCalendarMap(roadmap, { todayIso, paceMode: "catchup", examDate: rm.IELTS_PLAN_EXAM });
+  const todayRows = map.get(todayIso) || [];
+  const expectedToday = new Set(map.queue.visible.map(item => item.task || item));
+  assert.equal(todayRows.length, expectedToday.size);
+  for (const row of todayRows) {
+    assert.equal(row.kind, "today");
+    assert.ok(expectedToday.has(row.task));
+  }
+  const futureKeys = [...map.keys()].filter(iso => iso > todayIso);
+  assert.ok(futureKeys.length > 0);
+  for (const iso of futureKeys) {
+    for (const row of map.get(iso)) {
+      assert.equal(row.kind, "planned", iso);
+      assert.equal(map.plan.dates.get(row.id), iso);
+    }
+  }
+  assert.equal(map.todayIso, todayIso);
+  assert.equal(map.byIso, map);
+  const js = read531("js/modules/roadmap.js");
+  assert.match(js, /export function buildRoadmapCalendarMap/);
+  assert.match(js, /for \(const item of queue\.visible\) add\(today, item, "today"\)/);
+  assert.match(js, /for \(const \[id, iso\] of plan\.dates\)/);
+});
+
+test("v5.31 NEWS: один точечный добор и только честные видимые счётчики", () => {
+  const js = read531("js/modules/news.js");
+  const run = js.slice(js.indexOf("function runSummary()"), js.indexOf("async function translateCards"));
+  assert.equal((run.match(/runMissingSphereTopUp\(/g) || []).length, 1);
+  assert.match(run, /const topUp = await runMissingSphereTopUp/);
+  assert.match(run, /state\.statusText = `Показано \$\{view\.sphereCount\} из \$\{active\.length\} сфер/);
+  assert.match(js, /function visibleDigestStats\(/);
+  assert.match(js, /function visibleDigestItems\(/);
+  assert.match(js, /filter\(card => !isBlockedNewsSource\(card\.url\)\)/);
+  assert.equal(js.includes("10 из 10"), false);
+});
+
+test("v5.31 SETTINGS + ATMOSPHERE CSS: одна рамка аккордеона, карточка бэкапа и ровные каналы", () => {
+  const layout = read531("css/layout.css");
+  const app = read531("js/app.js");
+  const ambientCss = read531("css/ambient_fx.css");
+  const ambientJs = read531("js/ambient_fx.js");
+  assert.match(layout, /\.settings-group,\s*\.settings-advanced\s*\{[\s\S]*?overflow: hidden;[\s\S]*?border-radius: 14px;[\s\S]*?background: var\(--surface-alt, var\(--surface-raised, var\(--surface\)\)\);/);
+  assert.match(layout, /\.settings-group\[open\] > summary,\s*\.settings-advanced\[open\] > summary\s*\{[\s\S]*?border: 0;[\s\S]*?background: transparent;/);
+  assert.match(layout, /\.hub-settings-body \.hub-set-maint\.settings-card\s*\{[\s\S]*?border: 1px solid var\(--border\);/);
+  assert.match(app, /function mountSettingsMonolithChevrons\(/);
+  assert.match(app, /doc\.createElementNS\(ns, "svg"\)/);
+  assert.match(app, /mountSettingsMonolithChevrons\(\);/);
+  assert.match(ambientCss, /\.ambience-channel-grid \.ambience-card\s*\{[\s\S]*?height: 112px;/);
+  assert.match(ambientCss, /\.ambience-preset-area\s*\{[\s\S]*?margin-top: 14px;/);
+  assert.match(ambientCss, /\.ambience-slider-wrap\s*\{/);
+  assert.match(ambientCss, /\.ambience-binaural-note\[hidden\]\s*\{\s*display: none;/);
+  assert.match(ambientJs, /binauralNote\.hidden = state\.category !== "binaural"/);
+  assert.match(ambientJs, /state\.ui\.binauralNote\.hidden = active !== "binaural"/);
+});
+
+test("v5.31 PRONUNCIATION: 44 cueRu, компактный глиф в сетке и крупная IPA", async () => {
+  const data = await import("../public/js/modules/pronunciation_data.js");
+  assert.equal(data.PRONUNCIATION_PHONEMES.length, 44);
+  assert.equal(Object.keys(data.PRONUNCIATION_CUES_RU).length, 44);
+  for (const phoneme of data.PRONUNCIATION_PHONEMES) {
+    assert.equal(typeof phoneme.cueRu, "string", phoneme.id);
+    assert.ok(phoneme.cueRu.trim().length >= 8, phoneme.id);
+  }
+  const js = read531("js/modules/pronunciation.js");
+  const soundView = js.slice(js.indexOf("function soundView()"), js.indexOf("function srsView()"));
+  assert.equal(soundView.includes("renderVocalTractSvg"), false);
+  assert.match(soundView, /compactPhonemeGlyph\(phoneme\)/);
+  assert.match(soundView, /class: "pron-phoneme-ipa pron-studio-ipa"/);
+  assert.match(soundView, /class: "pron-studio-cue"/);
+  const css = read531("css/modules/pronunciation.css");
+  assert.match(css, /\.pron-studio-ipa\s*\{[\s\S]*?font-size: 24px;[\s\S]*?font-weight: 700;[\s\S]*?color: var\(--accent-ink, var\(--accent\)\);/);
+  assert.match(css, /\.pron-studio-cue\s*\{[\s\S]*?font-size: 11px;[\s\S]*?white-space: nowrap;/);
+  assert.match(css, /\.pron-studio-filters\s*\{[\s\S]*?padding: 2px 10px 8px;/);
+});
+
+test("v5.31 VERSION SYNC: 5.31 и ear-shell-v531-1 во всех точках", () => {
+  const files = {
+    profile: read531("js/profile.js"), offline: read531("js/offline.js"), sw: read531("sw.js"),
+    usb: read531("js/backup_usb.js"), hub: read531("js/hub.js"), guide: read531("js/guide.js")
+  };
+  assert.match(files.profile, /APP_VERSION = "5\.31"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.31"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v531-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.31"/);
+  assert.match(files.hub, /MONOLITH v5\.31/);
+  assert.match(files.guide, /Что нового в v5\.31/);
+  const workflow = fsPicker530.readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
+  assert.ok(workflow.includes("ear-shell-v531-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.31"'));
+  assert.ok(workflow.includes("MONOLITH v5.31"));
+  assert.ok(workflow.includes('"v5.31"'));
+  const spec = fsPicker530.readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
+  assert.match(spec, /CURRENT_SPEC — earApp v5\.31/);
+  assert.match(spec, /APP_VERSION=APP_RELEASE=5\.31/);
 });

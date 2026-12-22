@@ -144,8 +144,9 @@ export function impulseData(length, sampleRate, random = Math.random, seconds = 
   return channels;
 }
 /* Целевой уровень шины музыки темы: 0 — шина полностью отключается. */
-export function musicBusTarget({ enabled = true, volume = 0, hidden = false } = {}) {
-  return enabled && !hidden && clamp(Number(volume) || 0, 0, 1) > 0 ? clamp(Number(volume), 0, 1) * AMBIENT_SCALE : 0;
+export function musicBusTarget({ enabled = true, volume = 0, hidden = false, allowBackground = false } = {}) {
+  const audible = enabled && (!hidden || Boolean(allowBackground)) && clamp(Number(volume) || 0, 0, 1) > 0;
+  return audible ? clamp(Number(volume), 0, 1) * AMBIENT_SCALE : 0;
 }
 export function noiseData(length, color = "pink", random = Math.random) {
   const data = new Float32Array(length);
@@ -161,31 +162,157 @@ export function noiseData(length, color = "pink", random = Math.random) {
   for (let i = 0; i < seam; i++) { const a = i / seam, fadeIn = Math.sin(a * Math.PI / 2), fadeOut = Math.cos(a * Math.PI / 2); data[i] = data[i] * fadeIn + data[length - seam + i] * fadeOut; }
   return data.subarray(0, length - seam);
 }
-export function duckTarget({ enabled, hidden, bookActive, duck, volume }) {
-  if (!enabled || hidden) return 0;
+export function duckTarget({ enabled, hidden, bookActive, duck, volume, allowBackground = false } = {}) {
+  if (!enabled || (hidden && !allowBackground)) return 0;
   const base = clamp(volume, 0, 1) * AMBIENT_SCALE;
   if (!bookActive) return base;
   return duck ? 0 : base * WHISPER;
 }
 
+/* v5.31: короткий беззвучный PCM WAV (~1 КБ) удерживает Android audio focus
+   и media-сессию при погашенном экране. Файл не скачивается: только Blob + object URL. */
+export function buildSilentKeepAliveWavBytes(sampleRate = 8000) {
+  const rate = Math.max(8000, Math.min(48000, Math.trunc(Number(sampleRate) || 8000)));
+  const samples = Math.max(1, Math.round(rate / 16));
+  const dataBytes = samples * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buffer);
+  const ascii = (offset, text) => { for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i)); };
+  ascii(0, "RIFF"); view.setUint32(4, 36 + dataBytes, true); ascii(8, "WAVE");
+  ascii(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  ascii(36, "data"); view.setUint32(40, dataBytes, true);
+  return new Uint8Array(buffer);
+}
+export function createSilentKeepAliveWavUrl(win = globalThis) {
+  try {
+    const BlobCtor = win?.Blob || globalThis.Blob;
+    const U = win?.URL || globalThis.URL;
+    if (typeof BlobCtor !== "function" || typeof U?.createObjectURL !== "function") return "";
+    return U.createObjectURL(new BlobCtor([buildSilentKeepAliveWavBytes()], { type: "audio/wav" }));
+  } catch { return ""; }
+}
+
 export class SoundEngine {
-  constructor({ win = globalThis, doc = globalThis.document, getTheme, isBookActive = () => false, isSpeaking, random = Math.random, timers } = {}) {
+  constructor({ win = globalThis, doc = globalThis.document, getTheme, isBookActive = () => false, isSpeaking, random = Math.random, timers, backgroundPlayback = true } = {}) {
     this.win = win; this.doc = doc; this.random = random;
     this.getTheme = getTheme || (() => doc?.documentElement?.dataset?.theme || "rammstein");
     this.isBookActive = isBookActive;
     this.isSpeaking = isSpeaking || (() => Boolean(win.speechSynthesis?.speaking));
     this.timers = timers || { setTimeout: (...a) => { const id = setTimeout(...a); id?.unref?.(); return id; }, clearTimeout: id => clearTimeout(id) };
-    this.options = { ...DEFAULT_SOUND };
+    this.options = { ...DEFAULT_SOUND, backgroundPlayback: backgroundPlayback !== false };
     this.unsubPlayback = playback.subscribe(() => this.resyncPlayback());
     this.ctx = null; this.retireTimers = new Set(); this.retireJobs = new Map(); this.hidden = false; this.scene = null; this.disposed = false; this.gestureDone = false; this.teardownTimer = null; this.unlockHandler = null;
+    this.keepAlive = null; this.keepAliveUrl = ""; this.atmosphereMedia = null; this.mediaSessionBound = false; this.mediaSessionTitle = "Атмосфера";
   }
   get available() { return Boolean(this.win.AudioContext || this.win.webkitAudioContext); }
   get running() { return Boolean(this.scene); }
   setOptions(patch = {}) {
+    const hasBackground = Boolean(patch) && Object.prototype.hasOwnProperty.call(patch, "backgroundPlayback");
+    const backgroundPlayback = hasBackground ? patch.backgroundPlayback !== false : this.options?.backgroundPlayback !== false;
     this.options = normalizeSound({ ...this.options, ...patch });
+    this.options.backgroundPlayback = backgroundPlayback;
     if (this.ctx) this.applyUiVolume();
     this.syncAmbient();
     return { ...this.options };
+  }
+  backgroundAllowed() { return this.options?.backgroundPlayback !== false; }
+  backgroundActive() {
+    if (!this.backgroundAllowed()) return false;
+    if (this.atmosphereMedia?.active) return true;
+    if (this.options?.ambientEnabled && Number(this.options?.ambientVolume) > 0) return true;
+    return Boolean(this.natureMix?.length && Number(this.options?.ambientVolume) > 0);
+  }
+  ensureKeepAlive() {
+    if (this.disposed || !this.backgroundActive()) return null;
+    if (this.keepAlive) {
+      try { const p = this.keepAlive.play?.(); p?.catch?.(() => {}); } catch { /* автозапуск best-effort */ }
+      return this.keepAlive;
+    }
+    try {
+      const audio = this.doc?.createElement?.("audio");
+      if (!audio) return null;
+      audio.loop = true;
+      audio.playsInline = true;
+      audio.setAttribute("playsinline", "");
+      audio.setAttribute("aria-hidden", "true");
+      audio.setAttribute("data-monolith-keepalive", "true");
+      audio.volume = 0.01;
+      audio.muted = false;
+      this.keepAliveUrl = this.keepAliveUrl || createSilentKeepAliveWavUrl(this.win);
+      if (!this.keepAliveUrl) return null;
+      audio.src = this.keepAliveUrl;
+      this.keepAlive = audio;
+      const p = audio.play?.(); p?.catch?.(() => {});
+      return audio;
+    } catch { return null; }
+  }
+  releaseKeepAlive() {
+    const audio = this.keepAlive;
+    this.keepAlive = null;
+    try { audio?.pause?.(); } catch { /* ok */ }
+    try { if (audio) { audio.removeAttribute?.("src"); audio.load?.(); } } catch { /* ok */ }
+    try { if (this.keepAliveUrl) (this.win?.URL || globalThis.URL)?.revokeObjectURL?.(this.keepAliveUrl); } catch { /* ok */ }
+    this.keepAliveUrl = "";
+  }
+  setAtmosphereMediaSession(spec = null) {
+    const next = spec && spec.active ? {
+      active: true,
+      label: String(spec.label || "Атмосфера"),
+      play: spec.play,
+      pause: spec.pause,
+      stop: spec.stop
+    } : null;
+    this.atmosphereMedia = next;
+    if (next?.label) this.mediaSessionTitle = next.label;
+    this.syncMediaSession();
+    this.syncBackgroundBridge();
+  }
+  syncBackgroundBridge() {
+    if (this.disposed) return;
+    if (this.backgroundActive() && !playback.isRecording()) this.ensureKeepAlive();
+    else this.releaseKeepAlive();
+    this.syncMediaSession();
+  }
+  syncMediaSession() {
+    const session = this.win?.navigator?.mediaSession;
+    if (!session || typeof session.setActionHandler !== "function") return false;
+    if (playback.isBookPlaying()) return false;
+    const atmosphere = this.atmosphereMedia?.active ? this.atmosphereMedia : null;
+    const active = Boolean(atmosphere || (this.options?.ambientEnabled && Number(this.options?.ambientVolume) > 0));
+    if (!this.mediaSessionBound) {
+      this.mediaSessionBound = true;
+      const handler = action => {
+        try {
+          if (action === "play") {
+            if (this.atmosphereMedia?.active && typeof this.atmosphereMedia.play === "function") return this.atmosphereMedia.play();
+            return this.setMusicEnabled(true);
+          }
+          if (action === "pause") {
+            if (this.atmosphereMedia?.active && typeof this.atmosphereMedia.pause === "function") return this.atmosphereMedia.pause();
+            return this.setMusicEnabled(false);
+          }
+          if (action === "stop") {
+            if (this.atmosphereMedia?.active && typeof this.atmosphereMedia.stop === "function") return this.atmosphereMedia.stop();
+            return this.setMusicEnabled(false);
+          }
+        } catch { /* системные кнопки не должны ломать звук */ }
+      };
+      for (const action of ["play", "pause", "stop"]) {
+        try { session.setActionHandler(action, () => handler(action)); } catch { /* действие не поддержано */ }
+      }
+    }
+    try {
+      const Metadata = this.win?.MediaMetadata || globalThis.MediaMetadata;
+      if (Metadata) session.metadata = new Metadata({
+        title: atmosphere?.label || this.mediaSessionTitle || "Атмосфера",
+        artist: "MONOLITH",
+        album: "Атмосфера и звук",
+        artwork: [{ src: "./icons/icon-512.png", sizes: "512x512", type: "image/png" }]
+      });
+      session.playbackState = active ? "playing" : "paused";
+    } catch { /* metadata необязательна */ }
+    return true;
   }
   unlock() {
     if (this.disposed) return false;
@@ -281,7 +408,12 @@ export class SoundEngine {
   /* ----- ambient ----- */
   ambientTarget() {
     if (playback.isRecording()) return 0;
-    return duckTarget({ enabled: this.options.ambientEnabled, hidden: this.hidden, bookActive: this.blocked(), duck: this.options.duckDuringBook, volume: this.options.ambientVolume });
+    return duckTarget({ enabled: this.options.ambientEnabled, hidden: this.hidden, bookActive: this.blocked(), duck: this.options.duckDuringBook, volume: this.options.ambientVolume, allowBackground: this.options.backgroundPlayback !== false });
+  }
+  /* v5.31: явный алиас шины «музыка темы» — та же громкость и тот же background-контракт. */
+  musicTarget() {
+    if (playback.isRecording()) return 0;
+    return musicBusTarget({ enabled: this.options.ambientEnabled, volume: this.options.ambientVolume, hidden: this.hidden, allowBackground: this.options.backgroundPlayback !== false });
   }
   startAmbient() { this.options.ambientEnabled = true; return this.syncAmbient(); }
   stopAmbient() { this.options.ambientEnabled = false; this.clearWeatherTimers(); return this.syncAmbient(); }
@@ -479,9 +611,28 @@ export class SoundEngine {
     const id = this.timers.setTimeout(() => { this.retireTimers.delete(id); this.retireJobs.delete(id); cleanup(); }, (seconds + 0.2) * 1000);
     this.retireTimers.add(id); this.retireJobs.set(id, cleanup);
   }
-  endScene() { if (this.scene) { const s = this.scene; this.scene = null; this.retire(s, 0.3); } if (this.hidden || !this.options.ambientEnabled) { try { this.ctx?.suspend?.()?.catch?.(() => {}); } catch { /* ok */ } } }
+  endScene() {
+    if (this.scene) { const s = this.scene; this.scene = null; this.retire(s, 0.3); }
+    if (!this.backgroundActive() && (this.hidden || !this.options.ambientEnabled)) {
+      try { this.ctx?.suspend?.()?.catch?.(() => {}); } catch { /* ok */ }
+    }
+  }
   /* ----- integration ----- */
-  setHidden(hidden) { this.hidden = Boolean(hidden); if (this.hidden) this.clearWeatherTimers(); else this.resumeWeatherTimers(); this.syncAmbient(); if (!this.hidden && this.ctx && this.options.ambientEnabled) this.ctx.resume?.()?.catch?.(() => {}); }
+  setHidden(hidden) {
+    const nextHidden = Boolean(hidden);
+    const keepBackground = nextHidden && this.backgroundAllowed() && this.backgroundActive();
+    this.hidden = nextHidden;
+    if (nextHidden && !keepBackground) this.clearWeatherTimers();
+    if (!nextHidden) this.resumeWeatherTimers();
+    this.syncAmbient();
+    this.syncNature();
+    this.syncBackgroundBridge();
+    if (!nextHidden && this.ctx && this.backgroundActive()) this.ctx.resume?.()?.catch?.(() => {});
+    if (nextHidden && !keepBackground && !this.backgroundActive() && !playback.isBookPlaying()) {
+      try { this.ctx?.suspend?.()?.catch?.(() => {}); } catch { /* ok */ }
+    }
+    return this.hidden;
+  }
   attach(app, { onGestureStart } = {}) {
     const doc = this.doc, win = this.win; this.app = app;
     this.isBookActive = () => { const hf = app.srs?.handsFree?.snapshot?.(); return Boolean(app.audio?.playing) || Boolean(hf?.running && !hf.paused); };
@@ -510,6 +661,8 @@ export class SoundEngine {
     for (const id of [...this.retireTimers]) this.timers.clearTimeout(id);
     for (const job of this.retireJobs.values()) { try { job(); } catch { /* ok */ } }
     this.retireTimers.clear(); this.retireJobs.clear();
+    this.setAtmosphereMediaSession(null);
+    this.releaseKeepAlive();
     try { this.ctx?.close?.()?.catch?.(() => {}); } catch { /* ok */ }
   }
   /* ----- v4.5: природа (Atmosphere) ----- */
@@ -534,7 +687,7 @@ export class SoundEngine {
   natureTarget() {
     const enabled = Boolean(this.natureMix && this.natureMix.length);
     if (playback.isRecording()) return 0;
-    return duckTarget({ enabled, hidden: this.hidden, bookActive: this.blocked(), duck: this.options.duckDuringBook, volume: this.options.ambientVolume });
+    return duckTarget({ enabled, hidden: this.hidden, bookActive: this.blocked(), duck: this.options.duckDuringBook, volume: this.options.ambientVolume, allowBackground: this.options.backgroundPlayback !== false });
   }
   /* ids: до пяти слоёв; запускает/гасит плавно, ничего не бросает наружу. */
   setNature(ids = []) {
@@ -737,4 +890,5 @@ export function natureVisualMood(ids = [], bookActive = false) {
 }
 
 export function createSound(options) { return new SoundEngine(options); }
+
 

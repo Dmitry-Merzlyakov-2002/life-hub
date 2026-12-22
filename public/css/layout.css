@@ -1484,3 +1484,69 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 #bottom-sheet-settings .sheet-head { background: var(--surface); }
 .ear-app-footer .ear-storage-line { min-height: 18px; }
 .ear-app-footer .ear-app-footer-line:first-child { font-size: clamp(8.5px, 2.75vw, 11px); line-height: 1.45; white-space: nowrap; }
+
+
+/* ===== v5.31: верхний слой ui_select внутри <dialog> и чистые аккордеоны настроек ===== */
+/* Список монтируется в открытый <dialog>, поэтому backdrop больше не отдельный экран,
+   а прозрачный слой координат: сам popover ставится fixed рядом с триггером. */
+.ui-select-portal {
+  position: fixed;
+  inset: 0;
+  z-index: 4100;
+  display: block;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.ui-select-popover {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 220px;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  transform: none;
+}
+.ui-select-popover[data-flip="up"] { box-shadow: 0 -14px 44px rgb(0 0 0 / 38%); }
+.ui-select-popover[data-flip="down"] { box-shadow: 0 14px 44px rgb(0 0 0 / 38%); }
+@media (min-width: 720px) {
+  .ui-select-portal { display: block; align-items: initial; }
+  .ui-select-popover { border-radius: 14px; max-height: none; }
+}
+
+/* Аккордеон — единственная рамка и фон. У summary нет собственной плашки,
+   поэтому при открытии не появляется «второй этаж» и обрезанных углов. */
+.settings-group,
+.settings-advanced {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-alt, var(--surface-raised, var(--surface)));
+}
+.settings-group > summary,
+.settings-advanced > summary,
+.settings-group[open] > summary,
+.settings-advanced[open] > summary {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.settings-group > summary:focus-visible,
+.settings-advanced > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.settings-wide-chevron svg { display: block; width: 16px; height: 16px; }
+
+/* ДАННЫЕ И БЭКАП — настоящая карточка, как «Помощь» и «Обслуживание». */
+.hub-settings-body .hub-set-maint.settings-card {
+  padding: 12px 14px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.hub-settings-body .hub-set-maint.settings-card > h3 { margin: 0 0 10px; }
