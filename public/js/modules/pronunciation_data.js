@@ -498,6 +498,107 @@ for (const item of PRONUNCIATION_PHONEMES) {
   if (item && !item.cueRu) item.cueRu = PRONUNCIATION_CUES_RU[item.id] || item.guideRu || "";
 }
 
+/* v5.32: единая многовидовая карта для всех 44 звуков.
+   Профиль, зеркало, координаты гласного или место/способ согласного. */
+export const PRONUNCIATION_VOWEL_POINTS = Object.freeze({
+  ii: [22, 6], ih: [20, 8], uh: [10, 8], uu: [8, 6], e: [20, 13], schwa: [15.5, 13],
+  er: [15.5, 11], or: [9, 13], ae: [21, 18], wedge: [16, 16], aa: [8, 19], o_short: [10, 16]
+});
+export const PRONUNCIATION_DIPHTHONG_POINTS = Object.freeze({
+  ear: [[20, 8], [15.5, 13]], ure: [[10, 8], [15.5, 13]], ei: [[18, 13], [22, 7]],
+  oi: [[9, 11], [21, 7]], ou: [[15.5, 13], [10, 8]], air: [[20, 14], [15.5, 13]],
+  ai: [[21, 18], [22, 6]], au: [[21, 18], [9, 8]]
+});
+const FRONT_BY_ID = Object.freeze({
+  uu: "round", uh: "round", or: "round", o_short: "round", ou: "round", ure: "round", oi: "round",
+  w: "round", m: "closed", p: "closed", b: "closed", f: "teeth", v: "teeth",
+  th_voiceless: "tongue", th_voiced: "tongue", t: "tongue", d: "tongue", n: "tongue", l: "tongue",
+  s: "tongue", z: "tongue", r: "tongue", sh: "spread", zh: "spread", tch: "spread", dzh: "spread",
+  j: "spread", ii: "spread", ih: "spread", e: "spread", ae: "open", aa: "open", ai: "open", au: "open"
+});
+const CONSONANT_VISUAL = Object.freeze({
+  p: ["Губы", "Смычный", "Глухой"], b: ["Губы", "Смычный", "Звонкий"],
+  m: ["Губы", "Носовой", "Звонкий"], w: ["Губы", "Скользящий", "Звонкий"],
+  f: ["Зубы и губа", "Щелевой", "Глухой"], v: ["Зубы и губа", "Щелевой", "Звонкий"],
+  th_voiceless: ["Зубы", "Щелевой", "Глухой"], th_voiced: ["Зубы", "Щелевой", "Звонкий"],
+  t: ["Альвеолы", "Смычный", "Глухой"], d: ["Альвеолы", "Смычный", "Звонкий"],
+  n: ["Альвеолы", "Носовой", "Звонкий"], l: ["Альвеолы", "Боковой", "Звонкий"],
+  s: ["Альвеолы", "Щелевой", "Глухой"], z: ["Альвеолы", "Щелевой", "Звонкий"],
+  r: ["Альвеолы", "Плавный", "Звонкий"], sh: ["За альвеолами", "Щелевой", "Глухой"],
+  zh: ["За альвеолами", "Щелевой", "Звонкий"], tch: ["За альвеолами", "Аффриката", "Глухой"],
+  dzh: ["За альвеолами", "Аффриката", "Звонкий"], j: ["Нёбо", "Скользящий", "Звонкий"],
+  k: ["Мягкое нёбо", "Смычный", "Глухой"], g: ["Мягкое нёбо", "Смычный", "Звонкий"],
+  ng: ["Мягкое нёбо", "Носовой", "Звонкий"], h: ["Гортань", "Щелевой", "Глухой"]
+});
+const FRONT_RU = Object.freeze({
+  round: "губы округлены, видно небольшое отверстие",
+  spread: "губы растянуты, зубы слегка видны",
+  neutral: "губы расслаблены, рот приоткрыт",
+  open: "рот широко открыт, язык низко",
+  closed: "губы сомкнуты",
+  teeth: "верхние зубы на нижней губе",
+  tongue: "кончик языка виден у зубов"
+});
+
+function nearestVowelDots(point, id, count = 3) {
+  const all = [];
+  for (const [key, value] of Object.entries(PRONUNCIATION_VOWEL_POINTS)) all.push({ id: key, point: value });
+  for (const [key, value] of Object.entries(PRONUNCIATION_DIPHTHONG_POINTS)) {
+    all.push({ id: key, point: value[0] });
+    all.push({ id: key + "_end", point: value[1] });
+  }
+  return all
+    .filter(item => item.id !== id && item.id !== id + "_end")
+    .map(item => ({ ...item, distance: Math.hypot(item.point[0] - point[0], item.point[1] - point[1]) }))
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, count);
+}
+
+for (const item of PRONUNCIATION_PHONEMES) {
+  if (!item) continue;
+  const isVowel = item.group === V;
+  const isDiphthong = item.group === D;
+  const point = PRONUNCIATION_VOWEL_POINTS[item.id] || (PRONUNCIATION_DIPHTHONG_POINTS[item.id]?.[0] || null);
+  const glide = PRONUNCIATION_DIPHTHONG_POINTS[item.id] || null;
+  const shape = FRONT_BY_ID[item.id] || (isVowel ? "neutral" : "neutral");
+  const front = Object.freeze({
+    shape,
+    round: ["round", "closed"].includes(shape),
+    spread: shape === "spread",
+    open: shape === "open" ? 1 : (shape === "neutral" ? .55 : .3),
+    teeth: ["teeth", "tongue", "spread"].includes(shape) || isVowel,
+    tongueTip: shape === "tongue" || ["dental", "alveolar"].some(key => String(item.contactPoint || "").toLowerCase().includes(key)),
+    diphthong: isDiphthong,
+    cue: isDiphthong ? `Начните с ${glide ? glide[0].join(":") : "первой позы"} и скользите к ${glide ? glide[1].join(":") : "второй"}; ${FRONT_RU[shape]}.` : `${FRONT_RU[shape]}.`
+  });
+  const consonant = item.group === C ? Object.freeze({
+    place: (CONSONANT_VISUAL[item.id] || ["Нёбо", "Согласный", item.voiced ? "Звонкий" : "Глухой"])[0],
+    manner: (CONSONANT_VISUAL[item.id] || ["Нёбо", "Согласный", item.voiced ? "Звонкий" : "Глухой"])[1],
+    voicing: (CONSONANT_VISUAL[item.id] || ["Нёбо", "Согласный", item.voiced ? "Звонкий" : "Глухой"])[2],
+    airflow: item.airflow
+  }) : null;
+  const vowel = (isVowel || isDiphthong) && point ? Object.freeze({
+    x: point[0], y: point[1],
+    end: glide ? Object.freeze({ x: glide[1][0], y: glide[1][1] }) : null,
+    neighbors: Object.freeze(nearestVowelDots(point, item.id).map(dot => Object.freeze({ id: dot.id, x: dot.point[0], y: dot.point[1] })))
+  }) : null;
+  item.frontShape = shape;
+  item.front = front;
+  item.mirrorCue = isDiphthong ? `В зеркале: ${front.cue}` : `В зеркале: ${FRONT_RU[shape]}.`;
+  item.vowel = vowel;
+  item.consonant = consonant;
+  item.visual = Object.freeze({
+    profile: Object.freeze({
+      tonguePose: item.tonguePose, lipShape: item.lipShape, contactPoint: item.contactPoint,
+      airflow: item.airflow, voiced: Boolean(item.voiced), constriction: item.contactPoint
+    }),
+    front,
+    mirrorCue: item.mirrorCue,
+    vowel,
+    consonant
+  });
+}
+
 export const PRONUNCIATION_PHONEME_BY_ID = Object.freeze(Object.fromEntries(PRONUNCIATION_PHONEMES.map(item => [item.id, item])));
 export const PRONUNCIATION_TOP14 = Object.freeze(PRONUNCIATION_PHONEMES.filter(item => item.topRu));
 
@@ -602,7 +703,7 @@ export function renderVocalTractSvg(phoneme, { doc = globalThis.document, showLa
   const root = svg(doc, "svg", {
     viewBox: "0 0 360 225", class: "vocal-tract", role: "img",
     "aria-label": `Артикуляция ${item?.ipa || ""}`,
-    "data-phoneme": model.id, "data-voiced": String(model.voiced), "data-airflow": model.airflow,
+    "data-phoneme": model.id, "data-view": "profile", "data-voiced": String(model.voiced), "data-airflow": model.airflow,
     "data-airflow-kind": model.airflowKind, "data-labels": String(Boolean(showLabels))
   });
   const anatomy = svg(doc, "g", { class: "vocal-anatomy", transform: "translate(52 18)" });
@@ -634,6 +735,16 @@ export function renderVocalTractSvg(phoneme, { doc = globalThis.document, showLa
   anatomy.append(svg(doc, "ellipse", {
     cx: String(model.tongueBack[0]), cy: String(model.tongueBack[1] + 7), rx: "12", ry: "8",
     class: "vocal-tongue-back", transform: `rotate(14 ${model.tongueBack[0]} ${model.tongueBack[1] + 7})`
+  }));
+  /* v5.32: светящееся кольцо смычки/сужения на реальной точке органа. */
+  const ring = model.nasal
+    ? { x: 157, y: 94, rx: 8, ry: 10 }
+    : model.labial
+      ? { x: 42, y: 92, rx: 7, ry: 10 }
+      : { x: model.tongueTip[0], y: model.tongueTip[1] - 5, rx: 10, ry: 6 };
+  anatomy.append(svg(doc, "ellipse", {
+    cx: String(ring.x), cy: String(ring.y), rx: String(ring.rx), ry: String(ring.ry),
+    class: "vocal-contact-ring", "data-constriction": model.constriction
   }));
   const air = svg(doc, "g", { class: model.nasal ? "vocal-air vocal-air-nasal" : "vocal-air vocal-air-oral" });
   if (model.nasal) {
@@ -677,6 +788,142 @@ export function renderVocalTractSvg(phoneme, { doc = globalThis.document, showLa
   return root;
 }
 
+/* v5.32: вид спереди «как в зеркале»: губы, зубы, кончик языка, стрелка дифтонга. */
+export function renderMirrorMouthSvg(phoneme, { doc = globalThis.document } = {}) {
+  if (!doc?.createElementNS) return null;
+  const item = typeof phoneme === "string" ? phonemeGuide(phoneme) : phoneme;
+  const front = item?.front || { shape: "neutral", open: .55, round: false, spread: false, teeth: true, tongueTip: false, diphthong: false };
+  const open = Math.max(.15, Math.min(1, Number(front.open) || .5));
+  const voiced = Boolean(item?.voiced);
+  const root = svg(doc, "svg", {
+    viewBox: "0 0 240 160", class: `pron-front is-${front.shape} is-${voiced ? "voiced" : "voiceless"} is-${item?.id || "sound"}`,
+    role: "img", "aria-label": `Губы и зубы ${item?.ipa || ""}`, "data-phoneme": item?.id || "",
+    "data-view": "front", "data-mirror-cue": item?.mirrorCue || "", "data-voiced": String(voiced)
+  });
+  root.append(svg(doc, "path", { d: "M42 80 C42 34 82 16 120 16 C158 16 198 34 198 80 C198 126 158 146 120 146 C82 146 42 126 42 80 Z", class: "pron-front-face" }));
+  const halfWidth = front.round ? 34 : (front.spread ? 58 : 46);
+  const top = 76 - open * 18;
+  const bottom = 84 + open * 24;
+  const left = 120 - halfWidth;
+  const right = 120 + halfWidth;
+  if (front.shape === "closed") {
+    root.append(svg(doc, "path", { d: `M ${left} 82 C ${left + 18} 72, ${right - 18} 72, ${right} 82 C ${right - 18} 90, ${left + 18} 90, ${left} 82 Z`, class: "pron-front-lips is-closed" }));
+  } else {
+    root.append(svg(doc, "path", {
+      d: `M ${left} 80 C ${left + 16} ${top}, ${right - 16} ${top}, ${right} 80 C ${right - 18} ${bottom}, ${left + 18} ${bottom}, ${left} 80 Z`,
+      class: `pron-front-lips${front.round ? " is-round" : ""}${front.spread ? " is-spread" : ""}`
+    }));
+    root.append(svg(doc, "path", { d: `M ${left + 5} 80 C ${left + 24} ${top + 6}, ${right - 24} ${top + 6}, ${right - 5} 80`, class: "pron-front-lip-inner" }));
+  }
+  if (front.teeth) {
+    root.append(svg(doc, "rect", { x: "80", y: String(Math.max(34, top + 1)), width: "80", height: String(Math.max(8, Math.min(16, (bottom - top) * .24))), rx: "3", class: "pron-front-teeth is-upper" }));
+    root.append(svg(doc, "rect", { x: "80", y: String(Math.min(126, bottom - 14)), width: "80", height: "12", rx: "3", class: "pron-front-teeth is-lower" }));
+  }
+  if (front.tongueTip) {
+    root.append(svg(doc, "path", { d: `M96 ${bottom - 4} C104 ${bottom + 8}, 136 ${bottom + 8}, 144 ${bottom - 4} Z`, class: "pron-front-tongue-tip" }));
+  }
+  if (front.diphthong) {
+    const startX = front.round ? 78 : 66;
+    const endX = front.round ? 170 : 178;
+    root.append(svg(doc, "path", { d: `M ${startX} 132 C 98 148, 142 148, ${endX} 132`, class: "pron-front-glide" }));
+    root.append(svg(doc, "path", { d: `M ${endX - 8} 137 L ${endX} 132 L ${endX - 1} 142`, class: "pron-front-glide-arrow" }));
+    root.append(svg(doc, "circle", { cx: String(startX), cy: "132", r: "3.4", class: "pron-front-glide-start" }));
+  }
+  root.append(svg(doc, "circle", { cx: voiced ? "204" : "36", cy: "24", r: "4", class: voiced ? "pron-front-voice" : "pron-front-voiceless" }));
+  return root;
+}
+
+function mapVowelPoint(point) {
+  /* Трапеция: передний ряд слева, задний справа; высокие звуки сверху. */
+  return [40 + (point[0] / 24) * 180, 28 + (point[1] / 22) * 126];
+}
+
+function vowelTrapezoidSvg(item, doc) {
+  const root = svg(doc, "svg", {
+    viewBox: "0 0 260 190", class: `pron-map pron-map-vowel is-${item.id}`, role: "img",
+    "aria-label": `Позиция гласного ${item.ipa}`, "data-phoneme": item.id, "data-view": "map"
+  });
+  root.append(svg(doc, "path", { d: "M38 26 H222 L184 158 H76 Z", class: "pron-map-frame" }));
+  root.append(svg(doc, "path", { d: "M38 26 L76 158 M222 26 L184 158", class: "pron-map-guide" }));
+  const seen = new Set();
+  for (const neighbor of item.vowel?.neighbors || []) {
+    if (seen.has(neighbor.id)) continue;
+    seen.add(neighbor.id);
+    const [x, y] = mapVowelPoint([neighbor.x, neighbor.y]);
+    root.append(svg(doc, "circle", { cx: x.toFixed(1), cy: y.toFixed(1), r: "3", class: "pron-map-neighbor" }));
+  }
+  const [startX, startY] = mapVowelPoint([item.vowel?.x ?? 0, item.vowel?.y ?? 0]);
+  if (item.vowel?.end) {
+    const [endX, endY] = mapVowelPoint([item.vowel.end.x, item.vowel.end.y]);
+    root.append(svg(doc, "path", { d: `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${((startX + endX) / 2).toFixed(1)} ${(Math.min(startY, endY) - 22).toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`, class: "pron-map-glide" }));
+    root.append(svg(doc, "circle", { cx: startX.toFixed(1), cy: startY.toFixed(1), r: "6", class: "pron-map-active" }));
+    root.append(svg(doc, "circle", { cx: endX.toFixed(1), cy: endY.toFixed(1), r: "5", class: "pron-map-glide-end" }));
+  } else {
+    root.append(svg(doc, "circle", { cx: startX.toFixed(1), cy: startY.toFixed(1), r: "6.5", class: "pron-map-active" }));
+  }
+  root.append(svg(doc, "text", { x: "38", y: "182", class: "pron-map-label" }, "перед"));
+  root.append(svg(doc, "text", { x: "222", y: "182", class: "pron-map-label", "text-anchor": "end" }, "зад"));
+  root.append(svg(doc, "text", { x: String(startX + 9), y: String(startY - 7), class: "pron-map-ipa" }, item.ipa));
+  return root;
+}
+
+function consonantMapSvg(item, doc) {
+  const places = ["Губы", "Зубы", "Зубы и губа", "Альвеолы", "За альвеолами", "Нёбо", "Мягкое нёбо", "Гортань"];
+  const xs = [34, 66, 66, 100, 136, 170, 204, 232];
+  let activeIndex = places.indexOf(item.consonant?.place);
+  if (activeIndex < 0) activeIndex = 3;
+  const root = svg(doc, "svg", {
+    viewBox: "0 0 280 150", class: `pron-map pron-map-consonant is-${item.id} is-${item.voiced ? "voiced" : "voiceless"}`,
+    role: "img", "aria-label": `Место согласного ${item.ipa}`, "data-phoneme": item.id,
+    "data-view": "map", "data-place": item.consonant?.place || "", "data-manner": item.consonant?.manner || "",
+    "data-voicing": item.consonant?.voicing || "", "data-airflow": item.airflow || ""
+  });
+  root.append(svg(doc, "line", { x1: "20", y1: "70", x2: "260", y2: "70", class: "pron-map-place-bar" }));
+  places.forEach((place, index) => {
+    root.append(svg(doc, "line", { x1: String(xs[index]), y1: "63", x2: String(xs[index]), y2: "77", class: "pron-map-tick" }));
+    const label = svg(doc, "text", { x: String(xs[index]), y: "105", class: "pron-map-place-label", "text-anchor": "middle" }, place);
+    root.append(label);
+  });
+  root.append(svg(doc, "circle", { cx: String(xs[activeIndex]), cy: "70", r: "8", class: "pron-map-active" }));
+  const badges = [
+    ["способ", item.consonant?.manner || "Согласный"],
+    ["поток", item.airflow === "nasal" ? "Носовой" : (PRONUNCIATION_AIRFLOW_RU[item.airflow] || "Ротовой")],
+    ["голос", item.consonant?.voicing || (item.voiced ? "Звонкий" : "Глухой")]
+  ];
+  badges.forEach((badge, index) => {
+    const x = 22 + index * 82;
+    root.append(svg(doc, "rect", { x: String(x), y: "18", width: "74", height: "26", rx: "9", class: "pron-map-badge" }));
+    root.append(svg(doc, "text", { x: String(x + 37), y: "30", class: "pron-map-badge-label", "text-anchor": "middle" }, badge[0]));
+    root.append(svg(doc, "text", { x: String(x + 37), y: "41", class: "pron-map-badge-value", "text-anchor": "middle" }, badge[1]));
+  });
+  return root;
+}
+
+export function renderPositionMapSvg(phoneme, { doc = globalThis.document } = {}) {
+  if (!doc?.createElementNS) return null;
+  const item = typeof phoneme === "string" ? phonemeGuide(phoneme) : phoneme;
+  if (!item) return null;
+  return item.group === C ? consonantMapSvg(item, doc) : (item.vowel ? vowelTrapezoidSvg(item, doc) : null);
+}
+
+export function renderVowelTrapezoidSvg(phoneme, options = {}) {
+  const item = typeof phoneme === "string" ? phonemeGuide(phoneme) : phoneme;
+  return item?.vowel && item.group !== C ? vowelTrapezoidSvg(item, options.doc || globalThis.document) : null;
+}
+
+export function renderConsonantPlaceSvg(phoneme, options = {}) {
+  const item = typeof phoneme === "string" ? phonemeGuide(phoneme) : phoneme;
+  return item?.group === C ? consonantMapSvg(item, options.doc || globalThis.document) : null;
+}
+
+export function renderPhonemeViews(phoneme, { doc = globalThis.document, showLabels = false } = {}) {
+  return {
+    profile: renderVocalTractSvg(phoneme, { doc, showLabels }),
+    front: renderMirrorMouthSvg(phoneme, { doc }),
+    map: renderPositionMapSvg(phoneme, { doc })
+  };
+}
+
 /* Dictionary API: только https://, британский -uk.mp3 в приоритете. */
 export function selectUkAudioUrl(input) {
   const urls = [];
@@ -713,6 +960,7 @@ export function uniquePronunciationWords(list = PRONUNCIATION_PHONEMES) {
   }
   return out;
 }
+
 
 
 

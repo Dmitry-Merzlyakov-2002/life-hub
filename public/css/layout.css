@@ -829,14 +829,25 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
   overflow-wrap: anywhere;
 }
 .user-guide .guide-quote {
+  position: relative;
+  overflow: hidden;
   margin: 0 0 13px;
-  padding: 10px 12px;
-  border-left: 3px solid var(--accent-fill);
+  padding: 10px 12px 10px 15px;
+  border: 1px solid var(--border);
   border-radius: 0 var(--radius-box, 10px) var(--radius-box, 10px) 0;
   background: var(--surface-raised);
   color: var(--text);
   font-size: 14px;
   line-height: 1.55;
+}
+.user-guide .guide-quote::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3.5px;
+  border-radius: 0;
+  background: var(--accent-fill, var(--accent));
+  pointer-events: none;
 }
 .user-guide .guide-table-wrap {
   max-width: 100%;
@@ -1480,7 +1491,14 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
   border-radius: 16px;
   background: var(--surface);
 }
-#bottom-sheet-settings { overflow: hidden; }
+/* v5.32: обе вкладки настроек прокручиваются внутри листа, без обрезания. */
+#bottom-sheet-settings {
+  overflow-y: auto;
+  overflow-x: hidden;
+  max-height: min(88dvh, 100dvh - 24px);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
 #bottom-sheet-settings .sheet-head { background: var(--surface); }
 .ear-app-footer .ear-storage-line { min-height: 18px; }
 .ear-app-footer .ear-app-footer-line:first-child { font-size: clamp(8.5px, 2.75vw, 11px); line-height: 1.45; white-space: nowrap; }
@@ -1550,3 +1568,13 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
   background: var(--surface);
 }
 .hub-settings-body .hub-set-maint.settings-card > h3 { margin: 0 0 10px; }
+
+
+/* v5.32: подписи primary/full-width CTA по центру. */
+.expenses-primary, .habits-primary, .hub-banner-primary, .hub-quote-primary, .insp-primary,
+.news-primary, .notes-primary, .planner-primary, .pron-primary, .roadmap-primary, .vault-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}

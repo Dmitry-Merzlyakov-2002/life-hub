@@ -66,6 +66,13 @@ export function collectThemeVars(style) {
   return out;
 }
 
+/* v5.32: явный выбор «Галерея» / «Ночной зал» внутри книги сильнее
+   палитры Хаба. Хост-токены применяются только к auto/без явной темы. */
+export function mathUsesHostPalette(theme) {
+  const value = String(theme || "");
+  return value !== "light" && value !== "dark";
+}
+
 /* Чистая функция: по набору переменных строим CSS для iframe. */
 export function buildMathThemeCss(vars = {}) {
   const lines = [];
@@ -75,10 +82,11 @@ export function buildMathThemeCss(vars = {}) {
     if (safe) lines.push(`  ${name}: ${safe};`);
   }
   for (const [name, value] of Object.entries(MATH_ALIASES)) lines.push(`  ${name}: ${value};`);
-  const body = lines.length ? `:root, :root[data-theme], :root[data-mode] {\n${lines.join("\n")}\n}` : "";
+  const scope = ':root:not([data-theme="light"]):not([data-theme="dark"]), :root[data-theme="auto"], :root[data-mode]:not([data-theme="light"]):not([data-theme="dark"])';
+  const body = lines.length ? `${scope} {\n${lines.join("\n")}\n}` : "";
   return [
     body,
-    "html, body { background: var(--bg, #121214); color: var(--text, #f2f2f3); }",
+    "html, body { background: var(--paper, var(--bg, #121214)); color: var(--ink, var(--text, #f2f2f3)); }",
     "body { accent-color: var(--accent, #d8b45a); }",
     "a { color: var(--accent, #d8b45a); }",
     "::selection { background: var(--accent-fill, var(--accent, #d8b45a)); color: var(--on-accent, #111); }"
@@ -313,12 +321,11 @@ export async function mount(container, ctx = {}) {
         doc.head.append(node);
       }
       node.textContent = css;
-      /* v5.3 (DEV-42): переносим активную тему/режим Хаба внутрь iframe. */
+      /* v5.3 (DEV-42) + v5.32: режим Хаба переносим, но data-theme книги
+         не перезаписываем — «Галерея» и «Ночной зал» остаются главными. */
       try {
         const host = document.documentElement;
-        const theme = host.dataset.theme || "rammstein";
         const mode = host.dataset.mode === "dark" ? "dark" : "light";
-        if (doc.documentElement.dataset.theme !== theme) doc.documentElement.dataset.theme = theme;
         if (doc.documentElement.dataset.mode !== mode) doc.documentElement.dataset.mode = mode;
       } catch { /* доступ к iframe может быть закрыт */ }
       return true;
@@ -419,5 +426,6 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 

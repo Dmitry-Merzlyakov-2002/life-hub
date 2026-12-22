@@ -787,7 +787,7 @@ export function calibrateRoadmapStart(roadmap, priorCount = 0, {
 }
 
 function roadmapStopBadge(item, { todayIso, tomorrowIso, scheduledIso, queuedToday }) {
-  if (item.done) return "Пройдено";
+  if (item.done) return scheduledIso && scheduledIso === todayIso ? "Сегодня ✓" : "Пройдено";
   if (queuedToday) return "Сегодня";
   if (!scheduledIso) return "";
   if (scheduledIso === todayIso) return "Сегодня";
@@ -2141,7 +2141,7 @@ export async function mount(container, ctx = {}) {
     card.append(paceBar());
     const habitChip = linkedHabitChip();
     if (habitChip) card.append(habitChip);
-    card.append(el("h2", { class: "roadmap-focus-day", "data-testid": "roadmap-today-headline", text: roadmapTodayLabel(queue.quota) }));
+    card.append(el("h2", { class: "roadmap-focus-day", "data-testid": "roadmap-today-headline", text: roadmapTodayLabel(queue.visible.length) }));
 
     if (!queue.total) {
       card.append(el("p", { class: "roadmap-muted", text: "План пуст — загрузите IELTS-план или откройте ⚙ и восстановите уроки." }));
@@ -2166,7 +2166,11 @@ export async function mount(container, ctx = {}) {
       card.append(tidy);
     }
     if (queue.quotaReached) {
-      card.append(el("p", { class: "roadmap-done-line", "data-testid": "roadmap-today-done", text: `На сегодня всё сделано (${roadmapTodayCounter(queue.doneTodayCount, queue.quota, queue.extraSlots)}). Спокойно закрывайте день.` }));
+      const doneCounter = roadmapTodayCounter(queue.doneTodayCount, queue.quota, queue.extraSlots);
+      const doneText = queue.doneTodayCount > queue.quota
+        ? `На сегодня всё сделано — ${doneCounter}. Спокойно закрывайте день.`
+        : `На сегодня всё сделано (${doneCounter}). Спокойно закрывайте день.`;
+      card.append(el("p", { class: "roadmap-done-line", "data-testid": "roadmap-today-done", text: doneText }));
       if (queue.canTakeExtra) card.append(extraSlotButton());
     }
     const list = el("div", { class: "roadmap-focus-list" });
@@ -2269,7 +2273,7 @@ export async function mount(container, ctx = {}) {
     const meta = [IELTS_SECTIONS[lesson.section] || "", lesson.minutes ? `${lesson.minutes} мин` : ""].filter(Boolean).join(" · ");
     if (meta) body.append(el("p", { class: "roadmap-map-stop-meta", text: meta }));
     const tail = el("div", { class: "roadmap-map-stop-tail" });
-    if (lesson.queuedToday) tail.append(el("span", { class: "roadmap-today-pill", "data-testid": "roadmap-map-today-pill", text: "Сегодня" }));
+    if (lesson.queuedToday) tail.append(el("span", { class: "roadmap-today-pill", "data-testid": "roadmap-map-today-pill", text: lesson.done ? "Сегодня ✓" : "Сегодня" }));
     if (lesson.badge && !lesson.queuedToday) tail.append(el("span", { class: "roadmap-map-stop-badge", text: lesson.badge }));
     row.append(check, body, tail);
     return row;
@@ -2689,6 +2693,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

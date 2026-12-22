@@ -11,13 +11,15 @@ import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { PACK_FILES, loadPackJson, loadPackAudioUrl, resolvePronClip, findPronClipByText, findPronClipInSound } from "../packs.js";
 import {
   PRONUNCIATION_PHONEMES, PRONUNCIATION_TOP14, PRONUNCIATION_FILTERS,
-  phonemesForFilter, nextPhoneme, renderVocalTractSvg, selectUkAudioUrl,
+  phonemesForFilter, nextPhoneme, renderVocalTractSvg, renderMirrorMouthSvg,
+  renderPositionMapSvg, renderPhonemeViews, selectUkAudioUrl,
   dictionaryApiUrl, uniquePronunciationWords, airflowRuFor, PRONUNCIATION_AIRFLOW_RU
 } from "./pronunciation_data.js";
 
 export {
   PRONUNCIATION_PHONEMES, PRONUNCIATION_TOP14, PRONUNCIATION_FILTERS,
-  phonemesForFilter, renderVocalTractSvg, selectUkAudioUrl,
+  phonemesForFilter, renderVocalTractSvg, renderMirrorMouthSvg, renderPositionMapSvg,
+  renderPhonemeViews, selectUkAudioUrl,
   dictionaryApiUrl, uniquePronunciationWords, airflowRuFor, PRONUNCIATION_AIRFLOW_RU
 };
 
@@ -645,8 +647,51 @@ export async function mount(container, ctx = {}) {
     head.append(identity, controls);
     const body = el("div", { class: "pron-studio-sheet-body" });
     const art = el("div", { class: "pron-studio-sheet-art", "data-testid": "pron-studio-art" });
-    const drawing = renderVocalTractSvg(phoneme, { showLabels: true });
-    if (drawing) art.append(drawing);
+    const views = renderPhonemeViews(phoneme, { showLabels: true });
+    const viewSwitch = el("div", { class: "pron-view-switch", role: "tablist", "aria-label": "Ракурс артикуляции" });
+    const viewHost = el("div", { class: "pron-view-host", "data-testid": "pron-view-host" });
+    const viewDefs = [
+      ["profile", "Профиль", "Профиль", views.profile, ""],
+      ["front", "В зеркале", "В зеркале", views.front, phoneme.mirrorCue || ""],
+      ["map", "Карта", "Карта", views.map, phoneme.group === "consonant" ? "Место, способ и поток воздуха" : "Позиция на трапеции гласных"]
+    ];
+    const viewButtons = new Map();
+    let activeView = "profile";
+    function showStudioView(key) {
+      activeView = key;
+      while (viewHost.firstChild) viewHost.removeChild(viewHost.firstChild);
+      const selected = key === "all" ? viewDefs : viewDefs.filter(def => def[0] === key);
+      for (const [id, label, heading, drawing, note] of selected) {
+        const card = el("section", { class: "pron-view-card", "data-view": id });
+        card.append(el("h3", { class: "pron-view-title", text: heading }));
+        if (drawing) card.append(drawing);
+        if (note) card.append(el("p", { class: "pron-view-note", text: note }));
+        viewHost.append(card);
+      }
+      for (const [id, button] of viewButtons) {
+        const on = id === key;
+        button.classList.toggle("is-active", on);
+        button.setAttribute("aria-selected", String(on));
+        button.tabIndex = on ? 0 : -1;
+      }
+    }
+    for (const [key, label] of [["profile", "Профиль"], ["front", "В зеркале"], ["map", "Карта"], ["all", "Все виды"]]) {
+      const button = el("button", { type: "button", class: "pron-view-tab", role: "tab", "aria-selected": "false", "data-view": key, text: label });
+      button.addEventListener("click", () => showStudioView(key));
+      button.addEventListener("keydown", event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const keys = ["profile", "front", "map", "all"];
+        const at = keys.indexOf(activeView);
+        const nextKey = keys[(at + (event.key === "ArrowRight" ? 1 : keys.length - 1)) % keys.length];
+        viewButtons.get(nextKey)?.focus();
+        showStudioView(nextKey);
+      });
+      viewButtons.set(key, button);
+      viewSwitch.append(button);
+    }
+    art.append(viewSwitch, viewHost);
+    showStudioView(activeView);
     const legend = el("div", { class: "pron-studio-legend", "aria-label": "Обозначения схемы" });
     for (const [mark, label] of [["tongue", "Язык"], ["air", "Воздух"], ["voice", "Связки"]]) {
       const item = el("span", { class: `pron-studio-legend-item is-${mark}` });
@@ -1403,6 +1448,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

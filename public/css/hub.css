@@ -152,17 +152,27 @@ body.hub-open { overflow: hidden; }
 
 .hub-banner-host:empty { display: none; }
 .hub-banner {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-block: 0 16px;
-  padding: 12px;
+  padding: 12px 12px 12px 15px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
   border-radius: 12px;
   background: var(--surface);
   font-size: 13.5px;
+}
+.hub-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3.5px;
+  border-radius: 0;
+  background: var(--accent-fill, var(--accent));
+  pointer-events: none;
 }
 .hub-banner > span { flex: 1 1 100%; color: var(--text); }
 .hub-root .hub-banner-primary {
@@ -487,7 +497,7 @@ body.hub-open { overflow: hidden; }
 .hub-theme-dot[data-theme-id="midnight-glow"] { --dot-bg: radial-gradient(circle at 30% 28%, #82f5e7 0%, #3d73de 52%, #151936 100%); --dot-border: #9af7ec; --dot-glow: rgba(110, 231, 216, 0.38); --dot-glow-active: rgba(110, 231, 216, 0.58); }
 .hub-theme-dot[data-theme-id="editorial-light"] { --dot-bg: radial-gradient(circle at 30% 28%, #ffffff 0%, #f1f3f6 60%, #d5dae2 100%); --dot-border: #18181b; --dot-glow: rgba(176, 218, 0, 0.32); --dot-glow-active: rgba(176, 218, 0, 0.55); }
 .hub-theme-dot[data-theme-id="stalker-pda"] { --dot-bg: radial-gradient(circle at 30% 28%, #708a4d 0%, #3a4c27 54%, #1a2313 100%); --dot-border: #d7b56d; --dot-glow: rgba(136, 184, 96, 0.36); --dot-glow-active: rgba(136, 184, 96, 0.55); }
-.hub-banner-calm { border-left-color: var(--ai-ok, var(--accent)); }
+.hub-banner-calm::before { background: var(--ai-ok, var(--accent)); }
 .hub-storage-line { font-size: 12.5px; color: var(--muted); }
 .hub-zip-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); max-height: 30dvh; overflow-y: auto; }
 .hub-muted { margin: 0; font-size: 12.5px; color: var(--muted); }
@@ -1182,3 +1192,14 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   color: var(--text);
   text-decoration: none;
 }
+
+
+/* v5.32: подвал — ровно три отдельные строки, без разделителей. */
+.hub-legal { display: grid; gap: 2px; justify-items: center; text-align: center; }
+.hub-legal > p { display: block; margin: 0; min-width: 0; }
+.hub-legal > .hub-legal-version { font-size: 12.5px; font-weight: 600; letter-spacing: .08em; color: var(--text); }
+.hub-legal > .hub-legal-line { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.hub-legal > .hub-legal-rights { font-size: 11px; line-height: 1.4; letter-spacing: .02em; color: color-mix(in srgb, var(--muted) 82%, transparent); }
+
+/* v5.32: primary-кнопки в баннерах — подпись по центру. */
+.hub-banner-primary, .hub-root .hub-banner-primary { display: inline-flex; align-items: center; justify-content: center; text-align: center; }

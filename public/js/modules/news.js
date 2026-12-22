@@ -381,6 +381,42 @@ export function replaceAutoNewsDigest(existing, incoming, sphereIds = NEWS_SPHER
   }
   return out.slice(0, NEWS_MAX_ITEMS);
 }
+/* v5.32: мягкое обновление не обнуляет ленту. Если свежих карточек нет,
+   возвращаем прежний набор; для сфер без свежего результата сохраняем старые
+   автокарточки, а ручные заметки не трогаем никогда. */
+export function mergeNewsRefreshPreserving(existing, incoming, sphereIds = NEWS_SPHERE_IDS) {
+  const current = Array.isArray(existing) ? existing : [];
+  const allowed = Array.isArray(sphereIds) && sphereIds.length ? new Set(sphereIds) : new Set(NEWS_SPHERE_IDS);
+  const fresh = capNewsPerSphere((Array.isArray(incoming) ? incoming : [])
+    .filter(item => item && item.url && allowed.has(item.sphereId || item.sphere)), sphereIds);
+  if (!fresh.length) return current;
+  const freshSpheres = new Set(fresh.map(item => item.sphereId || item.sphere));
+  const manual = current.filter(item => item && !isAutoNewsItem(item));
+  const carried = current.filter(item => item && isAutoNewsItem(item)
+    && allowed.has(item.sphereId || item.sphere)
+    && !freshSpheres.has(item.sphereId || item.sphere));
+  return replaceAutoNewsDigest(current, [...fresh, ...carried], sphereIds)
+    .filter(item => !isAutoNewsItem(item) || allowed.has(item.sphereId || item.sphere));
+}
+/* v5.32: делим недостающие сферы на ровные пачки по 2–3, без пачки из одной
+   сферы, если рядом есть соседняя. */
+export function chunkNewsTopUpIds(ids, maxSize = 3) {
+  const list = [...new Set((Array.isArray(ids) ? ids : []).filter(id => NEWS_SPHERE_IDS.includes(id)))];
+  if (!list.length) return [];
+  const max = Math.max(2, Math.min(3, Math.floor(Number(maxSize) || 3)));
+  const groups = Math.ceil(list.length / max);
+  const base = Math.floor(list.length / groups);
+  const extra = list.length % groups;
+  const out = [];
+  let offset = 0;
+  for (let index = 0; index < groups; index += 1) {
+    const size = base + (index < extra ? 1 : 0);
+    out.push(list.slice(offset, offset + size));
+    offset += size;
+  }
+  return out;
+}
+
 /* «+ Ещё 2 новости»: только эта сфера, без уже показанных ссылок и заголовков. */
 export function appendNewsExtras(existing, incoming, sphereId, limit = 2) {
   const items = Array.isArray(existing) ? existing : [];
@@ -976,6 +1012,26 @@ export function buildNewsCardChatPrompt(item, question = "") {
   ].join("\n");
 }
 
+/* v5.32: карточка — опора, но не единственный источник. Общие проверенные
+   знания разрешены; отказ «в карточке нет данных» больше не нужен. */
+export const NEWS_CARD_CHAT_SYSTEM_PROMPT = [
+  "Ты помогаешь понять одну новость. Опирайся на карточку и можешь привлекать общие проверенные знания.",
+  "Не выдумывай факты, даты, цифры и цитаты. Если используешь общий контекст, отделяй его от того, что сказано в карточке.",
+  "Не отказывайся отвечать из-за неполной карточки: объясни, что известно, и что остаётся неясным.",
+  "Отвечай по-русски, по существу и достаточно подробно, но без воды."
+].join("\n");
+
+export function buildNewsCardChatSystemPrompt() {
+  return NEWS_CARD_CHAT_SYSTEM_PROMPT;
+}
+
+export function normalizeNewsChatAnswer(value) {
+  if (typeof value === "string") return value.replace(/\s+$/g, "").trim();
+  if (!value || typeof value !== "object") return "";
+  const raw = value.answer ?? value.text ?? value.response ?? value.content ?? "";
+  return typeof raw === "string" ? raw.replace(/\s+$/g, "").trim() : "";
+}
+
 export function filterNews(items, { sphereIds = null, query = "" } = {}) {
   const allowed = Array.isArray(sphereIds) && sphereIds.length ? new Set(sphereIds) : null;
   const needle = String(query || "").trim().toLowerCase();
@@ -1353,13 +1409,11 @@ export async function mount(container, ctx = {}) {
     }
   }
 
-  /* v5.31: ровно один добор только для недостающих сфер. Одна попытка, 25 с,
-     по одной свежей реальной статье на сферу; энциклопедии отсекаются общим фильтром. */
+  /* v5.32: до двух волн точечного добора, пачками по 2–3 сферы. Каждая волна
+     видит только то, что ещё не собрано; отмена прекращает работу сразу. */
   async function runMissingSphereTopUp(missing, ai, elapsed, signal = null) {
-    const ids = (Array.isArray(missing) ? missing : []).filter(id => NEWS_SPHERE_IDS.includes(id));
+    const ids = [...new Set((Array.isArray(missing) ? missing : []).filter(id => NEWS_SPHERE_IDS.includes(id)))];
     if (!ids.length || !ai || typeof ai.callGroundedText !== "function" || signal?.aborted) return [];
-    state.summaryStatus = { mode: "search", model: "Точечный добор", total: ids.length, seconds: elapsed() };
-    paint();
     const system = [
       "Ты выпускающий редактор точечного добора. Используй поиск Google и верни только строгий JSON-массив.",
       "Нужна ровно 1 свежая реальная новость на каждую перечисленную сферу.",
@@ -1367,20 +1421,46 @@ export async function mount(container, ctx = {}) {
       "Запрещены Wikipedia, Wikimedia, Wiktionary, Britannica, Fandom, энциклопедии, агрегаторы без ссылки на первоисточник и выдуманные URL.",
       ...NEWS_EDITOR_RULES
     ].join("\n");
-    try {
-      const result = await ai.callGroundedText({
-        system,
-        user: buildNewsCardsPrompt(ids) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов. Ровно по одной карточке на каждую сферу из списка.`,
-        maxTokens: 3200,
-        timeoutMs: 25000,
-        search: true,
-        signal: signal || undefined
-      });
-      if (signal?.aborted) return [];
-      return parseGroundedCards(result, ids, "gemini-search")
-        .filter(card => ids.includes(card.sphereId))
-        .filter(card => !isBlockedNewsSource(card.url));
-    } catch { return []; }
+    const cards = [];
+    for (let wave = 1; wave <= 2; wave += 1) {
+      if (signal?.aborted) break;
+      const remaining = ids.filter(id => !cards.some(card => card.sphereId === id));
+      if (!remaining.length) break;
+      const batches = chunkNewsTopUpIds(remaining);
+      let waveAdded = 0;
+      for (let index = 0; index < batches.length; index += 1) {
+        if (signal?.aborted) break;
+        const batch = batches[index];
+        state.summaryStatus = {
+          mode: "search",
+          model: batches.length > 1 ? `Точечный добор ${wave}/2 · ${index + 1}/${batches.length}` : `Точечный добор ${wave}/2`,
+          total: remaining.length,
+          seconds: elapsed()
+        };
+        paint();
+        try {
+          const result = await ai.callGroundedText({
+            system,
+            user: buildNewsCardsPrompt(batch) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов. Ровно по одной карточке на каждую сферу из списка.`,
+            maxTokens: 3200,
+            timeoutMs: 25000,
+            search: true,
+            signal: signal || undefined
+          });
+          if (signal?.aborted) break;
+          const parsed = parseGroundedCards(result, batch, "gemini-search")
+            .filter(card => batch.includes(card.sphereId))
+            .filter(card => !isBlockedNewsSource(card.url))
+            .filter(card => !cards.some(seen => seen.sphereId === card.sphereId));
+          if (parsed.length) {
+            cards.push(...parsed);
+            waveAdded += parsed.length;
+          }
+        } catch { /* следующая пачка или волна */ }
+      }
+      if (signal?.aborted || !waveAdded) break;
+    }
+    return cards;
   }
 
   function runSummary() {
@@ -1426,7 +1506,7 @@ export async function mount(container, ctx = {}) {
         notify("Свежие карточки не собраны: поиск и живые ленты не дали материалов.");
         return;
       }
-      saveItems(replaceAutoNewsDigest(state.items, cards, active));
+      saveItems(mergeNewsRefreshPreserving(state.items, cards, active));
       for (const card of cards) {
         if (!state.spheres.includes(card.sphereId)) state.spheres = [...state.spheres, card.sphereId];
       }
@@ -1694,18 +1774,21 @@ export async function mount(container, ctx = {}) {
         const timer = setTimeout(() => controller.abort(), 30000);
         try {
           const { data } = await ai.callJson({
-            system: "Ты объясняешь одну новость по её карточке. Не используй внешние знания и не выдумывай факты; если в карточке нет ответа, скажи «В карточке нет данных». Отвечай по-русски, коротко.",
+            system: buildNewsCardChatSystemPrompt(),
             user: buildNewsCardChatPrompt(item, text),
             profile: "fast",
-            maxTokens: 900,
+            maxTokens: 2048,
+            thinking: "fast",
             signal: controller.signal,
-            timeoutMs: 30000
+            timeoutMs: 30000,
+            validateData: value => Boolean(normalizeNewsChatAnswer(value))
           });
-          const raw = typeof data === "string" ? data : (data?.answer || data?.text || "");
-          answer.textContent = trimToCompleteSentence(String(raw || "Пустой ответ."), 4000);
+          const raw = normalizeNewsChatAnswer(data);
+          if (!raw) throw new Error("пустой ответ модели");
+          answer.textContent = trimToCompleteSentence(raw, 4000);
         } catch (error) {
           const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
-          answer.textContent = "Ответ не получен: " + reason.replace(/\.$/, "") + ".";
+          answer.textContent = "Не удалось получить ответ: " + reason.replace(/\.$/, "") + ". Проверьте интернет и ключ ИИ, затем повторите вопрос.";
         } finally {
           clearTimeout(timer);
         }
@@ -1794,6 +1877,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

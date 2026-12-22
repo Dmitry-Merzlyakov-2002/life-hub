@@ -102,19 +102,48 @@ export function toggleNoteCheckbox(text, index) {
   return source;
 }
 
+/* v5.32: повторные маркеры «- [ ] - [ ]» не должны становиться текстом
+   пункта. Чистим только ведущие маркеры, содержимое оставляем как есть. */
+export function cleanNoteChecklistItemText(text) {
+  let out = String(text ?? "");
+  const prefix = /^\s*[-*]\s*\[[ xX]\]\s*/;
+  while (prefix.test(out)) out = out.replace(prefix, "");
+  return out.replace(/[ \t]+/g, " ").trim();
+}
+
+/* Текст заметки без строк чек-листа: редактор и предпросмотр показывают
+   только прозу, а пункты живут отдельным списком. */
+export function extractNoteProseBody(text) {
+  const lines = String(text ?? "").split("\n");
+  const prose = [];
+  for (const line of lines) {
+    if (/^\s*[-*]\s*\[[ xX]\]\s?/.test(line)) continue;
+    prose.push(line.replace(/^(?:\s*[-*]\s*\[[ xX]\]\s*)+/, ""));
+  }
+  return prose.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /* v5.21: чек-лист — единственный формат хранения «- [ ]» / «- [x]». */
 export function parseNoteChecklist(text) {
   const items = [];
   String(text ?? "").split("\n").forEach((line, lineIndex) => {
-    const match = line.match(/^\s*[-*]\s\[([ xX])\]\s?(.*)$/);
+    const match = line.match(/^\s*[-*]\s*\[([ xX])\]\s?(.*)$/);
     if (!match) return;
-    items.push({ checked: match[1].toLowerCase() === "x", text: match[2] || "", index: items.length, lineIndex });
+    items.push({
+      checked: match[1].toLowerCase() === "x",
+      text: cleanNoteChecklistItemText(match[2]),
+      index: items.length,
+      lineIndex
+    });
   });
   return items;
 }
 
 export function serializeNoteChecklist(items) {
-  return (Array.isArray(items) ? items : []).map(item => `- [${item?.checked ? "x" : " "}] ${String(item?.text ?? "")}`.trimEnd()).join("\n");
+  return (Array.isArray(items) ? items : [])
+    .filter(item => cleanNoteChecklistItemText(item?.text))
+    .map(item => `- [${item?.checked ? "x" : " "}] ${cleanNoteChecklistItemText(item?.text)}`)
+    .join("\n");
 }
 
 export function replaceNoteChecklist(text, items) {
@@ -130,9 +159,23 @@ export function replaceNoteChecklist(text, items) {
 }
 
 export function notePreview(body, max = 120) {
-  const text = String(body ?? "").replace(/[#*_`>]/g, " ").replace(/\s+/g, " ").trim();
+  const source = String(body ?? "");
+  const prose = extractNoteProseBody(source);
+  const checklist = parseNoteChecklist(source)
+    .map(item => cleanNoteChecklistItemText(item.text))
+    .filter(Boolean)
+    .join(" ");
+  const text = String(prose || checklist)
+    .replace(/[#*_`>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   if (text.length <= max) return text;
   return `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+}
+
+/* Вопрос уходит в ИИ без заголовка, текста заметки и папки. */
+export function buildPrivacySafeNoteAiPrompt(question) {
+  return String(question ?? "").trim();
 }
 
 /* Секретная папка не покидает устройство: облачный фильтр вырезает её полностью. */
@@ -663,7 +706,8 @@ export async function mount(container, ctx = {}) {
     const preview = el("p", { class: "notes-preview", text: notePreview(note.body, 140) });
     card.append(titleRow, meta, preview);
 
-    const checklist = parseNoteChecklist(note.body);
+    const checklist = parseNoteChecklist(note.body)
+      .filter(item => cleanNoteChecklistItemText(item.text));
     let checklistBody = note.body;
     if (checklist.length) {
       const checklistList = el("div", { class: "notes-checklist", "data-testid": "notes-card-checklist" });
@@ -681,7 +725,7 @@ export async function mount(container, ctx = {}) {
             void saveAll(next).then(ok => { if (ok) paint(); });
           }
         });
-        row.append(box, el("span", { text: item.text || "Пункт" }));
+        row.append(box, el("span", { text: item.text }));
         checklistList.append(row);
       }
       card.append(checklistList);
@@ -724,27 +768,110 @@ export async function mount(container, ctx = {}) {
     const titleInput = el("input", { type: "text", placeholder: "Заголовок", "aria-label": "Заголовок", "data-testid": "notes-title", value: existing?.title || "" });
     const bodyInput = el("textarea", { rows: 10, placeholder: "Текст заметки. Теги — через #, списки — «- [ ] пункт»", "aria-label": "Текст заметки", "data-testid": "notes-body" });
     applyModulePrefs("notes",prefs,dialog);
-    bodyInput.value = existing?.body || "";
+    bodyInput.value = extractNoteProseBody(existing?.body || "");
+    let checklistItems = parseNoteChecklist(existing?.body || "")
+      .filter(item => cleanNoteChecklistItemText(item.text));
     const tagLine = el("p", { class: "notes-meta", text: "Теги: —" });
     const refreshTags = () => {
-      const tags = extractNoteTags(`${titleInput.value} ${bodyInput.value}`);
+      const tags = extractNoteTags(`${titleInput.value} ${bodyInput.value} ${checklistItems.map(item => item.text).join(" ")}`);
       tagLine.textContent = tags.length ? "Теги: " + tags.map(tag => `#${tag}`).join(" ") : "Теги: —";
     };
     titleInput.addEventListener("input", refreshTags);
     bodyInput.addEventListener("input", refreshTags);
     refreshTags();
 
-    const ideaBox = el("div", { class: "notes-ideas" });
-    const ideaBtn = el("button", { type: "button", class: "notes-mini", text: "✦ Подсказать идею", "data-testid": "notes-idea" });
+    /* v5.32: в ИИ уходит только вопрос. Ни заголовок, ни текст заметки,
+       ни папка не добавляются в запрос. */
+    const aiBox = el("div", { class: "notes-ai-panel", hidden: true, "data-testid": "notes-ai-panel" });
+    const aiInput = el("textarea", {
+      rows: 2,
+      placeholder: "Ваш вопрос",
+      "aria-label": "Вопрос к ИИ",
+      "data-testid": "notes-ai-question"
+    });
+    aiBox.append(
+      aiInput,
+      el("p", {
+        class: "notes-hint notes-ai-privacy",
+        text: "Заметка не отправляется в ИИ — уходит только ваш вопрос.",
+        "data-testid": "notes-ai-privacy"
+      })
+    );
+    const aiSend = el("button", { type: "button", class: "notes-mini", text: "Спросить", "data-testid": "notes-ai-send" });
+    const aiAnswer = el("p", { class: "notes-idea notes-ai-answer", hidden: true, "data-testid": "notes-ai-answer" });
+    const aiToText = el("button", { type: "button", class: "notes-mini", text: "В текст заметки", hidden: true, "data-testid": "notes-ai-to-text" });
+    const aiToList = el("button", { type: "button", class: "notes-mini", text: "Как пункты списка", hidden: true, "data-testid": "notes-ai-to-list" });
+    const aiActions = el("div", { class: "notes-ai-actions", hidden: true }, aiToText, aiToList);
+    aiBox.append(el("div", { class: "notes-tools" }, aiSend), aiAnswer, aiActions);
+    const ideaBtn = el("button", { type: "button", class: "notes-mini", text: "✦ Спросить ИИ", "data-testid": "notes-ai-ask" });
     ideaBtn.addEventListener("click", () => {
-      const ideas = suggestNoteIdeas(extractNoteTags(titleInput.value), 2);
-      ideaBox.replaceChildren(...ideas.map(text => el("p", { class: "notes-idea", text })));
-      if (!bodyInput.value.trim()) bodyInput.value = "";
+      aiBox.hidden = !aiBox.hidden;
+      if (!aiBox.hidden) setTimeout(() => aiInput.focus({ preventScroll: true }), 30);
+    });
+    let aiReply = "";
+    const setAiReply = text => {
+      aiReply = String(text || "").trim();
+      aiAnswer.textContent = aiReply;
+      aiAnswer.hidden = !aiReply;
+      aiActions.hidden = !aiReply;
+      aiToText.hidden = !aiReply;
+      aiToList.hidden = !aiReply;
+    };
+    const askAi = () => {
+      const question = String(aiInput.value || "").trim();
+      if (!question) { setAiReply(""); aiInput.focus({ preventScroll: true }); return; }
+      const ai = ctx.app?.aiTutor || ctx.hub?.ai;
+      if (!ai || typeof ai.callText !== "function") {
+        setAiReply("ИИ недоступен. Проверьте ключ в настройках ИИ и повторите вопрос.");
+        return;
+      }
+      aiSend.disabled = true;
+      aiAnswer.hidden = false;
+      aiAnswer.textContent = "Думаю…";
+      aiActions.hidden = true;
+      void (async () => {
+        try {
+          const result = await ai.callText({
+            system: "Ты полезный помощник. Отвечай по-русски, по существу и без лишних вступлений.",
+            user: buildPrivacySafeNoteAiPrompt(question),
+            profile: "fast",
+            maxTokens: 1400,
+            thinking: "fast",
+            timeoutMs: 30000
+          });
+          const answer = String(typeof result === "string" ? result : (result?.text || "")).trim();
+          if (!answer) throw new Error("пустой ответ модели");
+          setAiReply(answer);
+        } catch (error) {
+          const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
+          setAiReply("Не удалось получить ответ: " + reason.replace(/\.$/, "") + ". Проверьте интернет и ключ ИИ, затем повторите вопрос.");
+        } finally {
+          aiSend.disabled = false;
+        }
+      })();
+    };
+    aiSend.addEventListener("click", askAi);
+    aiToText.addEventListener("click", () => {
+      if (!aiReply) return;
+      const prose = bodyInput.value.trimEnd();
+      bodyInput.value = prose ? `${prose}\n\n${aiReply}` : aiReply;
+      refreshTags();
+      bodyInput.focus({ preventScroll: true });
+    });
+    aiToList.addEventListener("click", () => {
+      if (!aiReply) return;
+      const rows = aiReply.split("\n")
+        .map(line => cleanNoteChecklistItemText(line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "")))
+        .filter(Boolean);
+      for (const text of rows) checklistItems.push({ checked: false, text });
+      if (rows.length) {
+        renderChecklist();
+        refreshTags();
+        notify(`Добавлено пунктов: ${rows.length}.`);
+      }
     });
     const checklistEditor = el("div", { class: "notes-checklist-editor", "data-testid": "notes-checklist-editor" });
-    let checklistItems = parseNoteChecklist(bodyInput.value);
     const syncChecklistBody = () => {
-      bodyInput.value = replaceNoteChecklist(bodyInput.value, checklistItems);
       refreshTags();
     };
     const renderChecklist = () => {
@@ -794,10 +921,13 @@ export async function mount(container, ctx = {}) {
     const save = el("button", { type: "button", class: "notes-primary", text: existing ? "Сохранить" : "Добавить", "data-testid": "notes-save" });
     save.addEventListener("click", () => {
       const asSecret = secret || secretMode;
+      const cleanChecklist = checklistItems
+        .map(item => ({ checked: Boolean(item.checked), text: cleanNoteChecklistItemText(item.text) }))
+        .filter(item => item.text);
       const draft = normalizeNote({
         ...existing,
         title: titleInput.value,
-        body: bodyInput.value,
+        body: replaceNoteChecklist(bodyInput.value, cleanChecklist),
         folder: asSecret ? "secret" : normalizeFolderId(folderSelect.value),
         updatedAt: Date.now(),
         createdAt: existing?.createdAt || Date.now()
@@ -836,7 +966,7 @@ export async function mount(container, ctx = {}) {
     const dialogBody = el("div", { class: "notes-dialog-body" });
     dialogBody.append(titleInput, bodyInput, secret ? el("p", { class: "notes-meta", text: "Папка: Секретная" }) : folderSelect);
     if (secretToggle) dialogBody.append(secretToggle);
-    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), checklistEditor, ideaBox, error, save);
+    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, checklistEditor, error, save);
     if (remove) dialogBody.append(remove);
     dialog.append(headRow, dialogBody);
     root.append(dialog);
@@ -919,6 +1049,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

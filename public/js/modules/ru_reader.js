@@ -2450,7 +2450,16 @@ export async function mount(container, ctx = {}) {
     switchRow.append(el("span", { class: "rur-settings-label", text: "Язык чтения" }));
     const switchChips = el("div", { class: "rur-chips settings-segmented" });
     const enBtn = el("button", { type: "button", class: "rur-chip", "data-testid": "rur-lang-en", text: "EN" });
-    enBtn.addEventListener("click", () => { dialog.close(); if (typeof ctx.close === "function") ctx.close(); });
+    enBtn.addEventListener("click", () => {
+      dialog.close();
+      /* v5.32: EN-чип ведёт в английскую библиотеку, а не обратно в Hub:
+         закрываем модуль, затем Hub, как тайл reader_en, и открываем library. */
+      void (async () => {
+        try { if (typeof ctx.close === "function") await ctx.close(); } catch { /* модуль уже закрыт */ }
+        try { if (typeof ctx.hub?.close === "function") ctx.hub.close(); } catch { /* Hub уже закрыт */ }
+        try { ctx.app?.navigate?.("library"); } catch { /* навигация недоступна */ }
+      })();
+    });
     const ruBtn = el("button", { type: "button", class: "rur-chip is-active", "data-testid": "rur-lang-ru", text: "RU" });
     switchChips.append(enBtn, ruBtn);
     switchRow.append(switchChips);
@@ -2560,6 +2569,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

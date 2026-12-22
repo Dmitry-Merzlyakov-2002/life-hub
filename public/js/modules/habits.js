@@ -1291,6 +1291,29 @@ function habitSmallWithFlame(text, showFlame = false, testId = "") {
 /* ---------- UI ---------- */
 let mounted = null;
 
+/* v5.32: чистая перестановка активных привычек. Архив и удалённые не меняются. */
+export function reorderHabitsList(habits, draggedId, targetActiveIndex) {
+  const list = Array.isArray(habits) ? habits : [];
+  const active = list
+    .filter(habit => habit && !habit.archived && !habit.deleted)
+    .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+  const from = active.findIndex(habit => habit.id === draggedId);
+  if (from < 0) return list.map(habit => habit);
+  const target = Math.max(0, Math.min(active.length - 1, Math.round(Number(targetActiveIndex) || 0)));
+  if (from === target) return list.map(habit => habit);
+  const [dragged] = active.splice(from, 1);
+  active.splice(target, 0, dragged);
+  const orderById = new Map(active.map((habit, index) => [habit.id, index]));
+  const now = Date.now();
+  return list.map(habit => {
+    if (!habit || habit.archived || habit.deleted) return habit;
+    const order = orderById.get(habit.id);
+    if (!Number.isFinite(order)) return habit;
+    if (Number(habit.order) === order && habit.id !== draggedId) return habit;
+    return { ...habit, order, updatedAt: now };
+  });
+}
+
 export async function mount(container, ctx = {}) {
   unmount();
   const store = createStore();
@@ -1933,6 +1956,135 @@ export async function mount(container, ctx = {}) {
     setTimeout(() => nameInput.focus({ preventScroll: true }), 40);
   }
 
+  /* v5.32: долгое нажатие 320 мс — перетаскивание без открытия диалога. */
+  let dragState = null;
+  let dragFrame = 0;
+  const clearDropMarks = () => {
+    for (const node of root.querySelectorAll(".habits-card")) node.classList.remove("is-drop-before", "is-drop-after");
+  };
+  const activeCards = () => [...root.querySelectorAll('[data-testid="habit-card"]')].filter(node => !node.classList.contains("is-dragging"));
+  const dropTargetAt = (clientY, draggedId) => {
+    const cards = activeCards();
+    const active = activeHabits().filter(habit => habit.id !== draggedId);
+    const order = active.map(habit => habit.id);
+    for (const node of cards) {
+      const id = node.dataset.id;
+      if (!order.includes(id)) continue;
+      const rect = node.getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return { index: order.indexOf(id), node, after: false };
+    }
+    return { index: order.length, node: cards[cards.length - 1] || null, after: true };
+  };
+  const commitHabitOrder = async (draggedId, targetIndex) => {
+    const next = reorderHabitsList(state.habits, draggedId, targetIndex);
+    const before = new Map(state.habits.map(habit => [habit.id, habit]));
+    const changed = next.filter(habit => {
+      const old = before.get(habit.id);
+      return old && !habit.archived && !habit.deleted && (old.order !== habit.order || old.updatedAt !== habit.updatedAt);
+    });
+    if (!changed.length) return;
+    state.habits = next;
+    for (const habit of changed) { try { await store.put("habits", { ...habit }); } catch { /* локальная запись не критична */ } }
+    scheduleCloudSync();
+    paint();
+  };
+  function bindHabitDrag(card, habit) {
+    let timer = 0;
+    let startX = 0;
+    let startY = 0;
+    let moved = false;
+    let pointerId = null;
+    let suppressClick = false;
+    let scrollExtra = 0;
+    const scroller = () => root.querySelector(".habits-body") || root;
+    const resetVisual = () => {
+      if (dragFrame) cancelAnimationFrame(dragFrame);
+      dragFrame = 0;
+      card.classList.remove("is-dragging");
+      clearDropMarks();
+      if (card.isConnected) card.style.transform = "";
+    };
+    const frame = () => {
+      if (!dragState || dragState.card !== card) return;
+      const y = dragState.clientY;
+      const host = scroller();
+      const rect = host.getBoundingClientRect();
+      const edge = 42;
+      if (y < rect.top + edge) {
+        const before = host.scrollTop;
+        host.scrollTop = Math.max(0, before - 9);
+        scrollExtra += before - host.scrollTop;
+      } else if (y > rect.bottom - edge) {
+        const before = host.scrollTop;
+        host.scrollTop = Math.min(host.scrollHeight - host.clientHeight, before + 9);
+        scrollExtra += host.scrollTop - before;
+      }
+      card.style.transform = `translateY(${(y - dragState.startY + scrollExtra).toFixed(1)}px)`;
+      const target = dropTargetAt(y, habit.id);
+      clearDropMarks();
+      if (target.node) target.node.classList.add(target.after ? "is-drop-after" : "is-drop-before");
+      dragState.targetIndex = target.index;
+      dragFrame = requestAnimationFrame(frame);
+    };
+    const activate = () => {
+      timer = 0;
+      suppressClick = true;
+      dragState = { card, habitId: habit.id, startY, clientY: startY, targetIndex: null };
+      scrollExtra = 0;
+      card.classList.add("is-dragging");
+      try { navigator.vibrate?.(16); } catch { /* вибрация необязательна */ }
+      if (suppressClick) card.addEventListener("click", blockClick, true);
+      dragFrame = requestAnimationFrame(frame);
+    };
+    const blockClick = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      card.removeEventListener("click", blockClick, true);
+    };
+    const onMove = event => {
+      if (event.pointerId !== pointerId && pointerId !== null) return;
+      const dx = event.clientX - startX;
+      const dy = event.clientY - startY;
+      if (!dragState) {
+        if (Math.hypot(dx, dy) > 10) { if (timer) clearTimeout(timer); timer = 0; moved = true; cleanup(); }
+        return;
+      }
+      event.preventDefault?.();
+      dragState.clientY = event.clientY;
+    };
+    const onEnd = () => {
+      if (dragState) {
+        const target = dragState.targetIndex;
+        resetVisual();
+        dragState = null;
+        if (Number.isFinite(target)) void commitHabitOrder(habit.id, target);
+        setTimeout(() => { suppressClick = false; }, 60);
+      }
+      cleanup();
+    };
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      timer = 0;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+    };
+    card.addEventListener("pointerdown", event => {
+      if (event.button !== undefined && event.button > 0) return;
+      const target = event.target;
+      if (target?.closest?.("button, .habit-day-btn, input, select, textarea, a")) return;
+      pointerId = event.pointerId;
+      startX = event.clientX;
+      startY = event.clientY;
+      moved = false;
+      timer = setTimeout(activate, 320);
+      window.addEventListener("pointermove", onMove, { passive: false });
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+    });
+    card.addEventListener("contextmenu", event => { if (dragState || suppressClick) event.preventDefault(); });
+  }
+
   /* v4.4 (P0-3): честный обмен order. Раньше вторая строка ставила orderA обеим привычкам
      (orderA === orderA), поэтому порядок не менялся или ломался. */
   async function shiftHabit(habit, delta) {
@@ -2063,6 +2215,7 @@ export async function mount(container, ctx = {}) {
     marker.append(markerText);
     daysWrap.append(marker, cells);
     card.append(icon, strip, daysWrap);
+    bindHabitDrag(card, habit);
     return card;
   }
 
@@ -2432,6 +2585,7 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 
 
 

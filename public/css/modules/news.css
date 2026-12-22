@@ -135,7 +135,24 @@
   overflow-wrap: anywhere;
 }
 .news-bubble-user { background: var(--surface); border: 1px solid var(--border, rgba(255, 255, 255, 0.16)); justify-self: end; max-width: 92%; }
-.news-bubble-ai { background: var(--surface); border-left: 3px solid var(--ai-ok, var(--accent)); max-width: 96%; }
+.news-bubble-ai {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding-left: 14px;
+  max-width: 96%;
+}
+.news-bubble-ai::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3.5px;
+  border-radius: 0;
+  background: var(--ai-ok, var(--accent));
+  pointer-events: none;
+}
 .news-chat textarea {
   width: 100%;
   margin-top: 2px;
@@ -633,3 +650,18 @@
 .news-card-chat .news-chat-log { max-height: 32vh; }
 .news-card-chat textarea { width: 100%; margin: 6px 0 8px; }
 
+
+
+/* v5.32: безопасный низ ленты и никаких плавающих ИИ-пилюль поверх диалогов. */
+.news-root .news-body { padding-bottom: 84px; }
+body:has(dialog[open]) .ai-status-host,
+body:has(dialog[open]) #ai-status-open {
+  visibility: hidden;
+  pointer-events: none;
+}
+.news-primary, .news-root .news-primary, .news-dialog .news-primary, .news-chat .news-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}

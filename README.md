@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.31
+# English Audio Reader (`earApp`) · MONOLITH v5.32
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.32
+
+Wave 1 core fixes: hidden native selects are skipped by the custom UI while both Settings tabs scroll inside the sheet, the RU Reader sends the EN chip to the English library and gives the active RU chip a high-contrast fill. News card chat now answers in Russian from the card plus general knowledge, treats an empty reply as a soft provider failure, uses 2048 output tokens with minimal thinking, and never wipes the visible feed; missing spheres get up to two top-up waves in chunks of two or three. Notes keep prose and checklists separate, drop phantom checklist rows and repeated `- [ ]` prefixes, and replace local idea suggestions in the UI with a privacy-safe `✦ Спросить ИИ` question flow whose prompt contains only the question. Math keeps explicit Gallery / Night Hall themes over injected Hub tokens, fixes task numbers and duplicate titles, hides the inner brand when embedded and uses readable inputs. Roadmap uses `queue.visible.length`, shows `Сегодня ✓` for work completed today and removes double parentheses; Hub has exactly three footer lines and shared callouts use a full 1px border with a straight accent bar. Version 5.32 / `ear-shell-v532-1`; `SHELL_PATHS` stays at 118, and icons, data, audio, fonts and `daily_phrases.js` are untouched.
+
 ## MONOLITH v5.31
 
 Root-cause fixes for the top layer and the live surfaces: custom selects opened inside a `<dialog>` now mount their popover in the open dialog and place it beside the trigger with an upward flip, habit sheets take their natural height with a flush sticky footer, and Atmosphere keeps running behind a dimmed screen through a silent audio keep-alive plus MediaSession play/pause/stop. The Roadmap calendar is derived from the same live forward queue as Today and the journey map — only real completion dates in the past, exactly `queue.visible` today, and planned future dates after it. News reports only the spheres and cards actually visible, with a single focused top-up for missing spheres. Settings accordions keep one border on the container only and the data/backup block is a real card; the guide chevron is a `16×16` SVG. Atmosphere cards use fixed spacing so active channels do not resize them, and the pronunciation grid drops mini anatomy for a compact vowel/consonant glyph, large IPA and one physical cue while keeping the full anatomical sheet in the detail modal. Version 5.31 / `ear-shell-v531-1`; `SHELL_PATHS` stays at 118, and icons, data, audio, fonts and `daily_phrases.js` are untouched.
@@ -242,6 +246,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 

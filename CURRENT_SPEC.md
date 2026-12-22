@@ -1,4 +1,13 @@
-# CURRENT_SPEC — earApp v5.31
+# CURRENT_SPEC — earApp v5.32
+## v5.32 — Wave 1 Core Fixes: Readers, Reliable News AI Chat & Preserving Digest, Clean Notes Checklists & Privacy-Safe AI, Living Math, Roadmap Counters & UI Polish
+
+- Версии: `APP_VERSION=APP_RELEASE=5.32`, `SHELL_CACHE=ear-shell-v532-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+- Readers: `shouldEnhanceSelect` пропускает `hidden`, `aria-hidden` и скрытых предков; `#bottom-sheet-settings` получает `overflow-y:auto`, `max-height:min(88dvh, 100dvh - 24px)` и `overscroll-behavior:contain`; EN-чип закрывает модуль и Hub и открывает `library`; активный RU-чип использует `--accent-fill` / `--on-accent`.
+- News: карточный чат вызывает `callJson` с `maxTokens:2048`, `thinking:"fast"` и проверкой непустого `answer`/`text`, поэтому пустой ответ уходит следующему провайдеру; финальная ошибка actionability по-русски. `mergeNewsRefreshPreserving` сохраняет ленту, `chunkNewsTopUpIds` делит добор на пачки 2–3, `runMissingSphereTopUp` делает до двух волн.
+- Notes: `extractNoteProseBody` отделяет прозу, `cleanNoteChecklistItemText` убирает повторные `- [ ]`, сериализация пропускает пустые пункты; редактор не пишет чек-лист в textarea; `buildPrivacySafeNoteAiPrompt(question)` отправляет только вопрос.
+- Math: `mathUsesHostPalette` и ограниченный селектор не перекрывают явные `light`/`dark`, `paintThemeInto` не меняет `data-theme` книги; номера и заголовки задач дедуплицируются; в iframe скрыт бренд; поля и toast читаемы.
+- Roadmap/Hub/UI: заголовок Today считает `queue.visible.length`, завершённое сегодня показывает `Сегодня ✓`; подвал Хаба — три строки; callout-блоки имеют полную рамку 1px и `::before` 3.5px; primary CTA центрируют подписи.
+
 ## v5.31 — Root-Cause Fixes: Top-Layer ui_select Inside `<dialog>`, Continuous Background Atmosphere & MediaSession, Live Forward-Queue Roadmap Calendar, Honest 10/10 News Top-Up, Clean Settings Accordions, Spaced Atmosphere Cards & Clear Editorial Pronunciation Grid
 
 - Версии: `APP_VERSION=APP_RELEASE=5.31`, `SHELL_CACHE=ear-shell-v531-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
@@ -565,6 +574,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

@@ -180,9 +180,21 @@ function syncTrigger(select) {
   if (trigger.getAttribute("aria-disabled") !== disabled) trigger.setAttribute("aria-disabled", disabled);
 }
 
+/* v5.32: скрытые нативные select не получают кастомный триггер и не создают
+   фантомный список «Выберите» в настройках. */
+export function shouldEnhanceSelect(select) {
+  if (!select || select.multiple) return false;
+  if (String(select.tagName || select.nodeName || "").toUpperCase() !== "SELECT") return false;
+  if (select.hidden) return false;
+  if (String(select.getAttribute?.("aria-hidden") || "").toLowerCase() === "true") return false;
+  try {
+    if (select.closest?.("[hidden], [aria-hidden=\"true\"]")) return false;
+  } catch { /* синтетический элемент в тестах */ }
+  return select.dataset?.uiSelect !== "off";
+}
+
 export function enhanceUiSelect(select) {
-  if (!(select instanceof HTMLSelectElement) || select.multiple) return null;
-  if (select.dataset.uiSelect === "off") return null;
+  if (!shouldEnhanceSelect(select)) return null;
   const bound = TRIGGERS.get(select);
   if (bound?.isConnected) return bound;
   select.dataset[READY] = "true";
@@ -238,4 +250,5 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (!event.target?.closest?.(".ui-select-backdrop") && !event.target?.closest?.(".ui-select-trigger")) closeOpen();
   }, true);
 }
+
 

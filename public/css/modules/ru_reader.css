@@ -162,7 +162,12 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-.rur-chip.is-active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.rur-chips .rur-chip.is-active, .rur-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font-weight: 700;
+}
 
 .rur-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
@@ -638,4 +643,5 @@
   .rur-shelf-item > .rur-shelf-fog { display: none; }
   .rur-shelf-item, .rur-shelf-row.is-hero .rur-shelf-item { border-color: CanvasText; }
 }
+
 

@@ -312,7 +312,22 @@
 }
 .roadmap-shift { min-height: 38px; font-size: 12.5px; }
 
-.roadmap-overdue { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 12px; background: var(--surface-raised); }
+.roadmap-overdue {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+.roadmap-overdue::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3.5px;
+  border-radius: 0;
+  background: var(--accent-fill, var(--accent));
+  pointer-events: none;
+}
 .roadmap-overdue-summary {
   min-height: 44px;
   padding: 10px 12px;
@@ -674,6 +689,11 @@
 .roadmap-map-stop-index { font-weight: 700; color: var(--muted); }
 .roadmap-map-stop-meta { margin: 0; font-size: 11px; color: var(--muted); }
 .roadmap-map-stop-tail { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: 0 0 auto; }
+.roadmap-map-stop[data-done="true"] .roadmap-map-stop-badge {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .roadmap-map-stop-badge {
   padding: 1px 7px;
   border: 1px solid var(--border);
@@ -748,3 +768,12 @@
   .roadmap-today-pill { background: Highlight; color: HighlightText; }
 }
 
+
+
+/* v5.32: подпись primary-кнопки по центру. */
+.roadmap-primary, .roadmap-root .roadmap-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}

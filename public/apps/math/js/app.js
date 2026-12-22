@@ -1,6 +1,13 @@
 
 (function () {
 'use strict';
+/* v5.32: внутри Hub убираем дублирующий заголовок книги, чтобы не было
+   второй строки «Живая математика» под шапкой модуля. */
+try {
+  if (window.self !== window.top) document.documentElement.setAttribute('data-embedded', '');
+} catch (e) {
+  document.documentElement.setAttribute('data-embedded', '');
+}
 
 /* ============ конфигурация ============ */
 var DATA_BASE = 'data/perelman/';
@@ -102,6 +109,33 @@ var ICONS = {
 };
 function esc(s) { return String(s == null ? '' : s); }
 function num(n) { return String(n); }
+/* v5.32: номер задачи берём из подписи книги, если он там указан. Это
+   убирает сдвиг «+1» между служебным number и номером на экспонате. */
+function taskBookNumber(t) {
+  var label = String(t && t.book_label || '');
+  var m = label.match(/(?:^|\s)№\s*(\d+)/) || label.match(/^\s*(\d+)\s*[.)]/);
+  if (!m) {
+    var title = String(t && t.title || '');
+    m = title.match(/^\s*(\d+)\s*[.)]/);
+  }
+  return m ? m[1] : String(t && t.number != null ? t.number : '');
+}
+function stripTaskLead(text) {
+  return String(text == null ? '' : text)
+    .replace(/^\s*(?:№\s*\d+|\d+\s*[.)])\s*[-–—:]?\s*/, '')
+    .trim();
+}
+function taskMainTitle(t) {
+  var title = stripTaskLead(t && t.title);
+  if (title) return title;
+  var label = stripTaskLead(t && t.book_label);
+  if (label) return label;
+  return 'Задача ' + taskBookNumber(t);
+}
+function taskSubtitle(t, main) {
+  var label = stripTaskLead(t && t.book_label);
+  return label && label !== main ? label : '';
+}
 function toast(msg) {
   var t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('show');
@@ -124,7 +158,7 @@ function setStatus(n, st) {
   if (st === 'none') delete S.statuses[n]; else S.statuses[n] = st;
   lsSet(KEY.status(S.activeId), S.statuses);
 }
-function expectedPassword(t) { return String(profile().year + t.number); }
+function expectedPassword(t) { return String(profile().year + taskBookNumber(t)); }
 function unlockKey(t) { return S.activeId + ':' + t.number; }
 function isUnlocked(t) { return ssGet(KEY.unlocked, []).indexOf(unlockKey(t)) !== -1; }
 function setUnlocked(t, on) {
@@ -383,9 +417,9 @@ function viewHall(id) {
 function taskCard(t) {
   var st = statusOf(t.number);
   var a = h('a', { class: 'task-card', href: '#/task/' + t.number },
-    h('span', { class: 'tile s-' + st, text: num(t.number) }),
+    h('span', { class: 'tile s-' + st, text: taskBookNumber(t) }),
     h('span', { class: 'body' },
-      h('span', { class: 'lbl', text: t.book_label || t.title }),
+      h('span', { class: 'lbl', text: taskMainTitle(t) }),
       h('span', { class: 'pv', text: firstText(t.task_blocks) }),
       st !== 'none' ? h('span', { class: 'chip s-' + st, text: STATUS_LABEL[st] }) : null));
   return a;
@@ -396,7 +430,8 @@ function viewTask(n, tab) {
   if (!t) return viewNotFound();
   var hall = S.hallOfTask.get(n);
   var root = screen('reader');
-  var tile = h('span', { class: 'tile big s-' + statusOf(n), text: num(n), 'aria-label': 'Задача номер ' + n });
+  var shownNo = taskBookNumber(t);
+  var tile = h('span', { class: 'tile big s-' + statusOf(n), text: shownNo, 'aria-label': 'Задача номер ' + shownNo });
   var statusSeg = h('div', { class: 'seg status', role: 'group', 'aria-label': 'Статус задачи' });
   var panel = h('div', { class: 'panel', id: 'panel' });
   var segTabs = h('div', { class: 'seg', role: 'tablist' });
@@ -441,15 +476,15 @@ function viewTask(n, tab) {
 
   root.append(h('div', { class: 'task-head' }, tile,
     h('div', { class: 'meta' },
-      h('p', { class: 'eyebrow', text: 'Экспонат № ' + n }),
-      h('h1', { class: 'ttl', text: t.book_label || t.title }),
+      h('p', { class: 'eyebrow', text: 'Экспонат № ' + shownNo }),
+      h('h1', { class: 'ttl', text: taskMainTitle(t) }),
       hall ? h('a', { class: 'sec', href: '#/hall/' + encodeURIComponent(hall.id), text: 'Зал ' + String(hall.index).padStart(2, '0') + ' · ' + hall.title }) : null)));
   root.append(statusSeg, segTabs, panel);
   var i = S.tasks.indexOf(t);
   root.append(pager(S.tasks[i - 1], S.tasks[i + 1],
     function (x) { return '#/task/' + x.number; },
-    function (x) { return '№ ' + x.number; },
-    function (x) { return x.title || x.book_label; }));
+    function (x) { return '№ ' + taskBookNumber(x); },
+    function (x) { return taskMainTitle(x); }));
   paintStatus(); paintTabs(); paintPanel(); syncUrl();
   return root;
 }
@@ -504,7 +539,7 @@ function lockPanel(t, rerender) {
   }, input, h('button', { class: 'btn', type: 'submit', text: 'Открыть' }));
   lock.append(
     h('h2', { class: 'h2', text: 'Ответ скрыт' }),
-    h('p', { class: 'hint', text: 'Введите пароль джентльмена, чтобы открыть решение задачи № ' + t.number + '.' }),
+    h('p', { class: 'hint', text: 'Введите пароль джентльмена, чтобы открыть решение задачи № ' + taskBookNumber(t) + '.' }),
     form, msg,
     h('details', { class: 'hint' }, h('summary', { text: 'Подсказка' }),
       h('span', { text: 'Пароль = год рождения + номер задачи. Год рождения задаётся в профиле (сейчас — профиль «' + profile().name + '»).' })));
@@ -529,17 +564,20 @@ function viewTasks(q) {
     var rows = S.tasks.filter(function (t) {
       if (f !== 'all' && statusOf(t.number) !== f) return false;
       if (!qq) return true;
-      return String(t.number) === qq || (t.book_label || '').toLowerCase().indexOf(qq) !== -1 || (t.title || '').toLowerCase().indexOf(qq) !== -1;
+      return String(t.number) === qq || taskBookNumber(t) === qq || (t.book_label || '').toLowerCase().indexOf(qq) !== -1 || (t.title || '').toLowerCase().indexOf(qq) !== -1;
     });
     counter.textContent = 'Найдено: ' + rows.length;
     list.replaceChildren();
     if (!rows.length) list.append(h('li', { class: 'empty', text: 'Ничего не найдено' }));
     rows.forEach(function (t) {
       var st = statusOf(t.number), hall = S.hallOfTask.get(t.number);
+      var main = taskMainTitle(t);
+      var sub = taskSubtitle(t, main);
+      var meta = (sub ? sub + ' · ' : '') + (hall ? 'зал ' + hall.index : '');
       list.append(h('li', null, h('a', { class: 'row', href: '#/task/' + t.number },
-        h('span', { class: 'no', text: num(t.number) }),
-        h('span', null, h('span', { class: 't', text: t.title || t.book_label }),
-          h('div', { class: 'h', text: (t.book_label || '') + (hall ? ' · зал ' + hall.index : '') })),
+        h('span', { class: 'no', text: taskBookNumber(t) }),
+        h('span', null, h('span', { class: 't', text: main }),
+          meta ? h('div', { class: 'h', text: meta.replace(/ · $/, '') }) : null),
         h('span', { class: 'dot s-' + st, title: STATUS_LABEL[st], role: 'img', 'aria-label': STATUS_LABEL[st] }))));
     });
   }
@@ -570,7 +608,7 @@ function viewProgress() {
   root.append(counts, h('hr', { class: 'rule' }), h('h2', { class: 'h2', text: 'Карта экспозиции' }));
   var grid = h('div', { class: 'grid' });
   S.tasks.forEach(function (t) {
-    grid.append(h('a', { class: 'cell s-' + statusOf(t.number), href: '#/task/' + t.number, text: num(t.number), 'aria-label': 'Задача ' + t.number + ': ' + STATUS_LABEL[statusOf(t.number)] }));
+    grid.append(h('a', { class: 'cell s-' + statusOf(t.number), href: '#/task/' + t.number, text: taskBookNumber(t), 'aria-label': 'Задача ' + taskBookNumber(t) + ': ' + STATUS_LABEL[statusOf(t.number)] }));
   });
   root.append(grid, h('hr', { class: 'rule' }),
     h('button', {
@@ -752,3 +790,4 @@ function start() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
