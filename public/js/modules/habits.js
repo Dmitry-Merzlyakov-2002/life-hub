@@ -1644,7 +1644,7 @@ export async function mount(container, ctx = {}) {
       const search = el("input", {
         type: "search", class: "habits-picker-search", autocomplete: "off",
         placeholder: "Поиск: зубы, душ, вода, сон, уборка, спорт…",
-        "aria-label": "Поиск иконки или эмодзи", "data-testid": "habit-picker-search"
+        "aria-label": "Поиск иконки или эмодзи", name: "habits-icon-search", "data-testid": "habit-picker-search"
       });
       const body = el("div", { class: "habits-picker-body" });
       const cats = el("div", { class: "habits-picker-cats", role: "tablist", "aria-label": "Категории" });
@@ -1670,7 +1670,7 @@ export async function mount(container, ctx = {}) {
           const chip = el("button", {
             type: "button", class: "habits-picker-cat", role: "tab",
             "aria-selected": String(category.id === pickerCat),
-            "data-testid": "habit-picker-cat-" + pickerTab + "-" + category.id,
+            "data-icon-cat": "habit-icon-cat-" + category.id, "data-testid": "habit-picker-cat-" + pickerTab + "-" + category.id,
             text: category.name
           });
           chip.addEventListener("click", () => {
