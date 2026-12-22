@@ -28,7 +28,7 @@ const acoustic = (id, name, short, profile, category, icon) => Object.freeze({
 const synth = (id, name, short, profile, category, icon, beatHz = 0) => Object.freeze({
   id, name, short, profile, category, icon, synthOnly: true, loop: "", beatHz
 });
-const binaural = (id, name, short, beatHz) => synth(id, name, short, `binaural-${beatHz}hz`, "binaural", "binaural_focus", beatHz);
+const binaural = (id, name, short, beatHz, icon) => synth(id, name, short, `binaural-${beatHz}hz`, "binaural", icon || "binaural_focus", beatHz);
 export const AMBIENT_BINAURAL_BEATS = Object.freeze({
   bin_sleep_25: 2.5, bin_rest_35: 3.5, bin_breath_54: 5.4, bin_create_6: 6,
   bin_calm_86: 8.6, bin_alpha_10: 10, bin_clarity_12: 12, bin_focus_40: 40
@@ -88,14 +88,14 @@ export const AMBIENT_CHANNELS = Object.freeze([
   synth("white_velvet", "Белый шёлк", "Шёлк", "white-velvet-air", "focus", "white_velvet"),
   synth("binaural_focus", "Альфа-фокус 10 Гц", "Альфа 10 Гц", "binaural-alpha-10hz", "focus", "binaural_focus"),
 
-  binaural("bin_sleep_25", "Глубокий сон", "Сон", 2.5),
-  binaural("bin_rest_35", "Отдых и покой", "Покой", 3.5),
-  binaural("bin_breath_54", "Ровное дыхание", "Дыхание", 5.4),
-  binaural("bin_create_6", "Творчество", "Творчество", 6),
-  binaural("bin_calm_86", "Снятие напряжения", "Покой", 8.6),
-  binaural("bin_alpha_10", "Альфа-спокойствие", "Альфа", 10),
-  binaural("bin_clarity_12", "Ясность ума", "Ясность", 12),
-  binaural("bin_focus_40", "Концентрация", "Фокус", 40),
+  binaural("bin_sleep_25", "Глубокий сон", "Сон", 2.5, "bin_sleep"),
+  binaural("bin_rest_35", "Отдых и покой", "Покой", 3.5, "bin_rest"),
+  binaural("bin_breath_54", "Ровное дыхание", "Дыхание", 5.4, "bin_breath"),
+  binaural("bin_create_6", "Творчество", "Творчество", 6, "bin_create"),
+  binaural("bin_calm_86", "Снятие напряжения", "Покой", 8.6, "bin_calm"),
+  binaural("bin_alpha_10", "Альфа-спокойствие", "Альфа", 10, "bin_alpha"),
+  binaural("bin_clarity_12", "Ясность ума", "Ясность", 12, "bin_clarity"),
+  binaural("bin_focus_40", "Концентрация", "Фокус", 40, "bin_focus"),
 
   acoustic("distant_thunder", "Далёкая гроза", "Далёкая гроза", "far-thunder-roll", "exotic", "distant_thunder"),
   acoustic("creek_stones", "Ручей среди камней", "Камни и вода", "stone-creek-gurgle", "exotic", "creek_stones"),

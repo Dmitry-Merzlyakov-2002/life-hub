@@ -1,6 +1,6 @@
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v526-1";
+export const SHELL_CACHE = "ear-shell-v527-3";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -122,6 +122,7 @@ export const SHELL_PATHS = [
   "./icons/favicon-32.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./icons/splash-soul.jpg",
   "./data/library.json"
 ];
 
@@ -616,7 +617,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.26";
+export const APP_RELEASE = "5.27";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */

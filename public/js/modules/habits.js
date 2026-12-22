@@ -128,6 +128,11 @@ const UI_ICON_PATHS = Object.freeze({
 });
 
 const ICON_PATHS = Object.freeze({ ...HABIT_ICON_PATHS, ...UI_ICON_PATHS });
+/* v5.27: два бытовых глифа получают тонкий второй слой — duotone без растровых картинок. */
+const DUOTONE_DETAILS = Object.freeze({
+  vacuum: ["M8.2 16.2h5.2", "M15.8 9.4a2.1 2.1 0 0 1 .5 3.8", "M6.4 21h7"],
+  shower: ["M4.8 10.6h10.6", "M8 16.2v1.1", "M12 16.2v1.1", "M16 16.2v1.1"]
+});
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /* ---------- Чистое ядро ---------- */
@@ -174,11 +179,38 @@ export function habitWindowDates(todayISOValue, windowSize = HABIT_WINDOW_DEFAUL
   for (let step = 0; step < size; step += 1) out.push(addDaysISO(todayISOValue, startShift + step));
   return out;
 }
-/* Три различимых состояния теплокарты: выполнено, по плану, отдых. */
-export function habitHeatmapState(cell = {}) {
+/* v5.27: будущее сильнее любого сохранённого статуса; сегодня — отдельное состояние. */
+export function habitHeatmapState(cell = {}, todayISOValue = habitDateISO()) {
+  const today = parseISO(todayISOValue) ? todayISOValue : habitDateISO();
+  const date = String(cell.date || "");
+  if (cell.future === true || (parseISO(date) && date > today)) return "future";
   if (cell.done) return "done";
+  if (cell.today === true || date === today) return "today";
   if (cell.scheduled) return "scheduled";
   return "rest";
+}
+
+export function isFutureHabitDate(dateISO, todayISOValue = habitDateISO()) {
+  const date = parseISO(dateISO);
+  const today = parseISO(todayISOValue);
+  return Boolean(date && today && String(dateISO) > String(todayISOValue));
+}
+
+/* Убираем будущие отметки мягкими надгробиями: облако не вернёт их обратно. */
+export function cleanFutureHabitLogs(records, todayISOValue = habitDateISO(), now = Date.now()) {
+  const today = parseISO(todayISOValue) ? todayISOValue : habitDateISO();
+  const tombstones = [];
+  const out = [];
+  for (const raw of Array.isArray(records) ? records : []) {
+    if (!raw || typeof raw !== "object") continue;
+    const date = String(raw.date || "");
+    if (date > today && Number(raw.count) > 0 && !raw.deleted) {
+      const record = { ...raw, count: 0, deleted: true, updatedAt: Number(now) || Date.now() };
+      tombstones.push(record);
+      out.push(record);
+    } else out.push(raw);
+  }
+  return { records: out, tombstones, changed: tombstones.length > 0, removed: tombstones.length };
 }
 export function shiftHabitWindow(offset, windowSize, direction) {
   const size = normalizeHabitWindow(windowSize);
@@ -387,15 +419,21 @@ export function buildHabitHeatmapMatrix(habit, logsMap, weeks = 16, todayISO) {
       const iso = addDaysISO(firstMonday, week * 7 + day);
       const count = logCountFor(logsMap, habit?.id, iso);
       const scheduled = isHabitScheduledForDate(habit, iso);
-      const done = count >= goal;
-      column.push({
+      const future = iso > today;
+      const isToday = iso === today;
+      const done = !future && count >= goal;
+      const cell = {
         date: iso,
         scheduled,
         count,
         goal,
         done,
-        level: done ? 2 : count > 0 ? 1 : 0
-      });
+        future,
+        today: isToday,
+        level: future ? 0 : done ? 2 : count > 0 ? 1 : 0
+      };
+      cell.state = habitHeatmapState(cell, today);
+      column.push(cell);
     }
     matrix.push(column);
   }
@@ -522,6 +560,7 @@ export async function readLinkedHabits(source = "roadmap", dateISO = habitDateIS
 /* Безголовая авто-отметка: Хаб вызывает её, когда модуль «Привычки» не открыт. */
 export async function applyHabitActivity(source, dateISO = habitDateISO()) {
   if (!HABIT_AUTO_EVENTS.includes(source)) return 0;
+  if (isFutureHabitDate(dateISO, habitDateISO())) return 0;
   let applied = 0;
   try {
     const db = await openDb();
@@ -913,6 +952,14 @@ function svgIcon(name, { size = 20, className = "" } = {}) {
     path.setAttribute("d", d);
     svg.append(path);
   }
+  for (const d of DUOTONE_DETAILS[name] || []) {
+    const detail = document.createElementNS(SVG_NS, "path");
+    detail.setAttribute("d", d);
+    detail.setAttribute("stroke-width", "1.05");
+    detail.setAttribute("opacity", "0.38");
+    detail.dataset.detail = "duotone";
+    svg.append(detail);
+  }
   return svg;
 }
 
@@ -1010,7 +1057,12 @@ export async function mount(container, ctx = {}) {
   async function loadAll() {
     const [habits, logs] = await Promise.all([store.all("habits"), store.all("logs")]);
     state.habits = habits.map(normalizeHabit).filter(Boolean);
-    state.logs = buildHabitLogsMap(logs);
+    const cleaned = cleanFutureHabitLogs(logs, todayISO(), Date.now());
+    if (cleaned.changed) {
+      for (const record of cleaned.tombstones) await store.put("logs", record);
+      scheduleCloudSync();
+    }
+    state.logs = buildHabitLogsMap(activeHabitLogs(cleaned.records));
   }
 
   async function recoverPlannerDeletedHabits() {
@@ -1048,6 +1100,7 @@ export async function mount(container, ctx = {}) {
   }
 
   async function setLog(habit, dateISO, count) {
+    if (isFutureHabitDate(dateISO, todayISO())) return false;
     const habitId = habit.id;
     const value = Math.max(0, Math.min(20, Math.round(Number(count) || 0)));
     if (!state.logs[habitId]) state.logs[habitId] = {};
@@ -1131,6 +1184,7 @@ export async function mount(container, ctx = {}) {
   }
 
   async function toggleHabit(habit, dateISO, anchor = null) {
+    if (isFutureHabitDate(dateISO, todayISO())) { notify("Будущий день ещё не наступил."); return false; }
     const count = habitLogCount(state.logs, habit.id, dateISO);
     const goal = habitGoal(habit);
     if (count >= goal) await setLog(habit, dateISO, 0);
@@ -1198,11 +1252,12 @@ export async function mount(container, ctx = {}) {
         const localHabits = await store.all("habits");
         const localLogs = await store.all("logs");
         const mergedHabits = mergeHabitRecords(localHabits, remoteHabits);
-        const mergedLogs = mergeHabitLogRecords(localLogs, remoteLogs);
+        const cleanedLogs = cleanFutureHabitLogs(mergeHabitLogRecords(localLogs, remoteLogs), todayISO(), Date.now());
         state.habits = mergedHabits.filter(habit => !habit.deleted);
-        state.logs = buildHabitLogsMap(activeHabitLogs(mergedLogs));
+        state.logs = buildHabitLogsMap(activeHabitLogs(cleanedLogs.records));
         await store.replace("habits", mergedHabits);
-        await store.replace("logs", mergedLogs);
+        await store.replace("logs", cleanedLogs.records);
+        if (cleanedLogs.changed) scheduleCloudSync();
         notify("Привычки синхронизированы.");
       } else {
         await pushCloud();
@@ -1581,10 +1636,11 @@ export async function mount(container, ctx = {}) {
         type: "button", class: "habits-cell", "data-testid": "habit-cell", "data-date": iso,
         "aria-label": `${habit.name}: ${formatHabitDateLabel(iso, "both").text}${scheduled ? ", по расписанию" : ""}`, "aria-pressed": String(done)
       });
+      if (iso === today) cell.dataset.center = "true";
       if (iso === today && scheduled) cell.dataset.today = "true";
       cell.dataset.done = String(done);
-      cell.dataset.scheduled = String(scheduled);
-      if (future) cell.dataset.future = "true";
+      cell.dataset.scheduled = String(future ? false : scheduled);
+      if (future) { cell.dataset.future = "true"; cell.disabled = true; }
       if (!scheduled) cell.dataset.off = "true";
       if (!done && isHabitFrozenDate(habit, iso)) cell.dataset.frozen = "true";
       /* v5.11 (POL-05): день недели и число живут внутри самой ячейки, статус — отдельной меткой. */
@@ -1597,17 +1653,25 @@ export async function mount(container, ctx = {}) {
       cell.dataset.labelMode = label.mode;
       if (done) {
         const mark = el("span", { class: "habits-cell-mark", "aria-hidden": "true" });
-        mark.append(svgIcon("check", { size: 13 }));
+        mark.append(svgIcon("check", { size: 12 }));
         cell.append(mark);
         cell.style.background = color;
         cell.style.color = readableOn(color);
       } else if (count > 0) {
         cell.append(el("span", { class: "habits-cell-count", text: `${count}/${goal}` }));
       }
-      cell.addEventListener("click", (event) => { if (future) { notify("Будущий день ещё не наступил."); return; } void toggleHabit(habit, iso, event.currentTarget); });
+      cell.addEventListener("click", (event) => { if (future || isFutureHabitDate(iso, today)) { notify("Будущий день ещё не наступил."); return; } void toggleHabit(habit, iso, event.currentTarget); });
       cells.append(cell);
     }
-    card.append(icon, strip, cells);
+    const daysWrap = el("div", { class: "habits-days-wrap" });
+    const centerIndex = Math.max(0, windowDates.indexOf(today));
+    const marker = el("div", { class: "habits-center-marker", "data-testid": "habits-center-marker", "aria-hidden": "true" });
+    marker.style.gridTemplateColumns = `repeat(${windowDates.length}, minmax(0, 1fr))`;
+    const markerText = el("span", { class: "habits-center-marker-text", text: "сегодня" });
+    markerText.style.gridColumn = String(centerIndex + 1);
+    marker.append(markerText);
+    daysWrap.append(marker, cells);
+    card.append(icon, strip, daysWrap);
     return card;
   }
 
@@ -1647,6 +1711,7 @@ export async function mount(container, ctx = {}) {
     const color = colorHex(habit.color);
     const streak = calculateHabitStreak(habit, state.logs, todayISO());
     const best = calculateBestHabitStreak(habit, state.logs, todayISO());
+    const today = todayISO();
     const card = el("section", { class: "habits-heat-card", "data-testid": "habit-heat" });
     card.style.setProperty("--habit-color", color);
     const head = el("div", { class: "habits-heat-head" });
@@ -1662,34 +1727,57 @@ export async function mount(container, ctx = {}) {
       )
     );
     head.append(badge, title);
+    const matrix = buildHabitHeatmapMatrix(habit, state.logs, 16, today);
+    const months = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+    const layout = el("div", { class: "habits-heat-layout" });
+    const monthRow = el("div", { class: "habits-heat-months", "data-testid": "habits-heat-months" });
+    monthRow.append(el("span", { class: "habits-heat-month-spacer", "aria-hidden": "true" }));
+    const monthGrid = el("div", { class: "habits-heat-month-grid" });
+    monthGrid.style.gridTemplateColumns = `repeat(${matrix.length}, minmax(0, 1fr))`;
+    let lastMonth = "";
+    for (const week of matrix) {
+      const first = week[0]?.date || "";
+      const month = first.slice(5, 7);
+      const label = month && month !== lastMonth ? months[Number(month) - 1] || "" : "";
+      monthGrid.append(el("span", { class: "habits-heat-month", text: label }));
+      if (month) lastMonth = month;
+    }
+    monthRow.append(monthGrid);
+    const body = el("div", { class: "habits-heat-body" });
+    const weekdays = el("div", { class: "habits-heat-weekdays", "data-testid": "habits-heat-weekdays", "aria-hidden": "true" });
+    for (const label of ["Пн", "", "Ср", "", "Пт", "", "Вс"]) weekdays.append(el("span", { text: label }));
     const scroller = el("div", { class: "habits-heat-scroll" });
-    const matrix = buildHabitHeatmapMatrix(habit, state.logs, 16, todayISO());
     const grid = el("div", { class: "habits-heat-grid" });
     grid.style.gridTemplateColumns = `repeat(${matrix.length}, minmax(0, 1fr))`;
     grid.style.setProperty("--heat-weeks", String(matrix.length));
     for (const week of matrix) {
       const column = el("div", { class: "habits-heat-col" });
       for (const cell of week) {
+        const future = cell.future || cell.date > today;
         const sq = el("button", { type: "button", class: "habits-heat-cell", "data-testid": "habit-heat-cell", "data-date": cell.date, "aria-label": `${habit.name}: ${cell.date}` });
         sq.dataset.level = String(cell.level);
         sq.dataset.off = String(!cell.scheduled);
-        sq.dataset.state = habitHeatmapState(cell);
-        if (cell.level === 2) { sq.style.background = color; }
-        else if (cell.level === 1) { sq.style.background = color; sq.style.opacity = "0.45"; }
-        sq.addEventListener("click", (event) => { void toggleHabit(habit, cell.date, event.currentTarget); });
+        sq.dataset.state = habitHeatmapState({ ...cell, future }, today);
+        if (future) { sq.dataset.future = "true"; sq.disabled = true; }
+        if (cell.date === today) sq.dataset.today = "true";
+        if (cell.state === "done") sq.style.background = color;
+        else if (cell.level === 1 && !future) { sq.style.background = color; sq.style.opacity = "0.45"; }
+        sq.addEventListener("click", (event) => { if (future) return; void toggleHabit(habit, cell.date, event.currentTarget); });
         column.append(sq);
       }
       grid.append(column);
     }
     scroller.append(grid);
-    card.append(head, scroller);
+    body.append(weekdays, scroller);
+    layout.append(monthRow, body);
+    card.append(head, layout);
     return card;
   }
 
   function gridView() {
     const wrap = el("div", { class: "habits-heats" });
     const legend = el("div", { class: "habits-heat-legend", "data-testid": "habits-heat-legend" });
-    for (const [mark, label, state] of [["■", "выполнено", "done"], ["□", "по плану", "scheduled"], ["·", "отдых", "rest"]]) {
+    for (const [mark, label, state] of [["■", "выполнено", "done"], ["□", "по плану", "scheduled"], ["·", "отдых / будущее", "rest"], ["◯", "сегодня", "today"]]) {
       const item = el("span", { class: "habits-heat-legend-item", "data-state": state });
       item.append(el("b", { "aria-hidden": "true", text: mark }), el("span", { text: label }));
       legend.append(item);

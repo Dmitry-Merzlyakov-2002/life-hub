@@ -17,6 +17,18 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
   <title>MONOLITH</title>
+  <style>
+    /* v5.27a: critical first-paint splash; stays inert and can never trap input. */
+    #boot-splash { position: fixed; inset: 0; z-index: 999999; display: flex; align-items: center; justify-content: center; background: linear-gradient(180deg, #050707 0%, #0e1513 46%, #5f716a 100%); pointer-events: none; opacity: 1; transition: opacity 420ms ease; }
+    #boot-splash img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+    #boot-splash.is-out { opacity: 0; }
+    @media (min-width: 700px), (orientation: landscape) {
+      #boot-splash img { max-width: 520px; object-fit: contain; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #boot-splash { transition: none; }
+    }
+  </style>
   <link rel="icon" id="app-icon-link" href="./icons/icon.svg" type="image/svg+xml">
   <link rel="manifest" id="app-manifest-link" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./css/fonts.css">
@@ -59,6 +71,34 @@
   <script type="module" src="./js/zone.js"></script>
 </head>
 <body>
+  <div id="boot-splash" aria-hidden="true">
+    <img src="./icons/splash-soul.jpg" alt="">
+  </div>
+  <script>
+    (() => {
+      const splash = document.getElementById('boot-splash');
+      if (!splash) return;
+      const started = performance.now();
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let finished = false;
+      const hide = () => {
+        if (finished) return;
+        finished = true;
+        splash.classList.add('is-out');
+        splash.setAttribute('aria-hidden', 'true');
+        if (reduced) { splash.remove(); return; }
+        window.setTimeout(() => splash.remove(), 430);
+      };
+      const schedule = () => {
+        const minimum = reduced ? 0 : 800;
+        const wait = Math.max(0, minimum - (performance.now() - started));
+        window.setTimeout(() => window.requestAnimationFrame(() => window.requestAnimationFrame(hide)), wait);
+      };
+      if (document.readyState === 'complete') schedule();
+      else window.addEventListener('load', schedule, { once: true });
+      window.setTimeout(hide, 2500);
+    })();
+  </script>
   <div id="app" data-screen="library">
     <div id="ambient-fog" aria-hidden="true"><span class="ambient-fog-layer ambient-fog-a"></span><span class="ambient-fog-layer ambient-fog-b"></span><span class="ambient-fog-layer ambient-fog-top"></span><span class="ambient-fog-layer ambient-fog-bottom"></span></div>
     <header class="topbar" id="topbar">

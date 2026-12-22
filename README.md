@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.26
+# English Audio Reader (`earApp`) · MONOLITH v5.27
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -186,6 +186,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+
+## MONOLITH v5.27
+
+Roadmap now separates real completed work from the remaining queue: completed tasks keep their actual `completedAt`, legacy completions anchor to a past day instead of today, and pending work flows forward from today by weekday quota without an overdue pile-up. A persisted `normal` / `catchup` pace bar appears on Today and List, catch-up asks for the exact number of days needed to finish by the exam date, and the Planner projection reads the same queue schedule. Habits reject every future date at each write path, clean previously stored future marks on load and after cloud merge, mark future heatmap cells as rest, and centre the weekday plus a 12×12 SVG check. Atmosphere gains eight distinct binaural glyphs, nine redrawn rail glyphs with a Russian category caption, accent-filled active tabs, non-overlapping Hz badges and Russian theme names. The default MONOLITH app icon is now a crisp white wireframe isometric cube on matte black, and a full-screen Corrupted Soul boot splash fades out after the shell is ready. Version 5.27 / `ear-shell-v527-3`; all audio and data remain lazy and outside `SHELL_PATHS`.
 
 ## MONOLITH v5.26
 

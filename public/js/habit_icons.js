@@ -57,7 +57,7 @@ export const HABIT_ICONS_DATA = Object.freeze([
 
   /* ---------- Дом и быт (10) ---------- */
   { id: "broom", cat: "home", label: "Швабра / мыть пол", paths: ["M14 4l6 6", "M17 7l-9 9", "M8 16l-3 3 1 1 3-3", "M6 18l-1 3 3-1", "M11.6 15.6l-1.6-1.6"] },
-  { id: "vacuum", cat: "home", label: "Пылесос / уборка", paths: ["M5 20.4V9.4a4 4 0 0 1 4-4h2.4", "M9 5.4V3.2", "M4 20.4h6.4a2 2 0 0 0 2-2V13", "M14.4 13h5.2a2 2 0 0 0 2-2V8.4", "M19.4 5.2l2.2 3.2"] },
+  { id: "vacuum", cat: "home", label: "Пылесос / уборка", paths: ["M4.5 20h7", "M8 20v-3.4h5.6a3.8 3.8 0 0 0 0-7.6H9.8", "M9.8 9V6.2h3", "M15.6 16.6c2.6 0 2-4.4 4.8-4.4", "M6.4 11.4h1.2"] },
   { id: "laundry", cat: "home", label: "Стирка", paths: ["M5 3.4h14v17.2H5z", "M5 8h14", "M12 18a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M12 15.4a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8z", "M8.4 5.4h.01M11.4 5.4h.01"] },
   { id: "dishes", cat: "home", label: "Посуда", paths: ["M3.4 12.4h9.2a4.6 4.6 0 0 1-9.2 0z", "M3.4 12.4V9.6h9.2v2.8", "M16 3.6v16.8", "M16 3.6c2 2 2.6 4.6 2.6 8.4", "M19.4 20.4V11"] },
   { id: "cooking", cat: "home", label: "Готовка / сковорода", paths: ["M3.4 11.4h13a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z", "M16.4 12.4h3.6", "M8 6.4V4.2", "M11.4 6.4V3.6", "M14.8 6.4V4.6"] },
@@ -69,11 +69,11 @@ export const HABIT_ICONS_DATA = Object.freeze([
 
   /* ---------- Уход за собой (8) ---------- */
   { id: "razor", cat: "selfcare", label: "Бритва", paths: ["M4 20l6-6", "M14 4l6 6-8 8-6-6z", "M11 7l6 6", "M6 17l1 1"] },
-  { id: "shower", cat: "selfcare", label: "Душ", paths: ["M4 20V8a3 3 0 0 1 3-3h3", "M10 5h10", "M7 12h.01M11 12h.01M15 12h.01", "M9 16h.01M13 16h.01M17 16h.01", "M5 9h.01"] },
+  { id: "shower", cat: "selfcare", label: "Душ", paths: ["M3.5 8.6h13.2", "M5.2 8.6V6a3 3 0 0 1 3-3h2.2", "M6.4 12v2.4M9.4 12v3.8M12.4 12v2.4M15.4 12v3.8", "M7.6 18.6v1M14.6 18.6v1"] },
   { id: "teeth", cat: "selfcare", label: "Зубная щётка", paths: ["M6 4h12v6a6 6 0 0 1-12 0z", "M9 16v4", "M15 16v4", "M8.4 7.4h7.2"] },
   { id: "face_cream", cat: "selfcare", label: "Крем / уход за лицом", paths: ["M8 8.4h8v11.2a1.4 1.4 0 0 1-1.4 1.4H9.4A1.4 1.4 0 0 1 8 19.6z", "M9.6 8.4V6a2.4 2.4 0 0 1 4.8 0v2.4", "M10.4 12.4h3.2", "M10.4 15.6h3.2"] },
   { id: "perfume", cat: "selfcare", label: "Духи / флакон", paths: ["M8.4 9h7.2v10.4a1.6 1.6 0 0 1-1.6 1.6h-4a1.6 1.6 0 0 1-1.6-1.6z", "M10.4 9V6.4h3.2V9", "M12 3.4h.01", "M17 4.4c1.4.6 2 1.8 1.6 3.2"] },
-  { id: "comb", cat: "selfcare", label: "Расчёска", paths: ["M4 20L18.4 5.6a2.2 2.2 0 0 1 3.2 3.2L7.2 23", "M7.6 16.4l3.2 3.2", "M10.8 13.2l3.2 3.2", "M14 10l3.2 3.2"] },
+  { id: "comb", cat: "selfcare", label: "Расчёска", paths: ["M4 19.4L17.6 5.8a2.2 2.2 0 0 1 3.1 3.1L7.1 22.5", "M7.6 15.8l3.1 3.1", "M10.7 12.7l3.1 3.1", "M13.8 9.6l3.1 3.1", "M16.9 6.5l3.1 3.1"] },
   { id: "sun", cat: "selfcare", label: "Солнце / витамин D", paths: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 2v2M12 20v2", "M4 12H2M22 12h-2", "M5 5l1.5 1.5M17.5 17.5L19 19", "M19 5l-1.5 1.5M6.5 17.5L5 19"] },
   { id: "massage", cat: "selfcare", label: "Массаж / спа", paths: ["M4 15.4c0-3.4 2.6-6 6-6h4c3.4 0 6 2.6 6 6", "M4 15.4h16", "M8.4 9.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8z", "M15.6 9.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8z"] },
 
@@ -165,3 +165,4 @@ export function resolveHabitIcon(icon, name = "") {
   if (guessed && isValidHabitIcon(guessed)) return guessed;
   return isValidHabitIcon(icon) ? icon : HABIT_ICON_FALLBACK;
 }
+

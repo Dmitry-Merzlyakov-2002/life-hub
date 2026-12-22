@@ -20,6 +20,7 @@ import {
 import { playback } from "./playback_controller.js";
 import { buildMusicControl } from "./sound_controls.js";
 import { createUiIcon, createHubIcon, hasUiIcon } from "./ui_icons.js";
+import { THEME_LABELS } from "./storage.js";
 
 const MIX_KEY = "hub_ambience_mix_v1";
 const VOLUME_KEY = "hub_ambience_volume_v1";
@@ -49,6 +50,13 @@ export function resolvePlayMix({ mix = [], lastMix = [], fallback = ["rain"] } =
   const previous = sanitizeMix(lastMix);
   const next = previous.length ? previous : sanitizeMix(fallback);
   return { mix: next.length ? next : ["rain"], started: true, volume: 0.6 };
+}
+
+/* v5.27: сырой slug темы превращается в русское имя, не меняя id. */
+export function themeDisplayName(slug) {
+  const key = String(slug || "").trim();
+  if (!key) return "MONOLITH";
+  return THEME_LABELS[key] || key;
 }
 
 export function clampLayerGain(value) {
@@ -127,6 +135,24 @@ const GLYPHS = {
   city_tram: ["M6 3h12v13H6z", "M6 9h12", "M9 3v6M15 3v6", "M8 19l-2 2M16 19l2 2", "M9 16h.01M15 16h.01"],
   white_velvet: ["M3 8c4-3 6 3 9 0s6 3 9 0", "M3 13c4-2 6 2 9 0s6 2 9 0", "M3 18c4-1 6 1 9 0s6 1 9 0"],
   binaural_focus: ["M5 15a7 7 0 0 1 14 0", "M8 15a4 4 0 0 1 8 0", "M3 19h4M10 19h4M17 19h4"],
+  /* v5.27: восемь самостоятельных бинауральных глифов. */
+  bin_sleep: ["M16.8 4.8A6.4 6.4 0 1 0 19 14.8 7.4 7.4 0 0 1 16.8 4.8z", "M4 11.5c1.2-1 2.4-1 3.6 0s2.4 1 3.6 0", "M4 15.5c1.2-1 2.4-1 3.6 0s2.4 1 3.6 0"],
+  bin_rest: ["M4 16c2.2-3.4 4.4-5 8-5s5.8 1.6 8 5", "M4 19h16", "M7 8.2c1.5-1.8 3.2-2.8 5-2.8s3.5 1 5 2.8"],
+  bin_breath: ["M5 16a7 7 0 0 1 14 0", "M7.5 16a4.5 4.5 0 0 1 9 0", "M10 16a2 2 0 0 1 4 0", "M4 20h16"],
+  bin_create: ["M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z", "M18.5 16.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z", "M5 18h3"],
+  bin_calm: ["M4 7c2-1.8 4-1.8 6 0s4 1.8 6 0 3-1.5 4.4 0", "M4 12c2-1.8 4-1.8 6 0s4 1.8 6 0 3-1.5 4.4 0", "M4 17c2-1.8 4-1.8 6 0s4 1.8 6 0 3-1.5 4.4 0"],
+  bin_alpha: ["M9 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z", "M15 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z", "M12 9v6"],
+  bin_clarity: ["M12 3l7 9-7 9-7-9z", "M12 7v10", "M8.5 12h7", "M12 3V1.8M12 22.2V21"],
+  bin_focus: ["M4 14a8 8 0 0 1 16 0", "M8 14a4 4 0 0 1 8 0", "M12 14v.01", "M3 18h3M18 18h3M9 20h6"],
+  cat_fav: ["M6 3h12v18l-6-3.6L6 21z", "M9 8h6", "M9 11h4"],
+  cat_scenes: ["M3 6h18v12H3z", "M7 6v12M17 6v12", "M3 10h4M3 14h4M17 10h4M17 14h4", "M10 13l2-3 2 3"],
+  cat_water: ["M12 3s5 5.2 5 9a5 5 0 0 1-10 0c0-3.8 5-9 5-9z", "M5 20c2-1.2 3.4-1.2 5.4 0s3.4 1.2 5.4 0 2.4-1 3.2-.6"],
+  cat_nature: ["M12 21V9", "M12 13c0-4 2.8-7 7-7 0 4.2-2.8 7-7 7z", "M12 16c0-3-2.2-5-5.4-5 0 3.2 2.2 5 5.4 5z", "M7 21h10"],
+  cat_cozy: ["M5 9h10v7H5z", "M15 10h2.4a2 2 0 0 1 0 4H15", "M8 6c-.8-.8-.8-1.6 0-2.4", "M12 6c-.8-.8-.8-1.6 0-2.4", "M4 20h14"],
+  cat_city: ["M3 20V9h5v11M8 20V4h7v16M15 20v-7h6v7", "M10 7h3M10 11h3M18 15h1M18 18h1", "M2 20h20"],
+  cat_focus: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z", "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"],
+  cat_exotic: ["M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M4 12c0-2.4 3.6-4.2 8-4.2s8 1.8 8 4.2-3.6 4.2-8 4.2S4 14.4 4 12z", "M6 5l1.5 2M18 19l-1.5-2"],
+  cat_binaural: ["M4 15a8 8 0 0 1 16 0", "M7.5 15a4.5 4.5 0 0 1 9 0", "M3 19h4M17 19h4", "M9.5 18.5c1.6-1.2 3.4-1.2 5 0"],
   distant_thunder: ["M4 8h9a3 3 0 1 0-3-3", "M4 12h12", "M13 10l-4 6h4l-3 5"],
   creek_stones: ["M3 17c3-2 5-2 8 0s5 2 10 0", "M5 13c2-2 4-2 6 0", "M14 12l2-3 2 3-2 2z"],
   bamboo_forest: ["M8 21V4M16 21V6", "M8 9h-3M8 15h-3M16 11h3M16 17h3", "M5 4h6M13 6h6"],
@@ -381,11 +407,11 @@ function buildSheet() {
   const categoryTabs = node("div", { class: "ambience-tabs ambience-category-tabs", role: "tablist", "aria-label": "Категории атмосферы", "data-testid": "ambience-category-tabs" });
   const categoryButtons = [];
   const filters = [
-    { id: "fav", name: "Избранное", icon: "star" },
-    { id: "scenes", name: "Сцены", icon: "sparkle" },
-    ...AMBIENT_CATEGORIES.map(category => ({ id: category.id, name: category.name, glyph: category.id }))
+    { id: "fav", name: "Избранное", glyph: "cat_fav" },
+    { id: "scenes", name: "Сцены", glyph: "cat_scenes" },
+    ...AMBIENT_CATEGORIES.map(category => ({ id: category.id, name: category.name, glyph: `cat_${category.id}` }))
   ];
-  const categoryGlyph = { water: "water", nature: "forest", cozy: "fire", city: "road", focus: "mixer", exotic: "distant_thunder", binaural: "binaural_focus" };
+  const categoryGlyph = { fav: "cat_fav", scenes: "cat_scenes", water: "cat_water", nature: "cat_nature", cozy: "cat_cozy", city: "cat_city", focus: "cat_focus", exotic: "cat_exotic", binaural: "cat_binaural" };
   state.favorites = readFavorites();
   for (const filter of filters) {
     const tab = node("button", {
@@ -394,11 +420,8 @@ function buildSheet() {
       "aria-label": filter.name, title: filter.name,
       "data-testid": "ambience-category-" + filter.id
     });
-    if (filter.icon) { const icon = createUiIcon(filter.icon, 18); if (icon) tab.append(icon); }
-    else {
-      const icon = glyph(categoryGlyph[filter.id] || "mixer", { size: 18, duotone: true });
-      if (icon) tab.append(icon);
-    }
+    const icon = glyph(filter.glyph || categoryGlyph[filter.id] || "mixer", { size: 18, duotone: true });
+    if (icon) tab.append(icon);
     tab.append(node("span", { class: "ambience-sr-only", text: filter.name }));
     tab.addEventListener("click", () => {
       state.category = filter.id;
@@ -407,6 +430,7 @@ function buildSheet() {
     categoryButtons.push(tab);
     categoryTabs.append(tab);
   }
+  const categoryCaption = node("p", { class: "ambience-category-caption", "data-testid": "ambience-category-caption", "aria-live": "polite" });
   const grid = node("div", { class: "ambience-grid ambience-channel-grid", "data-testid": "ambience-grid" });
   for (const channel of AMBIENT_CHANNELS) grid.append(buildLayerCard(channel));
 
@@ -431,9 +455,9 @@ function buildSheet() {
   const atmospherePane = node("section", { class: "ambience-pane", "data-pane": "atmosphere", "data-testid": "ambience-pane-atmosphere" });
   const musicPane = node("section", { class: "ambience-pane", "data-pane": "music", "data-testid": "ambience-pane-music" });
   musicPane.hidden = true;
-  let themeName = "MONOLITH";
-  try { themeName = document.documentElement.dataset.theme || "MONOLITH"; } catch { /* тема недоступна */ }
-  const musicTrack = node("p", { class: "ambience-music-track", "data-testid": "ambience-music-track", text: "Тема · " + themeName });
+  let themeSlug = "";
+  try { themeSlug = document.documentElement.dataset.theme || ""; } catch { /* тема недоступна */ }
+  const musicTrack = node("p", { class: "ambience-music-track", "data-testid": "ambience-music-track", text: "Тема · " + themeDisplayName(themeSlug) });
   musicPane.append(musicTrack, music.node, duck);
   const setPane = pane => {
     const isMusic = pane === "music";
@@ -448,14 +472,14 @@ function buildSheet() {
   atmosphereTab.addEventListener("click", () => setPane("atmosphere"));
   musicTab.addEventListener("click", () => setPane("music"));
   tabs.append(atmosphereTab, musicTab);
-  atmospherePane.append(findRow, categoryTabs, binauralNote, nowPlaying, scenePanel, grid, presets, saveRow, saveHint, transport);
+  atmospherePane.append(findRow, categoryTabs, categoryCaption, binauralNote, nowPlaying, scenePanel, grid, presets, saveRow, saveHint, transport);
   panel.append(head, tabs, atmospherePane, musicPane);
   sheet.append(panel);
   sheet.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
   document.body.append(sheet);
 
   state.sheet = sheet;
-  state.ui = { play, volume, duckInput, sleepPills: pills, sleepCountdown, grid, presets, saveHint, panel, nowPlaying, count, categoryTabs, categoryButtons, readout, mixChip, scenePanel, timerPop, volumePop };
+  state.ui = { play, volume, duckInput, sleepPills: pills, sleepCountdown, grid, presets, saveHint, panel, nowPlaying, count, categoryTabs, categoryCaption, categoryButtons, readout, mixChip, scenePanel, timerPop, volumePop };
   state.built = true;
   paintPresets();
   paintCategory();
@@ -464,7 +488,7 @@ function buildSheet() {
   return sheet;
 }
 
-const V524_LOCAL_GLYPHS = new Set(["stream", "rain_roof", "underwater", "frogs_pond", "summer_meadow", "page_turns", "boiling_kettle", "harbor_seagulls", "city_tram", "white_velvet", "binaural_focus", "distant_thunder", "creek_stones", "bamboo_forest", "spaceship_hum", "cave_drops", "desert_wind"]);
+const V524_LOCAL_GLYPHS = new Set(["stream", "rain_roof", "underwater", "frogs_pond", "summer_meadow", "page_turns", "boiling_kettle", "harbor_seagulls", "city_tram", "white_velvet", "binaural_focus", "distant_thunder", "creek_stones", "bamboo_forest", "spaceship_hum", "cave_drops", "desert_wind", "bin_sleep", "bin_rest", "bin_breath", "bin_create", "bin_calm", "bin_alpha", "bin_clarity", "bin_focus", "cat_fav", "cat_scenes", "cat_water", "cat_nature", "cat_cozy", "cat_city", "cat_focus", "cat_exotic", "cat_binaural"]);
 function channelGlyph(channel, size = 26) {
   const name = channel.icon || channel.id;
   if (V524_LOCAL_GLYPHS.has(name)) return glyph(name, { size, duotone: true });
@@ -566,6 +590,16 @@ function paintCategory() {
     const selected = tab.dataset.category === active;
     tab.setAttribute("aria-selected", String(selected));
     tab.classList.toggle("is-active", selected);
+  }
+  if (state.ui.categoryCaption) {
+    const category = AMBIENT_CATEGORIES.find(item => item.id === active);
+    const title = category?.name || (active === "fav" ? "Избранное" : active === "scenes" ? "Сцены" : "Атмосфера");
+    const total = active === "fav"
+      ? state.favorites.length
+      : active === "scenes"
+        ? AMBIENT_SCENES.length + readAmbientMixes(storage()).length
+        : AMBIENT_CHANNELS.filter(channel => channel.category === active).length;
+    state.ui.categoryCaption.textContent = `${title} · ${total}`;
   }
   if (scenes) paintScenes();
 }

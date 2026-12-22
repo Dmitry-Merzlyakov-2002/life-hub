@@ -11,7 +11,7 @@ import { registerBackupProvider } from "../backup_registry.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
 import { readPlannerLinkedHabits, setHabitDoneForDate } from "./habits.js";
 /* v5.10 (ECO-02): тихий якорь дня Roadmap. */
-import { readRoadmapForProjection, roadmapPlannerTasks, ROADMAP_PLANNER_LS, completeRoadmapTask } from "./roadmap.js";
+import { readRoadmapForProjection, roadmapQueuePlannerTasks, ROADMAP_PLANNER_LS, completeRoadmapTask } from "./roadmap.js";
 
 export const PLANNER_TAGS = Object.freeze(["Личное", "Работа", "Учёба", "Дом", "Покупки"]);
 export const PLANNER_VIEWS = Object.freeze(["spheres", "list", "calendar"]);
@@ -945,7 +945,7 @@ export async function mount(container, ctx = {}) {
       try { flag = localStorage.getItem(ROADMAP_PLANNER_LS); } catch { flag = "1"; }
       if (String(flag ?? "1") === "0") return null;
       if (!quietRoadmap) quietRoadmap = readRoadmapForProjection();
-      return roadmapPlannerTasks(quietRoadmap, iso);
+      return roadmapQueuePlannerTasks(quietRoadmap, iso, { paceMode: quietRoadmap?.paceMode, todayIso: plannerTodayISO() });
     } catch { return null; }
   }
 
