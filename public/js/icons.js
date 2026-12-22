@@ -378,15 +378,11 @@ export function coverTintFallback(seed = "") {
 
 function coverTintImage(source) {
   return new Promise(resolve => {
-    let image = source;
-    if (typeof source === "string") {
-      if (!globalThis.document) { resolve(null); return; }
-      image = new Image();
-      image.decoding = "async";
-      image.src = source;
-    }
+    const isString = typeof source === "string";
+    if (isString && !globalThis.document) { resolve(null); return; }
+    const image = isString ? new Image() : source;
     if (!image || typeof image !== "object") { resolve(null); return; }
-    if (image.complete && image.naturalWidth) { resolve(image); return; }
+    if (isString) image.decoding = "async";
     let done = false;
     let cleanup = () => {};
     const finish = value => {
@@ -397,14 +393,18 @@ function coverTintImage(source) {
     };
     const onLoad = () => finish(image.naturalWidth ? image : null);
     const onError = () => finish(null);
+    if (typeof image.addEventListener !== "function") { finish(image.complete && image.naturalWidth ? image : null); return; }
+    /* v5.30: слушатели ставятся ДО src — иначе быстрый data:/blob: успевает
+       загрузиться и load теряется, а карточка навсегда остаётся серой. */
+    image.addEventListener("load", onLoad);
+    image.addEventListener("error", onError);
     const timer = setTimeout(() => finish(image.complete && image.naturalWidth ? image : null), 2500);
     cleanup = () => {
       clearTimeout(timer);
       try { image.removeEventListener?.("load", onLoad); image.removeEventListener?.("error", onError); } catch { /* узел уже отвязан */ }
     };
-    if (typeof image.addEventListener !== "function") { finish(null); return; }
-    image.addEventListener("load", onLoad);
-    image.addEventListener("error", onError);
+    if (isString) image.src = source;
+    if (image.complete && image.naturalWidth) finish(image);
   });
 }
 
@@ -444,6 +444,17 @@ export function applyCoverTint(node, tint) {
   if (node?.dataset) node.dataset.bookTint = `${tintChannel(value.r)},${tintChannel(value.g)},${tintChannel(value.b)}`;
   return value;
 }
+
+/* v5.30: тихий отпечаток самой обложки в дымке (blurred cover echo). */
+export function applyCoverEcho(node, source) {
+  if (!node?.style?.setProperty) return false;
+  const raw = String(source || "").trim();
+  if (!raw) { node.style.removeProperty("--book-cover"); return false; }
+  const safe = raw.replace(/[\\"]/g, "").replace(/[\r\n]/g, "");
+  if (!/^(?:data:image\/|blob:|https:\/\/|\.?\/)/i.test(safe)) { node.style.removeProperty("--book-cover"); return false; }
+  node.style.setProperty("--book-cover", `url("${safe}")`);
+  return true;
+}
 export function streakFromHistory(history = {}, now = Date.now()) {
   const key = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const date = new Date(now); if (!(history[key(date)] > 0)) date.setDate(date.getDate() - 1);
@@ -456,4 +467,5 @@ if (globalThis.document?.readyState) {
   const start = () => mountStaticIcons(document);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true }); else start();
 }
+
 

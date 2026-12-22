@@ -1,6 +1,6 @@
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v529-1";
+export const SHELL_CACHE = "ear-shell-v530-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -617,7 +617,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.29";
+export const APP_RELEASE = "5.30";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
@@ -673,7 +673,7 @@ function refreshMaintenanceBanners(api) {
    перед футером версии. Кнопки и плашка обновления используют общий offline API. */
 export function buildMaintenancePanel(app, api, options = {}) {
   if (!api || typeof document === "undefined") return null;
-  const section = node("section", undefined, "offline-panel maintenance-panel settings-maintenance-block");
+  const section = node("section", undefined, "offline-panel maintenance-panel settings-maintenance-block settings-card");
   section.id = options.id || "settings-maintenance";
   section.append(node("h3", "Обслуживание и версия"));
 
@@ -735,6 +735,7 @@ export function installOffline(app) {
 function boot(app) { try { installOffline(app); } catch (error) { app.notify("Офлайн-модуль: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
 
 
 

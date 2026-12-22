@@ -463,7 +463,11 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
 .settings-advanced { margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius-card, 16px); background: var(--surface); }
 .settings-advanced > summary { min-height: 48px; display: flex; align-items: center; padding: 0 14px; cursor: pointer; font: 600 14px var(--font-ui); color: var(--text); list-style: none; }
 .settings-advanced > summary::-webkit-details-marker { display: none; }
-.settings-advanced > summary::after { content: "▾"; margin-left: auto; color: var(--muted); transition: transform 160ms ease; }
+.settings-advanced > summary::after {
+  content: ""; flex: none; width: 16px; height: 16px; margin-left: auto;
+  background-color: var(--muted); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+  transition: transform 160ms ease;
+}
 .settings-advanced[open] > summary::after { transform: rotate(180deg); }
 .settings-advanced > :not(summary) { margin-left: 14px; margin-right: 14px; }
 .settings-advanced > :last-child { margin-bottom: 14px; }
@@ -1204,8 +1208,9 @@ body::after {
   color: var(--text); font-weight: 700;
 }
 .settings-group > summary::after {
-  content: "\2304"; margin-left: auto; color: var(--muted);
-  font-size: 14px; line-height: 1; transition: transform 180ms ease;
+  content: ""; flex: none; width: 16px; height: 16px; margin-left: auto;
+  background-color: var(--muted); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
+  transition: transform 180ms ease;
 }
 .settings-group[open] > summary { border: 0; border-bottom: 1px solid var(--border); }
 .settings-group[open] > summary::after { transform: rotate(180deg); }
@@ -1382,11 +1387,20 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 }
 
 
-/* ===== v5.29: атмосферная дымка цвета обложки на КАЖДОЙ карточке книги EN ===== */
-/* Дневные темы — тише, ночные — чуть плотнее; текст всегда остаётся поверх дымки. */
-:root { --book-fog-opacity: .24; }
-:root[data-theme="rusty-parchment"], :root[data-theme="editorial-light"] { --book-fog-opacity: .17; }
-.book-card { --book-tint: var(--accent); position: relative; border: 1px solid color-mix(in srgb, var(--book-tint) 34%, var(--border)); }
+/* ===== v5.30: видимая дымка цвета обложки на КАЖДОЙ карточке книги EN ===== */
+/* Карточка — собственный контекст наложения: дымка лежит под текстом и не режет фон. */
+:root { --book-fog-opacity: .58; }
+:root[data-theme="rusty-parchment"], :root[data-theme="editorial-light"] { --book-fog-opacity: .46; }
+:root[data-theme="rammstein"], :root[data-theme="rusty-lake"],
+:root[data-theme="midnight-glow"], :root[data-theme="stalker-pda"] { --book-fog-opacity: .62; }
+.book-card {
+  --book-tint: var(--accent);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1.5px solid color-mix(in srgb, var(--book-tint) 38%, var(--border));
+}
 .book-card > .book-fog,
 .book-card.hero > .book-fog {
   position: absolute;
@@ -1399,19 +1413,35 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 .book-card > .book-fog::before {
   content: "";
   position: absolute;
-  inset: -22%;
+  inset: 0;
   background:
-    radial-gradient(58% 60% at 18% 6%, color-mix(in srgb, var(--book-tint) 24%, transparent), transparent 70%),
-    radial-gradient(70% 70% at 88% 104%, color-mix(in srgb, var(--book-tint) 18%, transparent), transparent 72%),
-    linear-gradient(102deg, transparent 0 34%, color-mix(in srgb, var(--card-bg, var(--surface)) 84%, transparent) 76%);
-  filter: blur(26px) saturate(1.15);
-  opacity: var(--book-fog-opacity, .22);
+    radial-gradient(38% 56% at 18% 42%, color-mix(in srgb, var(--book-tint) 30%, transparent) 0%, color-mix(in srgb, var(--book-tint) 12%, transparent) 52%, transparent 100%),
+    linear-gradient(108deg,
+      color-mix(in srgb, var(--book-tint) 34%, transparent) 0%,
+      color-mix(in srgb, var(--book-tint) 20%, transparent) 44%,
+      color-mix(in srgb, var(--book-tint) 7%, transparent) 78%,
+      transparent 100%);
+  opacity: var(--book-fog-opacity, .58);
 }
-.book-card > *:not(.book-fog) { position: relative; z-index: 1; }
+/* Мягкий отпечаток самой обложки — только если обложка реально есть. */
+.book-card > .book-fog::after {
+  content: "";
+  position: absolute;
+  inset: -10% -6% -10% 42%;
+  background-image: var(--book-cover, none);
+  background-size: cover;
+  background-position: center;
+  filter: blur(18px) saturate(1.2);
+  opacity: .16;
+  transform: scale(1.04);
+}
+.book-card > .book-fog:not([style*="--book-cover"])::after { display: none; }
+.book-card > *:not(.book-fog) { position: relative; z-index: 1; background: transparent; }
 /* Герой «Продолжить»: толще, в цвете обложки, с мягким внешним свечением. */
 .book-card.hero {
+  overflow: hidden;
   border: 3px solid color-mix(in srgb, var(--book-tint) 76%, var(--border));
-  box-shadow: 0 6px 24px -6px color-mix(in srgb, var(--book-tint) 34%, transparent);
+  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--book-tint) 42%, transparent);
 }
 :root[data-theme="rammstein"] .book-card.hero,
 :root[data-theme="rusty-lake"] .book-card.hero,
@@ -1436,8 +1466,21 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 }
 .book-offline-link:hover, .book-offline-link:focus-visible { border-bottom-color: var(--accent); }
 .book-offline-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .book-card .book-fog::before { filter: none; } }
+@media (prefers-reduced-motion: reduce) { .book-card .book-fog::before, .book-card .book-fog::after { filter: none; } }
 @media (forced-colors: active) {
   .book-card > .book-fog { display: none; }
   .book-card, .book-card.hero { border-color: CanvasText; }
 }
+
+
+
+/* ===== v5.30: настройки и общий подвал — плотная сетка без ASCII-шевронов ===== */
+.settings-card:not(.hub-set-maint) {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+#bottom-sheet-settings { overflow: hidden; }
+#bottom-sheet-settings .sheet-head { background: var(--surface); }
+.ear-app-footer .ear-storage-line { min-height: 18px; }
+.ear-app-footer .ear-app-footer-line:first-child { font-size: clamp(8.5px, 2.75vw, 11px); line-height: 1.45; white-space: nowrap; }

@@ -1,7 +1,7 @@
 import { ZipArchive, diagnoseBookZip } from "./zip.js";
 import { storage, fetchJSON, resolvePath } from "./storage.js";
 import { icon, setIcon, shouldShowAttachButton, audioBadgeText, extractDominantColors, applyAmbient, FALLBACK_AMBIENT,
-  extractCoverTintFromImage, coverTintFallback, applyCoverTint } from "./icons.js";
+  extractCoverTintFromImage, coverTintFallback, applyCoverTint, applyCoverEcho } from "./icons.js";
 
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -271,12 +271,13 @@ export class Library {
     cover.onerror = () => { cover.onerror = null; cover.src = "./icons/icon.svg"; };
     /* v5.29: каждый книжный блок получает свой cover-tint; без обложки — тихий детерминированный тон. */
     const tintSeed = book.book_id || book.title || "";
+    /* v5.30: оттенок и отпечаток обложки видны сразу, ещё до декодирования картинки. */
+    applyCoverTint(card, coverTintFallback(tintSeed));
     if (coverUrl) {
+      applyCoverEcho(card, coverUrl);
       extractCoverTintFromImage(cover, `en:${tintSeed || coverUrl}`, { fallbackSeed: tintSeed })
-        .then(tint => applyCoverTint(card, tint))
-        .catch(() => applyCoverTint(card, coverTintFallback(tintSeed)));
-    } else {
-      applyCoverTint(card, coverTintFallback(tintSeed));
+        .then(tint => { if (card.isConnected) applyCoverTint(card, tint); })
+        .catch(() => { if (card.isConnected) applyCoverTint(card, coverTintFallback(tintSeed)); });
     }
     if (isHero) {
       applyAmbient(card, FALLBACK_AMBIENT);
@@ -471,5 +472,6 @@ export class Library {
     document.body.append(dialog); dialog.showModal();
   }
 }
+
 
 

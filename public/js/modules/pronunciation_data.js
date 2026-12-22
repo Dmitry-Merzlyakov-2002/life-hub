@@ -549,37 +549,38 @@ export function renderVocalTractSvg(phoneme, { doc = globalThis.document, showLa
   const item = typeof phoneme === "string" ? phonemeGuide(phoneme) : phoneme;
   const model = vocalTractModel(item);
   const root = svg(doc, "svg", {
-    viewBox: "0 0 240 165", class: "vocal-tract", role: "img",
+    viewBox: "0 0 360 225", class: "vocal-tract", role: "img",
     "aria-label": `Артикуляция ${item?.ipa || ""}`,
     "data-phoneme": model.id, "data-voiced": String(model.voiced), "data-airflow": model.airflow,
     "data-airflow-kind": model.airflowKind, "data-labels": String(Boolean(showLabels))
   });
-  root.append(svg(doc, "path", {
+  const anatomy = svg(doc, "g", { class: "vocal-anatomy", transform: "translate(52 18)" });
+  anatomy.append(svg(doc, "path", {
     d: "M 62 18 C 48 24 40 35 38 47 C 37 55 40 59 37 63 C 29 68 21 76 18 83 C 23 87 31 87 37 84 C 35 90 33 94 36 98 C 41 101 46 99 48 96 C 47 103 46 108 50 114 C 57 124 68 130 80 133 C 88 142 90 149 89 158 L 188 158 C 194 136 191 119 179 103 C 184 84 180 65 168 49 C 151 28 120 13 92 14 C 80 14 70 15 62 18 Z",
     class: "vocal-outline vocal-profile"
   }));
-  root.append(svg(doc, "path", { d: "M 50 85 C 63 82 76 84 88 90 C 77 99 62 101 49 96 Z", class: "vocal-mouth-cavity" }));
-  root.append(svg(doc, "path", { d: "M 37 84 C 43 88 48 89 53 87", class: "vocal-lips" }));
-  root.append(svg(doc, "path", { d: "M 36 98 C 42 101 47 100 51 97", class: "vocal-lips" }));
-  root.append(svg(doc, "path", { d: "M 31 73 C 35 78 36 81 37 84", class: "vocal-nose" }));
-  root.append(svg(doc, "path", { d: "M 52 86 C 58 84 64 85 68 87 L 67 92 C 62 91 57 91 53 92 Z", class: "vocal-teeth vocal-teeth-upper" }));
-  root.append(svg(doc, "path", { d: "M 51 98 C 57 97 63 98 68 100 L 67 105 C 62 104 57 104 52 104 Z", class: "vocal-teeth vocal-teeth-lower" }));
-  root.append(svg(doc, "path", { d: "M 70 86 C 88 80 112 80 132 86", class: "vocal-palate vocal-hard-palate" }));
-  root.append(svg(doc, "path", { d: "M 132 86 C 145 87 155 92 161 101", class: "vocal-soft-palate" }));
-  root.append(svg(doc, "path", {
+  anatomy.append(svg(doc, "path", { d: "M 50 85 C 63 82 76 84 88 90 C 77 99 62 101 49 96 Z", class: "vocal-mouth-cavity" }));
+  anatomy.append(svg(doc, "path", { d: "M 37 84 C 43 88 48 89 53 87", class: "vocal-lips" }));
+  anatomy.append(svg(doc, "path", { d: "M 36 98 C 42 101 47 100 51 97", class: "vocal-lips" }));
+  anatomy.append(svg(doc, "path", { d: "M 31 73 C 35 78 36 81 37 84", class: "vocal-nose" }));
+  anatomy.append(svg(doc, "path", { d: "M 52 86 C 58 84 64 85 68 87 L 67 92 C 62 91 57 91 53 92 Z", class: "vocal-teeth vocal-teeth-upper" }));
+  anatomy.append(svg(doc, "path", { d: "M 51 98 C 57 97 63 98 68 100 L 67 105 C 62 104 57 104 52 104 Z", class: "vocal-teeth vocal-teeth-lower" }));
+  anatomy.append(svg(doc, "path", { d: "M 70 86 C 88 80 112 80 132 86", class: "vocal-palate vocal-hard-palate" }));
+  anatomy.append(svg(doc, "path", { d: "M 132 86 C 145 87 155 92 161 101", class: "vocal-soft-palate" }));
+  anatomy.append(svg(doc, "path", {
     d: model.velumOpen ? "M 157 94 C 164 103 164 114 155 123" : "M 157 94 C 151 102 145 101 140 96",
     class: model.velumOpen ? "vocal-velum is-open" : "vocal-velum"
   }));
-  root.append(svg(doc, "path", { d: model.tonguePath, class: "vocal-tongue" }));
-  root.append(svg(doc, "ellipse", {
+  anatomy.append(svg(doc, "path", { d: model.tonguePath, class: "vocal-tongue" }));
+  anatomy.append(svg(doc, "ellipse", {
     cx: String(model.tongueTip[0]), cy: String(model.tongueTip[1]), rx: "7", ry: "5",
     class: "vocal-tongue-tip", transform: `rotate(-18 ${model.tongueTip[0]} ${model.tongueTip[1]})`
   }));
-  root.append(svg(doc, "ellipse", {
+  anatomy.append(svg(doc, "ellipse", {
     cx: String(model.tongueBlade[0]), cy: String(model.tongueBlade[1]), rx: "10", ry: "6",
     class: "vocal-tongue-blade", transform: `rotate(-8 ${model.tongueBlade[0]} ${model.tongueBlade[1]})`
   }));
-  root.append(svg(doc, "ellipse", {
+  anatomy.append(svg(doc, "ellipse", {
     cx: String(model.tongueBack[0]), cy: String(model.tongueBack[1] + 7), rx: "12", ry: "8",
     class: "vocal-tongue-back", transform: `rotate(14 ${model.tongueBack[0]} ${model.tongueBack[1] + 7})`
   }));
@@ -594,7 +595,7 @@ export function renderVocalTractSvg(phoneme, { doc = globalThis.document, showLa
     air.append(svg(doc, "path", { d: "M 47 93 C 34 90 22 92 10 94", class: "vocal-oral-flow" }));
     air.append(svg(doc, "path", { d: "M 18 89 L 9 94 L 18 99", class: "vocal-air-arrow" }));
   }
-  root.append(air);
+  anatomy.append(air);
   const voice = svg(doc, "g", { class: "vocal-voice" });
   voice.append(svg(doc, "rect", { x: "145", y: "119", width: "18", height: "24", rx: "9", class: "vocal-larynx" }));
   if (model.voiceWave) {
@@ -602,20 +603,24 @@ export function renderVocalTractSvg(phoneme, { doc = globalThis.document, showLa
   } else {
     voice.append(svg(doc, "circle", { cx: "154", cy: "130", r: "5", class: "vocal-voiceless-ring" }));
   }
-  root.append(voice);
+  anatomy.append(voice);
+  root.append(anatomy);
 
   if (showLabels) {
     const labels = svg(doc, "g", { class: "vocal-callouts", "aria-hidden": "true" });
-    const addLabel = (x, y, text, lineD) => {
+    const addLabel = (x, y, text, lineD, dotX, dotY) => {
       if (lineD) labels.append(svg(doc, "path", { d: lineD, class: "vocal-callout-line" }));
+      if (Number.isFinite(dotX) && Number.isFinite(dotY)) {
+        labels.append(svg(doc, "circle", { cx: String(dotX), cy: String(dotY), r: "1.8", class: "vocal-callout-dot" }));
+      }
       labels.append(svg(doc, "text", { x: String(x), y: String(y), class: "vocal-callout" }, text));
     };
-    addLabel(92, 73, "губы", "M 92 76 L 64 92");
-    addLabel(83, 111, "зубы", "M 83 107 L 61 97");
-    addLabel(118, 61, "нёбо", "M 118 65 L 116 79");
-    addLabel(95, 142, "язык", "M 95 138 L 104 123");
-    addLabel(190, 82, "связки", "M 184 85 L 160 126");
-    if (model.nasal) addLabel(74, 34, "нос", "M 76 38 L 45 63");
+    /* v5.30: все пять подписей — в чистых внешних полях, без наложений. */
+    addLabel(26, 94, "губы", "M 42 92 L 82 102", 82, 102);
+    addLabel(24, 128, "зубы", "M 42 126 L 96 112", 96, 112);
+    addLabel(158, 22, "нёбо", "M 158 30 L 159 100", 159, 100);
+    addLabel(222, 214, "язык", "M 218 204 L 198 164", 198, 164);
+    addLabel(306, 150, "связки", "M 286 150 L 224 150", 224, 150);
     root.append(labels);
   }
   return root;
@@ -657,4 +662,5 @@ export function uniquePronunciationWords(list = PRONUNCIATION_PHONEMES) {
   }
   return out;
 }
+
 

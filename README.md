@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.29
+# English Audio Reader (`earApp`) · MONOLITH v5.30
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.30
+
+Grand quiet-luxury polish: visible cover fog on every EN and RU card with immediate fallback tint, a compact RU shelf menu instead of squished cover controls, an honest Roadmap Today quota with catch-up solver and a single vertical map spine, a ten-sphere news run without Wikipedia or stale items, a clean habits archive, margin-safe pronunciation labels, and aligned Atmosphere, Settings and Hub surfaces. Version 5.30 / `ear-shell-v530-1`; `SHELL_PATHS` stays at 118, and icons, data, audio, fonts and `daily_phrases.js` are untouched.
+
 ## MONOLITH v5.29
 
 Every EN and RU book card now carries an atmospheric fog tinted by its own cover. A shared `pickCoverTintRgb` / `extractCoverTintFromImage` helper in `js/icons.js` samples a 24×24 canvas with chromatic-weighted averaging, so a mostly white cover with red artwork yields a deep crimson tint instead of a grey wash, muted dark covers stay dark olive-slate, and near-monochrome art falls back to a quiet cool tone. Tints are cached in a `Map` per cover source, and coverless `.fb2` / `.txt` books get a deterministic muted tone from their id. Cards keep a `1px` tinted border with a soft `.book-fog` layer behind razor-sharp text; the last-read hero card — «Продолжить» in EN and «ПРОДОЛЖИТЬ» in RU — gets a `3px` border in its cover color plus a matching halo. The quiet `Офлайн: нужен словарь · загрузить →` line is now a button that opens Settings and scrolls straight to the offline dictionary panel. Version 5.29 / `ear-shell-v529-1`; `SHELL_PATHS` stays at 118, and icons, data, audio, fonts and `daily_phrases.js` are untouched.
@@ -234,6 +238,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 

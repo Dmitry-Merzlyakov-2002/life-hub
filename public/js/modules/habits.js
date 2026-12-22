@@ -114,6 +114,186 @@ export const HABIT_LIGHT_THEMES = Object.freeze(["editorial-light", "rusty-parch
 export const HABIT_ICONS = Object.freeze([...HABIT_ICON_IDS]);
 export { HABIT_ICON_CATEGORIES, HABIT_ICON_LABELS, HABIT_ICON_PATHS, habitIconsByCategory, searchHabitIcons };
 
+
+/* v5.30 (Task 4 addendum): компактный выбор иконки и отдельный полноэкранный лист.
+   Каталог ниже — данные, а не разметка: SVG собирается только через createElementNS,
+   эмодзи хранятся как `emoji:<символ>` и выводятся через textContent. */
+const HABIT_PICKER_SEEDS = Object.freeze([
+  { id: "toothbrush", cat: "hygiene", label: "Зубная щётка", keywords: "зубы щетка щётка чистить паста рот brush teeth tooth dental toothbrush", reuse: "", paths: ["M15 11c-2 2-4 2-6 4l-7 7", "m22 4l-7.414 7.414l-2-2A2 2 0 0 1 14 6c0-.512.196-1.024.586-1.414A2 2 0 0 1 16 4a2 2 0 0 1 3.262-1.552l2.152 2.138"] },
+  { id: "tooth", cat: "hygiene", label: "Зуб", keywords: "зубы зуб щетка паста рот стоматолог brush teeth tooth dental", reuse: "", paths: ["M12 5.5C10.926 4.914 9.417 4 8 4C5.9 4 4 5.247 4 9c0 4.899 1.056 8.41 2.671 10.537c.573.756 1.97.521 2.567-.236q.597-.758 1.262-2.801c.292-.771.892-1.504 1.5-1.5c.602 0 1.21.737 1.5 1.5q.665 2.043 1.262 2.8c.597.759 2 .993 2.567.237C18.944 17.41 20 13.9 20 9c0-3.74-1.908-5-4-5c-1.423 0-2.92.911-4 1.5m0 0L15 7"] },
+  { id: "shower", cat: "hygiene", label: "Душ", keywords: "душ помыться мыться shower head hygiene", reuse: "shower", paths: [] },
+  { id: "bathtub", cat: "hygiene", label: "Ванна", keywords: "ванна купаться bath bathtub relax", reuse: "", paths: ["M10 4L8 6m9 13v2M2 12h20M7 19v2M9 5L7.621 3.621A2.121 2.121 0 0 0 4 5v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"] },
+  { id: "skincare", cat: "hygiene", label: "Уход за кожей", keywords: "кожа крем лицо уход skincare cream face", reuse: "face_cream", paths: [] },
+  { id: "shave", cat: "hygiene", label: "Бритьё", keywords: "бритье бритва побриться shave razor", reuse: "razor", paths: [] },
+  { id: "soap", cat: "hygiene", label: "Мыло", keywords: "мыло руки мыть soap wash hands", reuse: "", paths: ["M10.5 2v4M14 2H7a2 2 0 0 0-2 2m14.29 10.76A6.67 6.67 0 0 1 17 11a6.6 6.6 0 0 1-2.29 3.76c-1.15.92-1.71 2.04-1.71 3.19c0 2.22 1.8 4.05 4 4.05s4-1.83 4-4.05c0-1.16-.57-2.26-1.71-3.19M9.607 21H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h7V7a1 1 0 0 0-1-1H9a1 1 0 0 0-1 1v3"] },
+  { id: "hair", cat: "hygiene", label: "Волосы", keywords: "волосы стрижка расческа hair haircut scissors comb", reuse: "", paths: ["M3 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0m0 10a3 3 0 1 0 6 0a3 3 0 1 0-6 0m5.6-8.4L19 19M8.6 15.4L19 5"] },
+  { id: "sauna", cat: "hygiene", label: "Сауна", keywords: "сауна пар баня steam sauna heat", reuse: "", paths: ["M11 4a1 1 0 1 0 2 0a1 1 0 1 0-2 0m-8 8a1 1 0 1 0 2 0a1 1 0 1 0-2 0m16 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0m-8 8a1 1 0 1 0 2 0a1 1 0 1 0-2 0M5.5 5.5l3 3m7 7l3 3m0-13l-3 3m-7 7l-3 3"] },
+  { id: "towel", cat: "hygiene", label: "Полотенце", keywords: "полотенце вытереться towel bath dry", reuse: "", paths: ["M22 7h-2M6.5 3h11A2.5 2.5 0 0 1 20 5.5V20a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V5.5a1 1 0 0 0-5 0V17a1 1 0 0 0 1 1h4M9 7H2"] },
+  { id: "deodorant", cat: "hygiene", label: "Дезодорант", keywords: "дезодорант спрей свежесть deodorant spray", reuse: "", paths: ["M4 12a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm2-2V6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v4m5-3h.01M18 9h.01M18 5h.01M21 3h.01M21 7h.01M21 11h.01M10 7h1"] },
+  { id: "pill", cat: "health", label: "Таблетка", keywords: "таблетки лекарство витамины pill medicine tablet", reuse: "pill", paths: [] },
+  { id: "med_bottle", cat: "health", label: "Лекарство", keywords: "лекарство бутылочка микстура medicine bottle syrup", reuse: "", paths: ["M18 11h-4a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h4", "M6 7v13a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7", "M5 2h14a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z"] },
+  { id: "first_aid", cat: "health", label: "Аптечка", keywords: "аптечка первая помощь first aid kit", reuse: "", paths: ["M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M4 10a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm6 4h4m-2-2v4"] },
+  { id: "stethoscope", cat: "health", label: "Стетоскоп", keywords: "врач стетоскоп здоровье doctor stethoscope", reuse: "", paths: ["M6 4H5a2 2 0 0 0-2 2v3.5a5.5 5.5 0 0 0 11 0V6a2 2 0 0 0-2-2h-1", "M8 15a6 6 0 1 0 12 0v-3m-9-9v2M6 3v2", "M18 10a2 2 0 1 0 4 0a2 2 0 1 0-4 0"] },
+  { id: "thermometer", cat: "health", label: "Термометр", keywords: "температура термометр градусник thermometer fever", reuse: "thermometer", paths: [] },
+  { id: "scale", cat: "health", label: "Весы", keywords: "весы вес scale weight", reuse: "scale", paths: [] },
+  { id: "eye", cat: "health", label: "Глаза", keywords: "глаза зрение eye vision sight", reuse: "", paths: ["M10 12a2 2 0 1 0 4 0a2 2 0 0 0-4 0", "M21 12q-3.6 6-9 6t-9-6q3.6-6 9-6t9 6"] },
+  { id: "heart_pulse", cat: "health", label: "Пульс", keywords: "сердце пульс давление health heart pulse", reuse: "", paths: ["M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zm4 15h10m-8-4v4m6-4v4", "M7 10h2l2 3l2-6l1 3h3"] },
+  { id: "spine", cat: "health", label: "Спина", keywords: "спина осанка позвоночник back spine posture", reuse: "", paths: ["M15 3a3 3 0 0 1 3 3a3 3 0 1 1-2.12 5.122l-4.758 4.758a3 3 0 1 1-5.117 2.297V18h-.176a3 3 0 1 1 2.298-5.115l4.758-4.758a3 3 0 0 1 2.12-5.122z"] },
+  { id: "drop", cat: "health", label: "Капля", keywords: "капля кровь drop blood", reuse: "", paths: ["M7.502 19.423c2.602 2.105 6.395 2.105 8.996 0s3.262-5.708 1.566-8.546l-4.89-7.26c-.42-.625-1.287-.803-1.936-.397a1.4 1.4 0 0 0-.41.397l-4.893 7.26C4.24 13.715 4.9 17.318 7.502 19.423"] },
+  { id: "bandage", cat: "health", label: "Пластырь", keywords: "пластырь рана bandage plaster wound", reuse: "", paths: ["M14 12v.01M10 12v.01M12 10v.01M12 14v.01M4.5 12.5l8-8a4.94 4.94 0 0 1 7 7l-8 8a4.94 4.94 0 0 1-7-7"] },
+  { id: "bed", cat: "sleep", label: "Кровать", keywords: "сон кровать лечь спать bed sleep", reuse: "bed", paths: [] },
+  { id: "moon", cat: "sleep", label: "Луна", keywords: "сон ночь луна moon night sleep", reuse: "", paths: ["M12 3h.393a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 2.992z"] },
+  { id: "alarm", cat: "sleep", label: "Будильник", keywords: "будильник встать утро alarm wake", reuse: "alarm", paths: [] },
+  { id: "sunrise", cat: "sleep", label: "Рассвет", keywords: "рассвет утро солнце sunrise morning", reuse: "", paths: ["M3 17h1m16 0h1M5.6 10.6l.7.7m12.1-.7l-.7.7M8 17a4 4 0 0 1 8 0M3 21h18M12 9V3l3 3M9 6l3-3"] },
+  { id: "lotus", cat: "sleep", label: "Лотос", keywords: "медитация лотос спокойствие lotus meditation calm", reuse: "", paths: ["M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0", "M12 2a3 3 0 0 1 3 3q0 .843-.776 2.64L13.5 9l1.76-1.893q.748-.899 1.27-1.205a2.97 2.97 0 0 1 4.07 1.099a3.01 3.01 0 0 1-1.09 4.098q-.561.326-1.846.535L15 12l2.4.326c1 .145 1.698.337 2.11.576A3.01 3.01 0 0 1 20.6 17a2.97 2.97 0 0 1-4.07 1.098q-.522-.303-1.27-1.205L13.5 15l.724 1.36q.775 1.799.776 2.64a3 3 0 0 1-6 0q0-.843.776-2.64L10.5 15l-1.76 1.893q-.748.9-1.27 1.205A2.97 2.97 0 0 1 3.4 17a3.01 3.01 0 0 1 1.09-4.098q.561-.326 1.846-.536L9 12l-2.4-.325c-1-.145-1.698-.337-2.11-.576A3.01 3.01 0 0 1 3.4 7a2.97 2.97 0 0 1 4.07-1.099q.522.304 1.27 1.205L10.5 9Q9 5.562 9 5a3 3 0 0 1 3-3"] },
+  { id: "breath", cat: "sleep", label: "Дыхание", keywords: "дыхание воздух breath breathing wind", reuse: "", paths: ["M5 8h8.5a2.5 2.5 0 1 0-2.34-3.24M3 12h15.5a2.5 2.5 0 1 1-2.34 3.24M4 16h5.5a2.5 2.5 0 1 1-2.34 3.24"] },
+  { id: "journal", cat: "sleep", label: "Дневник", keywords: "дневник записать journal diary", reuse: "journal", paths: [] },
+  { id: "smile", cat: "sleep", label: "Улыбка", keywords: "улыбка настроение smile mood", reuse: "", paths: ["M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0m6-2h.01M15 10h.01", "M9.5 15a3.5 3.5 0 0 0 5 0"] },
+  { id: "brain", cat: "sleep", label: "Мозг", keywords: "мозг мышление brain mind", reuse: "", paths: ["M15.5 13a3.5 3.5 0 0 0-3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1-7 0v-1.8", "M17.5 16a3.5 3.5 0 0 0 0-7H17", "M19 9.3V6.5a3.5 3.5 0 0 0-7 0M6.5 16a3.5 3.5 0 0 1 0-7H7", "M5 9.3V6.5a3.5 3.5 0 0 1 7 0v10"] },
+  { id: "window", cat: "sleep", label: "Окно", keywords: "окно проветрить воздух window fresh air", reuse: "", paths: ["M12 3c-3.866 0-7 3.272-7 7v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10c0-3.728-3.134-7-7-7M5 13h14M12 3v18"] },
+  { id: "night_light", cat: "sleep", label: "Ночник", keywords: "ночник свет лампа night light lamp", reuse: "", paths: ["M3 12h1m8-9v1m8 8h1M5.6 5.6l.7.7m12.1-.7l-.7.7M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0-1 3a2 2 0 0 1-4 0a3.5 3.5 0 0 0-1-3m.7 1h4.6"] },
+  { id: "no_phone", cat: "detox", label: "Без телефона", keywords: "телефон детокс no phone detox", reuse: "", paths: ["M3 21L21 3M5.831 14.161A15.95 15.95 0 0 1 3 6a2 2 0 0 1 2-2h4l2 5l-2.5 1.5q.162.33.345.645m1.751 2.277A11 11 0 0 0 13.5 15.5L15 13l5 2v4a2 2 0 0 1-2 2a15.96 15.96 0 0 1-10.344-4.657"] },
+  { id: "no_screen", cat: "detox", label: "Без экрана", keywords: "экран телевизор no screen tv", reuse: "", paths: ["M11 7h8a2 2 0 0 1 2 2v8m-1.178 2.824c-.25.113-.529.176-.822.176H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2m9-4l-4 4l-4-4M3 3l18 18"] },
+  { id: "no_smoke", cat: "detox", label: "Без курения", keywords: "курение сигарета бросить no smoke smoking", reuse: "", paths: ["M8 13v4m8-12v.5a2 2 0 0 0 2 2a2 2 0 0 1 2 2v.5M3 3l18 18m-4-8h3a1 1 0 0 1 1 1v2c0 .28-.115.533-.3.714M17 17H4a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1h9"] },
+  { id: "no_vape", cat: "detox", label: "Без вейпа", keywords: "вейп электронка бросить vape cigarette no", reuse: "", paths: ["M12 12H3a1 1 0 0 0-1 1v2a1 1 0 0 0 1 1h13m2-8c0-2.5-2-2.5-2-5M2 2l20 20m-1-10a1 1 0 0 1 1 1v2a1 1 0 0 1-.5.866M22 8c0-2.5-2-2.5-2-5M7 12v4"] },
+  { id: "no_alcohol", cat: "detox", label: "Без алкоголя", keywords: "алкоголь спиртное бросить no alcohol", reuse: "", paths: ["M8 21h8m-4-5v5m5-16l1 6c0 .887-.233 1.685-.646 2.37m-2.083 1.886c-.941.48-2.064.744-3.271.744c-3.314 0-6-1.988-6-5l.711-4.268", "M10.983 6.959q.494.04 1.017.041c2.761 0 5-.895 5-2s-2.239-2-5-2c-1.716 0-3.23.346-4.13.872M3 3l18 18"] },
+  { id: "no_sugar", cat: "detox", label: "Без сахара", keywords: "сахар сладкое no sugar", reuse: "no_sugar", paths: [] },
+  { id: "no_coffee", cat: "detox", label: "Без кофе", keywords: "кофе кофеин no coffee caffeine", reuse: "", paths: ["M3 14c.83.642 2.077 1.017 3.5 1c1.423.017 2.67-.358 3.5-1c.73-.565 1.783-.923 3-.99M8 3q-.292.211-.506.49M12 3a2.4 2.4 0 0 0-1 2a2.4 2.4 0 0 0 1 2", "M14 10h3v3m-.257 3.743A6 6 0 0 1 11 21H9a6 6 0 0 1-6-6v-5h7", "M20.116 16.124a3 3 0 0 0-3.118-4.953M3 3l18 18"] },
+  { id: "hourglass", cat: "detox", label: "Песочные часы", keywords: "время пауза песочные часы hourglass time", reuse: "", paths: ["M6.5 7h11m-11 10h11M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1", "M6 4v2a6 6 0 1 0 12 0V4a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1"] },
+  { id: "water_glass", cat: "food", label: "Стакан воды", keywords: "вода пить гидратация стакан water drink glass", reuse: "", paths: ["M8 21h8m-4-6v6m5-18l1 7c0 3.012-2.686 5-6 5s-6-1.988-6-5l1-7z", "M6 10a5 5 0 0 1 6 0a5 5 0 0 0 6 0"] },
+  { id: "water_bottle", cat: "food", label: "Бутылка воды", keywords: "вода бутылка пить water bottle drink", reuse: "", paths: ["M10 5h4V3a1 1 0 0 0-1-1h-2a1 1 0 0 0-1 1z", "M14 3.5c0 1.626.507 3.212 1.45 4.537l.05.07a8.1 8.1 0 0 1 1.5 4.694V19a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-6.2c0-1.682.524-3.322 1.5-4.693l.05-.07A7.82 7.82 0 0 0 10 3.5", "M7 14.803A2.4 2.4 0 0 0 8 14a2.4 2.4 0 0 1 2-1a2.4 2.4 0 0 1 2 1a2.4 2.4 0 0 0 2 1a2.4 2.4 0 0 0 2-1a2.4 2.4 0 0 1 1-.805"] },
+  { id: "coffee", cat: "food", label: "Кофе", keywords: "кофе caffeine coffee cup", reuse: "coffee", paths: [] },
+  { id: "tea", cat: "food", label: "Чай", keywords: "чай напиток tea cup", reuse: "tea", paths: [] },
+  { id: "utensils", cat: "food", label: "Приборы", keywords: "вилка ложка еда utensils food fork spoon", reuse: "", paths: ["M19 3v12h-5c-.023-3.681.184-7.406 5-12m0 12v6h-1v-3M8 4v17M5 4v3a3 3 0 1 0 6 0V4"] },
+  { id: "chef", cat: "food", label: "Готовка", keywords: "готовить повар кухня cook chef kitchen", reuse: "", paths: ["M12 3c1.918 0 3.52 1.35 3.91 3.151A4 4 0 0 1 18 13.874V21H6v-7.126a4 4 0 1 1 2.092-7.723A4 4 0 0 1 12 3M6.161 17.009L18 17"] },
+  { id: "salad", cat: "food", label: "Салат", keywords: "салат овощи зелень salad vegetables", reuse: "", paths: ["M4 11h16a1 1 0 0 1 1 1v.5c0 1.5-2.517 5.573-4 6.5v1a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-1c-1.687-1.054-4-5-4-6.5V12a1 1 0 0 1 1-1m14.5 0c.351-1.017.426-2.236.5-3.714V6h-2.256c-2.83 0-4.616.804-5.64 2.076", "M5.255 11.008A12 12 0 0 1 5 9V8h1.755c.98 0 1.801.124 2.479.35M8 8l1-4l4 2.5", "M13 11v-.5a2.5 2.5 0 1 0-5 0v.5"] },
+  { id: "apple", cat: "food", label: "Яблоко", keywords: "яблоко фрукт apple fruit", reuse: "apple", paths: [] },
+  { id: "avocado", cat: "food", label: "Авокадо", keywords: "авокадо фрукт avocado", reuse: "", paths: ["M17.8 14.04a3.9 3.9 0 0 1 1.337-2.075Q20.929 10.488 21 8.063q-.071-2.145-1.477-3.586Q18.083 3.07 15.938 3q-2.426.07-3.903 1.863q-.843 1.02-2.074 1.336q-1.406.281-2.672.88q-1.266.597-2.144 1.44Q3 10.771 3 13.688q0 2.919 2.145 5.168Q7.395 21 10.313 21q2.917 0 5.167-2.145q.844-.878 1.477-2.144q.597-1.266.844-2.637v-.035z", "M10.87 10.036q-1.413.168-2.556 1.278q-1.11 1.143-1.278 2.556q-.202 1.38.74 2.354q.975.942 2.354.74q1.413-.168 2.556-1.278q1.11-1.143 1.278-2.556q.202-1.38-.74-2.354q-.975-.942-2.354-.74"] },
+  { id: "carrot", cat: "food", label: "Морковь", keywords: "морковь овощ carrot vegetable", reuse: "", paths: ["M3 21s9.834-3.489 12.684-6.34a4.487 4.487 0 0 0 0-6.344a4.483 4.483 0 0 0-6.342 0c-2.86 2.861-6.347 12.689-6.347 12.689zm6-8l-1.5-1.5M16 14l-2-2m8-4s-1.14-2-3-2c-1.406 0-3 2-3 2s1.14 2 3 2s3-2 3-2", "M16 2s-2 1.14-2 3s2 3 2 3s2-1.577 2-3c0-1.86-2-3-2-3"] },
+  { id: "protein", cat: "food", label: "Белок", keywords: "белок мясо protein meat", reuse: "", paths: ["m13.62 8.382l1.966-1.967A2 2 0 1 1 19 5a2 2 0 1 1-1.413 3.414l-1.82 1.821m-9.863 8.361c2.733 2.734 5.9 4 7.07 2.829c1.172-1.172-.094-4.338-2.828-7.071c-2.733-2.734-5.9-4-7.07-2.829c-1.172 1.172.094 4.338 2.828 7.071M7.5 16l1 1", "M12.975 21.425c3.905-3.906 4.855-9.288 2.121-12.021c-2.733-2.734-8.115-1.784-12.02 2.121"] },
+  { id: "soup", cat: "food", label: "Суп", keywords: "суп первое soup", reuse: "", paths: ["M4 11h16a1 1 0 0 1 1 1v.5c0 1.5-2.517 5.573-4 6.5v1a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-1c-1.687-1.054-4-5-4-6.5V12a1 1 0 0 1 1-1m8-7a2.4 2.4 0 0 0-1 2a2.4 2.4 0 0 0 1 2m4-4a2.4 2.4 0 0 0-1 2a2.4 2.4 0 0 0 1 2M8 4a2.4 2.4 0 0 0-1 2a2.4 2.4 0 0 0 1 2"] },
+  { id: "bread", cat: "food", label: "Хлеб", keywords: "хлеб булка bread", reuse: "", paths: ["M18 4a3 3 0 0 1 2 5.235V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9.236a3 3 0 0 1 1.824-5.231H18z"] },
+  { id: "cookie", cat: "food", label: "Печенье", keywords: "печенье сладкое cookie", reuse: "", paths: ["M8 13v.01M12 17v.01M12 12v.01M16 14v.01M11 8v.01m2.148-4.534l2.667 1.104a4 4 0 0 0 4.656 6.14l.053.132a3 3 0 0 1 0 2.296Q19.779 14.328 19.5 15q-.283.684-.66 2.216a3 3 0 0 1-1.624 1.623q-1.572.394-2.216.661q-.712.295-1.852 1.024a3 3 0 0 1-2.296 0Q9.649 19.77 9 19.5q-.707-.292-2.216-.66a3 3 0 0 1-1.623-1.624Q4.764 15.639 4.5 15q-.298-.718-1.024-1.852a3 3 0 0 1 0-2.296Q4.195 9.736 4.5 9q.257-.62.66-2.216a3 3 0 0 1 1.624-1.623Q8.331 4.777 9 4.5q.687-.285 1.852-1.024a3 3 0 0 1 2.296 0"] },
+  { id: "egg", cat: "food", label: "Яйцо", keywords: "яйцо завтрак egg breakfast", reuse: "", paths: ["M19 14.083c0 4.154-2.966 6.74-7 6.917c-4.2 0-7-2.763-7-6.917C5 8.545 8.5 2.993 12 3s7 5.545 7 11.083"] },
+  { id: "fish", cat: "food", label: "Рыба", keywords: "рыба омега fish seafood", reuse: "", paths: ["M16.69 7.44A6.97 6.97 0 0 0 15 12a6.97 6.97 0 0 0 1.699 4.571", "M2 9.504c7.715 8.647 14.75 10.265 20 2.498C16.75 4.241 9.715 5.86 2 14.506M18 11v.01", "M11.5 10.5q-1 1.5 0 3"] },
+  { id: "sneaker", cat: "sport", label: "Кроссовки", keywords: "шаги прогулка бег ходьба кроссовки walk run steps sneaker shoe", reuse: "", paths: ["M4 6h5.426a1 1 0 0 1 .863.496l1.064 1.823a3 3 0 0 0 1.896 1.407l4.677 1.114A4 4 0 0 1 21 14.73V17a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1m10 7l1-2", "M8 18v-1a4 4 0 0 0-4-4H3m7-1l1.5-3"] },
+  { id: "dumbbell", cat: "sport", label: "Гантель", keywords: "зал сила тренировка гантель gym workout dumbbell", reuse: "", paths: ["M4 8h3a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1m4 4h8m4-4h-3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1"] },
+  { id: "bike", cat: "sport", label: "Велосипед", keywords: "велосипед поездка bike cycling", reuse: "bike", paths: [] },
+  { id: "swim", cat: "sport", label: "Плавание", keywords: "плавание бассейн swim pool", reuse: "swim", paths: [] },
+  { id: "yoga", cat: "sport", label: "Йога", keywords: "йога растяжка yoga stretch", reuse: "", paths: ["M4 20h4l1.5-3m7.5 3l-1-5h-5l1-7", "m4 10l4-1l4-1l4 1.5l4 1.5m-9.993-6a2 2 0 1 0 4 0a2 2 0 1 0-4 0"] },
+  { id: "mountain", cat: "sport", label: "Горы", keywords: "горы поход hiking mountain", reuse: "hike", paths: [] },
+  { id: "boxing", cat: "sport", label: "Бокс", keywords: "бокс драка boxing gloves", reuse: "", paths: ["M12 17h3M5 7a2 2 0 0 0-2 2v2.5a5.5 5.5 0 0 0 4.1 5.32c.501.132.9.554.9 1.072V20a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2v-2a1 1 0 0 1 .293-.707C20.293 16.293 21 14 21 12V7a5 5 0 0 0-5-5h-4a5 5 0 0 0-5 5zm2 0v4"] },
+  { id: "basketball", cat: "sport", label: "Баскетбол", keywords: "баскетбол мяч basketball ball", reuse: "", paths: ["M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0m2.65-6.35l12.7 12.7m-12.7 0l12.7-12.7", "M12 3a9 9 0 0 0 9 9M3 12a9 9 0 0 1 9 9"] },
+  { id: "pingpong", cat: "sport", label: "Настольный теннис", keywords: "теннис пинг понг pingpong table tennis", reuse: "", paths: ["M12.718 20.713a7.64 7.64 0 0 1-7.48-12.755l.72-.72a7.64 7.64 0 0 1 9.105-1.283L17.45 3.61a2.08 2.08 0 0 1 3.057 2.815l-.116.126l-2.346 2.387a7.64 7.64 0 0 1-1.052 8.864", "M11 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0M9.3 5.3l9.4 9.4"] },
+  { id: "ski", cat: "sport", label: "Лыжи", keywords: "лыжи снег ski snow", reuse: "", paths: ["M17 17.5L12 13V7l5 4M7 17.5l5-4.5", "m15.103 21.58l6.762-14.502a2 2 0 0 0-.968-2.657m-12 17.159L2.135 7.077a2 2 0 0 1 .968-2.657M7 11l5-4m-1.993-3a2 2 0 1 0 4 0a2 2 0 1 0-4 0"] },
+  { id: "stopwatch", cat: "sport", label: "Секундомер", keywords: "время тренировка секундомер stopwatch timer", reuse: "", paths: ["M5 13a7 7 0 1 0 14 0a7 7 0 0 0-14 0m9.5-2.5L12 13m5-5l1-1m-4-4h-4"] },
+  { id: "medal", cat: "sport", label: "Медаль", keywords: "медаль победа medal award", reuse: "", paths: ["M12 4v3M8 4v6m8-6v6m-4 8.5L9 20l.5-3.5l-2-2l3-.5l1.5-3l1.5 3l3 .5l-2 2L15 20z"] },
+  { id: "flame_sport", cat: "sport", label: "Огонь", keywords: "энергия огонь flame fire", reuse: "", paths: ["M12 10.941c2.333-3.308.167-7.823-1-8.941c0 3.395-2.235 5.299-3.667 6.706C5.903 10.114 5 12 5 14.294C5 17.998 8.134 21 12 21s7-3.002 7-6.706c0-1.712-1.232-4.403-2.333-5.588c-2.084 3.353-3.257 3.353-4.667 2.235"] },
+  { id: "stairs", cat: "sport", label: "Лестница", keywords: "лестница шаги stairs steps", reuse: "", paths: ["M22 5h-5v5h-5v5H7v5H2"] },
+  { id: "vacuum", cat: "home", label: "Пылесос", keywords: "уборка пылесос пол vacuum clean", reuse: "vacuum", paths: [] },
+  { id: "broom", cat: "home", label: "Швабра", keywords: "уборка пол швабра мыть broom mop floor", reuse: "broom", paths: [] },
+  { id: "washing_machine", cat: "home", label: "Стирка", keywords: "стирка машинка белье laundry washing machine", reuse: "laundry", paths: [] },
+  { id: "dishes", cat: "home", label: "Посуда", keywords: "посуда мыть dishes wash", reuse: "dishes", paths: [] },
+  { id: "trash", cat: "home", label: "Мусор", keywords: "мусор вынести trash garbage", reuse: "trash", paths: [] },
+  { id: "plant", cat: "home", label: "Растение", keywords: "растение полить цветок plant water", reuse: "plant", paths: [] },
+  { id: "home", cat: "home", label: "Дом", keywords: "дом порядок home house", reuse: "", paths: ["M5 12H3l9-9l9 9h-2M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7", "M9 21v-6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6"] },
+  { id: "cart", cat: "home", label: "Корзина", keywords: "покупки корзина cart shopping", reuse: "", paths: ["M4 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0m11 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M17 17H6V3H4", "m6 5l14 1l-1 7H6"] },
+  { id: "wrench", cat: "home", label: "Инструмент", keywords: "ремонт инструмент wrench repair tool", reuse: "", paths: ["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z"] },
+  { id: "car", cat: "home", label: "Машина", keywords: "машина авто car drive", reuse: "", paths: ["M5 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0m10 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0", "M5 17H3v-6l2-5h9l4 5h1a2 2 0 0 1 2 2v4h-2m-4 0H9m-6-6h15m-6 0V6"] },
+  { id: "dog", cat: "home", label: "Собака", keywords: "выгулять собаку пес dog walk pet", reuse: "", paths: ["M11 5h2m6 7q-1 8-5 8h-4q-4 0-5-8", "M11 16q0 1 1 1c1 0 1-.333 1-1zm1 2v2m-2-9v.01m4-.01v.01M5 4l6 .97l-6.238 6.688a1.02 1.02 0 0 1-1.41.111a.95.95 0 0 1-.327-.954zm14 0l-6 .97l6.238 6.688c.358.408.989.458 1.41.111a.95.95 0 0 0 .327-.954z"] },
+  { id: "cat", cat: "home", label: "Кошка", keywords: "кошка кот cat pet", reuse: "", paths: ["M20 3v10a8 8 0 1 1-16 0V3l3.432 3.432A7.96 7.96 0 0 1 12 5c1.769 0 3.403.574 4.728 1.546z", "M2 16h5l-4 4m19-4h-5l4 4m-10-4a1 1 0 1 0 2 0a1 1 0 1 0-2 0m-2-5v.01m6-.01v.01"] },
+  { id: "paw", cat: "home", label: "Лапа", keywords: "питомец лапа paw pet", reuse: "", paths: ["M14.7 13.5c-1.1-2-1.441-2.5-2.7-2.5s-1.736.755-2.836 2.747c-.942 1.703-2.846 1.845-3.321 3.291c-.097.265-.145.677-.143.962c0 1.176.787 2 1.8 2c1.259 0 3-1 4.5-1s3.241 1 4.5 1c1.013 0 1.8-.823 1.8-2c0-.285-.049-.697-.146-.962c-.475-1.451-2.512-1.835-3.454-3.538m5.488-5.418A1 1 0 0 0 19.782 8h-.015c-.735.012-1.56.75-1.993 1.866c-.519 1.335-.28 2.7.538 3.052q.196.082.406.082c.739 0 1.575-.742 2.011-1.866c.516-1.335.273-2.7-.54-3.052zM9.474 9c.055 0 .109 0 .163-.011c.944-.128 1.533-1.346 1.32-2.722C10.754 4.97 9.91 4 9.025 4c-.055 0-.109 0-.163.011c-.944.128-1.533 1.346-1.32 2.722C7.746 8.026 8.59 9 9.475 9m6.981-2.267c.214-1.376-.375-2.594-1.32-2.722A1 1 0 0 0 14.974 4c-.885 0-1.728.97-1.93 2.267c-.214 1.376.375 2.594 1.32 2.722q.081.01.162.011c.885 0 1.73-.974 1.93-2.267M5.69 12.918c.816-.352 1.054-1.719.536-3.052C5.79 8.742 4.955 8 4.217 8q-.211 0-.407.082c-.816.352-1.054 1.719-.536 3.052C3.71 12.258 4.545 13 5.283 13q.211 0 .407-.082"] },
+  { id: "pet_bowl", cat: "home", label: "Миска питомца", keywords: "миска корм питомец bowl pet food", reuse: "", paths: ["M4 8h16a1 1 0 0 1 1 1v.5c0 1.5-2.517 5.573-4 6.5v1a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1v-1c-1.687-1.054-4-5-4-6.5V9a1 1 0 0 1 1-1"] },
+  { id: "iron", cat: "home", label: "Глажка", keywords: "глажка утюг iron clothes", reuse: "", paths: ["M9 6h7.459a3 3 0 0 1 2.959 2.507l.577 3.464l.81 4.865A1 1 0 0 1 19.82 18H3a7 7 0 0 1 7-7h9.8"] },
+  { id: "book", cat: "study", label: "Книга", keywords: "читать книга book read", reuse: "book", paths: [] },
+  { id: "open_book", cat: "study", label: "Открытая книга", keywords: "читать книга учеба open book read study", reuse: "", paths: ["M19 4v16H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M19 16H7a2 2 0 0 0-2 2M9 8h6"] },
+  { id: "lang", cat: "study", label: "Язык", keywords: "английский язык ielts language english", reuse: "language", paths: [] },
+  { id: "code", cat: "study", label: "Код", keywords: "код программирование code programming", reuse: "code", paths: [] },
+  { id: "terminal", cat: "study", label: "Терминал", keywords: "терминал консоль terminal code", reuse: "", paths: ["m5 7l5 5l-5 5m7 2h7"] },
+  { id: "math", cat: "study", label: "Математика", keywords: "математика счет math", reuse: "math", paths: [] },
+  { id: "mic", cat: "study", label: "Микрофон", keywords: "речь микрофон mic speak", reuse: "microphone", paths: [] },
+  { id: "headphones", cat: "study", label: "Наушники", keywords: "аудио наушники headphones listen", reuse: "headphones", paths: [] },
+  { id: "target", cat: "study", label: "Цель", keywords: "цель фокус target goal", reuse: "target", paths: [] },
+  { id: "laptop", cat: "study", label: "Ноутбук", keywords: "ноутбук работа laptop work", reuse: "", paths: ["M3 19h18M5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"] },
+  { id: "mail", cat: "study", label: "Почта", keywords: "почта письмо mail email", reuse: "", paths: ["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "m3 7l9 6l9-6"] },
+  { id: "calendar", cat: "study", label: "Календарь", keywords: "календарь план calendar plan", reuse: "", paths: ["M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm12-4v4M8 3v4m-4 4h16"] },
+  { id: "grad_cap", cat: "study", label: "Учёба", keywords: "учеба выпускник курсы study graduation", reuse: "", paths: ["M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0zM22 10v6", "M6 12.5V16a6 3 0 0 0 12 0v-3.5"] },
+  { id: "newspaper", cat: "study", label: "Новости", keywords: "новости газета newspaper news", reuse: "", paths: ["M15 18h-5m8-4h-8m-6 8h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0v-9a2 2 0 0 1 2-2h2", "M11 6h6a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1z"] },
+  { id: "notebook", cat: "study", label: "Тетрадь", keywords: "тетрадь записи notebook notes", reuse: "", paths: ["M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1m3 0v18m4-14h2m-2 4h2"] },
+  { id: "wallet", cat: "fin", label: "Кошелёк", keywords: "расходы бюджет кошелек wallet money", reuse: "money", paths: [] },
+  { id: "piggy", cat: "fin", label: "Копилка", keywords: "накопления копилка piggy savings", reuse: "piggy_bank", paths: [] },
+  { id: "card", cat: "fin", label: "Карта", keywords: "карта оплата bank card", reuse: "", paths: ["M3 8a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm0 2h18M7 15h.01M11 15h2"] },
+  { id: "coins", cat: "fin", label: "Монеты", keywords: "деньги монеты coins money", reuse: "", paths: ["M9 14c0 1.657 2.686 3 6 3s6-1.343 6-3s-2.686-3-6-3s-6 1.343-6 3", "M9 14v4c0 1.656 2.686 3 6 3s6-1.344 6-3v-4M3 6c0 1.072 1.144 2.062 3 2.598s4.144.536 6 0S15 7.072 15 6s-1.144-2.062-3-2.598s-4.144-.536-6 0S3 4.928 3 6", "M3 6v10c0 .888.772 1.45 2 2", "M3 11c0 .888.772 1.45 2 2"] },
+  { id: "chart_up", cat: "fin", label: "График вверх", keywords: "график рост инвестиции chart up growth", reuse: "", paths: ["M4 19h16M4 15l4-6l4 2l4-5l4 4"] },
+  { id: "palette", cat: "fin", label: "Палитра", keywords: "рисование палитра palette art", reuse: "palette", paths: [] },
+  { id: "brush", cat: "fin", label: "Кисть", keywords: "кисть рисование brush paint", reuse: "", paths: ["M3 21v-4a4 4 0 1 1 4 4z", "M21 3A16 16 0 0 0 8.2 13.2M21 3a16 16 0 0 1-10.2 12.8", "M10.6 9a9 9 0 0 1 4.4 4.4"] },
+  { id: "pen", cat: "fin", label: "Ручка", keywords: "ручка письмо pen write", reuse: "", paths: ["m14 6l7 7l-4 4", "M5.828 18.172a2.83 2.83 0 0 0 4 0L20.414 7.586a2 2 0 0 0 0-2.829l-1.171-1.171a2 2 0 0 0-2.829 0L5.828 14.172a2.83 2.83 0 0 0 0 4M4 20l1.768-1.768"] },
+  { id: "camera", cat: "fin", label: "Камера", keywords: "фото камера camera photo", reuse: "camera", paths: [] },
+  { id: "music", cat: "fin", label: "Музыка", keywords: "музыка нота music note", reuse: "music", paths: [] },
+  { id: "guitar", cat: "fin", label: "Гитара", keywords: "гитара музыка guitar music", reuse: "guitar", paths: [] },
+  { id: "piano", cat: "fin", label: "Пианино", keywords: "пианино музыка piano music", reuse: "", paths: ["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm6 12v-6", "M8 5v8h2V5m5 14v-6m-1-8v8h2V5"] },
+  { id: "gamepad", cat: "fin", label: "Игры", keywords: "игры геймпад gamepad game", reuse: "", paths: ["M2 8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zm4 4h4m-2-2v4m7-3v.01M18 13v.01"] },
+  { id: "chess", cat: "fin", label: "Шахматы", keywords: "шахматы логика chess", reuse: "chess", paths: [] },
+  { id: "phone", cat: "fin", label: "Телефон", keywords: "телефон позвонить phone call", reuse: "", paths: ["M5 4h4l2 5l-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"] },
+  { id: "hearts", cat: "fin", label: "Сердце", keywords: "любовь сердце heart love", reuse: "", paths: ["M19.5 12.572L12 20l-7.5-7.428A5 5 0 1 1 12 6.006a5 5 0 1 1 7.5 6.572"] },
+  { id: "family", cat: "fin", label: "Семья", keywords: "семья люди family people", reuse: "", paths: ["M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-17.87a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85"] },
+  { id: "gift", cat: "fin", label: "Подарок", keywords: "подарок забота gift present", reuse: "gift", paths: [] },
+  { id: "globe", cat: "fin", label: "Мир", keywords: "мир глобус путешествие globe world travel", reuse: "", paths: ["M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0", "M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20M2 12h20"] },
+  { id: "rocket", cat: "fin", label: "Ракета", keywords: "ракета запуск цель rocket launch", reuse: "", paths: ["M4 13a8 8 0 0 1 7 7a6 6 0 0 0 3-5a9 9 0 0 0 6-8a3 3 0 0 0-3-3a9 9 0 0 0-8 6a6 6 0 0 0-5 3", "M7 14a6 6 0 0 0-3 6a6 6 0 0 0 6-3m4-8a1 1 0 1 0 2 0a1 1 0 1 0-2 0"] },
+]);
+
+export const HABIT_PICKER_CATEGORIES = Object.freeze([
+  { id: "hygiene", name: "Гигиена и уход" },
+  { id: "health", name: "Здоровье и лекарства" },
+  { id: "sleep", name: "Сон, режим и менталка" },
+  { id: "detox", name: "Детокс и отказ от вредного" },
+  { id: "food", name: "Вода и питание" },
+  { id: "sport", name: "Спорт и движение" },
+  { id: "home", name: "Дом, быт и питомцы" },
+  { id: "study", name: "Учёба, работа и фокус" },
+  { id: "fin", name: "Финансы, творчество и люди" }
+]);
+
+export const HABIT_PICKER_ICONS = Object.freeze(HABIT_PICKER_SEEDS.map(entry => {
+  const paths = entry.paths.length ? entry.paths : (HABIT_ICON_PATHS[entry.reuse] || []);
+  return Object.freeze({
+    id: entry.id,
+    cat: entry.cat,
+    label: entry.label,
+    keywords: entry.keywords,
+    paths: Object.freeze([...paths])
+  });
+}));
+export const HABIT_PICKER_ICON_MAP = new Map(HABIT_PICKER_ICONS.map(entry => [entry.id, entry]));
+export const HABIT_PICKER_ICON_COUNT = HABIT_PICKER_ICONS.length;
+
+export const HABIT_EMOJI_GROUPS = Object.freeze([
+  { id: "hygiene", name: "Гигиена и уход", keywords: "гигиена уход мыться душ зубы щетка мыло кожа волосы баня hygiene selfcare", emojis: ["🪥", "🦷", "🚿", "🛁", "🧴", "🪒", "🧼", "💇", "🧖", "🧻", "🪞", "🫧"] },
+  { id: "health", name: "Здоровье и лекарства", keywords: "здоровье таблетки лекарство врач сердце давление blood health medicine", emojis: ["💊", "🩺", "🌡️", "⚖️", "👁️", "❤️‍🩹", "🩹", "💉", "🧬", "🫀", "🩸", "🏥"] },
+  { id: "sleep", name: "Сон, режим и менталка", keywords: "сон ночь режим утро медитация дыхание дневник настроение sleep night calm", emojis: ["🛏️", "🌙", "⏰", "🌅", "🧘", "🌬️", "📓", "😊", "🧠", "🪟", "🌃", "💤"] },
+  { id: "detox", name: "Детокс и отказ от вредного", keywords: "детокс отказ телефон экран курение алкоголь сахар кофе vape no detox quit", emojis: ["📵", "📺", "🚭", "🍷", "🍬", "☕", "⏳", "🚫", "🧃", "🍭", "🚬", "📴"] },
+  { id: "food", name: "Вода и питание", keywords: "вода пить еда питание гидратация завтрак обед ужин food water meal", emojis: ["💧", "🥤", "☕", "🍵", "🍽️", "👨‍🍳", "🥗", "🍎", "🥑", "🥕", "🍗", "🍲", "🍞", "🍪", "🥚", "🐟"] },
+  { id: "sport", name: "Спорт и движение", keywords: "спорт шаги прогулка бег ходьба тренировка зал плавание велосипед sport move walk run", emojis: ["👟", "🏋️", "🚴", "🏊", "🧘", "🏔️", "🥊", "🏀", "🏓", "⛷️", "⏱️", "🏅", "⚡", "🪜"] },
+  { id: "home", name: "Дом, быт и питомцы", keywords: "дом быт уборка пол стирка посуда мусор растение питомец собака кошка home clean pet", emojis: ["🧹", "🧺", "🧼", "🍽️", "🗑️", "🪴", "🏠", "🛒", "🔧", "🚗", "🐶", "🐱", "🐾", "🥣", "👕"] },
+  { id: "study", name: "Учёба, работа и фокус", keywords: "учеба работа фокус чтение английский язык код математика книга study work read focus", emojis: ["📖", "📚", "🇬🇧", "💻", "⌨️", "🧮", "🎙️", "🎧", "🎯", "💼", "✉️", "📅", "🎓", "📰", "📝"] },
+  { id: "fin", name: "Финансы, творчество и люди", keywords: "финансы деньги бюджет расходы творчество музыка люди семья подарок money art music family", emojis: ["💰", "🐷", "💳", "🪙", "📈", "🎨", "🖌️", "🖊️", "📷", "🎵", "🎸", "🎹", "🎮", "♟️", "📞", "❤️", "👨‍👩‍👧", "🎁", "🌍", "🚀"] }
+]);
+
+const HABIT_EMOJI_ITEMS_BUILT = [];
+const HABIT_EMOJI_SEEN = new Set();
+for (const group of HABIT_EMOJI_GROUPS) {
+  for (const emoji of group.emojis) {
+    if (HABIT_EMOJI_SEEN.has(emoji)) continue;
+    HABIT_EMOJI_SEEN.add(emoji);
+    HABIT_EMOJI_ITEMS_BUILT.push(Object.freeze({
+      emoji, cat: group.id, name: group.name,
+      keywords: `${group.keywords} ${emoji}`
+    }));
+  }
+}
+export const HABIT_EMOJI_ITEMS = Object.freeze(HABIT_EMOJI_ITEMS_BUILT);
+export const HABIT_EMOJI_COUNT = HABIT_EMOJI_ITEMS.length;
+
 const UI_ICON_PATHS = Object.freeze({
   plus: ["M12 5v14", "M5 12h14"],
   check: ["M4 12l5 5L20 6"],
@@ -133,6 +313,96 @@ const DUOTONE_DETAILS = Object.freeze({
   vacuum: ["M8.2 16.2h5.2", "M15.8 9.4a2.1 2.1 0 0 1 .5 3.8", "M6.4 21h7"],
   shower: ["M4.8 10.6h10.6", "M8 16.2v1.1", "M12 16.2v1.1", "M16 16.2v1.1"]
 });
+
+export function normalizeHabitEmoji(value) {
+  const raw = String(value == null ? "" : value).trim();
+  const body = (raw.startsWith("emoji:") ? raw.slice(6) : raw).trim();
+  if (!body || body.length > 24) return "";
+  if (/[\u0000-\u001f\u007f<>"'`]/.test(body)) return "";
+  return body;
+}
+
+/* Старые SVG-ID важнее не ломать: неизвестное значение по-прежнему уходит
+   в resolveHabitIcon, а emoji: и новые ID каталога сохраняются как есть. */
+export function normalizeHabitIconValue(value, name = "") {
+  const raw = String(value == null ? "" : value).trim();
+  if (raw.startsWith("emoji:")) {
+    const emoji = normalizeHabitEmoji(raw);
+    if (emoji) return "emoji:" + emoji;
+  }
+  if (HABIT_PICKER_ICON_MAP.has(raw)) return raw;
+  return resolveHabitIcon(raw, name);
+}
+
+export function habitGlyphInfo(value) {
+  const raw = String(value == null ? "" : value).trim();
+  const emoji = raw.startsWith("emoji:") ? normalizeHabitEmoji(raw) : "";
+  if (emoji) return { kind: "emoji", id: "emoji:" + emoji, text: emoji, label: emoji, paths: [] };
+  const direct = HABIT_PICKER_ICON_MAP.get(raw);
+  if (direct) return { kind: "svg", id: direct.id, text: "", label: direct.label, paths: direct.paths };
+  const resolved = resolveHabitIcon(raw);
+  const entry = HABIT_PICKER_ICON_MAP.get(resolved);
+  return {
+    kind: "svg", id: resolved, text: "",
+    label: entry?.label || HABIT_ICON_LABELS[resolved] || resolved,
+    paths: entry?.paths || ICON_PATHS[resolved] || ICON_PATHS.target
+  };
+}
+
+export function habitGlyphLabel(value) {
+  return habitGlyphInfo(value).label;
+}
+
+export function renderHabitGlyph(value, { size = 24, className = "" } = {}) {
+  const info = habitGlyphInfo(value);
+  if (info.kind === "emoji") {
+    const span = el("span", { class: ("habits-glyph-emoji " + className).trim(), "aria-hidden": "true" });
+    span.textContent = info.text;
+    span.style.fontSize = `${Math.max(14, Math.round(size * 0.76))}px`;
+    span.style.lineHeight = "1";
+    return span;
+  }
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.8");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  if (className) svg.setAttribute("class", className);
+  for (const d of info.paths) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function pickerHaystack(entry) {
+  return `${entry.id} ${entry.label || entry.name || ""} ${entry.keywords || ""}`.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
+}
+function pickerMatches(entry, query) {
+  const text = pickerHaystack(entry);
+  return String(query || "").toLowerCase().replace(/ё/g, "е").trim().split(/\s+/).filter(Boolean).every(word => text.includes(word));
+}
+export function searchHabitPickerIcons(query = "", category = "all") {
+  const list = category && category !== "all"
+    ? HABIT_PICKER_ICONS.filter(entry => entry.cat === category)
+    : HABIT_PICKER_ICONS;
+  const q = String(query || "").trim();
+  return q ? list.filter(entry => pickerMatches(entry, q)) : [...list];
+}
+export function searchHabitPickerEmoji(query = "", category = "all") {
+  const list = category && category !== "all"
+    ? HABIT_EMOJI_ITEMS.filter(entry => entry.cat === category)
+    : HABIT_EMOJI_ITEMS;
+  const q = String(query || "").trim();
+  return q ? list.filter(entry => pickerMatches(entry, q)) : [...list];
+}
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /* ---------- Чистое ядро ---------- */
@@ -839,7 +1109,7 @@ export function normalizeHabit(raw) {
     id,
     name: String(raw.name || "").trim().slice(0, 80) || "Привычка",
     note: String(raw.note || "").trim().slice(0, 200),
-    icon: resolveHabitIcon(raw.icon, raw.name),
+    icon: normalizeHabitIconValue(raw.icon, raw.name),
     color: HABIT_COLORS.some(entry => entry.id === raw.color) ? raw.color : "clay",
     schedule: { type: schedule.type, days: schedule.days, times: schedule.times, every: schedule.every },
     goal: habitGoal(raw),
@@ -1314,71 +1584,185 @@ export async function mount(container, ctx = {}) {
     const nameInput = el("input", { type: "text", placeholder: "Например: вода 8 стаканов", "aria-label": "Название привычки", "data-testid": "habit-name", value: draft.name });
     const noteInput = el("input", { type: "text", placeholder: "Заметка (необязательно)", "aria-label": "Заметка", value: draft.note });
 
-    /* v4.5: 74 иконки в 7 категориях + поиск по русскому названию. */
-    const iconTools = el("div", { class: "habits-icon-tools" });
-    const iconSearch = el("input", {
-      type: "search", class: "habits-icon-search", placeholder: "Поиск иконки: пол, кофе, бритва, вода…",
-      "aria-label": "Поиск иконки", "data-testid": "habit-icon-search", autocomplete: "off"
+    /* v5.30: в форме только компактная строка, весь каталог живёт в отдельном листе. */
+    const iconPreview = el("span", { class: "habits-icon-preview", "aria-hidden": "true" });
+    const iconCurrent = el("span", { class: "habits-icon-current" });
+    const iconOpen = el("button", {
+      type: "button", class: "habits-icon-open", "data-testid": "habit-icon-open", text: "Выбрать →"
     });
-    const iconChips = el("div", { class: "habits-icon-chips", role: "tablist", "aria-label": "Категории иконок" });
-    const iconGrid = el("div", { class: "habits-icon-grid", role: "radiogroup", "aria-label": "Иконка" });
-    let activeCat = "all";
-    let query = "";
+    const iconRow = el("div", { class: "habits-icon-row", "data-testid": "habit-icon-row" },
+      iconPreview, iconCurrent, iconOpen);
+    let pickerSheet = null;
 
-    const catChips = [{ id: "all", name: "Все" }, ...HABIT_ICON_CATEGORIES];
-    for (const category of catChips) {
-      const chip = el("button", {
-        type: "button", class: "habits-icon-chip", role: "tab",
-        "aria-selected": String(category.id === "all"),
-        "data-cat": category.id,
-        "data-testid": "habit-icon-cat-" + category.id
-      }, category.name);
-      chip.addEventListener("click", () => {
-        activeCat = category.id;
-        for (const other of iconChips.children) other.setAttribute("aria-selected", String(other === chip));
-        renderIcons();
+    const updateIconPreview = () => {
+      iconPreview.replaceChildren(renderHabitGlyph(icon, { size: 28 }));
+      iconCurrent.textContent = "Иконка · " + habitGlyphLabel(icon);
+    };
+    updateIconPreview();
+
+    function closeIconPicker({ focus = false } = {}) {
+      if (!pickerSheet) return;
+      const node = pickerSheet;
+      pickerSheet = null;
+      node.remove();
+      if (focus) iconOpen.focus({ preventScroll: true });
+    }
+
+    function pickIconValue(value) {
+      icon = normalizeHabitIconValue(value);
+      iconTouched = true;
+      updateIconPreview();
+      closeIconPicker({ focus: true });
+    }
+
+    function openIconPicker() {
+      if (pickerSheet) return;
+      let pickerTab = "icons";
+      let pickerQuery = "";
+      let pickerCat = "all";
+
+      const sheet = el("div", {
+        class: "habits-picker-sheet", role: "dialog", "aria-modal": "true",
+        "aria-label": "Выбор иконки", "data-testid": "habit-picker"
       });
-      iconChips.append(chip);
-    }
+      const top = el("div", { class: "habits-picker-top" });
+      const back = el("button", {
+        type: "button", class: "habits-picker-back", "data-testid": "habit-picker-back", text: "< Назад"
+      });
+      const tabs = el("div", { class: "habits-picker-tabs", role: "tablist", "aria-label": "Иконки или эмодзи" });
+      const tabIcons = el("button", {
+        type: "button", class: "habits-picker-tab", role: "tab", "aria-selected": "true",
+        "data-testid": "habit-picker-tab-icons", text: "Иконки"
+      });
+      const tabEmoji = el("button", {
+        type: "button", class: "habits-picker-tab", role: "tab", "aria-selected": "false",
+        "data-testid": "habit-picker-tab-emoji", text: "Эмодзи"
+      });
+      tabs.append(tabIcons, tabEmoji);
+      top.append(back, tabs);
 
-    function pickIcon(name, button) {
-      icon = name; iconTouched = true;
-      for (const other of iconGrid.children) other.setAttribute("aria-checked", "false");
-      button.setAttribute("aria-checked", "true");
-    }
+      const search = el("input", {
+        type: "search", class: "habits-picker-search", autocomplete: "off",
+        placeholder: "Поиск: зубы, душ, вода, сон, уборка, спорт…",
+        "aria-label": "Поиск иконки или эмодзи", "data-testid": "habit-picker-search"
+      });
+      const body = el("div", { class: "habits-picker-body" });
+      const cats = el("div", { class: "habits-picker-cats", role: "tablist", "aria-label": "Категории" });
+      const grid = el("div", { class: "habits-picker-grid", role: "listbox", "aria-label": "Иконка" });
+      const customInput = el("input", {
+        type: "text", class: "habits-picker-custom-input", autocomplete: "off",
+        placeholder: "Свой символ / эмодзи", "aria-label": "Свой символ или эмодзи",
+        "data-testid": "habit-picker-custom"
+      });
+      const customBtn = el("button", {
+        type: "button", class: "habits-picker-custom-btn", text: "Использовать",
+        "data-testid": "habit-picker-custom-use"
+      });
+      const customBox = el("div", { class: "habits-picker-custom" },
+        el("span", { class: "habits-picker-custom-label", text: "Свой символ / эмодзи" }),
+        el("div", { class: "habits-picker-custom-row" }, customInput, customBtn));
+      customBox.hidden = true;
 
-    function renderIcons() {
-      iconGrid.replaceChildren();
-      const list = query
-        ? searchHabitIcons(query)
-        : (activeCat === "all" ? HABIT_ICONS : habitIconsByCategory(activeCat).map(item => (typeof item === "string" ? item : item?.id)).filter(Boolean));
-      for (const name of list) {
-        const label = HABIT_ICON_LABELS[name] || name;
-        const btn = el("button", {
-          type: "button", class: "habits-icon-btn", role: "radio", title: label,
-          "aria-checked": String(name === icon), "aria-label": label,
-          "data-testid": "habit-icon-" + name
-        });
-        btn.append(svgIcon(name, { size: 28 }));
-        btn.addEventListener("click", () => pickIcon(name, btn));
-        iconGrid.append(btn);
+      function renderCats() {
+        cats.replaceChildren();
+        const source = pickerTab === "icons" ? HABIT_PICKER_CATEGORIES : HABIT_EMOJI_GROUPS;
+        for (const category of [{ id: "all", name: "Все" }, ...source]) {
+          const chip = el("button", {
+            type: "button", class: "habits-picker-cat", role: "tab",
+            "aria-selected": String(category.id === pickerCat),
+            "data-testid": "habit-picker-cat-" + pickerTab + "-" + category.id,
+            text: category.name
+          });
+          chip.addEventListener("click", () => {
+            pickerCat = category.id;
+            renderCats();
+            renderGrid();
+          });
+          cats.append(chip);
+        }
       }
-      if (!iconGrid.children.length) {
-        iconGrid.append(el("p", { class: "habits-icon-empty" }, "Ничего не найдено — попробуйте другое слово."));
+
+      function renderGrid() {
+        grid.replaceChildren();
+        if (pickerTab === "icons") {
+          const list = searchHabitPickerIcons(pickerQuery, pickerCat);
+          for (const entry of list) {
+            const tile = el("button", {
+              type: "button", class: "habits-picker-tile", role: "option", title: entry.label,
+              "aria-label": entry.label, "aria-selected": String(entry.id === icon),
+              "data-testid": "habit-picker-icon-" + entry.id
+            });
+            tile.append(renderHabitGlyph(entry.id, { size: 26 }));
+            tile.addEventListener("click", () => pickIconValue(entry.id));
+            grid.append(tile);
+          }
+        } else {
+          const list = searchHabitPickerEmoji(pickerQuery, pickerCat);
+          for (const entry of list) {
+            const tile = el("button", {
+              type: "button", class: "habits-picker-tile habits-picker-tile-emoji", role: "option",
+              "aria-label": "Эмодзи " + entry.emoji, "aria-selected": "false",
+              "data-emoji": entry.emoji, "data-testid": "habit-picker-emoji-" + entry.emoji,
+              text: entry.emoji
+            });
+            tile.addEventListener("click", () => pickIconValue("emoji:" + entry.emoji));
+            grid.append(tile);
+          }
+        }
+        if (!grid.children.length) {
+          grid.append(el("p", { class: "habits-picker-empty", text: "Ничего не найдено — попробуйте другое слово." }));
+        }
       }
+
+      function setTab(next) {
+        pickerTab = next;
+        pickerCat = "all";
+        tabIcons.setAttribute("aria-selected", String(next === "icons"));
+        tabEmoji.setAttribute("aria-selected", String(next === "emoji"));
+        customBox.hidden = next !== "emoji";
+        renderCats();
+        renderGrid();
+        search.focus({ preventScroll: true });
+      }
+
+      tabIcons.addEventListener("click", () => setTab("icons"));
+      tabEmoji.addEventListener("click", () => setTab("emoji"));
+      back.addEventListener("click", () => closeIconPicker({ focus: true }));
+      search.addEventListener("input", () => {
+        pickerQuery = search.value.trim();
+        renderGrid();
+      });
+      const useCustom = () => {
+        const emoji = normalizeHabitEmoji(customInput.value);
+        if (emoji) pickIconValue("emoji:" + emoji);
+        else customInput.focus();
+      };
+      customBtn.addEventListener("click", useCustom);
+      customInput.addEventListener("keydown", event => {
+        if (event.key === "Enter") { event.preventDefault(); useCustom(); }
+      });
+      sheet.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeIconPicker({ focus: true });
+      });
+
+      body.append(cats, grid, customBox);
+      sheet.append(top, search, body);
+      pickerSheet = sheet;
+      dialog.append(sheet);
+      renderCats();
+      renderGrid();
+      setTimeout(() => search.focus({ preventScroll: true }), 20);
     }
 
-    iconSearch.addEventListener("input", () => {
-      query = iconSearch.value.trim();
-      renderIcons();
-    });
-    iconTools.append(iconSearch, iconChips);
-    renderIcons();
+    iconOpen.addEventListener("click", openIconPicker);
     /* v5.9: пока иконку не выбрали вручную, она подбирается по названию («Пропылесосить» → пылесос). */
     nameInput.addEventListener("input", () => {
       if (iconTouched) return;
       const guess = suggestHabitIcon(nameInput.value);
-      if (guess && guess !== icon) { icon = guess; renderIcons(); }
+      if (guess && guess !== icon) { icon = guess; updateIconPreview(); }
     });
 
     const colorGrid = el("div", { class: "habits-color-grid", role: "radiogroup", "aria-label": "Цвет" });
@@ -1499,7 +1883,7 @@ export async function mount(container, ctx = {}) {
       if (!name) { error.textContent = "Дайте привычке название."; error.hidden = false; nameInput.focus(); return; }
       if (scheduleType === "weekdays" && !scheduleDays.length) { error.textContent = "Выберите хотя бы один день."; error.hidden = false; return; }
       void saveHabit({
-        ...draft, name, note: String(noteInput.value || "").trim(), icon: iconTouched ? icon : (existing ? resolveHabitIcon(icon, name) : (suggestHabitIcon(name) || (icon === "target" ? "checklist" : icon))), color,
+        ...draft, name, note: String(noteInput.value || "").trim(), icon: iconTouched ? icon : (existing ? normalizeHabitIconValue(icon, name) : (suggestHabitIcon(name) || (icon === "target" ? "checklist" : icon))), color,
         schedule: { type: scheduleType, days: scheduleDays, times: scheduleTimes, every: scheduleEvery },
         goal, autoEvent, syncToPlanner, plannerCat, plannerTime, frozenDates, freezePerMonth
       }).then(() => { dialog.close(); notify(existing ? "Привычка обновлена." : "Привычка создана."); });
@@ -1509,8 +1893,15 @@ export async function mount(container, ctx = {}) {
     if (existing) {
       const archive = el("button", { type: "button", class: "habits-secondary", text: existing.archived ? "Восстановить" : "В архив" });
       archive.addEventListener("click", () => {
-        void saveHabit({ ...draft, name: String(nameInput.value || draft.name).trim() || draft.name, archived: !existing.archived })
+        void saveHabit({ ...draft, icon, name: String(nameInput.value || draft.name).trim() || draft.name, archived: !existing.archived })
           .then(() => { dialog.close(); notify(existing.archived ? "Привычка возвращена." : "Привычка в архиве."); });
+      });
+      const remove = el("button", { type: "button", class: "habits-secondary habits-danger", text: "Удалить", "data-testid": "habit-delete" });
+      remove.addEventListener("click", () => {
+        const ask = globalThis.confirm;
+        if (typeof ask === "function" && !ask("Удалить привычку? Записи сохранятся в архиве устройства.")) return;
+        void saveHabit({ ...draft, icon, deleted: true, deletedAt: Date.now() })
+          .then(() => { dialog.close(); notify("Привычка удалена."); });
       });
       const order = el("div", { class: "habits-order" });
       const up = el("button", { type: "button", class: "habits-mini", "aria-label": "Выше" });
@@ -1520,24 +1911,24 @@ export async function mount(container, ctx = {}) {
       down.append(svgIcon("arrowDown", { size: 16 }));
       down.addEventListener("click", () => { void shiftHabit(existing, 1).then(() => dialog.close()); });
       order.append(up, down);
-      actions.append(archive, order);
+      actions.append(archive, remove, order);
     }
     const dialogBody = el("div", { class: "habits-dialog-body" });
     dialogBody.append(
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Название" }), nameInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Заметка" }), noteInput),
-      el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Иконка" }), iconTools, iconGrid),
+      el("div", { class: "habits-field habits-icon-field" }, iconRow),
       el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цвет" }), colorGrid),
       el("div", { class: "habits-field" }, el("span", { class: "habits-label", text: "Расписание" }), scheduleRow, params),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цель на день" }), goalInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Авто-отметка" }), autoSel),
       plannerBox,
-      freezeBox,
-      error, submit, actions
+      freezeBox
     );
-    dialog.append(head, dialogBody);
+    const footer = el("div", { class: "habits-dialog-footer" }, error, submit, actions);
+    dialog.append(head, dialogBody, footer);
     root.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => { pickerSheet = null; dialog.remove(); });
     dialog.showModal();
     setTimeout(() => nameInput.focus({ preventScroll: true }), 40);
   }
@@ -1612,7 +2003,7 @@ export async function mount(container, ctx = {}) {
     const card = el("div", { class: "habits-card", "data-testid": "habit-card", "data-id": habit.id });
     card.style.setProperty("--habit-color", color);
     const icon = el("button", { type: "button", class: "habits-badge", "aria-label": "Изменить привычку " + habit.name });
-    icon.append(svgIcon(habit.icon, { size: 24 }));
+    icon.append(renderHabitGlyph(habit.icon, { size: 24 }));
     icon.addEventListener("click", () => openHabitDialog(habit));
     const strip = el("button", { type: "button", class: "habits-strip", "aria-label": "Открыть привычку " + habit.name });
     const stripTitle = el("span", { class: "habits-strip-title", text: habit.name });
@@ -1716,7 +2107,7 @@ export async function mount(container, ctx = {}) {
     card.style.setProperty("--habit-color", color);
     const head = el("div", { class: "habits-heat-head" });
     const badge = el("span", { class: "habits-badge habits-badge-small" });
-    badge.append(svgIcon(habit.icon, { size: 24 }));
+    badge.append(renderHabitGlyph(habit.icon, { size: 24 }));
     const title = el("div", { class: "habits-heat-title" });
     title.append(
       el("strong", { text: habit.name }),
@@ -1925,12 +2316,20 @@ export async function mount(container, ctx = {}) {
       box.append(el("p", { class: "habits-empty", text: "Архив пуст. Привычки попадают сюда по кнопке «В архив»." }));
       return box;
     }
+    box.append(el("h2", { class: "habits-archive-title", text: `Архив · ${archived.length}` }));
     for (const habit of archived) {
-      const row = el("div", { class: "habits-archive-row" });
-      const title = el("div", { class: "habits-archive-name" }, el("strong", { text: habit.name }), el("small", { text: habitScheduleLabel(habit) }));
+      const row = el("div", { class: "habit-archive-card" });
+      const lead = el("div", { class: "habits-archive-lead" });
+      const medallion = el("span", { class: "habits-archive-medallion", "aria-hidden": "true" });
+      medallion.append(renderHabitGlyph(habit.icon, { size: 22 }));
+      const title = el("div", { class: "habits-archive-name" },
+        el("strong", { class: "habits-archive-title-text", text: habit.name }),
+        el("small", { class: "habits-archive-schedule", text: habitScheduleLabel(habit) })
+      );
+      lead.append(medallion, title);
       const back = el("button", { type: "button", class: "habits-primary habits-archive-restore", text: "Восстановить", "data-testid": "habit-restore-" + habit.id });
       back.addEventListener("click", () => { void saveHabit({ ...habit, archived: false, deleted: false }).then(() => notify("Привычка восстановлена из архива.")); });
-      row.append(title, back);
+      row.append(lead, back);
       box.append(row);
     }
     return box;
@@ -2033,6 +2432,7 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 
 
 

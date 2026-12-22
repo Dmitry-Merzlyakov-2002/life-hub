@@ -8,7 +8,7 @@ import { playback } from "../playback_controller.js";
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { contentFingerprint } from "../sync_merge.js";
 import { crc32 } from "../zip.js";
-import { extractCoverTintFromImage, coverTintFallback, applyCoverTint } from "../icons.js";
+import { extractCoverTintFromImage, coverTintFallback, applyCoverTint, applyCoverEcho } from "../icons.js";
 
 export const RU_DB_NAME = "hub_ru_reader_db";
 export const RU_DB_VERSION = 1;
@@ -2087,6 +2087,24 @@ export async function mount(container, ctx = {}) {
     let shelfMode = view === "listen" ? "audio" : "text";
     const modeSwitch = el("div", { class: "rur-shelf-modes", role: "tablist", "aria-label": "Тексты или аудио" });
     const list = el("div", { class: "rur-shelf-list", "data-testid": "rur-shelf-list" });
+    /* v5.30: шесть детерминированных «тканевых» палитр для книг без обложки. */
+    const RU_CLOTH_PALETTES = [
+      { id: "terracotta", tint: { r: 165, g: 92, b: 69 } },
+      { id: "forest-sage", tint: { r: 95, g: 122, b: 99 } },
+      { id: "slate-indigo", tint: { r: 88, g: 104, b: 135 } },
+      { id: "warm-ochre", tint: { r: 169, g: 128, b: 63 } },
+      { id: "plum", tint: { r: 124, g: 85, b: 112 } },
+      { id: "deep-teal", tint: { r: 63, g: 116, b: 114 } }
+    ];
+    const clothFor = seed => {
+      const text = String(seed || "ru-book");
+      let hash = 2166136261;
+      for (let index = 0; index < text.length; index++) {
+        hash ^= text.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+      }
+      return RU_CLOTH_PALETTES[(hash >>> 0) % RU_CLOTH_PALETTES.length];
+    };
     const paintShelfList = () => {
       list.replaceChildren();
       for (const button of modeSwitch.children) {
@@ -2122,13 +2140,15 @@ export async function mount(container, ctx = {}) {
         if (String(item.id) === String(book?.id)) card.classList.add("is-active");
         const isRuHero = Boolean(ruHeroId) && String(item.id) === ruHeroId;
         if (isRuHero) { row.classList.add("is-hero"); row.dataset.hero = "1"; }
+        const tintSeed = String(item.id || item.title || "");
+        const cloth = clothFor(tintSeed);
         const coverWrap = el("span", { class: "rur-cover" });
         let coverImg = null;
         if (item.cover) {
           coverImg = el("img", { class: "rur-cover-img", src: item.cover, alt: "Обложка: " + displayTitle, loading: "lazy" });
           coverWrap.append(coverImg);
         } else {
-          const fallback = el("span", { class: "rur-cover-fallback" });
+          const fallback = el("span", { class: "rur-cover-fallback", "data-cloth": cloth.id });
           fallback.append(
             el("span", { class: "rur-cover-ornament", "aria-hidden": "true", text: "❖" }),
             el("span", { class: "rur-cover-title", text: displayTitle }),
@@ -2163,22 +2183,45 @@ export async function mount(container, ctx = {}) {
         /* v5.29: дымка цвета обложки на каждой RU-карточке; без обложки — тихий детерминированный тон. */
         const fog = el("span", { class: "rur-shelf-fog", "aria-hidden": "true" });
         card.append(fog, coverWrap, body);
-        const tintSeed = String(item.id || item.title || "");
+        if (!coverImg) card.dataset.cloth = cloth.id;
+        /* v5.30: синхронный оттенок — дымка видна в первом же кадре. */
+        applyCoverTint(card, coverImg ? coverTintFallback(tintSeed) : cloth.tint);
         if (coverImg) {
+          applyCoverEcho(card, item.cover);
           extractCoverTintFromImage(coverImg, "ru:" + tintSeed, { fallbackSeed: tintSeed })
             .then(tint => { if (card.isConnected) applyCoverTint(card, tint); })
             .catch(() => { if (card.isConnected) applyCoverTint(card, coverTintFallback(tintSeed)); });
-        } else {
-          applyCoverTint(card, coverTintFallback(tintSeed));
         }
         card.addEventListener("click", () => {
           savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null;
           dialog.close(); paint();
           void hydrateBookChapters(item).then(changed => { if (changed && root.isConnected) paint(); });
         });
-        const editCover = el("button", { type: "button", class: "rur-cover-edit", "aria-label": "Заменить обложку: " + displayTitle, text: "＋" });
         const coverInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
-        editCover.addEventListener("click", () => coverInput.click());
+        const menu = el("div", { class: "rur-shelf-menu" });
+        const menuBtn = el("button", {
+          type: "button", class: "rur-shelf-menu-btn", text: "⋮",
+          "aria-label": "Действия с книгой „" + displayTitle + "“", "aria-expanded": "false",
+          "data-testid": "rur-menu-" + item.id
+        });
+        const menuPanel = el("div", { class: "rur-shelf-menu-panel", hidden: true });
+        const closeMenu = () => { menuPanel.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); };
+        const renameItem = el("button", { type: "button", class: "rur-shelf-menu-item", text: "Переименовать" });
+        renameItem.addEventListener("click", () => {
+          closeMenu();
+          const next = globalThis.prompt?.("Новое название книги", displayTitle);
+          if (next === null || next === undefined) return;
+          const title = String(next).trim();
+          if (!title) return;
+          item.title = title;
+          writeShelf(shelf);
+          paintShelfList();
+          notify("Название обновлено.");
+        });
+        const changeCover = el("button", { type: "button", class: "rur-shelf-menu-item", text: "Сменить обложку" });
+        changeCover.addEventListener("click", () => { closeMenu(); coverInput.click(); });
+        const removeItem = el("button", { type: "button", class: "rur-shelf-menu-item is-danger", text: "Удалить" });
+        removeItem.addEventListener("click", () => { closeMenu(); void deleteBook(item.id); });
         coverInput.addEventListener("change", async () => {
           const picked = coverInput.files?.[0];
           if (!picked) return;
@@ -2186,18 +2229,17 @@ export async function mount(container, ctx = {}) {
           if (!dataUrl) { notify("Не удалось прочитать изображение."); return; }
           item.cover = dataUrl;
           writeShelf(shelf);
-          if (coverImg) coverImg.src = dataUrl;
-          else {
-            coverWrap.replaceChildren(el("img", { class: "rur-cover-img", src: dataUrl, alt: "Обложка: " + item.title }));
-          }
+          paintShelfList();
           notify("Обложка обновлена.");
         });
-        coverWrap.append(editCover, coverInput);
-        const trash = el("button", { type: "button", class: "rur-shelf-delete", "aria-label": "Удалить книгу „" + displayTitle + "“", "data-testid": "rur-delete-" + item.id });
-        const trashIcon = createUiIcon("trash", 20);
-        if (trashIcon) trash.append(trashIcon);
-        trash.addEventListener("click", () => { dialog.close(); void deleteBook(item.id); });
-        row.append(card, trash);
+        menuBtn.addEventListener("click", () => {
+          const open = menuPanel.hidden;
+          menuPanel.hidden = !open;
+          menuBtn.setAttribute("aria-expanded", String(open));
+        });
+        menuPanel.append(renameItem, changeCover, removeItem);
+        menu.append(menuBtn, menuPanel, coverInput);
+        row.append(card, menu);
         list.append(row);
       }
     };
@@ -2518,6 +2560,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

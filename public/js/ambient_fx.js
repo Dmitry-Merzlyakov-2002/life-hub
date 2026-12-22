@@ -574,6 +574,19 @@ function scheduleLayerGainPersist() {
   layerGainTimer = setTimeout(() => { layerGainTimer = null; persist(LAYER_GAIN_KEY, state.layerGain); }, 200);
 }
 
+function paintCategoryMarkers() {
+  if (!state.ui) return;
+  const activeCategories = new Set();
+  for (const id of state.mix || []) {
+    const category = AMBIENT_CHANNEL_BY_ID[id]?.category;
+    if (category) activeCategories.add(category);
+  }
+  for (const tab of state.ui.categoryButtons || []) {
+    tab.classList.toggle("has-active", activeCategories.has(tab.dataset.category));
+  }
+  if (state.ui.mixChip) state.ui.mixChip.classList.toggle("has-mix", (state.mix || []).length > 0);
+}
+
 function paintCategory() {
   if (!state.ui) return;
   const active = state.category || "fav";
@@ -601,6 +614,7 @@ function paintCategory() {
         : AMBIENT_CHANNELS.filter(channel => channel.category === active).length;
     state.ui.categoryCaption.textContent = `${title} · ${total}`;
   }
+  paintCategoryMarkers();
   if (scenes) paintScenes();
 }
 
@@ -657,6 +671,7 @@ function paintMix() {
   const counter = state.sheet?.querySelector(".ambience-count");
   if (counter) counter.textContent = state.mix.length + " / " + AMBIENT_MAX_ACTIVE;
   if (state.ui.mixChip) state.ui.mixChip.textContent = "Микс: " + state.mix.length + "/" + AMBIENT_MAX_ACTIVE;
+  paintCategoryMarkers();
   for (const scene of AMBIENT_SCENES) {
     const button = state.sheet?.querySelector('[data-scene="' + scene.id + '"]');
     if (button) button.classList.toggle("is-active", state.sceneId === scene.id);
@@ -1101,6 +1116,7 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
 
 
 

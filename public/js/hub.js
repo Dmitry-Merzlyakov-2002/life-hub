@@ -1539,9 +1539,13 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.29" }),
-      el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
-      el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
+      el("p", { class: "hub-legal-single" },
+        el("span", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.30" }),
+        el("span", { class: "hub-legal-sep", "aria-hidden": "true", text: " · " }),
+        el("span", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
+        el("span", { class: "hub-legal-sep", "aria-hidden": "true", text: " · " }),
+        el("span", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
+      )
     );
     footer.append(dots, legal);
 
@@ -1600,10 +1604,10 @@ export function installHub(app, options = {}) {
     let lastBackupAt = Number(snapshot.lastAt) || 0;
     try { lastBackupAt = Math.max(lastBackupAt, Number(localStorage.getItem(LAST_BACKUP_LS)) || 0); } catch { /* приватный режим */ }
     if (!nudgeDismissed && backupNudgeDue({ vaultHasData, secretHasData, lastBackupAt, now: Date.now() })) {
-      const line = el("div", { class: "hub-usb-compact", role: "status", "data-testid": "hub-backup-nudge" });
-      const go = el("button", { type: "button", class: "hub-usb-compact-btn", text: "Сделать резервную копию" });
+      const line = el("div", { class: "hub-usb-compact hub-backup-card", role: "status", "data-testid": "hub-backup-nudge" });
+      const go = el("button", { type: "button", class: "hub-backup-card-primary", text: "Резервная копия" });
       go.addEventListener("click", () => { void runUsbExport(go); });
-      const hide = el("button", { type: "button", class: "hub-banner-ghost", text: "Скрыть" });
+      const hide = el("button", { type: "button", class: "hub-backup-card-ghost", text: "Скрыть" });
       hide.addEventListener("click", () => {
         try { localStorage.setItem("hub_backup_nudge_dismissed_v1", "1"); } catch { /* приватный режим */ }
         line.remove();
@@ -1620,8 +1624,8 @@ export function installHub(app, options = {}) {
     } catch { firstSeen = 0; }
     const placement = usbBannerPlacement({ lastAt: snapshot.lastAt, firstSeenAt: firstSeen, now: Date.now() });
     if (placement === "compact") {
-      const line = el("div", { class: "hub-usb-compact", role: "status", "data-testid": "hub-usb-compact" });
-      const goCompact = el("button", { type: "button", class: "hub-usb-compact-btn", text: "Сохранить копию на флешку" });
+      const line = el("div", { class: "hub-usb-compact hub-backup-card", role: "status", "data-testid": "hub-usb-compact" });
+      const goCompact = el("button", { type: "button", class: "hub-backup-card-primary", text: "Резервная копия" });
       goCompact.addEventListener("click", () => { void runUsbExport(goCompact); });
       line.append(el("span", { text: "Резервной копии ещё не было." }), goCompact);
       usbCompactHost.append(line);
@@ -1937,7 +1941,7 @@ export function installHub(app, options = {}) {
     body.append(uiCard, soundCard, aiCard, cloudCard, helpCard);
 
     /* 6. Обслуживание и версия — строго последняя карточка перед футером. */
-    const maintHost = el("section", { class: "hub-set-card hub-set-maint", "data-section": "hub-sec-maint" });
+    const maintHost = el("section", { class: "hub-set-card hub-set-maint settings-card", "data-section": "hub-sec-maint" });
     adopt("settings-maintenance", maintHost);
     const diagBtn = el("button", { type: "button", class: "hub-diagnostics-open", text: "Диагностика данных и бэкапа", "data-testid": "hub-data-diagnostics" });
     diagBtn.addEventListener("click", () => openDataDiagnostics());
@@ -2315,6 +2319,7 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
 
 
 

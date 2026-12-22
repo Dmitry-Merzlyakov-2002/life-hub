@@ -520,6 +520,7 @@ export function roadmapForwardPlan(roadmap, {
   paceMode = roadmapPaceMode(roadmap),
   extraSlots,
   queue = null,
+  catchUpDays = 0,
   limitDays = 900
 } = {}) {
   const base = queue || roadmapTodayQueue(roadmap, { todayIso, paceMode, extraSlots });
@@ -528,9 +529,13 @@ export function roadmapForwardPlan(roadmap, {
   let index = 0;
   let offset = 0;
   let lastIso = "";
-  const firstCapacity = Math.max(0, base.totalSlots - base.doneTodayCount);
+  const catchDays = Math.max(0, Math.trunc(Number(catchUpDays) || 0));
+  const firstQuota = roadmapBaseQuota(base.todayIso) + (base.paceMode === "catchup" && catchDays > 0 ? 1 : 0);
+  const firstCapacity = Math.max(0, firstQuota + base.extraSlots - base.doneTodayCount);
   while (index < base.pending.length && offset < limitDays) {
-    const capacity = offset === 0 ? firstCapacity : roadmapDayQuota(cursor, base.paceMode);
+    const capacity = offset === 0
+      ? firstCapacity
+      : roadmapDayQuota(cursor, base.paceMode === "catchup" && offset < catchDays ? "catchup" : "normal");
     for (let slot = 0; slot < capacity && index < base.pending.length; slot += 1) {
       const item = base.pending[index];
       dates.set(item.id, cursor);
@@ -549,6 +554,65 @@ export function roadmapForwardPlan(roadmap, {
   };
 }
 
+/* v5.30: минимальный нагон. K дней идём baseQuota(weekday)+1, затем обычный ритм.
+   Возвращает наименьший K, при котором очередь закрывается не позже экзамена. */
+export function computeCatchUpDays(pendingCount, startDate, examDate, {
+  doneTodayCount = 0,
+  extraSlots = 0,
+  maxDays = 370
+} = {}) {
+  const start = normalizeIsoDate(startDate, "");
+  const exam = normalizeIsoDate(examDate, "");
+  const pending = Math.max(0, Math.trunc(Number(pendingCount) || 0));
+  const done = Math.max(0, Math.trunc(Number(doneTodayCount) || 0));
+  const extra = Math.max(0, Math.trunc(Number(extraSlots) || 0));
+  if (!start || !pending) return { days: 0, finishIso: "", catchUpEndIso: "", normalResumeIso: start, pendingCount: pending };
+  const finishFor = k => {
+    let cursor = start;
+    let left = pending;
+    let lastIso = "";
+    let offset = 0;
+    for (; left > 0 && offset < Math.max(1, maxDays + 760); offset += 1) {
+      let capacity = roadmapBaseQuota(cursor) + (offset < k ? 1 : 0);
+      if (offset === 0) capacity = Math.max(0, capacity + extra - done);
+      if (capacity > 0) {
+        left = Math.max(0, left - capacity);
+        lastIso = cursor;
+      }
+      if (left > 0) cursor = shiftIsoDate(cursor, 1);
+    }
+    return { finishIso: left > 0 ? "" : lastIso, left, offset };
+  };
+  const normal = finishFor(0);
+  let days = 0;
+  if (exam && (!normal.finishIso || normal.finishIso > exam)) {
+    const hard = Math.max(1, Math.trunc(Number(maxDays) || 370));
+    const top = finishFor(hard);
+    if (!top.finishIso || top.finishIso > exam) {
+      days = hard;
+    } else {
+      let low = 0;
+      let high = hard;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        const probe = finishFor(mid);
+        if (probe.finishIso && probe.finishIso <= exam) high = mid;
+        else low = mid + 1;
+      }
+      days = low;
+    }
+  }
+  const chosen = finishFor(days);
+  const catchUpEndIso = days > 0 ? shiftIsoDate(start, days - 1) : "";
+  return {
+    days,
+    finishIso: chosen.finishIso,
+    catchUpEndIso,
+    normalResumeIso: days > 0 ? shiftIsoDate(start, days) : start,
+    pendingCount: pending
+  };
+}
+
 /* Текст ритма без двойных точек: «Финиш: … · нагон N дн. · При обычном ритме: …». */
 export function roadmapPaceStatus(roadmap, {
   todayIso = localDayKey(),
@@ -559,35 +623,72 @@ export function roadmapPaceStatus(roadmap, {
   const today = normalizeIsoDate(todayIso, localDayKey());
   const mode = paceMode === "catchup" ? "catchup" : "normal";
   const queue = roadmapTodayQueue(roadmap, { todayIso: today, paceMode: mode, extraSlots });
-  if (!queue.pending.length) return { text: "Все дела закрыты — очередь пуста.", mode, finishIso: "", normalFinishIso: "", catchUpDays: 0 };
+  if (!queue.pending.length) return { text: "Все дела закрыты — очередь пуста.", mode, finishIso: "", normalFinishIso: "", catchUpDays: 0, normalResumeIso: "" };
   const exam = normalizeIsoDate(examDate || roadmap?.examDate, IELTS_PLAN_EXAM);
-  const ownPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: mode, extraSlots: queue.extraSlots, queue });
   const normalPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: "normal", extraSlots: 0 });
-  const segments = [];
-  if (mode === "catchup") {
-    const catchPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: "catchup", extraSlots: 0 });
-    const catchUpDays = Math.max(0, roadmapDaysBetween(catchPlan.finishIso, normalPlan.finishIso));
-    segments.push(`Финиш: ${formatRoadmapDate(catchPlan.finishIso) || "—"}`);
-    if (catchUpDays > 0) segments.push(`нагон ${catchUpDays} дн.`);
-    if (normalPlan.finishIso) segments.push(`При обычном ритме: ${formatRoadmapDate(normalPlan.finishIso)}`);
+  if (mode === "normal") {
+    const segments = [`Финиш: ${formatRoadmapDate(normalPlan.finishIso) || "—"}`];
+    segments.push(`осталось ${queue.pending.length} ${roadmapPluralRu(queue.pending.length, "урок", "урока", "уроков")}`);
+    if (exam && normalPlan.finishIso && normalPlan.finishIso > exam) segments.push(`экзамен ${formatRoadmapDate(exam)}`);
     return {
       text: segments.join(" · "),
       mode,
-      finishIso: catchPlan.finishIso,
+      finishIso: normalPlan.finishIso,
       normalFinishIso: normalPlan.finishIso,
-      catchUpDays
+      catchUpDays: 0,
+      normalResumeIso: ""
     };
   }
-  segments.push(`Финиш: ${formatRoadmapDate(ownPlan.finishIso) || "—"}`);
-  segments.push(`осталось ${queue.pending.length} ${roadmapPluralRu(queue.pending.length, "урок", "урока", "уроков")}`);
-  if (exam && ownPlan.finishIso && ownPlan.finishIso > exam) segments.push(`экзамен ${formatRoadmapDate(exam)}`);
+  const catchPlan = computeCatchUpDays(queue.pending.length, today, exam, {
+    doneTodayCount: queue.doneTodayCount,
+    extraSlots: queue.extraSlots
+  });
+  const plan = roadmapForwardPlan(roadmap, {
+    todayIso: today, paceMode: "catchup", extraSlots: queue.extraSlots, queue,
+    catchUpDays: catchPlan.days
+  });
+  const finishIso = plan.finishIso || catchPlan.finishIso;
+  const segments = [`Финиш: ${formatRoadmapDate(finishIso) || "—"}`];
+  segments.push(`нагон ${catchPlan.days} дн.`);
+  if (catchPlan.days > 0) segments.push(`обычный ритм с ${formatRoadmapDate(catchPlan.normalResumeIso) || "—"}`);
+  else segments.push(`При обычном ритме: ${formatRoadmapDate(normalPlan.finishIso) || "—"}`);
   return {
     text: segments.join(" · "),
     mode,
-    finishIso: ownPlan.finishIso,
+    finishIso,
     normalFinishIso: normalPlan.finishIso,
-    catchUpDays: 0
+    catchUpDays: catchPlan.days,
+    normalResumeIso: catchPlan.normalResumeIso
   };
+}
+
+/* v5.30: честный счётчик — план и взятые вперёд дела не смешиваются. */
+export function roadmapTodayCounter(doneTodayCount, quota, extraSlots = 0) {
+  const done = Math.max(0, Math.trunc(Number(doneTodayCount) || 0));
+  const plan = Math.max(0, Math.trunc(Number(quota) || 0));
+  const extra = Math.max(0, Math.trunc(Number(extraSlots) || 0));
+  if (done > plan) return `Сделано ${done} (план ${plan} + ${done - plan} вперёд)`;
+  if (extra > 0) return `Сделано ${done} из ${plan + extra}`;
+  return `Сделано ${done} из ${plan}`;
+}
+
+/* v5.30: аварийная нормализация, если «сегодня» накопило слишком много отметок.
+   Самые ранние лишние дела становятся prior и больше не раздувают квоту. */
+export function normalizeRoadmapTodayCompletion(roadmap, {
+  todayIso = localDayKey(),
+  paceMode = roadmapPaceMode(roadmap),
+  tolerance = 2,
+  keep = null
+} = {}) {
+  const queue = roadmapTodayQueue(roadmap, { todayIso, paceMode });
+  const limit = keep == null ? Math.max(0, queue.quota + Math.max(0, Math.trunc(Number(tolerance) || 0))) : Math.max(0, Math.trunc(Number(keep) || 0));
+  const excess = queue.doneToday.length - limit;
+  if (excess <= 0) return { count: 0, ids: [] };
+  const earliest = [...queue.doneToday].sort((a, b) => a.index - b.index).slice(0, excess);
+  for (const item of earliest) {
+    if (item.task) item.task.completedAt = ROADMAP_PRIOR_MARKER;
+  }
+  return { count: earliest.length, ids: earliest.map(item => item.id) };
 }
 
 export function roadmapTodayLabel(count) {
@@ -702,7 +803,17 @@ export function buildRoadmapJourney(roadmap, {
   filter = "all"
 } = {}) {
   const queue = roadmapTodayQueue(roadmap, { todayIso, paceMode, extraSlots });
-  const plan = roadmapForwardPlan(roadmap, { todayIso: queue.todayIso, paceMode: queue.paceMode, extraSlots: queue.extraSlots, queue });
+  const examIso = normalizeIsoDate(queue.examIso || roadmap?.examDate, IELTS_PLAN_EXAM);
+  const catchPlan = queue.paceMode === "catchup"
+    ? computeCatchUpDays(queue.pending.length, queue.todayIso, examIso, {
+        doneTodayCount: queue.doneTodayCount,
+        extraSlots: queue.extraSlots
+      })
+    : { days: 0, normalResumeIso: queue.todayIso, finishIso: "" };
+  const plan = roadmapForwardPlan(roadmap, {
+    todayIso: queue.todayIso, paceMode: queue.paceMode, extraSlots: queue.extraSlots, queue,
+    catchUpDays: catchPlan.days
+  });
   const tomorrowIso = shiftIsoDate(queue.todayIso, 1);
   const queuedIds = new Set(queue.pendingToday.map(item => item.id));
   const firstPendingId = queue.pending[0]?.id || "";
@@ -770,7 +881,9 @@ export function buildRoadmapJourney(roadmap, {
     visibleChapters,
     activeChapter,
     activeChapterIndex: activeChapter ? chapters.indexOf(activeChapter) : -1,
-    finishIso: plan.finishIso,
+    finishIso: plan.finishIso || catchPlan.finishIso,
+    catchUpDays: catchPlan.days,
+    normalResumeIso: catchPlan.normalResumeIso,
     todayIso: queue.todayIso,
     tomorrowIso,
     total: queue.total,
@@ -1614,7 +1727,13 @@ export function completeRoadmapTask(taskOrId, { done = true } = {}) {
   }
   if (!hit) return false;
   hit.done = Boolean(done);
-  hit.completedAt = done ? localDayKey() : "";
+  if (!done) hit.completedAt = "";
+  else {
+    const today = localDayKey();
+    const queue = roadmapTodayQueue(roadmap, { todayIso: today, paceMode: roadmapPaceMode(roadmap) });
+    const inToday = new Set([...queue.doneToday, ...queue.pendingToday].map(item => String(item.id))).has(String(hit.id));
+    hit.completedAt = inToday ? today : ROADMAP_PRIOR_MARKER;
+  }
   const ok = writeRoadmap(roadmap);
   if (ok) {
     try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "roadmap" } })); } catch { /* шина */ }
@@ -1689,7 +1808,7 @@ export async function mount(container, ctx = {}) {
   function toggleTask(task) {
     const next = !task.done;
     const updated = setRoadmapTaskDone(roadmap, task.id, next, { todayIso: localDayKey(), paceMode: roadmapPaceMode(roadmap) });
-    if (!updated) { task.done = next; task.completedAt = next ? localDayKey() : ""; }
+    if (!updated) { task.done = next; task.completedAt = next ? ROADMAP_PRIOR_MARKER : ""; }
     save();
     /* v4.7: закрытое дело → авто-отметка привязанной привычки (hub:activity {type:"roadmap"}). */
     if (next) {
@@ -1936,13 +2055,15 @@ export async function mount(container, ctx = {}) {
 
   function todayView() {
     const today = localDayKey();
+    const normalized = normalizeRoadmapTodayCompletion(roadmap, { todayIso: today, paceMode: roadmapPaceMode(roadmap) });
+    if (normalized.count) save();
     const queue = todayQueue();
     const card = el("section", { class: "roadmap-focus", "aria-label": "Задачи на сегодня" });
     card.append(el("p", { class: "roadmap-kicker", text: `Сегодня · ${formatRuDate(today)}` }));
     card.append(paceBar());
     const habitChip = linkedHabitChip();
     if (habitChip) card.append(habitChip);
-    card.append(el("h2", { class: "roadmap-focus-day", "data-testid": "roadmap-today-headline", text: roadmapTodayLabel(queue.visible.length) }));
+    card.append(el("h2", { class: "roadmap-focus-day", "data-testid": "roadmap-today-headline", text: roadmapTodayLabel(queue.quota) }));
 
     if (!queue.total) {
       card.append(el("p", { class: "roadmap-muted", text: "План пуст — загрузите IELTS-план или откройте ⚙ и восстановите уроки." }));
@@ -1957,9 +2078,17 @@ export async function mount(container, ctx = {}) {
       card.append(extraSlotButton());
       return card;
     }
-    card.append(el("p", { class: "roadmap-today-counter", "data-testid": "roadmap-today-counter", text: `Сделано ${queue.doneTodayCount} из ${queue.effectiveSlots}` }));
+    card.append(el("p", { class: "roadmap-today-counter", "data-testid": "roadmap-today-counter", text: roadmapTodayCounter(queue.doneTodayCount, queue.quota, queue.extraSlots) }));
+    if (queue.doneTodayCount > queue.quota) {
+      const tidy = el("button", { type: "button", class: "roadmap-btn roadmap-today-tidy", "data-testid": "roadmap-today-tidy", text: `Оставить ${queue.quota} на сегодня` });
+      tidy.addEventListener("click", () => {
+        const result = normalizeRoadmapTodayCompletion(roadmap, { todayIso: today, paceMode: roadmapPaceMode(roadmap), tolerance: 0 });
+        if (result.count) { save(); rerender(); }
+      });
+      card.append(tidy);
+    }
     if (queue.quotaReached) {
-      card.append(el("p", { class: "roadmap-done-line", "data-testid": "roadmap-today-done", text: `На сегодня всё сделано (${queue.doneTodayCount} из ${queue.effectiveSlots}). Спокойно закрывайте день.` }));
+      card.append(el("p", { class: "roadmap-done-line", "data-testid": "roadmap-today-done", text: `На сегодня всё сделано (${roadmapTodayCounter(queue.doneTodayCount, queue.quota, queue.extraSlots)}). Спокойно закрывайте день.` }));
       if (queue.canTakeExtra) card.append(extraSlotButton());
     }
     const list = el("div", { class: "roadmap-focus-list" });
@@ -2000,7 +2129,25 @@ export async function mount(container, ctx = {}) {
       const days = Math.max(0, roadmapDaysBetween(journey.todayIso, journey.examIso));
       text.append(el("p", { class: "roadmap-map-meta", text: `До экзамена: ${days} дн.` }));
     }
-    text.append(el("span", { class: "roadmap-map-pace", "data-testid": "roadmap-map-pace", text: journey.queue.paceMode === "catchup" ? "Нагон +1/день" : "Обычный ритм" }));
+    const mode = journey.queue.paceMode === "catchup" ? "catchup" : "normal";
+    const paceSwitch = el("div", { class: "roadmap-map-pace-switch", role: "group", "aria-label": "Ритм маршрута", "data-testid": "roadmap-map-pace-switch" });
+    for (const [id, label] of [["normal", "Обычный"], ["catchup", "Нагон +1"]]) {
+      const btn = el("button", {
+        type: "button", class: "roadmap-map-pace-btn", text: label,
+        "data-testid": `roadmap-map-pace-${id}`, "aria-pressed": String(mode === id)
+      });
+      if (mode === id) btn.classList.add("is-active");
+      btn.addEventListener("click", () => {
+        if (roadmapPaceMode(roadmap) === id) return;
+        roadmap.paceMode = id;
+        save();
+        rerender();
+      });
+      paceSwitch.append(btn);
+    }
+    text.append(paceSwitch);
+    const finishText = `Финиш: ${journey.finishIso ? formatRoadmapDate(journey.finishIso) : "—"} · нагон ${journey.catchUpDays || 0} дн.`;
+    text.append(el("p", { class: "roadmap-map-finish", "data-testid": "roadmap-map-finish", text: finishText }));
     banner.append(compassRose(), text);
     return banner;
   }
@@ -2027,13 +2174,6 @@ export async function mount(container, ctx = {}) {
     const btn = el("button", { type: "button", class: "roadmap-map-locate", "data-testid": "roadmap-map-locate", text: "К точке «Вы здесь»" });
     btn.addEventListener("click", locateHere);
     return btn;
-  }
-
-  function mapTrailSegment(state, flip) {
-    const svg = svgEl("svg", { class: `roadmap-map-trail is-${state}`, viewBox: "0 0 100 56", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" });
-    const d = flip ? "M80 0 C 64 16, 42 36, 20 56" : "M20 0 C 36 16, 58 36, 80 56";
-    svg.append(svgEl("path", { d, class: "roadmap-map-trail-path" }));
-    return svg;
   }
 
   function mapStop(lesson) {
@@ -2106,16 +2246,10 @@ export async function mount(container, ctx = {}) {
       filter: mapFilter
     });
     const wrap = el("section", { class: "roadmap-map", "aria-label": "Карта маршрута" });
-    wrap.append(mapBanner(journey), mapFilters(), locateChip(), paceBar());
+    wrap.append(mapBanner(journey), mapFilters(), locateChip());
     const trail = el("div", { class: "roadmap-map-trail-list", "data-testid": "roadmap-map-trail" });
-    let previousStatus = "";
-    journey.visibleChapters.forEach((chapter, index) => {
-      if (index > 0) {
-        const state = chapter.status === "current" || previousStatus === "current" ? "active" : chapter.status === "done" ? "done" : "future";
-        trail.append(mapTrailSegment(state, index % 2 === 1));
-      }
+    journey.visibleChapters.forEach(chapter => {
       trail.append(chapterCard(chapter));
-      previousStatus = chapter.status;
     });
     if (!journey.visibleChapters.length) trail.append(el("p", { class: "roadmap-muted", text: "В этом фильтре пока нет глав." }));
     wrap.append(trail, mapFinale(journey));
@@ -2460,6 +2594,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

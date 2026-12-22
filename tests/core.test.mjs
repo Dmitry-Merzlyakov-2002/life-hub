@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.29");
+  assert.equal(release, version); assert.equal(release, "5.30");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.29"); assert.equal(profile30.PROFILE_META.version, "5.29");
+  assert.equal(profile30.APP_VERSION, "5.30"); assert.equal(profile30.PROFILE_META.version, "5.30");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v529-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v529-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.29"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.29"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v530-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v530-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.30"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.30"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.29"/);
+  assert.match(hub, /text: "MONOLITH v5\.30"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2222,7 +2222,7 @@ test("v4.5: каталог привычек — 72+ уникальных ико�
 test("v4.5: семь категорий иконок с русскими названиями и точным распределением", () => {
   assert.equal(habitIcons45.HABIT_ICON_CATEGORIES.length, 7);
   const labels = habitIcons45.HABIT_ICON_CATEGORIES.map(category => category.title);
-  for (const name of ["Здоровье", "Спорт и движение", "Ум и учёба", "Дом и быт", "Уход за собой", "Ритм и фокус", "Финансы/люди/хобби"]) {
+  for (const name of ["Здоровье", "Спорт и движение", "Ум и учёба", "Дом и быт", "Уход за собой", "Ритм и фокус", "Личное и хобби"]) {
     assert.ok(labels.includes(name), name);
   }
   const counts = habitIcons45.HABIT_ICON_CATEGORIES.map(category => habitIcons45.habitIconsByCategory(category.id).length);
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.29");
+  assert.equal(usb.APP_VERSION, "5.30");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v529-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v530-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v529-1/);
+    assert.match(text, /ear-shell-v530-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.29"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.29"/);
+  assert.match(off, /APP_RELEASE = "5\.30"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.30"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -4295,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v529-1/);
+  assert.match(sw, /ear-shell-v530-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4333,7 +4333,7 @@ test("v5.8: Atmosphere — слои на всю ширину, имена без 
   const css = v58("css/ambient_fx.css"), js = v58("js/ambient_fx.js");
   assert.match(css, /\.ambience-now-layer\s*\{[^}]*width:\s*100%/);
   assert.match(css, /\.ambience-now-name\s*\{[^}]*white-space:\s*normal/);
-  assert.match(css, /\.ambience-head\s*\{[^}]*position:\s*sticky[^}]*align-items:\s*center/);
+  assert.match(css, /\.ambience-head\s*\{[^}]*position:\s*relative[^}]*align-items:\s*center/);
   assert.doesNotMatch(css, /mask-image:\s*linear-gradient\(90deg/);
   assert.match(css, /scrollbar-width:\s*none/);
   assert.match(js, /ambience-now-top/);
@@ -4686,12 +4686,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v529-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v529-1"/);
-  assert.match(off, /APP_RELEASE = "5\.29"/);
-  assert.match(prof, /APP_VERSION = "5\.29"/);
-  assert.match(usb, /APP_VERSION = "5\.29"/);
-  assert.match(hub, /MONOLITH v5\.29/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v530-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v530-1"/);
+  assert.match(off, /APP_RELEASE = "5\.30"/);
+  assert.match(prof, /APP_VERSION = "5\.30"/);
+  assert.match(usb, /APP_VERSION = "5\.30"/);
+  assert.match(hub, /MONOLITH v5\.30/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4704,13 +4704,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("529"));
+  assert.ok(cache.includes("530"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.29/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.29"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.30/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.30"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v529-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.29"'));
+  assert.ok(workflow.includes("ear-shell-v530-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.30"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4757,7 +4757,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.29"/);
+  assert.match(hub, /text: "MONOLITH v5\.30"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4842,25 +4842,25 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v529-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v530-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.29"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.29"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v529-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v529-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.29"/);
-  assert.match(files.hub, /MONOLITH v5\.29/);
+  assert.match(files.profile, /APP_VERSION = "5\.30"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.30"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v530-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v530-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.30"/);
+  assert.match(files.hub, /MONOLITH v5\.30/);
   assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.29/);
+  assert.match(spec, /APP_RELEASE=5\.30/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.29/);
+  assert.match(readme, /MONOLITH v5\.30/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v529-1/);
-  assert.match(wf, /APP_VERSION = "5\.29"/);
+  assert.match(wf, /ear-shell-v530-1/);
+  assert.match(wf, /APP_VERSION = "5\.30"/);
 });
 
 
@@ -5155,23 +5155,23 @@ test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и 
   assert.ok(scheduled.interval_days <= 3650);
 });
 
-test("v5.18: версия 5.18 и ear-shell-v529-1 во всех точках синхронизации", async () => {
+test("v5.18: версия 5.18 и ear-shell-v530-1 во всех точках синхронизации", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
-  assert.match(read("js/profile.js"), /APP_VERSION = "5\.29"/);
-  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.29"/);
-  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v529-1"/);
-  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v529-1"/);
-  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.29"/);
-  assert.match(read("js/hub.js"), /MONOLITH v5\.29/);
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.30"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.30"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v530-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v530-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.30"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.30/);
   assert.match(read("js/guide.js"), /v5\.27/);
   const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
   assert.match(spec, /v5\.27/);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.29/);
+  assert.match(readme, /MONOLITH v5\.30/);
   const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v529-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.29"'));
+  assert.ok(workflow.includes("ear-shell-v530-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.30"'));
   const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const swPaths = grab(read("sw.js"));
   const offPaths = grab(read("js/offline.js"));
@@ -5419,7 +5419,7 @@ test("v5.15 NEWS: grounding-ссылки, https-only sanitizer и живые с�
   assert.equal(news.parseNewsCardsResponse(JSON.stringify([card({ url: "https://evil.example/x" })]), [], { allowedUrls: ["https://nature.example/space"] }).length, 0);
   const plan = news.newsTrackAPlan(10);
   assert.deepEqual(plan.map(level => level.model), ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro"]);
-  assert.deepEqual(plan.map(level => level.batchSize), [10, 5, 2]);
+  assert.deepEqual(plan.map(level => level.batchSize), [5, 5, 2]);
   assert.equal(news.newsSearchStatusText({ model: "Gemini Flash", total: 10, seconds: 4 }), "Gemini Flash · поиск Google · 10 сфер · 4 с");
   assert.equal(news.newsLiveStatusText({ phase: "loading", seconds: 7 }), "Лимит поиска Gemini — загружаем живые ленты · 7 с");
   assert.equal(news.newsLiveStatusText({ phase: "curating", model: "Flash-Lite / Groq", seconds: 12 }), "Flash-Lite / Groq · отбираем и переводим на русский · 12 с");
@@ -6240,7 +6240,7 @@ test("v5.22 PRONUNCIATION: SVG /θ/ и /ð/ различаются, у /ð/ во
   const thetaSvg = pron522.renderVocalTractSvg(theta, { doc });
   const voicedSvg = pron522.renderVocalTractSvg(voiced, { doc });
   const ngSvg = pron522.renderVocalTractSvg(ng, { doc });
-  assert.equal(thetaSvg.attrs.viewBox, "0 0 240 165");
+  assert.equal(thetaSvg.attrs.viewBox, "0 0 360 225");
   assert.equal(thetaSvg.attrs["data-labels"], "false");
   assert.notEqual(svgSummary(thetaSvg), svgSummary(voicedSvg));
   assert.match(svgSummary(voicedSvg), /vocal-throat-wave/);
@@ -6788,7 +6788,7 @@ test("v5.28 RESTORE: восстановление 131 урока сохраня�
 });
 
 
-/* ===== v5.29: дымка цвета обложки на полках EN и RU, герой-рамка и офлайн-словарь ===== */
+/* ===== v5.30: дымка цвета обложки на полках EN и RU, герой-рамка и офлайн-словарь ===== */
 const icons529 = await import("../public/js/icons.js");
 const read529 = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
 
@@ -6798,7 +6798,7 @@ function rgba529(list) {
   return bytes;
 }
 
-test("v5.29 COVER TINT: белая обложка с 15% багрового даёт красный оттенок, а не серый", () => {
+test("v5.30 COVER TINT: белая обложка с 15% багрового даёт красный оттенок, а не серый", () => {
   const pixels = [];
   for (let index = 0; index < 85; index++) pixels.push([255, 255, 255]);
   for (let index = 0; index < 15; index++) pixels.push([200, 20, 45]);
@@ -6811,7 +6811,7 @@ test("v5.29 COVER TINT: белая обложка с 15% багрового да
   assert.match(icons529.coverTintCss(tint), /^rgb\(\d+, \d+, \d+\)$/);
 });
 
-test("v5.29 COVER TINT: тёмная олива даёт тёмный сливовый тон без NaN", () => {
+test("v5.30 COVER TINT: тёмная олива даёт тёмный сливовый тон без NaN", () => {
   const pixels = [];
   for (let index = 0; index < 120; index++) pixels.push([60, 70, 55]);
   const tint = icons529.pickCoverTintRgb(rgba529(pixels));
@@ -6826,14 +6826,14 @@ test("v5.29 COVER TINT: тёмная олива даёт тёмный сливо
   assert.notDeepEqual(fallbackA, icons529.coverTintFallback("ru-kniga-2"));
 });
 
-test("v5.29 EN+RU CSS: дымка --book-tint на всех карточках и рамка героя >= 2.5px", () => {
+test("v5.30 EN+RU CSS: дымка --book-tint на всех карточках и рамка героя >= 2.5px", () => {
   const layout = read529("css/layout.css");
   const ruCss = read529("css/modules/ru_reader.css");
   assert.match(layout, /\.book-card\s*\{[^}]*--book-tint:\s*var\(--accent\)/);
   assert.match(layout, /\.book-card > \.book-fog/);
-  assert.match(layout, /filter:\s*blur\(26px\) saturate\(1\.15\)/);
-  assert.match(layout, /color-mix\(in srgb, var\(--book-tint\) 24%, transparent\)/);
-  assert.match(layout, /\.book-card\s*\{[^}]*border:\s*1px solid color-mix\(in srgb, var\(--book-tint\) 34%, var\(--border\)\)/);
+  assert.match(layout, /filter:\s*blur\(18px\) saturate\(1\.2\)/);
+  assert.match(layout, /color-mix\(in srgb, var\(--book-tint\) 34%, transparent\)/);
+  assert.match(layout, /\.book-card\s*\{[^}]*border:\s*1\.5px solid color-mix\(in srgb, var\(--book-tint\) 38%, var\(--border\)\)/);
   const enHero = layout.match(/\.book-card\.hero\s*\{[^}]*border:\s*([\d.]+)px solid color-mix\(in srgb, var\(--book-tint\)[^}]*\}/s);
   assert.ok(enHero, "в layout.css нет герой-рамки в цвете обложки");
   assert.ok(Number(enHero[1]) >= 2.5, "рамка героя EN должна быть >= 2.5px");
@@ -6841,13 +6841,13 @@ test("v5.29 EN+RU CSS: дымка --book-tint на всех карточках �
 
   assert.match(ruCss, /\.rur-shelf-item\s*\{[^}]*--book-tint:\s*var\(--accent\)/s);
   assert.match(ruCss, /\.rur-shelf-item > \.rur-shelf-fog/);
-  assert.match(ruCss, /\.rur-shelf-fog::before\s*\{[^}]*blur\(26px\) saturate\(1\.15\)/s);
+  assert.match(ruCss, /\.rur-shelf-fog::after\s*\{[^}]*blur\(18px\) saturate\(1\.2\)/s);
   const ruHero = ruCss.match(/\.rur-shelf-row\.is-hero \.rur-shelf-item\s*\{[^}]*border:\s*([\d.]+)px solid color-mix\(in srgb, var\(--book-tint\)/s);
   assert.ok(ruHero, "в ru_reader.css нет герой-рамки в цвете обложки");
   assert.ok(Number(ruHero[1]) >= 2.5, "рамка героя RU должна быть >= 2.5px");
 });
 
-test("v5.29 EN+RU JS: дымка подключена ко всем карточкам, герой RU и офлайн-шорткат", () => {
+test("v5.30 EN+RU JS: дымка подключена ко всем карточкам, герой RU и офлайн-шорткат", () => {
   const library = read529("js/library.js");
   assert.match(library, /extractCoverTintFromImage\(cover/);
   assert.match(library, /applyCoverTint\(card/);
@@ -6876,4 +6876,128 @@ test("v5.29 EN+RU JS: дымка подключена ко всем карточ
       assert.equal(source.includes(banned), false, "запрещённый API: " + banned);
     }
   }
+});
+
+
+/* ===== v5.30: Grand Quiet-Luxury Polish regression checks ===== */
+test("v5.30 ROADMAP CATCH-UP: 121 дело с 22 дек 2026 финиширует к экзамену 1 мар 2027", () => {
+  const plan = roadmap40.computeCatchUpDays(121, "2026-12-22", "2027-03-01");
+  assert.ok(plan.days > 0 && plan.days < 30, `K=${plan.days}`);
+  assert.ok(plan.finishIso >= "2027-02-27" && plan.finishIso <= "2027-03-01", plan.finishIso);
+  assert.notEqual(plan.finishIso, "2027-02-10");
+  assert.ok(plan.catchUpEndIso < plan.normalResumeIso);
+  assert.ok(plan.normalResumeIso <= plan.finishIso);
+  assert.equal(plan.pendingCount, 121);
+});
+
+test("v5.30 ROADMAP QUOTA: prior вне очереди, счётчик без «10 дел» при квоте 2/3", () => {
+  const demo = roadmap40.buildIeltsRoadmap();
+  const last = demo.days.at(-1).tasks.at(-1);
+  const hit = roadmap40.setRoadmapTaskDone(demo, last.id, true, { todayIso: "2026-12-22" });
+  assert.equal(hit.completedAt, "prior");
+  assert.notEqual(hit.completedAt, "2026-12-22");
+  assert.equal(roadmap40.roadmapTodayCounter(3, 3), "Сделано 3 из 3");
+  assert.equal(roadmap40.roadmapTodayCounter(4, 3, 1), "Сделано 4 (план 3 + 1 вперёд)");
+  assert.match(roadmap40.roadmapTodayLabel(3), /^3 дела на сегодня$/);
+  const src = readFileSync(new URL("../public/js/modules/roadmap.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /10 дел на сегодня/);
+  assert.match(src, /ROADMAP_PRIOR_MARKER/);
+});
+
+test("v5.30 NEWS FILTER: Wikipedia, Britannica и материалы старше 72 часов отбрасываются", async () => {
+  const news = await import("../public/js/modules/news.js");
+  assert.equal(news.isBlockedNewsSource("https://en.wikipedia.org/wiki/IELTS"), true);
+  assert.equal(news.isBlockedNewsSource("https://www.britannica.com/topic/English-language"), true);
+  assert.equal(news.isBlockedNewsSource("https://ru.wiktionary.org/wiki/test"), true);
+  assert.equal(news.isBlockedNewsSource("https://www.fandom.com/wiki/Test"), true);
+  assert.equal(news.isBlockedNewsSource("https://www.bbc.com/news/world"), false);
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  assert.equal(news.isStaleNewsArticle({ publishedAt: "2026-12-18T00:00:00Z" }, now), true);
+  assert.equal(news.isStaleNewsArticle({ publishedAt: "2026-12-22T09:00:00Z" }, now), false);
+  assert.equal(news.isStaleNewsArticle({ publishedAt: "not-a-date" }, now), false);
+});
+
+test("v5.30 SETTINGS FOOTER: автор ровно один раз, строка версии одной строкой", () => {
+  const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
+  const block = profile.match(/export function createAppFooter[\s\S]*?\n}/);
+  assert.ok(block);
+  const line = block[0].match(/line1\.textContent = `([^`]+)`/);
+  assert.ok(line);
+  assert.equal(line[1], "MONOLITH v${APP_VERSION} · © 2026 ${APP_AUTHOR} · Все права защищены");
+  assert.equal((block[0].match(/\$\{APP_AUTHOR\}/g) || []).length, 1);
+  assert.equal((block[0].match(/Дмитрий Мерзляков/g) || []).length, 0);
+});
+
+test("v5.30 HABITS ARCHIVE + RU SHELF: карточка архива и меню ⋮ без сжатого овала", () => {
+  const css = readFileSync(new URL("../public/css/modules/habits.css", import.meta.url), "utf8");
+  assert.match(css, /\.habit-archive-card\s*\{[^}]*background:\s*var\(--surface\)/s);
+  assert.match(css, /\.habit-archive-card\s*\{[^}]*border:\s*1px solid var\(--border\)/s);
+  assert.match(css, /\.habit-archive-card\s*\{[^}]*border-radius:\s*16px/s);
+  assert.match(css, /\.habit-archive-card\s*\{[^}]*padding:\s*14px 16px/s);
+  assert.match(css, /\.habit-archive-card\s*\{[^}]*justify-content:\s*space-between/s);
+  assert.match(css, /\.habits-archive-schedule\s*\{[^}]*font-size:\s*13px/s);
+  assert.match(css, /\.habits-archive-restore\s*\{[^}]*white-space:\s*nowrap/s);
+  assert.match(css, /background:\s*var\(--accent-fill,\s*var\(--accent\)\)/);
+  const ru = readFileSync(new URL("../public/js/modules/ru_reader.js", import.meta.url), "utf8");
+  assert.match(ru, /rur-shelf-menu-btn/);
+  assert.match(ru, /Сменить обложку/);
+  assert.match(ru, /Переименовать/);
+  assert.match(ru, /Удалить/);
+  assert.doesNotMatch(ru, /rur-shelf-delete/);
+  assert.doesNotMatch(ru, /rur-cover-edit/);
+});
+
+/* v5.30 (Task 4 addendum): каталог пикера, эмодзи и безопасная строка иконки. */
+const habitsPicker530 = await import("../public/js/modules/habits.js");
+const fsPicker530 = await import("node:fs");
+
+test("v5.30: пикер привычек — 120+ уникальных валидных SVG-иконок в 9 сценариях", () => {
+  const h = habitsPicker530;
+  assert.ok(h.HABIT_PICKER_ICON_COUNT >= 120);
+  assert.equal(h.HABIT_PICKER_ICONS.length, h.HABIT_PICKER_ICON_COUNT);
+  assert.equal(h.HABIT_PICKER_CATEGORIES.length, 9);
+  assert.equal(new Set(h.HABIT_PICKER_ICONS.map(icon => icon.id)).size, h.HABIT_PICKER_ICONS.length);
+  const valid = /^[MmLlHhVvCcSsQqTtAaZz0-9\-.,\s]+$/;
+  for (const icon of h.HABIT_PICKER_ICONS) {
+    assert.ok(icon.paths.length >= 1, icon.id);
+    for (const d of icon.paths) {
+      assert.match(d, valid, icon.id);
+      assert.ok(d.length > 3, icon.id);
+    }
+  }
+  const required = ["toothbrush", "tooth", "shower", "pill", "bed", "water_glass", "sneaker", "vacuum", "dog", "book", "lang", "wallet", "guitar", "rocket"];
+  for (const id of required) assert.ok(h.HABIT_PICKER_ICON_MAP.has(id), id);
+});
+
+test("v5.30: поиск пикера понимает зубы/щётку и сохраняет старые SVG-ID", () => {
+  const h = habitsPicker530;
+  for (const query of ["зубы", "щетка", "щётка", "teeth", "brush"]) {
+    const ids = h.searchHabitPickerIcons(query).map(icon => icon.id);
+    assert.ok(ids.includes("toothbrush"), query);
+    assert.ok(ids.includes("tooth"), query);
+  }
+  assert.equal(h.searchHabitPickerIcons("").length, h.HABIT_PICKER_ICON_COUNT);
+  assert.ok(h.HABIT_ICONS.includes("vacuum"));
+  assert.ok(h.HABIT_ICONS.includes("shower"));
+  assert.ok(h.HABIT_ICONS.includes("pill"));
+  assert.equal(h.normalizeHabitIconValue("vacuum"), "vacuum");
+  assert.equal(h.normalizeHabitIconValue("no_such_icon", "Полить растение"), "plant");
+});
+
+test("v5.30: emoji:🪥 хранится строкой, рисуется textContent и не ломает normalizeHabit", () => {
+  const h = habitsPicker530;
+  assert.equal(h.normalizeHabitEmoji("emoji:🪥"), "🪥");
+  assert.equal(h.normalizeHabitEmoji("emoji:<img src=x>"), "");
+  assert.equal(h.normalizeHabitIconValue("emoji:🪥"), "emoji:🪥");
+  const info = h.habitGlyphInfo("emoji:🪥");
+  assert.equal(info.kind, "emoji");
+  assert.equal(info.text, "🪥");
+  assert.equal(info.paths.length, 0);
+  const record = h.normalizeHabit({ id: "hab_emoji_530", name: "Чистить зубы", icon: "emoji:🪥" });
+  assert.equal(record.icon, "emoji:🪥");
+  assert.ok(h.HABIT_EMOJI_COUNT >= 100);
+  assert.ok(h.searchHabitPickerEmoji("зубы").some(item => item.emoji === "🪥"));
+  const src = fsPicker530.readFileSync(new URL("../public/js/modules/habits.js", import.meta.url), "utf8");
+  assert.match(src, /span\.textContent = info\.text/);
+  assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|new Function|document\.write/.test(src), false);
 });
