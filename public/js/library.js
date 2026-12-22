@@ -1,6 +1,7 @@
 import { ZipArchive, diagnoseBookZip } from "./zip.js";
 import { storage, fetchJSON, resolvePath } from "./storage.js";
-import { icon, setIcon, shouldShowAttachButton, audioBadgeText, extractDominantColors, applyAmbient, FALLBACK_AMBIENT } from "./icons.js";
+import { icon, setIcon, shouldShowAttachButton, audioBadgeText, extractDominantColors, applyAmbient, FALLBACK_AMBIENT,
+  extractCoverTintFromImage, coverTintFallback, applyCoverTint } from "./icons.js";
 
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
@@ -257,6 +258,10 @@ export class Library {
   async buildCard({ book, progress, status }, isHero, generation) {
     const card = element("article", undefined, isHero ? "book-card hero" : "book-card");
     card.dataset.bookId = book.book_id;
+    /* v5.29: инертная дымка обложки — отдельный слой под контентом, только createElement. */
+    const fog = element("div", undefined, "book-fog");
+    fog.setAttribute("aria-hidden", "true");
+    card.append(fog);
     const summary = element("div", undefined, "book-summary");
     const cover = element("img", undefined, "book-cover");
     const coverUrl = await storage.getBookCoverUrl(book).catch(() => "");
@@ -264,6 +269,15 @@ export class Library {
     cover.alt = `Обложка: ${book.title}`;
     cover.loading = "lazy";
     cover.onerror = () => { cover.onerror = null; cover.src = "./icons/icon.svg"; };
+    /* v5.29: каждый книжный блок получает свой cover-tint; без обложки — тихий детерминированный тон. */
+    const tintSeed = book.book_id || book.title || "";
+    if (coverUrl) {
+      extractCoverTintFromImage(cover, `en:${tintSeed || coverUrl}`, { fallbackSeed: tintSeed })
+        .then(tint => applyCoverTint(card, tint))
+        .catch(() => applyCoverTint(card, coverTintFallback(tintSeed)));
+    } else {
+      applyCoverTint(card, coverTintFallback(tintSeed));
+    }
     if (isHero) {
       applyAmbient(card, FALLBACK_AMBIENT);
       extractDominantColors(coverUrl).then(colors => { if (generation === this.renderGeneration) applyAmbient(card, colors); }).catch(() => {});
@@ -281,11 +295,15 @@ export class Library {
     badges.append(statusText);
     info.append(badges);
     /* v5.20: без дублей «Текст: OPFS · Аудио: Подключено» — статусы уже в пилюлях.
-       Показываем только действительно новое: офлайн-словарь ещё не готов. */
+       Показываем только действительно новое: офлайн-словарь ещё не готов.
+       v5.29: строка стала делом в один тап — «Офлайн: нужен словарь · загрузить →». */
     const ready = element("p", undefined, "book-ready muted small");
-    const offSpan = element("span", "Офлайн: Нужен словарь");
+    const offLink = element("button", "Офлайн: нужен словарь · загрузить →", "book-offline-link");
+    offLink.type = "button";
+    offLink.setAttribute("data-testid", "book-offline-link");
+    offLink.addEventListener("click", () => this.openOfflineDictionary());
     ready.hidden = true;
-    ready.append(offSpan);
+    ready.append(offLink);
     info.append(ready);
     offlineReadiness().then(v => { if (v === false) ready.hidden = false; });
     summary.append(cover, info);
@@ -391,6 +409,29 @@ export class Library {
     return card;
   }
 
+  /* v5.29: «Офлайн: нужен словарь · загрузить →» ведёт в Настройки к панели офлайн-словаря. */
+  openOfflineDictionary() {
+    const doc = this.container?.ownerDocument || document;
+    const opener = doc.getElementById("settings-open") || doc.querySelector('[data-testid="settings-open"]');
+    try { opener?.click?.(); } catch { /* кнопка настроек может быть скрыта */ }
+    const findPanel = () => doc.getElementById("settings-offline") ||
+      doc.getElementById("offline-panel") ||
+      doc.querySelector('[data-testid="settings-offline"]') ||
+      doc.querySelector('[data-testid="offline-panel"]');
+    const focusPanel = tries => {
+      const panel = findPanel();
+      if (!panel) {
+        if (tries > 0) setTimeout(() => focusPanel(tries - 1), 90);
+        return;
+      }
+      try { panel.scrollIntoView({ behavior: "smooth", block: "center" }); } catch { /* старые движки без smooth */ }
+      try { panel.classList.add("is-attention"); setTimeout(() => panel.classList.remove("is-attention"), 1800); } catch { /* без анимации */ }
+      const target = panel.querySelector("button, [href], input, select") || panel;
+      try { target.focus?.({ preventScroll: true }); } catch { /* фокус не критичен */ }
+    };
+    setTimeout(() => focusPanel(8), 60);
+  }
+
   confirmDeleteBook(book) {
     const dialog = element("dialog", undefined, "bottom-sheet");
     dialog.id = "bottom-sheet-delete-book";
@@ -430,4 +471,5 @@ export class Library {
     document.body.append(dialog); dialog.showModal();
   }
 }
+
 

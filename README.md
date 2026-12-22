@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.28
+# English Audio Reader (`earApp`) · MONOLITH v5.29
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.29
+
+Every EN and RU book card now carries an atmospheric fog tinted by its own cover. A shared `pickCoverTintRgb` / `extractCoverTintFromImage` helper in `js/icons.js` samples a 24×24 canvas with chromatic-weighted averaging, so a mostly white cover with red artwork yields a deep crimson tint instead of a grey wash, muted dark covers stay dark olive-slate, and near-monochrome art falls back to a quiet cool tone. Tints are cached in a `Map` per cover source, and coverless `.fb2` / `.txt` books get a deterministic muted tone from their id. Cards keep a `1px` tinted border with a soft `.book-fog` layer behind razor-sharp text; the last-read hero card — «Продолжить» in EN and «ПРОДОЛЖИТЬ» in RU — gets a `3px` border in its cover color plus a matching halo. The quiet `Офлайн: нужен словарь · загрузить →` line is now a button that opens Settings and scrolls straight to the offline dictionary panel. Version 5.29 / `ear-shell-v529-1`; `SHELL_PATHS` stays at 118, and icons, data, audio, fonts and `daily_phrases.js` are untouched.
+
 ## MONOLITH v5.28
 
 Roadmap gets a zero-surprise daily queue and a drawn journey map. Today now runs on stable slots: tasks completed today plus the first unfinished lessons up to the weekday quota (`Mon 1, Tue–Fri 2, Sat 1, Sun 0`, catch-up `+1/day`), while lessons completed earlier — including `"prior"` and legacy completions without a date — never consume a slot. Unchecking a task in place keeps the queue stable and never deletes anything: every card has only the left checkbox and a quiet `Редактировать` action, and rename, time, note, «Отметить как пройденное ранее» and «Удалить из плана» live in the editor behind an explicit confirmation. The `Список` tab is replaced by a visual `Карта`: an SVG compass header, `Пройдено X из 131 · Y%`, exam countdown, pace badge, unclipped filter pills, a winding trail through 13 weekly chapters with sealed done chapters, a single glowing «Вы здесь» beacon, dotted future chapters with date ranges, per-lesson mini-stops and a crowned finale. Roadmap `⚙` gains «Восстановление и точка старта»: restore all 131 lessons without wiping completions, or mark the first N as passed earlier via `calibrateRoadmapStart`. Version 5.28 / `ear-shell-v528-1`; icons, data, audio, fonts and `daily_phrases.js` are untouched.
@@ -230,6 +234,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 

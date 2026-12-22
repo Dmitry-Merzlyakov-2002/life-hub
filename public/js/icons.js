@@ -272,6 +272,178 @@ export function applyAmbient(element, colors = FALLBACK_AMBIENT) {
   element.style.setProperty("--ambient-1", colors[0] || FALLBACK_AMBIENT[0]);
   element.style.setProperty("--ambient-2", colors[1] || FALLBACK_AMBIENT[1]);
 }
+
+/* v5.29: cover-tint — общий атмосферный оттенок обложки для карточек книг EN и RU.
+   Чистое ядро pickCoverTintRgb(bytes) не трогает DOM и тестируется напрямую.
+   Белые обложки с цветным рисунком дают цветной оттенок, а не серую «промывку»:
+   хроматические средние тона весят намного больше белого и почти чёрного. */
+const COVER_TINT_NEUTRAL = Object.freeze({ r: 84, g: 92, b: 100 });
+const coverTintCache = new Map();
+const tintChannel = value => Math.max(0, Math.min(255, Math.round(Number.isFinite(value) ? value : 0)));
+
+function rgbToHsl(r, g, b) {
+  const red = r / 255, green = g / 255, blue = b / 255;
+  const max = Math.max(red, green, blue), min = Math.min(red, green, blue);
+  const light = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l: light };
+  const delta = max - min;
+  const sat = light > .5 ? delta / (2 - max - min) : delta / (max + min);
+  let hue;
+  if (max === red) hue = ((green - blue) / delta + (green < blue ? 6 : 0)) / 6;
+  else if (max === green) hue = ((blue - red) / delta + 2) / 6;
+  else hue = ((red - green) / delta + 4) / 6;
+  return { h: hue, s: sat, l: light };
+}
+
+function hslToRgb(h, s, l) {
+  const hue = ((h % 1) + 1) % 1;
+  if (!s) { const value = tintChannel(l * 255); return { r: value, g: value, b: value }; }
+  const q = l < .5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const channelAt = t => {
+    let part = t;
+    if (part < 0) part += 1;
+    if (part > 1) part -= 1;
+    if (part < 1 / 6) return p + (q - p) * 6 * part;
+    if (part < 1 / 2) return q;
+    if (part < 2 / 3) return p + (q - p) * (2 / 3 - part) * 6;
+    return p;
+  };
+  return {
+    r: tintChannel(channelAt(hue + 1 / 3) * 255),
+    g: tintChannel(channelAt(hue) * 255),
+    b: tintChannel(channelAt(hue - 1 / 3) * 255)
+  };
+}
+
+export function coverTintCss(tint = COVER_TINT_NEUTRAL) {
+  const value = tint || COVER_TINT_NEUTRAL;
+  return `rgb(${tintChannel(value.r)}, ${tintChannel(value.g)}, ${tintChannel(value.b)})`;
+}
+
+/* Пиксельное ядро: RGBA-байты → спокойный атмосферный оттенок середины тона. */
+export function pickCoverTintRgb(bytes, fallback = COVER_TINT_NEUTRAL) {
+  const data = bytes && typeof bytes.length === "number" ? bytes : null;
+  const neutral = { r: tintChannel(fallback?.r ?? COVER_TINT_NEUTRAL.r), g: tintChannel(fallback?.g ?? COVER_TINT_NEUTRAL.g), b: tintChannel(fallback?.b ?? COVER_TINT_NEUTRAL.b) };
+  if (!data || data.length < 4) return neutral;
+  let chromWeight = 0, chromR = 0, chromG = 0, chromB = 0;
+  let midWeight = 0, midR = 0, midG = 0, midB = 0;
+  let allWeight = 0, allR = 0, allG = 0, allB = 0;
+  for (let index = 0; index + 3 < data.length; index += 4) {
+    const alpha = data[index + 3] === undefined ? 255 : data[index + 3];
+    if (alpha < 160) continue;
+    const r = Number(data[index]), g = Number(data[index + 1]), b = Number(data[index + 2]);
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) continue;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const lum = (r + g + b) / 3;
+    const sat = max ? (max - min) / max : 0;
+    allWeight += 1; allR += r; allG += g; allB += b;
+    if (lum >= 18 && lum <= 235) {
+      const weight = .6 + sat * 2.4;
+      midWeight += weight; midR += r * weight; midG += g * weight; midB += b * weight;
+    }
+    if (sat >= .12 && lum > 16 && lum < 232) {
+      const weight = .5 + sat * 6;
+      chromWeight += weight; chromR += r * weight; chromG += g * weight; chromB += b * weight;
+    }
+  }
+  let avg = null;
+  if (chromWeight > 0 && chromWeight >= Math.max(midWeight, 1) * .08) avg = { r: chromR / chromWeight, g: chromG / chromWeight, b: chromB / chromWeight };
+  else if (midWeight > 0) avg = { r: midR / midWeight, g: midG / midWeight, b: midB / midWeight };
+  else if (allWeight > 0) avg = { r: allR / allWeight, g: allG / allWeight, b: allB / allWeight };
+  if (!avg) return neutral;
+  const hsl = rgbToHsl(avg.r, avg.g, avg.b);
+  /* Почти монохромные обложки не получают случайный красный сдвиг: только тихий холодный тон. */
+  const lowChroma = hsl.s < .06;
+  const saturation = lowChroma ? Math.min(.14, hsl.s + .04) : Math.min(.72, Math.max(.18, hsl.s * 1.08));
+  const hue = lowChroma ? .58 : hsl.h;
+  const lightness = Math.min(.6, Math.max(.22, hsl.l));
+  return hslToRgb(hue, saturation, lightness);
+}
+
+/* Детерминированный тихий оттенок для книг без обложки (импорт .fb2/.txt). */
+export function coverTintFallback(seed = "") {
+  const text = String(seed || "book");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  const value = hash >>> 0;
+  const hue = (value % 360) / 360;
+  const saturation = .2 + ((value >>> 9) % 9) / 100;
+  const lightness = .3 + ((value >>> 17) % 12) / 100;
+  return hslToRgb(hue, saturation, lightness);
+}
+
+function coverTintImage(source) {
+  return new Promise(resolve => {
+    let image = source;
+    if (typeof source === "string") {
+      if (!globalThis.document) { resolve(null); return; }
+      image = new Image();
+      image.decoding = "async";
+      image.src = source;
+    }
+    if (!image || typeof image !== "object") { resolve(null); return; }
+    if (image.complete && image.naturalWidth) { resolve(image); return; }
+    let done = false;
+    let cleanup = () => {};
+    const finish = value => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(value);
+    };
+    const onLoad = () => finish(image.naturalWidth ? image : null);
+    const onError = () => finish(null);
+    const timer = setTimeout(() => finish(image.complete && image.naturalWidth ? image : null), 2500);
+    cleanup = () => {
+      clearTimeout(timer);
+      try { image.removeEventListener?.("load", onLoad); image.removeEventListener?.("error", onError); } catch { /* узел уже отвязан */ }
+    };
+    if (typeof image.addEventListener !== "function") { finish(null); return; }
+    image.addEventListener("load", onLoad);
+    image.addEventListener("error", onError);
+  });
+}
+
+/* Изображение обложки → { r, g, b, css }. Кэш по coverSrc / bookId, никакой дрожи при ре-рендере. */
+export async function extractCoverTintFromImage(source, key = "", options = {}) {
+  const cacheKey = String(key || (typeof source === "string" ? source : source?.currentSrc || source?.src || ""));
+  if (cacheKey && coverTintCache.has(cacheKey)) return coverTintCache.get(cacheKey);
+  const seed = options.fallbackSeed ?? cacheKey;
+  const remember = tint => {
+    const resolved = { r: tintChannel(tint?.r), g: tintChannel(tint?.g), b: tintChannel(tint?.b) };
+    const value = { ...resolved, css: coverTintCss(resolved) };
+    if (cacheKey) coverTintCache.set(cacheKey, value);
+    return value;
+  };
+  const image = await coverTintImage(source);
+  if (!image) return remember(coverTintFallback(seed));
+  try {
+    const doc = image.ownerDocument || globalThis.document;
+    const canvas = doc.createElement("canvas");
+    canvas.width = canvas.height = 24;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return remember(coverTintFallback(seed));
+    context.drawImage(image, 0, 0, 24, 24);
+    return remember(pickCoverTintRgb(context.getImageData(0, 0, 24, 24).data));
+  } catch {
+    /* tainted / битая обложка — спокойный детерминированный оттенок */
+    return remember(coverTintFallback(seed));
+  }
+}
+
+export function applyCoverTint(node, tint) {
+  const value = tint && Number.isFinite(tint.r) && Number.isFinite(tint.g) && Number.isFinite(tint.b)
+    ? tint
+    : coverTintFallback("");
+  const css = value.css || coverTintCss(value);
+  if (node?.style?.setProperty) node.style.setProperty("--book-tint", css);
+  if (node?.dataset) node.dataset.bookTint = `${tintChannel(value.r)},${tintChannel(value.g)},${tintChannel(value.b)}`;
+  return value;
+}
 export function streakFromHistory(history = {}, now = Date.now()) {
   const key = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   const date = new Date(now); if (!(history[key(date)] > 0)) date.setDate(date.getDate() - 1);
@@ -284,3 +456,4 @@ if (globalThis.document?.readyState) {
   const start = () => mountStaticIcons(document);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true }); else start();
 }
+

@@ -8,6 +8,7 @@ import { playback } from "../playback_controller.js";
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { contentFingerprint } from "../sync_merge.js";
 import { crc32 } from "../zip.js";
+import { extractCoverTintFromImage, coverTintFallback, applyCoverTint } from "../icons.js";
 
 export const RU_DB_NAME = "hub_ru_reader_db";
 export const RU_DB_VERSION = 1;
@@ -2098,11 +2099,29 @@ export async function mount(container, ctx = {}) {
         list.append(el("p", { class: "rur-shelf-empty", text: shelfMode === "audio" ? "Аудиокниг пока нет — добавьте .mp3 или .m4b." : "Текстов пока нет — добавьте .fb2, .epub или .txt." }));
         return;
       }
+      /* v5.29: последняя читаемая RU-книга получает герой-рамку, как EN «Продолжить». */
+      const progressById = new Map();
+      let ruHeroId = "";
+      let ruHeroAt = -1;
+      for (const entry of items) {
+        let saved = null;
+        try { saved = readPlaybackProgress(entry.id); } catch { saved = null; }
+        progressById.set(String(entry.id), saved);
+        const at = Number(saved?.updatedAt || 0);
+        if (at > ruHeroAt) { ruHeroAt = at; ruHeroId = String(entry.id); }
+      }
+      if (ruHeroAt <= 0) {
+        const activeId = String(book?.id || "");
+        const activeSaved = progressById.get(activeId);
+        ruHeroId = activeSaved && (Number(activeSaved.chapterIndex) > 0 || Number(activeSaved.positionSec) > 0) ? activeId : "";
+      }
       for (const item of items) {
         const row = el("div", { class: "rur-shelf-row", "data-book": String(item.id) });
         const card = el("button", { type: "button", class: "rur-shelf-item" });
         const displayTitle = prettyRuTitle(item.title) || "Без названия";
         if (String(item.id) === String(book?.id)) card.classList.add("is-active");
+        const isRuHero = Boolean(ruHeroId) && String(item.id) === ruHeroId;
+        if (isRuHero) { row.classList.add("is-hero"); row.dataset.hero = "1"; }
         const coverWrap = el("span", { class: "rur-cover" });
         let coverImg = null;
         if (item.cover) {
@@ -2117,9 +2136,7 @@ export async function mount(container, ctx = {}) {
           );
           coverWrap.append(fallback);
         }
-        const progress = (() => {
-          try { return readPlaybackProgress(item.id); } catch { return null; }
-        })();
+        const progress = progressById.get(String(item.id)) || null;
         const percent = progress && item.chapters.length
           ? Math.min(100, Math.round(((Number(progress.chapterIndex) || 0) / item.chapters.length) * 100))
           : 0;
@@ -2138,7 +2155,22 @@ export async function mount(container, ctx = {}) {
           bar.append(fill);
           body.append(bar);
         }
-        card.append(coverWrap, body);
+        if (isRuHero) {
+          const heroLabel = el("span", { class: "rur-shelf-hero-label", text: "ПРОДОЛЖИТЬ" });
+          heroLabel.setAttribute("data-testid", "rur-shelf-hero");
+          body.prepend(heroLabel);
+        }
+        /* v5.29: дымка цвета обложки на каждой RU-карточке; без обложки — тихий детерминированный тон. */
+        const fog = el("span", { class: "rur-shelf-fog", "aria-hidden": "true" });
+        card.append(fog, coverWrap, body);
+        const tintSeed = String(item.id || item.title || "");
+        if (coverImg) {
+          extractCoverTintFromImage(coverImg, "ru:" + tintSeed, { fallbackSeed: tintSeed })
+            .then(tint => { if (card.isConnected) applyCoverTint(card, tint); })
+            .catch(() => { if (card.isConnected) applyCoverTint(card, coverTintFallback(tintSeed)); });
+        } else {
+          applyCoverTint(card, coverTintFallback(tintSeed));
+        }
         card.addEventListener("click", () => {
           savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null;
           dialog.close(); paint();
@@ -2486,6 +2518,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

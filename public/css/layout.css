@@ -1380,3 +1380,64 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
   .ui-select-backdrop { align-items: center; }
   .ui-select-sheet { border-radius: 18px; max-height: min(70vh, 540px); }
 }
+
+
+/* ===== v5.29: атмосферная дымка цвета обложки на КАЖДОЙ карточке книги EN ===== */
+/* Дневные темы — тише, ночные — чуть плотнее; текст всегда остаётся поверх дымки. */
+:root { --book-fog-opacity: .24; }
+:root[data-theme="rusty-parchment"], :root[data-theme="editorial-light"] { --book-fog-opacity: .17; }
+.book-card { --book-tint: var(--accent); position: relative; border: 1px solid color-mix(in srgb, var(--book-tint) 34%, var(--border)); }
+.book-card > .book-fog,
+.book-card.hero > .book-fog {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.book-card > .book-fog::before {
+  content: "";
+  position: absolute;
+  inset: -22%;
+  background:
+    radial-gradient(58% 60% at 18% 6%, color-mix(in srgb, var(--book-tint) 24%, transparent), transparent 70%),
+    radial-gradient(70% 70% at 88% 104%, color-mix(in srgb, var(--book-tint) 18%, transparent), transparent 72%),
+    linear-gradient(102deg, transparent 0 34%, color-mix(in srgb, var(--card-bg, var(--surface)) 84%, transparent) 76%);
+  filter: blur(26px) saturate(1.15);
+  opacity: var(--book-fog-opacity, .22);
+}
+.book-card > *:not(.book-fog) { position: relative; z-index: 1; }
+/* Герой «Продолжить»: толще, в цвете обложки, с мягким внешним свечением. */
+.book-card.hero {
+  border: 3px solid color-mix(in srgb, var(--book-tint) 76%, var(--border));
+  box-shadow: 0 6px 24px -6px color-mix(in srgb, var(--book-tint) 34%, transparent);
+}
+:root[data-theme="rammstein"] .book-card.hero,
+:root[data-theme="rusty-lake"] .book-card.hero,
+:root[data-theme="midnight-glow"] .book-card.hero,
+:root[data-theme="stalker-pda"] .book-card.hero {
+  border-color: color-mix(in srgb, var(--book-tint) 82%, var(--text));
+}
+/* Тихая ссылка «Офлайн: нужен словарь · загрузить →» — без заливки акцентом. */
+.book-offline-link {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 0;
+  padding: 0 0 1px;
+  margin: 0;
+  color: var(--accent);
+  font: inherit;
+  line-height: 1.4;
+  cursor: pointer;
+  text-align: left;
+  touch-action: manipulation;
+}
+.book-offline-link:hover, .book-offline-link:focus-visible { border-bottom-color: var(--accent); }
+.book-offline-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .book-card .book-fog::before { filter: none; } }
+@media (forced-colors: active) {
+  .book-card > .book-fog { display: none; }
+  .book-card, .book-card.hero { border-color: CanvasText; }
+}

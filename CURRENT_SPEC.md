@@ -1,4 +1,13 @@
-# CURRENT_SPEC — earApp v5.28
+# CURRENT_SPEC — earApp v5.29
+## v5.29 — Cover-Tinted Atmospheric Fog for ALL EN & RU Books, Accent-Framed Last-Read Hero Card и кликабельный офлайн-словарь
+
+- Версии: `APP_VERSION=APP_RELEASE=5.29`, `SHELL_CACHE=ear-shell-v529-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; аудио, данные, шрифты и иконки вне изменений.
+- Cover-tint: общий помощник `pickCoverTintRgb(bytes)` / `extractCoverTintFromImage(img, key)` живёт в уже зарегистрированном `js/icons.js`, поэтому `SHELL_PATHS` остаётся 118 путей. Пиксели 24×24 читаются с `willReadFrequently`, хроматические средние тона весят намного больше белого и почти чёрного: белая обложка с красным рисунком даёт `rgb(189, 31, 53)`, тёмная олива — тёмный сливовый тон без `NaN`. Почти монохромные обложки уходят в тихий холодный тон, а не в случайный красный. Оттенок кэшируется в `Map` по `coverSrc` / `bookId`.
+- EN Library: дымка `--book-tint` есть у КАЖДОЙ карточки (`.book-fog` + `::before`, `blur(26px) saturate(1.15)`, дневные темы `.17`, ночные `.24`), обычная рамка `1px` — `color-mix(--book-tint 34%, --border)`, герой «Продолжить» — рамка `3px` в цвете обложки плюс свечение `0 6px 24px -6px`. Текст всегда выше дымки (`z-index: 1`).
+- RU Shelf: та же дымка и та же герой-рамка `3px` у последней читаемой книги (`readPlaybackProgress().updatedAt`, иначе активная книга с прогрессом), тихая подпись `ПРОДОЛЖИТЬ`. Книги без обложки получают детерминированный `coverTintFallback(id / title)`.
+- Офлайн-словарь: `Офлайн: нужен словарь · загрузить →` — это `<button type="button" class="book-offline-link">` без заливки акцентом; тап открывает `#settings-open` и плавно прокручивает к `#settings-offline` / `#offline-panel`, панель получает `is-attention`. Пока `offlineReadiness()` не `false`, строка скрыта.
+- Тесты: `pickCoverTintRgb` даёт красный оттенок на белом фоне и тёмный оливковый без `NaN`; CSS/JS обеих полок содержат `--book-tint` и рамку `>= 2.5px` у героя; `library.js` содержит кликабельный офлайн-шорткат; `node --check`, баланс CSS, `node --test`, Python Sanity/WCAG и ограниченный Playwright smoke 360×800.
+
 ## v5.28 — Crystal-Clear Roadmap Mechanics, Zero-Surprise Queue, Visual Treasure-Map Journey и 1-Tap Plan Recovery
 
 - Версии: `APP_VERSION=APP_RELEASE=5.28`, `SHELL_CACHE=ear-shell-v528-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; аудио, данные и иконки вне изменений.
@@ -531,6 +540,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

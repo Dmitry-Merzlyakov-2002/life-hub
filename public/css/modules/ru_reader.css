@@ -583,3 +583,54 @@
 .rur-settings { align-content: start; }
 .rur-settings-row { align-items: center; }
 .rur-settings-row > * { min-width: 0; }
+
+
+/* ===== v5.29: та же cover-дымка на КАЖДОЙ карточке полки RU + герой-рамка последней книги ===== */
+.rur-shelf-item {
+  --book-tint: var(--accent);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--book-tint) 34%, var(--border));
+}
+.rur-shelf-item > .rur-shelf-fog {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+.rur-shelf-fog::before {
+  content: "";
+  position: absolute;
+  inset: -22%;
+  background:
+    radial-gradient(58% 60% at 16% 6%, color-mix(in srgb, var(--book-tint) 24%, transparent), transparent 70%),
+    radial-gradient(70% 70% at 90% 104%, color-mix(in srgb, var(--book-tint) 18%, transparent), transparent 72%),
+    linear-gradient(102deg, transparent 0 30%, color-mix(in srgb, var(--surface) 82%, transparent) 78%);
+  filter: blur(26px) saturate(1.15);
+  opacity: var(--book-fog-opacity, .22);
+}
+.rur-shelf-item > :not(.rur-shelf-fog) { position: relative; z-index: 1; }
+.rur-shelf-row.is-hero .rur-shelf-item {
+  border: 3px solid color-mix(in srgb, var(--book-tint) 76%, var(--border));
+  box-shadow: 0 6px 24px -6px color-mix(in srgb, var(--book-tint) 34%, transparent);
+}
+:root[data-theme="rammstein"] .rur-shelf-row.is-hero .rur-shelf-item,
+:root[data-theme="rusty-lake"] .rur-shelf-row.is-hero .rur-shelf-item,
+:root[data-theme="midnight-glow"] .rur-shelf-row.is-hero .rur-shelf-item,
+:root[data-theme="stalker-pda"] .rur-shelf-row.is-hero .rur-shelf-item {
+  border-color: color-mix(in srgb, var(--book-tint) 82%, var(--text));
+}
+.rur-shelf-hero-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) { .rur-shelf-fog::before { filter: none; } }
+@media (forced-colors: active) {
+  .rur-shelf-item > .rur-shelf-fog { display: none; }
+  .rur-shelf-item, .rur-shelf-row.is-hero .rur-shelf-item { border-color: CanvasText; }
+}
