@@ -177,8 +177,8 @@ jobs:
               errors.append('v3.0: icons.js не содержит id: "stalker-pda"')
           if "--bg: #0b0f0c" not in (pub / "css/themes.css").read_text(encoding="utf-8"):
               errors.append("v3.0: themes.css не содержит --bg: #0b0f0c для stalker-pda")
-          if len(sw_paths) != 116:
-              errors.append(f"v5.0: SHELL_PATHS должен содержать 116 путей, найдено {len(sw_paths)}")
+          if len(sw_paths) != 117:
+              errors.append(f"v5.0: SHELL_PATHS должен содержать 117 путей, найдено {len(sw_paths)}")
           for new_path in ("./icons/icon-zone.svg", "./manifest-zone.webmanifest"):
               if sw_paths.count(new_path) != 1:
                   errors.append(f"v3.1: {new_path} должен встречаться в SHELL_PATHS ровно один раз")

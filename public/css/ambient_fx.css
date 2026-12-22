@@ -596,7 +596,7 @@ body.ambience-open { overflow: hidden; }
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.ambience-sheet .ambience-category-tabs .ambience-category-tab.is-active::after { background: var(--accent); }
+.ambience-sheet .ambience-category-tabs .ambience-category-tab.is-active::after { background: var(--accent-fill, var(--accent)); }
 
 /* Три колонки, фиксированная высота, медальоны 58/62 px. */
 .ambience-channel-grid {
