@@ -49,6 +49,21 @@
   ],
   "shortcuts": [
     {
+      "name": "Новый расход",
+      "short_name": "Расход",
+      "url": "./?quick=expense"
+    },
+    {
+      "name": "Новое дело",
+      "short_name": "Дело",
+      "url": "./?quick=task"
+    },
+    {
+      "name": "Скидочные карты",
+      "short_name": "Карты",
+      "url": "./?module=vault&tab=cards"
+    },
+    {
       "name": "Вылазка · 60 сек",
       "short_name": "Вылазка",
       "url": "./?expedition=1"

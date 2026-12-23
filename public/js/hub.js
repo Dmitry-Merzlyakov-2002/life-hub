@@ -1,3 +1,4 @@
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -26,6 +27,7 @@ import {
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 import { createUiIcon, createHubIcon, createUiArrowSvg } from "./ui_icons.js";
+import { mountQuickCapture, parseLaunchAction } from "./quick_capture.js";
 import { getDailyC1PhraseForDate } from "./daily_phrases.js";
 import { buildMaintenancePanel } from "./offline.js";
 import { createAppFooter } from "./profile.js";
@@ -570,6 +572,11 @@ export function installHub(app, options = {}) {
   const quoteLayer = el("div", { id: "daily-quote-layer", class: "hub-quote-layer", hidden: true });
   const moduleHost = el("div", { id: "hub-module-view", class: "hub-module-view", hidden: true });
   document.body.append(quoteLayer, backdrop, moduleHost);
+  /* v5.34: ярлыки Android/manifest — разбираем ещё до первого кадра. */
+  const launchAction = parseLaunchAction(typeof window !== "undefined" ? window.location.search : "");
+  const quickHost = el("div", { class: "hub-quick-wrap", "data-testid": "hub-quick-wrap" });
+  let quickApi = null;
+  let pulseNode = null;
 
   const cloud = createCloudSync(app);
   let settingsDialog = null;
@@ -1451,6 +1458,15 @@ export function installHub(app, options = {}) {
     return state.modes;
   }
 
+  /* v5.34: после записи из Quick Capture «Пульс дня» пересобирается на месте. */
+  function refreshPulseCard() {
+    if (!pulseNode || !pulseNode.isConnected) return;
+    const next = buildPulseCard();
+    if (next) pulseNode.replaceWith(next);
+    else pulseNode.remove();
+    pulseNode = next || null;
+  }
+
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
     const titleRow = el("div", { class: "hub-title-row" });
@@ -1539,7 +1555,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.33" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.34" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1547,7 +1563,9 @@ export function installHub(app, options = {}) {
 
     const root = el("div", { class: "hub-sheet", role: "dialog", "aria-modal": "true", "aria-label": "MONOLITH" });
     const pulseCard = buildPulseCard();
-    root.append(header, buildNowPill(), syncPopover, bannerHost);
+    pulseNode = pulseCard || null;
+    /* v5.34: быстрый ввод живёт сразу под строкой приветствия и над «Пульсом дня». */
+    root.append(header, quickHost, buildNowPill(), syncPopover, bannerHost);
     if (pulseCard) root.append(pulseCard);
     root.append(groups);
     root.append(inspirationStrip, usbCompactHost, footer);
@@ -2103,7 +2121,9 @@ export function installHub(app, options = {}) {
     applyReaderAppearance();
   }
 
-  async function openModule(moduleId) {
+  async function openModule(moduleId, options = {}) {
+    /* v5.34: открытие модуля всегда обрывает голосовой ввод Quick Capture. */
+    try { quickApi?.stopVoice?.(); } catch { /* распознавание уже остановлено */ }
     const module = HUB_MODULES_BY_ID[moduleId];
     if (!module?.entry || !MODULE_LOADERS[module.entry]) return;
     backdrop.hidden = true;
@@ -2129,6 +2149,7 @@ export function installHub(app, options = {}) {
       close: () => closeModule(),
       backToHub: () => closeModule(),
       openModule: async nextId => { await closeModule(); await openModule(nextId); },
+      launchTab: typeof options.tab === "string" ? options.tab : "",
       notify
     };
     const seq = ++mountSeq;
@@ -2181,6 +2202,13 @@ export function installHub(app, options = {}) {
       } catch { /* звук не блокирует возврат */ }
     }
   }
+
+  /* v5.34: контроллер быстрого ввода. Модули подтягиваются только по клику «Записать». */
+  quickApi = mountQuickCapture(quickHost, {
+    notify,
+    icon: (name, size) => createUiIcon(name, size),
+    onSaved: () => { refreshPulseCard(); }
+  });
 
   /* ---------- Публичный API ---------- */
   const api = {
@@ -2262,6 +2290,7 @@ export function installHub(app, options = {}) {
     /* v5.6 (P1-06): одно событие ear:bookchange — и цитата, и просьба о постоянном хранилище. */
     void ensurePersistentStorage().catch(() => {});
     if (state.open) return;
+    if (launchAction) return;
     try { showDailyQuote(); } catch { /* цитата не должна мешать чтению */ }
   };
   document.addEventListener("ear:bookchange", onBookChange, globalOpts());
@@ -2294,9 +2323,24 @@ export function installHub(app, options = {}) {
     setTimeout(() => {
       /* ждём проверенные цитаты не дольше 600 мс — затем показываем то, что есть */
       Promise.race([verifiedReady, new Promise(resolve => setTimeout(resolve, 600))]).finally(() => {
+        if (launchAction) return;
         try { showDailyQuote(); } catch { /* цитата не должна мешать запуску */ }
       });
     }, 300);
+  }
+
+  /* v5.34: ярлык срабатывает один раз на холодный запуск и не мешает обычному входу. */
+  if (launchAction && typeof window !== "undefined") {
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.hash); } catch { /* старый браузер */ }
+    if (launchAction.type === "quick") {
+      openHub();
+      setTimeout(() => { try { quickApi?.open(launchAction.mode); } catch { /* ввод откроется вручную */ } }, 0);
+    } else if (launchAction.type === "module") {
+      if (launchAction.moduleId === "vault" && launchAction.tab === "cards") {
+        try { globalThis.__hubVaultTab = "cards"; } catch { /* глобальный флаг не критичен */ }
+      }
+      void openModule(launchAction.moduleId, { tab: launchAction.tab });
+    }
   }
 
   return api;
@@ -2315,6 +2359,8 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 
 
 

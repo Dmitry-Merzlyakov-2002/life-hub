@@ -1,3 +1,4 @@
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -506,6 +507,53 @@ export async function writePlannerTask(task) {
   if (db) await idbRequest(db, "readwrite", (store) => store.put(clean));
   mirrorWrite([...(await readPlannerTasks()).filter((item) => item.id !== clean.id), clean]);
   return clean;
+}
+
+/* ---------- v5.34: Quick Capture → дело ---------- */
+
+function quickPlannerBus(payload = {}) {
+  try {
+    if (typeof globalThis.BroadcastChannel === "function") {
+      const channel = new globalThis.BroadcastChannel("life_hub_sync_v1");
+      channel.postMessage({ type: "planner", action: "quick-add", ...payload });
+      channel.close();
+    }
+  } catch { /* шина недоступна */ }
+  try {
+    if (typeof globalThis.dispatchEvent === "function" && typeof globalThis.CustomEvent === "function") {
+      globalThis.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "planner", action: "quick-add", ...payload } }));
+    }
+  } catch { /* шина недоступна */ }
+  try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
+}
+
+export async function addQuickPlannerTask(input = {}) {
+  const title = String(input.title || "").replace(/\s+/g, " ").trim();
+  if (!title) return { ok: false, error: "Пустое дело" };
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || "")) ? String(input.date) : plannerTodayISO();
+  const tag = PLANNER_TAGS.includes(input.tag) ? input.tag : PLANNER_TAGS[0];
+  const candidate = normalizePlannerTask({
+    title,
+    date,
+    time: input.time || "",
+    main: Boolean(input.isMain),
+    tag
+  });
+  if (!candidate) return { ok: false, error: "Дело не собралось" };
+  const tasks = await readPlannerTasks();
+  const duplicate = findPlannerDuplicate(tasks, candidate);
+  if (duplicate) return { ok: true, duplicate: true, task: duplicate };
+  /* На дату — только одно «Главное»: новое дело сохраняется обычным, чужое не ломаем. */
+  const conflict = findPlannerMainConflict(tasks, candidate);
+  const saves = conflict ? resolvePlannerMainConflict(tasks, candidate, "keep-old").saves : [candidate];
+  let saved = null;
+  for (const task of saves) {
+    const written = await writePlannerTask(task);
+    if (written && written.id === candidate.id) saved = written;
+  }
+  if (!saved) return { ok: false, error: "Дело не записалось" };
+  quickPlannerBus({ id: saved.id });
+  return { ok: true, task: saved, mainDowngraded: Boolean(conflict) };
 }
 
 /* ---------- UI ---------- */
@@ -1696,6 +1744,8 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
+
 
 
 

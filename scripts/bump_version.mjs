@@ -115,10 +115,14 @@ edit(".github/workflows/pages.yml", s => {
 /* 10. tests/core.test.mjs (update assertions only, keep historical test("v5.XX ...") names intact) */
 edit("tests/core.test.mjs", s => {
   const nl = s.includes("\r\n") ? "\r\n" : "\n";
+  const oldEsc = oldVer.replaceAll(".", "\\.");
+  const oldCompact = oldVer.replaceAll(".", "");
+  const newCompact = newVer.replaceAll(".", "");
+  const newEsc = newVer.replaceAll(".", "\\.");
   return s.split(/\r?\n/).map(line => {
-    let l = line.replaceAll(oldCache, newCache).replaceAll(`MONOLITH v${oldVer}`, `MONOLITH v${newVer}`);
-    if (!/^\s*test\(/.test(l) && /assert\./.test(l) && l.includes(`"${oldVer}"`)) {
-      l = l.replaceAll(`"${oldVer}"`, `"${newVer}"`);
+    let l = line.replaceAll(oldCache, newCache).replaceAll(`MONOLITH v${oldVer}`, `MONOLITH v${newVer}`).replaceAll(`MONOLITH v${oldEsc}`, `MONOLITH v${newEsc}`);
+    if (!/^\s*test\(/.test(l) && /assert\./.test(l)) {
+      l = l.replaceAll(`"${oldVer}"`, `"${newVer}"`).replaceAll(`"${oldEsc}"`, `"${newEsc}"`).replaceAll(`earApp v${oldEsc}`, `earApp v${newEsc}`).replaceAll(`=${oldEsc}`, `=${newEsc}`).replaceAll(`includes("${oldCompact}")`, `includes("${newCompact}")`);
     }
     return l;
   }).join(nl);

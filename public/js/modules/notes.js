@@ -1,3 +1,4 @@
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
@@ -483,6 +484,43 @@ export async function addNoteFromLink(draft, { store = defaultStore, cloud = nul
   if (!ok) return null;
   pushNotesToCloudFor(cloud, [note, ...list]);
   return note;
+}
+
+/* ---------- v5.34: Quick Capture → заметка (Секретная папка запрещена) ---------- */
+
+function quickNotesBus(payload = {}) {
+  try {
+    if (typeof globalThis.BroadcastChannel === "function") {
+      const channel = new globalThis.BroadcastChannel("life_hub_sync_v1");
+      channel.postMessage({ type: "notes", action: "quick-add", ...payload });
+      channel.close();
+    }
+  } catch { /* шина недоступна */ }
+  try {
+    if (typeof globalThis.dispatchEvent === "function" && typeof globalThis.CustomEvent === "function") {
+      globalThis.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "notes", action: "quick-add", ...payload } }));
+    }
+  } catch { /* шина недоступна */ }
+  try { globalThis.__monolithCloud?.requestSync?.("notes"); } catch { /* облако недоступно */ }
+}
+
+export async function addQuickNote(input = {}) {
+  const folderId = normalizeFolderId(input.folder);
+  const folder = folderId === "secret" ? "main" : folderId;
+  const note = normalizeNote({
+    title: String(input.title || "").slice(0, 120),
+    body: String(input.body || "").slice(0, 20000),
+    folder,
+    tags: Array.isArray(input.tags) ? input.tags : undefined
+  });
+  if (!note) return { ok: false, error: "Пустая заметка" };
+  if (note.folder === "secret") note.folder = "main";
+  await defaultStore.migrate();
+  const list = await defaultStore.load();
+  const saved = await defaultStore.save([note, ...list.filter(item => item.id !== note.id)]);
+  if (!saved) return { ok: false, error: "Заметка не сохранилась" };
+  quickNotesBus({ id: note.id, folder: note.folder });
+  return { ok: true, note };
 }
 
 export function readNoteTombstones() {
@@ -1049,6 +1087,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

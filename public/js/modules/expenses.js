@@ -1,3 +1,4 @@
+
 /* v4.1 MONOLITH: модуль «💳 Расходы» — трекер трат пары.
    Полностью переписан с нуля (без Alpine.js), совместим с базой Firestore `expense-7f67f`:
    users/{uid} · workspaces/{wid} · workspaces/{wid}/expenses/{id} · workspaces/{wid}/fxTrades/{id}.
@@ -308,6 +309,103 @@ export function makeClientTxId(kind = "exp", seed = "") {
     hash = Math.imul(hash, 16777619) >>> 0;
   }
   return `${prefix}_${hash.toString(36)}`;
+}
+
+/* ---------- v5.34: Quick Capture → расход (совместимо с couple-expenses.html) ---------- */
+
+export const QUICK_LAST_METHOD_LS = "hub_quick_last_method_v1";
+
+function quickUid() {
+  try {
+    const user = globalThis.firebase?.auth?.()?.currentUser;
+    return String(user?.uid || "");
+  } catch { return ""; }
+}
+
+function syncQuickLastMethod(method) {
+  try {
+    const value = method === "cash" ? "cash" : "card";
+    globalThis.localStorage?.setItem(QUICK_LAST_METHOD_LS, value);
+    return value;
+  } catch { return method === "cash" ? "cash" : "card"; }
+}
+
+function quickNotifyBus(payload = {}) {
+  try {
+    if (typeof globalThis.BroadcastChannel === "function") {
+      const channel = new globalThis.BroadcastChannel("life_hub_sync_v1");
+      channel.postMessage({ type: "expenses", action: "quick-add", ...payload });
+      channel.close();
+    }
+  } catch { /* шина недоступна */ }
+  try {
+    if (typeof document !== "undefined" && typeof globalThis.CustomEvent === "function") {
+      document.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "expenses", action: "quick-add", ...payload } }));
+    }
+  } catch { /* шина недоступна */ }
+  try { globalThis.__monolithCloud?.requestSync?.("expenses"); } catch { /* облако недоступно */ }
+}
+
+/* Быстрый расход из Хаба: целые центы, детерминированный clientTxId = docId,
+   только type "one", никаких deleted/deletedAt в общих коллекциях. */
+export async function addQuickExpense(input = {}) {
+  const amountCents = Number(input.amountCents);
+  if (!Number.isFinite(amountCents) || amountCents <= 0) return { ok: false, error: "Сумма должна быть больше нуля" };
+  const currency = String(input.currency || "").toUpperCase();
+  if (!CURRENCIES.includes(currency)) return { ok: false, error: "Неизвестная валюта" };
+  const method = String(input.method || "");
+  if (!PAYMENT_METHODS.includes(method)) return { ok: false, error: "Неизвестный способ оплаты" };
+  const catId = typeof input.catId === "string" && input.catId ? input.catId : "other";
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || "")) ? String(input.date) : localDateISO();
+  const comment = String(input.comment || "").replace(/\s+/g, " ").trim().slice(0, 280);
+  const now = Date.now();
+  const cents = Math.round(amountCents);
+  const seed = `${date}:${cents}:${catId}:${currency}:${comment.slice(0, 40)}`;
+  const clientTxId = String(input.clientTxId || "").trim().slice(0, 80) || makeClientTxId("exp", seed);
+  const item = normalizeExpense({
+    id: clientTxId,
+    clientTxId,
+    amountCents: cents,
+    currency,
+    catId,
+    type: "one",
+    date,
+    comment,
+    method,
+    createdBy: typeof input.createdBy === "string" ? input.createdBy : quickUid(),
+    createdAt: now,
+    createdAtLocal: now,
+    updatedAt: now
+  });
+  if (!item) return { ok: false, error: "Запись не собралась" };
+  const store = createStore();
+  await store.init();
+  const stored = await store.put("expenses", item);
+  if (!stored) return { ok: false, error: "Локальное хранилище недоступно" };
+  const prefs = readPrefs();
+  writePrefs({
+    ...prefs,
+    baseCurrency: prefs.baseCurrency,
+    categories: prefs.categories,
+    lastCurrency: item.currency,
+    lastCatId: item.catId,
+    lastMethod: item.method,
+    lastType: "one"
+  });
+  syncQuickLastMethod(item.method);
+  /* Офлайн-путь: та же очередь hub_expenses_queue_v1, что и у обычного сохранения.
+     Синхронизация подхватит её на следующем монтировании/синке модуля. */
+  const queueRecord = {
+    id: `expense:${item.id}`,
+    op: "expense",
+    payload: item,
+    at: now,
+    ownerUid: quickUid(),
+    workspaceId: String(prefs.workspaceId || "")
+  };
+  try { await store.put("queue", queueRecord); } catch { /* очередь переживёт следующий синк */ }
+  quickNotifyBus({ id: item.id });
+  return { ok: true, item };
 }
 
 /* ---------- v4.7: авто-подписки (чистое ядро) ---------- */
@@ -1418,6 +1516,8 @@ export async function mount(container, ctx = {}) {
   async function persistPrefs(patch = {}) {
     state.prefs = { ...state.prefs, ...patch };
     writePrefs(state.prefs);
+    /* v5.34: способ оплаты для Quick Capture всегда совпадает с последним в Расходах. */
+    syncQuickLastMethod(state.prefs.lastMethod);
     /* v5.10 (HARD-02): явное создание/вход в пространство снимает метку «вышли». */
     if (Object.prototype.hasOwnProperty.call(patch, "workspaceId") && String(patch.workspaceId || "").trim()) clearLeftWorkspaceId();
   }
@@ -3149,6 +3249,8 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
+
 
 
 

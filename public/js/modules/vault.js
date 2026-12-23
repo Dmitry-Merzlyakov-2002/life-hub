@@ -1,3 +1,4 @@
+
 /* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
@@ -704,6 +705,11 @@ export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
   const state = { tab: "cards", docsUnlocked: false, docsPassword: "", docs: [], cards: [] };
+  /* v5.34: ярлык «Скидочные карты» открывает Сейф сразу на вкладке карт. */
+  try {
+    if (ctx?.launchTab === "cards" || globalThis.__hubVaultTab === "cards") state.tab = "cards";
+    globalThis.__hubVaultTab = "";
+  } catch { /* ярлык не критичен */ }
   /* v4.4 (P0-5): сейф закрывается сам — по уходу из модуля, при скрытии вкладки и по простою. */
   const readIdleMinutes = () => {
     try { return normalizeIdleMinutes(localStorage.getItem(VAULT_IDLE_LS)); } catch { return VAULT_IDLE_DEFAULT; }
@@ -1888,6 +1894,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

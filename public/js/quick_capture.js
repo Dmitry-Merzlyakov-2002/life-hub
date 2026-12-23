@@ -1,0 +1,1289 @@
+/* v5.34: Quick Capture — «Быстрый ввод за 5 секунд».
+   Один текстовый разбор для трёх модулей: Расходы, Планнер, Заметки.
+   Никаких side-effects на импорте: файл можно безопасно импортировать в Node (тесты).
+   Zero-XSS: весь DOM строится через document.createElement/textContent, SVG — через createElementNS.
+   Ленивая загрузка: expenses.js / planner.js / notes.js подтягиваются динамически только в момент сохранения. */
+
+/* ---------------- константы ---------------- */
+
+export const CURRENCY_CODES = ["RSD", "EUR", "RUB", "USD", "GEL"];
+
+export const CURRENCY_LABELS = {
+  RSD: "дин",
+  EUR: "€",
+  RUB: "₽",
+  USD: "$",
+  GEL: "лари"
+};
+
+export const CURRENCY_ALIASES = {
+  RSD: ["rsd", "дин", "динар", "динара", "динаров", "din", "dinar", "dinars"],
+  EUR: ["eur", "евро", "euro", "евра", "евр"],
+  RUB: ["rub", "руб", "рубль", "рубля", "рублей", "₽"],
+  USD: ["usd", "доллар", "доллара", "долларов", "бакс", "бакса", "баксов", "$"],
+  GEL: ["gel", "лари", "лар"]
+};
+
+const CURRENCY_SYMBOLS = { "€": "EUR", "$": "USD", "₽": "RUB" };
+
+export const CASH_WORDS = ["нал", "наличные", "наличкой", "наличными", "налом", "кэш", "кеш", "cash"];
+export const CARD_WORDS = ["карта", "картой", "карточкой", "безнал", "безналом", "card"];
+
+export const NOTE_FOLDERS = ["main", "books", "movies", "series", "music", "wild_ideas"];
+
+export const NOTE_FOLDER_LABELS = {
+  main: "Входящие",
+  books: "Книги",
+  movies: "Фильмы",
+  series: "Сериалы",
+  music: "Музыка",
+  wild_ideas: "Бредовые идеи"
+};
+
+/* «inbox» / «ideas» — дружественные псевдонимы; реальные id берём из notes.js. */
+export const NOTE_FOLDER_ALIASES = {
+  inbox: "main",
+  main: "main",
+  ideas: "wild_ideas",
+  wild_ideas: "wild_ideas",
+  books: "books",
+  movies: "movies",
+  series: "series",
+  music: "music"
+};
+
+export const PLANNER_TAG_LIST = ["Личное", "Работа", "Учёба", "Дом", "Покупки"];
+
+export const BASE_CATEGORY_NAMES = {
+  food: "Еда",
+  local_transport: "Транспорт",
+  transport_intl: "Транспорт",
+  housing: "Жильё",
+  connectivity: "Связь",
+  medical: "Здоровье",
+  furniture: "Мебель",
+  visas: "Визы",
+  other: "Прочее"
+};
+
+export const CAPTURE_MODULE_IDS = [
+  "reader_en", "planner", "habits", "roadmap", "reader_ru", "translator",
+  "pronunciation", "math", "expenses", "notes", "vault", "news", "inspiration"
+];
+
+/* ---------------- мелкие утилиты ---------------- */
+
+const MONTHS = {
+  января: 1, январь: 1,
+  февраля: 2, февраль: 2,
+  марта: 3, март: 3,
+  апреля: 4, апрель: 4,
+  мая: 5, май: 5,
+  июня: 6, июнь: 6,
+  июля: 7, июль: 7,
+  августа: 8, август: 8,
+  сентября: 9, сентябрь: 9,
+  октября: 10, октябрь: 10,
+  ноября: 11, ноябрь: 11,
+  декабря: 12, декабрь: 12
+};
+
+const MONTH_RE = "января|февраля|марта|апреля|мая|июня|июля|августа|сентября|октября|ноября|декабря";
+
+const UNIT_RE = "г|гр|грамм[\\p{L}]*|кг|килограмм[\\p{L}]*|мг|мл|л|литр[\\p{L}]*|шт|штук[\\p{L}]*|пачк[\\p{L}]*|упаковк[\\p{L}]*|бутылк[\\p{L}]*|банк[\\p{L}]*|коробк[\\p{L}]*|плитк[\\p{L}]*|рулон[\\p{L}]*|мин[\\p{L}]*|час[\\p{L}]*|км|километр[\\p{L}]*|метр[\\p{L}]*|раз|раза|процент[\\p{L}]*|%|стр[\\p{L}]*|страниц[\\p{L}]*";
+
+/* Слова, которые превращают число в единицу измерения/время, а не в сумму. */
+const UNIT_TRAP_RE = new RegExp("^\\s*(?:" + UNIT_RE + ")(?![\\p{L}])", "u");
+const TIME_TAIL_RE = /^\s*(?:утра|вечера|дня|ночи|час[\p{L}]*)(?![\p{L}])/u;
+const TIME_PREV_RE = /(?:^|\s)(?:в|во|около|к|после)\s*$/u;
+const INDEX_PREV_RE = /(?:^|\s)(?:глава|главе|урок|урока|том|томе|часть|части|страница|странице|квартал|этаж|подъезд|вариант|номер)\s*$/u;
+const MEDIA_AFTER = new Set(["книга", "книги", "книгу", "фильм", "фильма", "фильме", "сериал", "сериала", "альбом", "альбома", "трек", "песня", "песни"]);
+
+function escapeRe(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function wordsRe(words) {
+  return new RegExp("(?:^|[^\\p{L}\\p{N}])(?:" + words.map(escapeRe).join("|") + ")(?![\\p{L}\\p{N}])", "u");
+}
+
+const CURRENCY_WORD_RE = (() => {
+  const all = [];
+  for (const list of Object.values(CURRENCY_ALIASES)) for (const word of list) if (/^[\p{L}]+$/u.test(word)) all.push(word);
+  all.sort((a, b) => b.length - a.length);
+  return wordsRe(all);
+})();
+
+const CASH_RE = wordsRe(CASH_WORDS);
+const CARD_RE = wordsRe(CARD_WORDS);
+
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+
+export function localISODate(date) {
+  const d = date instanceof Date && !Number.isNaN(date.getTime()) ? date : new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function shiftDays(date, days) {
+  const d = new Date(date.getTime());
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+function capitalize(text) {
+  const value = String(text || "").trim();
+  if (!value) return "";
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function collapse(text) {
+  return String(text || "").replace(/\s+/g, " ").trim();
+}
+
+function trimPunct(text) {
+  return String(text || "")
+    .replace(/^[\s,.;:!?·•–—-]+/u, "")
+    .replace(/[\s,.;:·•–—-]+$/u, "")
+    .trim();
+}
+
+/* ---------------- нормализация произнесённых чисел ---------------- */
+
+const CARDINALS = {
+  ноль: 0, один: 1, одна: 1, одно: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5,
+  шесть: 6, семь: 7, восемь: 8, девять: 9,
+  десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14,
+  пятнадцать: 15, шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19,
+  двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50, шестьдесят: 60,
+  семьдесят: 70, восемьдесят: 80, девяносто: 90,
+  сто: 100, двести: 200, триста: 300, четыреста: 400, пятьсот: 500,
+  шестьсот: 600, семьсот: 700, восемьсот: 800, девятьсот: 900
+};
+
+const THOUSAND_WORDS = new Set(["тысяча", "тысячи", "тысяч", "тыща", "тыщи"]);
+const HALF_WORDS = new Set(["половиной", "половина"]);
+const TIME_GUARD_WORDS = new Set([
+  "час", "часа", "часов", "минута", "минуты", "минут", "день", "дня", "дней",
+  "неделя", "недели", "недель", "месяц", "месяца", "месяцев", "год", "года", "лет",
+  "раз", "раза", "утра", "вечера", "ночи", "мая", "января", "февраля", "марта",
+  "апреля", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"
+]);
+
+function expandShorthand(text) {
+  return String(text || "").replace(/(\d+(?:[.,]\d+)?)\s*[кk](?![а-яёa-z])/giu, (match, value) => {
+    const num = Number(String(value).replace(",", "."));
+    if (!Number.isFinite(num)) return match;
+    const scaled = Math.round(num * 1000 * 100) / 100;
+    return String(scaled);
+  });
+}
+
+function tokenNumber(token) {
+  return Object.prototype.hasOwnProperty.call(CARDINALS, token) ? CARDINALS[token] : null;
+}
+
+function groupValue(tokens) {
+  let total = 0;
+  let current = 0;
+  let touched = false;
+  let half = false;
+  for (const token of tokens) {
+    if (THOUSAND_WORDS.has(token)) {
+      const base = current || 1;
+      total += base * 1000;
+      current = 0;
+      touched = true;
+      continue;
+    }
+    if (HALF_WORDS.has(token)) { half = true; continue; }
+    const value = tokenNumber(token);
+    if (value == null) return null;
+    current += value;
+    touched = true;
+  }
+  if (!touched) return null;
+  let value = total + current;
+  if (half) value += 0.5;
+  return value;
+}
+
+function formatNumber(value) {
+  if (!Number.isFinite(value)) return "";
+  if (Math.abs(value - Math.round(value)) < 1e-9) return String(Math.round(value));
+  return String(Math.round(value * 100) / 100);
+}
+
+export function normalizeSpokenNumbers(text) {
+  let prepared = expandShorthand(String(text ?? ""));
+  /* «полторы тысячи» и «N с половиной» — устойчивые идиомы речи. */
+  prepared = prepared.replace(/полтор[аы]\s+тысяч[а-яё]*/giu, "1500");
+  prepared = prepared.replace(/\s+с\s+половиной/giu, " половиной");
+  const source = prepared;
+  const tokens = source.split(/(\s+)/);
+  const out = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i];
+    const word = token.toLowerCase().replace(/[^\p{L}]/gu, "");
+    if (!word) { out.push(token); continue; }
+    const isNumberWord = tokenNumber(word) != null || THOUSAND_WORDS.has(word);
+    if (!isNumberWord) { out.push(token); continue; }
+    /* Собираем последовательность числительных (с «с половиной»). */
+    const seq = [];
+    let j = i;
+    while (j < tokens.length) {
+      const candidate = tokens[j];
+      const cword = candidate.toLowerCase().replace(/[^\p{L}]/gu, "");
+      if (!cword) { break; }
+      if (tokenNumber(cword) != null || THOUSAND_WORDS.has(cword) || (HALF_WORDS.has(cword) && seq.length)) {
+        seq.push({ raw: candidate, word: cword });
+        j += 1;
+        if (j < tokens.length && /^\s+$/.test(tokens[j])) {
+          const next = (tokens[j + 1] || "").toLowerCase().replace(/[^\p{L}]/gu, "");
+          if (tokenNumber(next) != null || THOUSAND_WORDS.has(next) || HALF_WORDS.has(next)) { j += 1; continue; }
+        }
+        break;
+      }
+      break;
+    }
+    if (!seq.length) { out.push(token); continue; }
+    const nextIndex = j;
+    const following = (tokens[nextIndex + 1] || "").toLowerCase().replace(/[^\p{L}]/gu, "");
+    const previous = [...out].reverse().join("").toLowerCase().replace(/[^\p{L}]/gu, "");
+    const guardNext = TIME_GUARD_WORDS.has(following);
+    const guardTime = guardNext && /(?:^|[^\p{L}])в$/u.test(previous);
+    const value = groupValue(seq.map(item => item.word));
+    if (value == null || guardNext || guardTime) {
+      out.push(token);
+      continue;
+    }
+    out.push(formatNumber(value));
+    if (nextIndex < tokens.length && /^\s+$/.test(tokens[nextIndex])) out.push(tokens[nextIndex]);
+    i = nextIndex;
+  }
+  return collapse(out.join("")).replace(/\s+/g, " ").trim() || source.trim();
+}
+
+/* ---------------- разбор суммы/валюты/способа/даты ---------------- */
+
+function mergeThousands(text) {
+  let value = String(text || "");
+  for (let i = 0; i < 3; i += 1) value = value.replace(/(\d)[ \u00a0](?=\d{3}(?!\d))/g, "$1");
+  return value;
+}
+
+function currencyFromWord(word) {
+  const low = String(word || "").toLowerCase();
+  if (!low) return "";
+  for (const [code, list] of Object.entries(CURRENCY_ALIASES)) {
+    if (list.includes(low)) return code;
+  }
+  return "";
+}
+
+function numberCandidates(text) {
+  const re = /\d+(?:[.,]\d+)?/g;
+  const out = [];
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    const raw = match[0];
+    const start = match.index;
+    const end = start + raw.length;
+    const before = text.slice(Math.max(0, start - 16), start).toLowerCase();
+    const after = text.slice(end, end + 16).toLowerCase();
+    const nextWord = (after.match(/^\s*([\p{L}%]+)/u) || [])[1] || "";
+    const prevWord = (before.match(/([\p{L}]+)\s*$/u) || [])[1] || "";
+    const gluedAfter = /^\s*[€$₽]/u.test(after);
+    const gluedBefore = /[€$₽]\s*$/u.test(before);
+    const currencyAdjacent = Boolean(
+      gluedAfter || gluedBefore ||
+      currencyFromWord(nextWord) || currencyFromWord(prevWord)
+    );
+    const value = Number(raw.replace(",", "."));
+    let trap = "";
+    if (!currencyAdjacent && /^\d{1,2}\.\d{1,2}$/u.test(raw)) {
+      const [dayPart, monthPart] = raw.split(".").map(Number);
+      if (dayPart >= 1 && dayPart <= 31 && monthPart >= 1 && monthPart <= 12) trap = "date";
+    }
+    if (trap) { /* дата DD.MM уже распознана */ }
+    else if (/^\s*[:\u2236]/u.test(after) || /[:\u2236]\s*$/u.test(before)) trap = "time";
+    else if (UNIT_TRAP_RE.test(after) || TIME_TAIL_RE.test(after)) trap = "unit";
+    else if (TIME_PREV_RE.test(before) && value <= 24 && !currencyAdjacent && !nextWord) trap = "time";
+    else if (INDEX_PREV_RE.test(before)) trap = "index";
+    else if (/^\s*[./]\d{1,2}(?![0-9])/u.test(after)) trap = "date";
+    else if (MONTHS[nextWord]) trap = "date";
+    else if (value >= 1000 && value <= 2099 && MEDIA_AFTER.has(nextWord)) trap = "year";
+    out.push({ raw, value, start, end, nextWord, prevWord, currencyAdjacent, trap, before, after });
+  }
+  return out;
+}
+
+function pickAmount(candidates) {
+  const free = candidates.filter(item => !item.trap);
+  if (!free.length) return null;
+  const withCurrency = free.filter(item => item.currencyAdjacent);
+  return withCurrency[0] || free[0];
+}
+
+function detectCurrency(text, candidate) {
+  if (candidate) {
+    if (/^\s*[€$₽]/u.test(candidate.after)) {
+      const symbol = candidate.after.trim().charAt(0);
+      if (CURRENCY_SYMBOLS[symbol]) return CURRENCY_SYMBOLS[symbol];
+    }
+    if (/[€$₽]\s*$/u.test(candidate.before)) {
+      const symbol = candidate.before.trim().slice(-1);
+      if (CURRENCY_SYMBOLS[symbol]) return CURRENCY_SYMBOLS[symbol];
+    }
+    const near = currencyFromWord(candidate.nextWord) || currencyFromWord(candidate.prevWord);
+    if (near) return near;
+  }
+  const low = String(text || "").toLowerCase();
+  for (const [code, list] of Object.entries(CURRENCY_ALIASES)) {
+    for (const word of list) {
+      if (word.length === 1 && /[€$₽]/u.test(word)) {
+        if (low.includes(word)) return code;
+        continue;
+      }
+      if (new RegExp("(?:^|[^\\p{L}])" + escapeRe(word) + "(?![\\p{L}])", "u").test(low)) return code;
+    }
+  }
+  return "";
+}
+
+function detectMethod(text, fallback) {
+  const low = String(text || "").toLowerCase();
+  if (CASH_RE.test(low)) return "cash";
+  if (CARD_RE.test(low)) return "card";
+  return fallback === "cash" ? "cash" : "card";
+}
+
+function dateFromDigits(text, now) {
+  const dot = text.match(/(?:^|\s)(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?![0-9])/u);
+  if (dot) {
+    const day = Number(dot[1]);
+    const month = Number(dot[2]);
+    let year = dot[3] ? Number(dot[3]) : now.getFullYear();
+    if (dot[3] && dot[3].length === 2) year += 2000;
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+      const date = new Date(year, month - 1, day);
+      if (!Number.isNaN(date.getTime())) return localISODate(date);
+    }
+  }
+  const monthMatch = text.match(new RegExp("(?:^|\\s)(\\d{1,2})\\s+(" + MONTH_RE + ")(?![\\p{L}])", "u"));
+  if (monthMatch) {
+    const day = Number(monthMatch[1]);
+    const month = MONTHS[monthMatch[2]];
+    if (day >= 1 && day <= 31 && month) {
+      const date = new Date(now.getFullYear(), month - 1, day);
+      if (!Number.isNaN(date.getTime())) return localISODate(date);
+    }
+  }
+  return "";
+}
+
+function relativeExpenseDate(text, now) {
+  if (/(?:^|\s)позавчера(?![а-яё])/iu.test(text)) return localISODate(shiftDays(now, -2));
+  if (/(?:^|\s)вчера(?![а-яё])/iu.test(text)) return localISODate(shiftDays(now, -1));
+  if (/(?:^|\s)сегодня(?![а-яё])/iu.test(text)) return localISODate(now);
+  return "";
+}
+
+/* ---------------- категории расходов ---------------- */
+
+const CUSTOM_SYNONYMS = [
+  { re: /свадьб|брак|кольц|невест|жених/u, words: ["свадьб", "брак", "кольц", "букет", "невест", "жених", "декор"] },
+  { re: /бытов|хоз|уборк|чист/u, words: ["бытов", "хоз", "уборк", "чист", "порошок", "стирк", "губк", "мыло", "бумаг", "dm", "химия"] },
+  { re: /одежд|обув|гардероб/u, words: ["одежд", "обув", "гардероб", "кроссовк", "футболк", "джинс", "куртк", "рубашк", "носк", "шапк", "zara", "h&m"] },
+  { re: /развлеч|досуг|кино|отдых/u, words: ["развлеч", "досуг", "кино", "отдых", "билет", "концерт", "игр"] },
+  { re: /кафе|кофе/u, words: ["кафе", "кофе", "кофейн", "латте", "бариста", "чай"] },
+  { re: /подар|праздн|цвет/u, words: ["подар", "праздн", "цвет", "букет"] },
+  { re: /спорт|зал|фитнес/u, words: ["спорт", "зал", "фитнес", "трениров", "бассейн", "йог"] },
+  { re: /красот|стрижк|салон/u, words: ["красот", "стрижк", "салон", "маникюр", "космет"] },
+  { re: /питом|кот|собак/u, words: ["питом", "кот", "собак", "корм", "ветеринар"] }
+];
+
+const BASE_CATEGORY_KEYWORDS = {
+  food: ["продукт", "еда", "кофе", "чай", "хлеб", "молоко", "сыр", "мясо", "куриц", "рыба", "овощ", "фрукт", "яблок", "банан", "картош", "макарон", "рис", "гречк", "сахар", "соль", "масло", "йогурт", "творог", "яйц", "лидл", "lidl", "меркатор", "maxi", "idea", "идея", "aroma", "univerexport", "дис", "магазин", "супермаркет", "пекарн", "пицц", "суши", "ресторан", "обед", "ужин", "завтрак", "вода", "сок", "шоколад", "печень", "слад", "морожен", "колбас", "сосиск", "соус", "специи", "мука", "овсян", "каш", "батон", "булк", "кефир", "сметан", "сливк", "орех", "изюм", "мед"],
+  local_transport: ["такси", "taxi", "автобус", "трамвай", "троллейбус", "метро", "маршрутк", "проезд", "парковк", "самокат", "каршеринг", "bolt", "car:go", "электричк", "билет"],
+  transport_intl: ["самолет", "авиабилет", "аэропорт", "вокзал", "авиакомпан", "ryanair", "wizz", "airserbia", "чемодан", "поезд", "гостиниц", "хостел", "отел", "страховк"],
+  housing: ["аренда", "квартплат", "коммунал", "электричеств", "жкх", "ипотек", "жилье", "ремонт", "счет", "счёт"],
+  connectivity: ["интернет", "мобильн", "связь", "телефон", "тариф", "пополн", "sim", "a1", "mts", "telekom", "yettel", "wifi", "подписк"],
+  medical: ["аптека", "лекарств", "таблетк", "врач", "доктор", "клиник", "больниц", "анализ", "медиц", "витамин", "рецепт", "стоматолог", "зуб"],
+  furniture: ["мебель", "диван", "стол", "стул", "кроват", "шкаф", "полк", "матрас", "икеа", "ikea", "ламп", "ковер", "тумб"],
+  visas: ["виза", "визы", "визов", "паспорт", "консульств", "посольств", "документ", "внж", "разрешение", "сбор"],
+  other: []
+};
+
+function keywordCount(text, keywords) {
+  let count = 0;
+  for (const keyword of keywords) {
+    if (new RegExp("(?:^|[^\\p{L}])" + escapeRe(keyword), "u").test(text)) count += 1;
+  }
+  return count;
+}
+
+export function matchExpenseCategory(text, categories = []) {
+  const low = String(text || "").toLowerCase();
+  const list = Array.isArray(categories) ? categories.filter(item => item && item.id) : [];
+  let best = null;
+  for (const category of list) {
+    const name = String(category.name || "").toLowerCase();
+    let score = 0;
+    if (name && low.includes(name)) score += 2;
+    for (const group of CUSTOM_SYNONYMS) {
+      if (!group.re.test(name)) continue;
+      for (const word of group.words) if (low.includes(word)) score += 1;
+    }
+    if (score > 0 && (!best || score > best.score)) best = { id: String(category.id), score };
+  }
+  if (best) return best.id;
+
+  let baseBest = null;
+  for (const [id, keywords] of Object.entries(BASE_CATEGORY_KEYWORDS)) {
+    if (!keywords.length) continue;
+    const score = keywordCount(low, keywords);
+    if (score > 0 && (!baseBest || score > baseBest.score)) baseBest = { id, score };
+  }
+  if (baseBest) return baseBest.id;
+
+  const fallback = list.find(item => /проч|друг|other/i.test(String(item.id) + " " + String(item.name || "")));
+  return fallback ? String(fallback.id) : "other";
+}
+
+function categoryName(catId, categories = []) {
+  const list = Array.isArray(categories) ? categories : [];
+  const custom = list.find(item => item && String(item.id) === catId);
+  if (custom && custom.name) return String(custom.name);
+  return BASE_CATEGORY_NAMES[catId] || catId;
+}
+
+function cleanExpenseComment(text, amountRaw) {
+  let value = " " + String(text || "") + " ";
+  value = value.replace(CURRENCY_WORD_RE, " ");
+  value = value.replace(/[€$₽]/gu, " ");
+  value = value.replace(CASH_RE, " ");
+  value = value.replace(CARD_RE, " ");
+  value = value.replace(/(?:^|[^\p{L}])(?:сегодня|вчера|позавчера)(?![\p{L}])/giu, " ");
+  value = value.replace(/(?:^|\s)\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?(?![0-9])/gu, " ");
+  value = value.replace(new RegExp("(?:^|\\s)\\d{1,2}\\s+(?:" + MONTH_RE + ")(?![\\p{L}])", "gu"), " ");
+  if (amountRaw) value = value.replace(String(amountRaw), " ");
+  return trimPunct(collapse(value));
+}
+
+export function parseQuickExpense(rawText, options = {}) {
+  const text = mergeThousands(String(rawText || ""));
+  const now = options.now instanceof Date ? options.now : new Date();
+  const baseCurrency = CURRENCY_CODES.includes(options.baseCurrency) ? options.baseCurrency : "EUR";
+  const categories = Array.isArray(options.categories) ? options.categories : [];
+  const lastMethod = options.lastMethod === "cash" ? "cash" : "card";
+  const candidates = numberCandidates(text);
+  const picked = pickAmount(candidates);
+  const value = picked ? picked.value : 0;
+  const amountCents = picked ? Math.round(value * 100) : 0;
+  const currency = detectCurrency(text, picked) || baseCurrency;
+  const method = detectMethod(text, lastMethod);
+  const date = relativeExpenseDate(text, now) || dateFromDigits(text, now) || localISODate(now);
+  const comment = cleanExpenseComment(text, picked ? picked.raw : "");
+  const catId = matchExpenseCategory(comment + " " + text, categories);
+  return {
+    amountCents,
+    amount: picked ? value : 0,
+    currency,
+    catId,
+    catName: categoryName(catId, categories),
+    method,
+    date,
+    comment,
+    hasAmount: Boolean(picked) && amountCents > 0
+  };
+}
+
+/* ---------------- задачи ---------------- */
+
+const ACTION_VERBS = [
+  "позвонить", "позвони", "написать", "напиши", "купить", "купи", "оплатить", "оплати",
+  "сходить", "сходи", "записаться", "запишись", "сделать", "сделай", "отправить", "отправь",
+  "проверить", "проверь", "забрать", "забери", "починить", "почини", "заказать", "закажи",
+  "встретить", "встреть", "подготовить", "подготовь", "прочитать", "прочитай", "убрать",
+  "убери", "помыть", "помой", "постирать", "постирай", "сдать", "сдай", "узнать", "узнай",
+  "найти", "найди", "повторить", "повтори", "дописать", "допиши", "созвониться", "встретиться"
+];
+
+const ACTION_RE = wordsRe(ACTION_VERBS.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+
+const WEEKDAYS = [
+  { re: /(?:^|\s)(?:в\s+)?(?:понедельник[\p{L}]*|пн)(?![\p{L}])/iu, day: 1 },
+  { re: /(?:^|\s)(?:в\s+)?(?:вторник[\p{L}]*|вт)(?![\p{L}])/iu, day: 2 },
+  { re: /(?:^|\s)(?:в\s+)?(?:среду|среда|среды|ср)(?![\p{L}])/iu, day: 3 },
+  { re: /(?:^|\s)(?:в\s+)?(?:четверг[\p{L}]*|чт)(?![\p{L}])/iu, day: 4 },
+  { re: /(?:^|\s)(?:в\s+)?(?:пятниц[\p{L}]*|пт)(?![\p{L}])/iu, day: 5 },
+  { re: /(?:^|\s)(?:в\s+)?(?:суббот[\p{L}]*|сб)(?![\p{L}])/iu, day: 6 },
+  { re: /(?:^|\s)(?:в\s+)?(?:воскресень[\p{L}]*|вс)(?![\p{L}])/iu, day: 0 }
+];
+
+const TAG_KEYWORDS = {
+  "Работа": ["работ", "проект", "созвон", "встреч", "офис", "клиент", "митинг", "отчет", "отчёт", "дедлайн", "коллег", "начальник", "собеседован", "презентац", "смена"],
+  "Учёба": ["учёб", "учеб", "ielts", "экзамен", "урок", "курс", "лекци", "домашк", "английск", "слова", "конспект", "задани", "тест", "повторить", "повтори"],
+  "Дом": ["дом", "уборк", "помыть", "постирать", "посуд", "пылесос", "ремонт", "готовк", "приготов", "мусор", "полить", "кот", "собак"],
+  "Покупки": ["купить", "покупк", "магазин", "продукт", "заказать", "заказ", "аптек"]
+};
+
+function tagForTask(text) {
+  const low = String(text || "").toLowerCase();
+  for (const tag of PLANNER_TAG_LIST) {
+    const keywords = TAG_KEYWORDS[tag];
+    if (!keywords) continue;
+    for (const keyword of keywords) {
+      if (new RegExp("(?:^|[^\\p{L}])" + escapeRe(keyword), "u").test(low)) return tag;
+    }
+  }
+  return "Личное";
+}
+
+function weekdayDate(text, now) {
+  for (const item of WEEKDAYS) {
+    if (!item.re.test(text)) continue;
+    const delta = (item.day - now.getDay() + 7) % 7;
+    return localISODate(shiftDays(now, delta));
+  }
+  return "";
+}
+
+function taskDate(text, now) {
+  if (/(?:^|\s)послезавтра(?![\p{L}])/iu.test(text)) return localISODate(shiftDays(now, 2));
+  if (/(?:^|\s)завтра(?![\p{L}])/iu.test(text)) return localISODate(shiftDays(now, 1));
+  if (/(?:^|\s)сегодня(?![\p{L}])/iu.test(text)) return localISODate(now);
+  const throughWeek = text.match(/через\s+неделю/iu);
+  if (throughWeek) return localISODate(shiftDays(now, 7));
+  const through = text.match(/через\s+(\d+)\s*(день|дня|дней|недел[\p{L}]*)/iu);
+  if (through) {
+    const count = Number(through[1]);
+    const unit = through[2].toLowerCase();
+    const days = unit.startsWith("недел") ? count * 7 : count;
+    return localISODate(shiftDays(now, days));
+  }
+  const weekday = weekdayDate(text, now);
+  if (weekday) return weekday;
+  const digits = dateFromDigits(text, now);
+  if (digits) return digits;
+  return localISODate(now);
+}
+
+export function extractQuickTime(text) {
+  const source = String(text || "");
+  const colon = source.match(/(?:^|\s)(\d{1,2}):(\d{2})(?=\s|$)/u);
+  if (colon) {
+    const hour = Number(colon[1]);
+    const minute = Number(colon[2]);
+    if (hour <= 23 && minute <= 59) return `${pad2(hour)}:${pad2(minute)}`;
+  }
+  const dotted = source.match(/(?:^|\s)в\s+(\d{1,2})[.](\d{2})(?=\s|$)/u);
+  if (dotted) {
+    const hour = Number(dotted[1]);
+    const minute = Number(dotted[2]);
+    if (hour <= 23 && minute <= 59) return `${pad2(hour)}:${pad2(minute)}`;
+  }
+  const worded = source.match(/(?:^|\s)в\s+(\d{1,2})(?:\s*(?:часов|часа|час))?(?:\s*(утра|вечера|дня|ночи))?(?=\s|$)/u);
+  if (worded) {
+    let hour = Number(worded[1]);
+    const tail = worded[2] || "";
+    if ((tail === "вечера" || tail === "дня") && hour < 12) hour += 12;
+    if (tail === "ночи" && hour === 12) hour = 0;
+    if (hour <= 23) return `${pad2(hour)}:00`;
+  }
+  return "";
+}
+
+function stripTaskTokens(text) {
+  let value = " " + String(text || "") + " ";
+  value = value.replace(/(?:^|[^\p{L}])(?:главное|важно)(?![\p{L}])/giu, " ");
+  value = value.replace(/[!]+/g, " ");
+  value = value.replace(/(?:^|[^\p{L}])(?:послезавтра|завтра|сегодня)(?![\p{L}])/giu, " ");
+  value = value.replace(/через\s+неделю/giu, " ");
+  value = value.replace(/через\s+\d+\s*(?:день|дня|дней|недел[\p{L}]*)/giu, " ");
+  for (const item of WEEKDAYS) value = value.replace(item.re, " ");
+  value = value.replace(/(?:^|\s)(?:в\s+)?\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?(?![0-9])/gu, " ");
+  value = value.replace(new RegExp("(?:^|\\s)(?:в\\s+)?\\d{1,2}\\s+(?:" + MONTH_RE + ")(?![\\p{L}])", "gu"), " ");
+  value = value.replace(/(?:^|\s)в\s+\d{1,2}[:.]\d{2}(?![0-9])/gu, " ");
+  value = value.replace(/(?:^|\s)\d{1,2}:\d{2}(?![0-9])/gu, " ");
+  value = value.replace(/(?:^|\s)в\s+\d{1,2}(?:\s*(?:часов|часа|час))?(?:\s*(?:утра|вечера|дня|ночи))?(?![0-9])/gu, " ");
+  return trimPunct(collapse(value));
+}
+
+export function parseQuickTask(rawText, options = {}) {
+  const text = String(rawText || "");
+  const now = options.now instanceof Date ? options.now : new Date();
+  const title = capitalize(stripTaskTokens(text)) || "Дело";
+  const isMain = /!|(?:^|[^\p{L}])(?:главное|важно)(?![\p{L}])/iu.test(text);
+  return {
+    title,
+    date: taskDate(text, now),
+    time: extractQuickTime(text),
+    tag: tagForTask(text),
+    isMain
+  };
+}
+
+/* ---------------- заметки ---------------- */
+
+const FOLDER_KEYWORDS = [
+  { folder: "series", re: /(?:^|[^\p{L}])(?:сериал[\p{L}]*|аниме)(?![\p{L}])/iu },
+  { folder: "movies", re: /(?:^|[^\p{L}])(?:фильм[\p{L}]*|кино|посмотреть)(?![\p{L}])/iu },
+  { folder: "books", re: /(?:^|[^\p{L}])(?:книг[\p{L}]*|почитать|роман|автор)(?![\p{L}])/iu },
+  { folder: "music", re: /(?:^|[^\p{L}])(?:музык[\p{L}]*|трек|песн[\p{L}]*|альбом|послушать)(?![\p{L}])/iu },
+  { folder: "wild_ideas", re: /(?:^|[^\p{L}])(?:идея|идеи|мысль|бредов[\p{L}]*)(?![\p{L}])/iu }
+];
+
+function noteFolder(text) {
+  for (const item of FOLDER_KEYWORDS) if (item.re.test(text)) return item.folder;
+  return "main";
+}
+
+function extractTags(text) {
+  const tags = [];
+  const re = /#([\p{L}\p{N}_-]{1,32})/gu;
+  let match;
+  while ((match = re.exec(String(text || ""))) !== null) {
+    const tag = match[1].toLowerCase();
+    if (tag && !tags.includes(tag)) tags.push(tag);
+  }
+  return tags;
+}
+
+function noteTitleAndBody(text) {
+  const withoutTags = String(text || "").replace(/#[\p{L}\p{N}_-]{1,32}/gu, " ");
+  const clean = collapse(withoutTags);
+  if (!clean) return { title: "Заметка", body: "" };
+  const first = clean.split(/(?<=[.!?;])\s+|\n/u)[0] || clean;
+  const title = first.length > 80 ? first.slice(0, 80).trim() : first;
+  const body = clean.slice(first.length).trim();
+  return { title: title || "Заметка", body };
+}
+
+export function parseQuickNote(rawText, options = {}) {
+  const text = String(rawText || "");
+  const folderSource = String(options.rawText || text);
+  const { title, body } = noteTitleAndBody(text);
+  let folder = NOTE_FOLDER_ALIASES[noteFolder(folderSource)] || "main";
+  if (!NOTE_FOLDERS.includes(folder)) folder = "main";
+  if (folder === "secret") folder = "main";
+  return {
+    title: title || "Заметка",
+    body,
+    folder,
+    tags: extractTags(text).concat(extractTags(folderSource).filter(tag => !extractTags(text).includes(tag)))
+  };
+}
+
+/* ---------------- определение режима ---------------- */
+
+const MODE_PREFIXES = [
+  { mode: "note", re: /^(?:бредовая\s+идея|посмотреть\s+фильм|заметка|запиши|мысль|идея|книга|почитать|фильм|кино|сериал|музыка|трек|песня|альбом|послушать)(?![\p{L}])[\s:,-]*/iu },
+  { mode: "expense", re: /^(?:расход[ыа]?|трата|потратил[аи]?|заплатил[аи]?|купил[аи]?\s+за|чек)(?![\p{L}])[\s:,-]*/iu },
+  { mode: "task", re: /^(?:в\s+планнер|дело|задача|напомни(?:ть)?|надо|нужно|план|сделать)(?![\p{L}])[\s:,-]*/iu }
+];
+
+function matchPrefix(text) {
+  const source = String(text || "").trim();
+  let best = null;
+  for (const item of MODE_PREFIXES) {
+    const match = source.match(item.re);
+    if (!match) continue;
+    const length = match[0].length;
+    if (!best || length > best.length) best = { mode: item.mode, length, text: source.slice(length).trim() };
+  }
+  return best || { mode: "", length: 0, text: source };
+}
+
+function hasTaskTimeCue(text) {
+  if (/(?:^|\s)в\s+\d{1,2}(?:[:.]\d{1,2})?/u.test(text)) return true;
+  if (/(?:^|\s)\d{1,2}:\d{2}(?=\s|$)/u.test(text)) return true;
+  if (/(?:^|\s)(?:сегодня|завтра|послезавтра)(?![\p{L}])/iu.test(text)) return true;
+  if (/через\s+\d+\s*(?:день|дня|дней|недел[\p{L}]*)|через\s+неделю/iu.test(text)) return true;
+  for (const item of WEEKDAYS) if (item.re.test(text)) return true;
+  if (/(?:^|\s)\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?(?![0-9])/u.test(text)) return true;
+  if (new RegExp("(?:^|\\s)\\d{1,2}\\s+(?:" + MONTH_RE + ")(?![\\p{L}])", "u").test(text)) return true;
+  return false;
+}
+
+function hasExplicitExpenseSignal(text) {
+  const candidates = numberCandidates(mergeThousands(text));
+  return candidates.some(item => !item.trap && (item.currencyAdjacent || !hasTaskTimeCue(text)));
+}
+
+export function detectCaptureMode(rawText, options = {}) {
+  const forced = String(options.forcedMode || "");
+  if (forced === "expense" || forced === "task" || forced === "note") return forced;
+  const text = String(rawText || "").trim();
+  if (!text) return "note";
+  const prefix = options.prefixInfo || matchPrefix(text);
+  if (prefix.mode) return prefix.mode;
+  const candidates = numberCandidates(mergeThousands(text));
+  const free = candidates.filter(item => !item.trap);
+  if (free.length) {
+    const withCurrency = free.some(item => item.currencyAdjacent);
+    if (withCurrency) return "expense";
+    const timeCue = hasTaskTimeCue(text);
+    if (!timeCue) return "expense";
+    const verb = ACTION_RE.test(text.toLowerCase());
+    if (verb) return "task";
+    return "expense";
+  }
+  if (hasTaskTimeCue(text) || ACTION_RE.test(text.toLowerCase())) return "task";
+  if (/#[\p{L}\p{N}_-]{1,32}/u.test(text)) return "note";
+  if (FOLDER_KEYWORDS.some(item => item.re.test(text))) return "note";
+  return "note";
+}
+
+function confidenceFor(mode, text) {
+  const prefix = matchPrefix(text);
+  if (prefix.mode === mode) return 0.95;
+  if (mode === "expense") {
+    const candidates = numberCandidates(mergeThousands(text));
+    return candidates.some(item => !item.trap && item.currencyAdjacent) ? 0.85 : 0.6;
+  }
+  if (mode === "task") return hasTaskTimeCue(text) ? 0.75 : 0.55;
+  return /#[\p{L}\p{N}_-]{1,32}/u.test(text) ? 0.7 : 0.45;
+}
+
+export function parseQuickInput(rawText, options = {}) {
+  const raw = String(rawText ?? "").trim();
+  const normalized = normalizeSpokenNumbers(raw);
+  const prefix = matchPrefix(normalized);
+  const mode = detectCaptureMode(normalized, { ...options, prefixInfo: prefix });
+  const workText = prefix.text;
+  const expense = parseQuickExpense(workText, options);
+  const task = parseQuickTask(workText, options);
+  const note = parseQuickNote(workText, { ...options, rawText: normalized });
+  return {
+    mode,
+    raw,
+    confidence: Math.max(0, Math.min(1, Number(confidenceFor(mode, normalized).toFixed(2)))),
+    expense,
+    task,
+    note
+  };
+}
+
+export function detectCaptureModeText(rawText, options = {}) {
+  return detectCaptureMode(normalizeSpokenNumbers(String(rawText ?? "")), options);
+}
+
+/* ---------------- launch actions (Android shortcuts / manifest) ---------------- */
+
+const QUICK_MODES = new Set(["expense", "task", "note"]);
+const MODULE_IDS = new Set(CAPTURE_MODULE_IDS);
+
+function readParam(params, key) {
+  try { return params.get(key) || ""; } catch { return ""; }
+}
+
+export function parseLaunchAction(search) {
+  let params;
+  if (search instanceof URLSearchParams) params = search;
+  else {
+    const raw = String(search ?? "").trim();
+    if (!raw) return null;
+    try { params = new URLSearchParams(raw.replace(/^\?/, "")); } catch { return null; }
+  }
+  const quick = readParam(params, "quick").toLowerCase();
+  if (QUICK_MODES.has(quick)) return { type: "quick", mode: quick };
+  const moduleId = readParam(params, "module").toLowerCase();
+  if (MODULE_IDS.has(moduleId)) {
+    const tabRaw = readParam(params, "tab").toLowerCase();
+    const tab = /^[a-z0-9_-]{1,24}$/.test(tabRaw) ? tabRaw : "";
+    return { type: "module", moduleId, tab };
+  }
+  return null;
+}
+
+/* ---------------- быстрый формат для тостов ---------------- */
+
+export function formatQuickMoney(amountCents, currency) {
+  const cents = Number(amountCents);
+  if (!Number.isFinite(cents)) return "";
+  const value = cents / 100;
+  const text = Number.isInteger(value) ? String(value) : String(Math.round(value * 100) / 100);
+  return `${text} ${CURRENCY_LABELS[currency] || currency || ""}`.trim();
+}
+
+export function readCaptureOptions(storage) {
+  const store = storage || (typeof localStorage !== "undefined" ? localStorage : null);
+  const fallback = { baseCurrency: "EUR", categories: [], lastMethod: "card" };
+  if (!store) return fallback;
+  try {
+    const prefs = JSON.parse(store.getItem("hub_expenses_prefs_v1") || "null") || {};
+    const method = store.getItem("hub_quick_last_method_v1") || prefs.lastMethod || "card";
+    return {
+      baseCurrency: CURRENCY_CODES.includes(prefs.baseCurrency) ? prefs.baseCurrency : fallback.baseCurrency,
+      categories: Array.isArray(prefs.categories) ? prefs.categories : [],
+      lastMethod: method === "cash" ? "cash" : "card"
+    };
+  } catch { return fallback; }
+}
+
+/* ---------------- UI-контроллер ---------------- */
+
+const UI_EXAMPLES = "Примеры: «450 дин кофе», «завтра в 14 врач», «фильм Сталкер»";
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key === "class") node.className = String(value);
+    else if (key === "text") node.textContent = String(value);
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key === "on") for (const [name, handler] of Object.entries(value)) node.addEventListener(name, handler);
+    else if (typeof value === "boolean") { if (value) node.setAttribute(key, ""); }
+    else node.setAttribute(key, String(value));
+  }
+  for (const child of children.flat()) {
+    if (child == null || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+function iconNode(iconFactory, name, size) {
+  try {
+    const icon = typeof iconFactory === "function" ? iconFactory(name, size) : null;
+    if (icon) return icon;
+  } catch { /* иконка не критична */ }
+  return null;
+}
+
+function parseAmountInput(value) {
+  const clean = String(value || "").replace(/\s+/g, "").replace(",", ".");
+  if (!clean) return null;
+  const num = Number(clean);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num * 100);
+}
+
+function relativeWord(iso, now) {
+  const today = localISODate(now);
+  if (iso === today) return "сегодня";
+  if (iso === localISODate(shiftDays(now, 1))) return "завтра";
+  if (iso === localISODate(shiftDays(now, 2))) return "послезавтра";
+  return iso.split("-").reverse().slice(0, 2).join(".");
+}
+
+export function mountQuickCapture(host, deps = {}) {
+  if (!host || typeof document === "undefined") return { open() {}, close() {}, focus() {}, destroy() {}, refresh() {} };
+  const notify = typeof deps.notify === "function" ? deps.notify : () => {};
+  const onSaved = typeof deps.onSaved === "function" ? deps.onSaved : () => {};
+  const iconFactory = deps.icon || null;
+
+  const state = {
+    text: "",
+    mode: "",
+    forcedMode: "",
+    parsed: null,
+    listening: false,
+    rec: null,
+    overrides: {},
+    amountDraft: "",
+    open: false,
+    saving: false
+  };
+
+  const input = el("input", {
+    type: "text",
+    class: "hub-quick-input",
+    id: "hub-quick-input",
+    "data-testid": "hub-quick-input",
+    placeholder: "Быстрый ввод · 450 rsd кофе, завтра врач…",
+    autocomplete: "off",
+    "aria-label": "Быстрый ввод"
+  });
+  const clearBtn = el("button", { type: "button", class: "hub-quick-clear", "data-testid": "hub-quick-clear", "aria-label": "Очистить", text: "×" });
+  clearBtn.hidden = true;
+  const micBtn = el("button", { type: "button", class: "hub-quick-mic", "data-testid": "hub-quick-mic", "aria-label": "Голосовой ввод" });
+  const micIcon = iconNode(iconFactory, "mic", 18);
+  if (micIcon) micBtn.append(micIcon);
+  const row = el("div", { class: "hub-quick-row" }, input, clearBtn, micBtn);
+  const preview = el("div", { class: "hub-quick-preview", "data-testid": "hub-quick-preview" });
+  preview.hidden = true;
+  const root = el("div", { class: "hub-quick-bar" }, row, preview);
+  host.append(root);
+
+  const SR = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : null;
+  if (!SR) micBtn.hidden = true;
+
+  function currentOptions() {
+    const options = readCaptureOptions(deps.storage || undefined);
+    return { ...options, now: new Date(), forcedMode: state.forcedMode || null, baseCurrency: deps.baseCurrency || options.baseCurrency };
+  }
+
+  function currentParsed() {
+    if (!state.text.trim()) return null;
+    return parseQuickInput(state.text, currentOptions());
+  }
+
+  function effectiveMode(parsed) {
+    if (!parsed) return state.mode || "note";
+    return state.forcedMode || (state.mode === "expense" || state.mode === "task" || state.mode === "note" ? state.mode : parsed.mode);
+  }
+
+  function expenseView(parsed) {
+    const exp = { ...parsed.expense };
+    if (state.overrides.currency) exp.currency = state.overrides.currency;
+    if (state.overrides.method) exp.method = state.overrides.method;
+    if (state.overrides.date) exp.date = state.overrides.date;
+    if (state.overrides.catId) { exp.catId = state.overrides.catId; const custom = (currentOptions().categories || []).find(item => String(item.id) === exp.catId); exp.catName = custom?.name || BASE_CATEGORY_NAMES[exp.catId] || exp.catId; }
+    if (state.overrides.amountCents) { exp.amountCents = state.overrides.amountCents; exp.amount = exp.amountCents / 100; exp.hasAmount = true; }
+    return exp;
+  }
+
+  function taskView(parsed) {
+    const task = { ...parsed.task };
+    if (state.overrides.date) task.date = state.overrides.date;
+    if (state.overrides.time != null) task.time = state.overrides.time;
+    if (state.overrides.tag) task.tag = state.overrides.tag;
+    if (state.overrides.isMain != null) task.isMain = state.overrides.isMain;
+    return task;
+  }
+
+  function noteView(parsed) {
+    const note = { ...parsed.note, tags: [...parsed.note.tags] };
+    if (state.overrides.folder && state.overrides.folder !== "secret") note.folder = state.overrides.folder;
+    return note;
+  }
+
+  function modeButtons() {
+    const modes = [["expense", "Расход"], ["task", "Дело"], ["note", "Заметка"]];
+    const wrap = el("div", { class: "hub-quick-modes", role: "tablist", "aria-label": "Тип записи" });
+    const active = state.forcedMode || (state.parsed ? state.parsed.mode : "note");
+    for (const [mode, label] of modes) {
+      const btn = el("button", {
+        type: "button",
+        class: "hub-quick-mode" + (mode === active ? " is-active" : ""),
+        role: "tab",
+        "aria-selected": mode === active ? "true" : "false",
+        "data-mode": mode,
+        text: label,
+        on: { click: () => { state.forcedMode = mode; state.overrides = {}; state.amountDraft = ""; render(); input.focus(); } }
+      });
+      wrap.append(btn);
+    }
+    return wrap;
+  }
+
+  function chip(label, handler, extra = "") {
+    return el("button", {
+      type: "button",
+      class: "hub-quick-chip" + (extra ? " " + extra : ""),
+      text: label,
+      on: { click: handler }
+    });
+  }
+
+  function renderExpense(parsed) {
+    const exp = expenseView(parsed);
+    const chips = el("div", { class: "hub-quick-chips", role: "group", "aria-label": "Расход" });
+    const moneyLabel = exp.hasAmount ? formatQuickMoney(exp.amountCents, exp.currency) : "Сумма";
+    if (exp.hasAmount) {
+      chips.append(chip(moneyLabel, () => {
+        const index = CURRENCY_CODES.indexOf(exp.currency);
+        state.overrides.currency = CURRENCY_CODES[(index + 1) % CURRENCY_CODES.length];
+        render();
+      }, "hub-quick-amount"));
+    } else {
+      const amountInput = el("input", {
+        type: "text",
+        inputmode: "decimal",
+        class: "hub-quick-amount-input",
+        "data-testid": "hub-quick-amount-input",
+        "aria-label": "Сумма расхода",
+        placeholder: "Сумма",
+        value: state.amountDraft,
+        on: {
+          input: event => {
+            state.amountDraft = event.target.value;
+            const cents = parseAmountInput(state.amountDraft);
+            if (cents) state.overrides.amountCents = cents; else delete state.overrides.amountCents;
+            /* Поле суммы не перерисовываем: иначе фокус терялся бы на каждой цифре. */
+          }
+        }
+      });
+      chips.append(amountInput);
+    }
+    chips.append(chip(exp.catName || "Категория", () => {
+      const options = currentOptions();
+      const list = options.categories && options.categories.length ? options.categories : Object.keys(BASE_CATEGORY_NAMES).map(id => ({ id, name: BASE_CATEGORY_NAMES[id] }));
+      const index = Math.max(0, list.findIndex(item => String(item.id) === exp.catId));
+      const next = list[(index + 1) % list.length];
+      if (next) state.overrides.catId = String(next.id);
+      render();
+    }, "hub-quick-cat"));
+    chips.append(chip(exp.method === "cash" ? "Наличные" : "Карта", () => {
+      state.overrides.method = exp.method === "cash" ? "card" : "cash";
+      render();
+    }, "hub-quick-method"));
+    const dateLabel = exp.date === localISODate(new Date()) ? "Сегодня" : relativeWord(exp.date, new Date());
+    chips.append(chip(dateLabel, () => {
+      const today = localISODate(new Date());
+      const yesterday = localISODate(shiftDays(new Date(), -1));
+      state.overrides.date = exp.date === today ? yesterday : today;
+      render();
+    }, "hub-quick-date"));
+    const comment = exp.comment ? el("p", { class: "hub-quick-comment", text: exp.comment }) : null;
+    return [chips, comment];
+  }
+
+  function renderTask(parsed) {
+    const task = taskView(parsed);
+    const chips = el("div", { class: "hub-quick-chips", role: "group", "aria-label": "Дело" });
+    const now = new Date();
+    const dateLabel = relativeWord(task.date, now);
+    chips.append(chip(dateLabel, () => {
+      const today = localISODate(now);
+      const tomorrow = localISODate(shiftDays(now, 1));
+      const plus2 = localISODate(shiftDays(now, 2));
+      const order = [task.date, today, tomorrow, plus2];
+      const index = order.indexOf(task.date);
+      state.overrides.date = order[(index + 1) % order.length];
+      render();
+    }, "hub-quick-date"));
+    if (task.time) chips.append(chip(task.time, () => { state.overrides.time = ""; render(); }, "hub-quick-time"));
+    chips.append(chip(task.tag || "Личное", () => {
+      const index = PLANNER_TAG_LIST.indexOf(task.tag);
+      state.overrides.tag = PLANNER_TAG_LIST[(index + 1) % PLANNER_TAG_LIST.length];
+      render();
+    }, "hub-quick-tag"));
+    chips.append(chip(task.isMain ? "Главное" : "Обычное", () => {
+      state.overrides.isMain = !task.isMain;
+      render();
+    }, "hub-quick-main"));
+    return [chips, el("p", { class: "hub-quick-comment", text: task.title })];
+  }
+
+  function renderNote(parsed) {
+    const note = noteView(parsed);
+    const wrap = el("div", { class: "hub-quick-folders", role: "group", "aria-label": "Папка заметки" });
+    for (const folder of NOTE_FOLDERS) {
+      const btn = el("button", {
+        type: "button",
+        class: "hub-quick-chip" + (folder === note.folder ? " is-active" : ""),
+        text: NOTE_FOLDER_LABELS[folder],
+        on: { click: () => { state.overrides.folder = folder; render(); } }
+      });
+      wrap.append(btn);
+    }
+    const parts = [wrap];
+    if (note.tags.length) {
+      const tags = el("div", { class: "hub-quick-chips" });
+      for (const tag of note.tags) tags.append(el("span", { class: "hub-quick-tag-chip", text: "#" + tag }));
+      parts.push(tags);
+    }
+    parts.push(el("p", { class: "hub-quick-comment", text: note.title }));
+    if (note.body) parts.push(el("p", { class: "hub-quick-body", text: note.body }));
+    return parts;
+  }
+
+  function renderHint() {
+    return el("p", { class: "hub-quick-hint", text: UI_EXAMPLES });
+  }
+
+  function renderActions() {
+    const cancel = el("button", { type: "button", class: "hub-quick-cancel", "data-testid": "hub-quick-cancel", text: "Отмена", on: { click: () => reset(true) } });
+    const save = el("button", { type: "button", class: "hub-quick-save", "data-testid": "hub-quick-save", text: "Записать", on: { click: () => { void submit(); } } });
+    save.disabled = state.saving;
+    return el("div", { class: "hub-quick-actions" }, cancel, save);
+  }
+
+  function render() {
+    state.parsed = currentParsed();
+    const hasText = Boolean(state.text.trim());
+    clearBtn.hidden = !hasText;
+    const expanded = hasText || state.open || state.listening;
+    preview.hidden = !expanded;
+    if (!expanded) { preview.replaceChildren(); return; }
+    const children = [];
+    if (!hasText) {
+      if (state.forcedMode) children.push(modeButtons());
+      children.push(renderHint());
+    } else {
+      const mode = effectiveMode(state.parsed);
+      children.push(modeButtons());
+      if (mode === "expense") children.push(...renderExpense(state.parsed));
+      else if (mode === "task") children.push(...renderTask(state.parsed));
+      else children.push(...renderNote(state.parsed));
+    }
+    children.push(renderActions());
+    preview.replaceChildren(...children);
+  }
+
+  function reset(blur = false) {
+    state.text = "";
+    state.forcedMode = "";
+    state.mode = "";
+    state.overrides = {};
+    state.amountDraft = "";
+    state.open = false;
+    input.value = "";
+    if (blur) input.blur();
+    render();
+  }
+
+  function focus() {
+    state.open = true;
+    render();
+    try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+  }
+
+  function open(mode) {
+    if (QUICK_MODES.has(mode)) { state.forcedMode = mode; state.mode = mode; }
+    focus();
+  }
+
+  async function submit() {
+    if (state.saving) return;
+    const parsed = state.parsed || currentParsed();
+    if (!parsed) return;
+    const mode = effectiveMode(parsed);
+    state.saving = true;
+    try {
+      if (mode === "expense") {
+        const exp = expenseView(parsed);
+        if (!exp.hasAmount) { notify("Добавьте сумму расхода"); return; }
+        const { addQuickExpense } = await import("./modules/expenses.js");
+        const result = await addQuickExpense({
+          amountCents: exp.amountCents,
+          currency: exp.currency,
+          catId: exp.catId,
+          date: exp.date,
+          comment: exp.comment,
+          method: exp.method,
+          type: "one"
+        });
+        if (result && result.ok === false) { notify("Расход не записан: " + (result.error || "попробуйте ещё раз")); return; }
+        notify(`Расход записан: ${formatQuickMoney(exp.amountCents, exp.currency)} · ${exp.catName}`);
+      } else if (mode === "task") {
+        const task = taskView(parsed);
+        const { addQuickPlannerTask } = await import("./modules/planner.js");
+        const result = await addQuickPlannerTask({ title: task.title, date: task.date, time: task.time, tag: task.tag, isMain: task.isMain });
+        if (result && result.ok === false) { notify("Дело не добавлено: " + (result.error || "попробуйте ещё раз")); return; }
+        notify(`Дело добавлено на ${relativeWord(task.date, new Date())}`);
+      } else {
+        const note = noteView(parsed);
+        const { addQuickNote } = await import("./modules/notes.js");
+        const result = await addQuickNote({ title: note.title, body: note.body, folder: note.folder, tags: note.tags });
+        if (result && result.ok === false) { notify("Заметка не сохранена: " + (result.error || "попробуйте ещё раз")); return; }
+        notify(`Заметка сохранена · ${NOTE_FOLDER_LABELS[note.folder] || "Входящие"}`);
+      }
+      reset(false);
+      try { onSaved(); } catch { /* обновление Хаба не критично */ }
+    } catch (error) {
+      notify("Не удалось записать: " + (error?.message || "попробуйте позже"));
+    } finally {
+      state.saving = false;
+      render();
+    }
+  }
+
+  /* ---------- голос ---------- */
+
+  function stopVoice() {
+    if (state.rec) {
+      try { state.rec.abort(); } catch { /* уже остановлен */ }
+      state.rec = null;
+    }
+    state.listening = false;
+    micBtn.classList.remove("is-listening");
+    root.classList.remove("is-listening");
+  }
+
+  function startVoice() {
+    if (!SR) { notify("Голосовой ввод недоступен в этом браузере"); return; }
+    if (state.listening) { stopVoice(); return; }
+    try {
+      const rec = new SR();
+      rec.lang = "ru-RU";
+      rec.interimResults = true;
+      rec.continuous = false;
+      const base = state.text.trim();
+      rec.onresult = event => {
+        if (!host.isConnected) return;
+        let finalText = "";
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const result = event.results[i];
+          if (result.isFinal) finalText += result[0].transcript;
+          else interim += result[0].transcript;
+        }
+        const spoken = collapse(base + " " + (finalText || interim));
+        state.text = spoken;
+        input.value = spoken;
+        render();
+      };
+      rec.onerror = () => { stopVoice(); };
+      rec.onend = () => { stopVoice(); };
+      state.rec = rec;
+      state.listening = true;
+      micBtn.classList.add("is-listening");
+      root.classList.add("is-listening");
+      rec.start();
+      render();
+    } catch {
+      stopVoice();
+      notify("Голосовой ввод не запустился");
+    }
+  }
+
+  /* ---------- события ---------- */
+
+  const onInput = () => {
+    state.text = input.value;
+    state.overrides = {};
+    const parsed = currentParsed();
+    state.mode = parsed ? parsed.mode : "";
+    render();
+  };
+  const onKeyDown = event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void submit();
+    } else if (event.key === "Escape") {
+      stopVoice();
+      reset(true);
+    }
+  };
+  const onClear = () => reset(false);
+  const onMic = () => startVoice();
+  const onFocus = () => { state.open = true; render(); };
+  const onBlur = () => { state.open = false; setTimeout(() => { if (!input.matches(":focus")) render(); }, 120); };
+  const onPageHide = () => stopVoice();
+
+  input.addEventListener("input", onInput);
+  input.addEventListener("keydown", onKeyDown);
+  input.addEventListener("focus", onFocus);
+  input.addEventListener("blur", onBlur);
+  clearBtn.addEventListener("click", onClear);
+  micBtn.addEventListener("click", onMic);
+  if (typeof window !== "undefined") window.addEventListener("pagehide", onPageHide);
+
+  render();
+
+  return {
+    open,
+    focus,
+    close: () => reset(true),
+    refresh: render,
+    stopVoice,
+    get mode() { return state.forcedMode || ""; },
+    destroy() {
+      stopVoice();
+      input.removeEventListener("input", onInput);
+      input.removeEventListener("keydown", onKeyDown);
+      input.removeEventListener("focus", onFocus);
+      input.removeEventListener("blur", onBlur);
+      clearBtn.removeEventListener("click", onClear);
+      micBtn.removeEventListener("click", onMic);
+      if (typeof window !== "undefined") window.removeEventListener("pagehide", onPageHide);
+      root.remove();
+    }
+  };
+}

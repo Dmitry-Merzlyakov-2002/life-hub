@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.33
+# CURRENT_SPEC — earApp v5.34
+## v5.34 — Quick Capture (text & voice) for Expenses, Planner & Notes + Android Shortcuts
+
+- Версии: `APP_VERSION=APP_RELEASE=5.34`, `SHELL_CACHE=ear-shell-v534-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+
 ## v5.33 — Streaming 1-by-1 News with 10-Outlet Pools, Fast Non-Hanging AI Ladder & Zombie Status Fix, Creation-Date Floor for Habits in Planner
 
 - Версии: `APP_VERSION=APP_RELEASE=5.33`, `SHELL_CACHE=ear-shell-v533-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
