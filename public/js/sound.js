@@ -1,9 +1,10 @@
+
 import { playback } from "./playback_controller.js";
 // Block 9B: procedural sound engine (Web Audio API, zero audio files).
 // Only sine/triangle/sawtooth voices are used; every note has an exponential envelope,
 // passes a compressor and (optionally) a synthesized stereo convolution reverb.
 export const SOUND_THEMES = Object.freeze(["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
-export const UI_TYPES = Object.freeze(["tap", "flip", "good", "easy", "again", "bookmark", "complete", "relic", "tv", "stash", "expedition", "theme"]);
+export const UI_TYPES = Object.freeze(["tap", "flip", "good", "easy", "again", "bookmark", "complete", "relic", "tv", "stash", "expedition", "theme", "focus_bell"]);
 export const WEATHERS = Object.freeze(["theme", "rain", "fireplace", "train", "station", "zone"]);
 export const HAPTICS = Object.freeze({ relic: [15, 45, 20], dossier: [18, 40, 28], pocket: [10] });
 export const DEFAULT_SOUND = Object.freeze({ uiEnabled: true, uiVolume: 0.35, quietMode: false, ambientEnabled: false, ambientVolume: 0.28, duckDuringBook: true, hapticsEnabled: true, weather: "theme" });
@@ -51,6 +52,16 @@ export function uiPlan(type, themeId) {
     case "tv": return [noise(0, 0.012, 0.4, 1200, 1.5, { attack: 0.002 }), tone(90, 0, 0.035, 0.3, { wave: "triangle", attack: 0.002, reverb: 0 }), noise(0.02, 0.12, 0.12, 1800, 0.5, { attack: 0.012, reverb: 0 })];
     case "stash": return [noise(0, 0.035, 0.14, 900, 1.2, { attack: 0.004, reverb: 0.04 }), tone(220, 0, 0.09, 0.12, { wave: "triangle", glideTo: 165, reverb: 0.08 }), noise(0.12, 0.025, 0.09, 2600, 2.4), tone(1320, 0.12, 0.04, 0.05, { reverb: 0.15 })];
     case "expedition": return [tone(98, 0, 0.32, 0.2, { wave: "triangle", glideTo: 82, reverb: 0.12 }), noise(0.02, 0.22, 0.09, 620, 0.8), tone(hz(root + 12), 0.18, 0.5, 0.1, { reverb: 0.5 }), tone(hz(root + 19), 0.26, 0.42, 0.07, { reverb: 0.55 })];
+    /* v5.40: тёплый акустический колокол фокуса — синтез без файлов, мягкий хвост 2.4 с. */
+    case "focus_bell": {
+      const bases = { rammstein: 432, "rusty-parchment": 480, "rusty-lake": 456, "midnight-glow": 504, "editorial-light": 528, "stalker-pda": 438 };
+      const base = bases[theme] || 432;
+      return [
+        tone(base, 0, 2.4, 0.13, { attack: 0.018, reverb: 0.85 }),
+        tone(base * 1.5, 0.035, 2.15, 0.065, { attack: 0.02, reverb: 0.85 }),
+        tone(base * 2.756, 0.025, 1.3, 0.028, { attack: 0.012, reverb: 0.85 })
+      ];
+    }
     default: return [];
   }
 }
@@ -377,6 +388,8 @@ export class SoundEngine {
   }
   playRelic() { return this.playUi("relic"); }
   playTvStatic() { return this.playUi("tv"); }
+  /* v5.40: колокол завершения фокуса идёт через обычные UI-гварды и не боится Атмосферы. */
+  playFocusBell() { return this.playUi("focus_bell"); }
   voice(event, t0, bus, send) {
     const c = this.ctx, start = t0 + (event.start || 0), end = start + event.dur, peak = Math.max(EPS * 2, event.gain);
     const env = c.createGain(); env.gain.setValueAtTime(EPS, start);
@@ -890,5 +903,7 @@ export function natureVisualMood(ids = [], bookActive = false) {
 }
 
 export function createSound(options) { return new SoundEngine(options); }
+
+
 
 

@@ -1,5 +1,6 @@
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -617,6 +618,41 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 .hub-now-icon { color: var(--accent); }
 .hub-now-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub-now-pause { color: var(--accent); }
+
+/* v5.40: живая пилюля фокуса — тихая, без давления и оценок. */
+.hub-focus-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 40px;
+  margin: 0 0 12px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-raised, var(--surface)));
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hub-focus-pill[hidden] { display: none; }
+.hub-focus-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-fill, var(--accent));
+}
+.hub-focus-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 
 /* v4.8: точка синхронизации 44×44 с 8px маркером вместо широкой пилюли. */
 .hub-sync-dot {
@@ -1622,3 +1658,5 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   .hub-trash-actions { width: 100%; margin-left: 0; justify-content: flex-end; }
   .hub-trash-dialog { width: calc(100vw - 12px); max-height: calc(100dvh - 16px); }
 }
+
+

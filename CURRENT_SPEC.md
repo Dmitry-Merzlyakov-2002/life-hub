@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.39
+# CURRENT_SPEC — earApp v5.40
+## v5.40 — Forest-style Focus Ritual in Atmosphere: Monolith Crystallization SVG, 25/5 & 50/10 & Custom timers, synthesized bell & study auto-start
+
+- Версии: `APP_VERSION=APP_RELEASE=5.40`, `SHELL_CACHE=ear-shell-v540-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+
 ## v5.39 — English Ecosystem Bridges: Book EN & Translator to Pronunciation 3-View Anatomy, Mindful SRS to Habits link & Pronunciation tabs polish
 
 - Версии: `APP_VERSION=APP_RELEASE=5.39`, `SHELL_CACHE=ear-shell-v539-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.

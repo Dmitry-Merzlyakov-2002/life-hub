@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.40
+
+Forest-style Focus Ritual in Atmosphere: Monolith Crystallization SVG, 25/5 & 50/10 & Custom timers, synthesized bell & study auto-start
+
 ## MONOLITH v5.39
 
 English Ecosystem Bridges: Book EN & Translator to Pronunciation 3-View Anatomy, Mindful SRS to Habits link & Pronunciation tabs polish

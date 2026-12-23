@@ -1,6 +1,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -1107,6 +1108,49 @@ export function installHub(app, options = {}) {
     return true;
   }
 
+  /* ---------- v5.40: события жизненного цикла модулей и живая пилюля фокуса ---------- */
+  let activeLifecycleModule = "";
+  function dispatchModuleLifecycle(type, moduleId) {
+    if (!moduleId) return;
+    try { document.dispatchEvent(new CustomEvent(type, { detail: { id: moduleId, moduleId } })); } catch { /* событие необязательно */ }
+  }
+  function enterModuleLifecycle(moduleId) {
+    if (!moduleId) return;
+    if (activeLifecycleModule && activeLifecycleModule !== moduleId) leaveModuleLifecycle(activeLifecycleModule);
+    activeLifecycleModule = moduleId;
+    dispatchModuleLifecycle("hub:module-enter", moduleId);
+  }
+  function leaveModuleLifecycle(moduleId = activeLifecycleModule) {
+    if (!moduleId) return;
+    dispatchModuleLifecycle("hub:module-leave", moduleId);
+    if (!activeLifecycleModule || activeLifecycleModule === moduleId) activeLifecycleModule = "";
+  }
+
+  let focusPill = null;
+  let focusSnapshot = null;
+  function paintFocusPill() {
+    if (!focusPill || !focusPill.isConnected) return;
+    const info = focusSnapshot;
+    const active = Boolean(info?.active) && info?.finished !== true;
+    focusPill.hidden = !active;
+    if (!active) { focusPill.replaceChildren(); focusPill.removeAttribute("aria-label"); return; }
+    const phase = info?.paused ? "На паузе" : info?.phase === "break" ? "Перерыв" : "Фокус";
+    const clock = String(info?.clock || "00:00");
+    focusPill.replaceChildren(
+      el("span", { class: "hub-focus-dot", "aria-hidden": "true" }),
+      el("span", { class: "hub-focus-label", text: phase + " · " + clock })
+    );
+    focusPill.setAttribute("aria-label", phase + " · " + clock + ". Открыть фокус");
+  }
+  function buildFocusPill() {
+    focusPill = el("button", { type: "button", class: "hub-focus-pill", "data-testid": "hub-focus-pill", hidden: true });
+    focusPill.addEventListener("click", () => {
+      try { window.dispatchEvent(new CustomEvent("hub:open-ambience", { detail: { tab: "focus" } })); } catch { /* лист откроется вручную */ }
+    });
+    paintFocusPill();
+    return focusPill;
+  }
+
   /* ---------- v4.7: пилюля «Сейчас играет» (PlaybackController) ---------- */
   let nowPill = null;
   let ambienceBtn = null;
@@ -1480,7 +1524,7 @@ export function installHub(app, options = {}) {
       setTimeout(() => { if (note.isConnected) note.remove(); }, 4200);
       return;
     }
-    if (module.kind === "reader") { closeHub(); return; }
+    if (module.kind === "reader") { enterModuleLifecycle(module.id); closeHub(); return; }
     void openModule(module.id);
   }
 
@@ -1720,7 +1764,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.39" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.40" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1732,7 +1776,7 @@ export function installHub(app, options = {}) {
     const vaultBanner = buildVaultBanner();
     vaultBannerNode = vaultBanner;
     /* v5.34: быстрый ввод живёт сразу под строкой приветствия и над «Пульсом дня». */
-    root.append(header, quickHost, buildNowPill(), syncPopover, bannerHost);
+    root.append(header, quickHost, buildFocusPill(), buildNowPill(), syncPopover, bannerHost);
     if (pulseCard) root.append(pulseCard);
     /* v5.36: тихая полоса Сейфа — ниже «Пульса дня» и выше групп. */
     root.append(vaultBanner, groups);
@@ -2441,6 +2485,7 @@ export function installHub(app, options = {}) {
   /* ---------- Открытие/закрытие ---------- */
   function openHub() {
     if (state.open) return;
+    leaveModuleLifecycle();
     if (document.documentElement.dataset.module !== "hub") state.readerTheme = document.documentElement.dataset.theme || state.readerTheme;
     state.open = true;
     buildLauncher();
@@ -2472,6 +2517,7 @@ export function installHub(app, options = {}) {
     try { quickApi?.stopVoice?.(); } catch { /* распознавание уже остановлено */ }
     const module = HUB_MODULES_BY_ID[moduleId];
     if (!module?.entry || !MODULE_LOADERS[module.entry]) return;
+    enterModuleLifecycle(moduleId);
     backdrop.hidden = true;
     state.open = false;
     state.moduleId = moduleId;
@@ -2518,6 +2564,7 @@ export function installHub(app, options = {}) {
 
   async function closeModule() {
     /* v5.20: запоминаем Атмосферу до размонтирования модуля. */
+    const closingModuleId = state.moduleId;
     const ambienceApi = globalThis.earAmbience;
     const ambienceBefore = typeof ambienceApi?.snapshot === "function" ? ambienceApi.snapshot() : null;
     const instance = state.moduleInstance;
@@ -2528,6 +2575,7 @@ export function installHub(app, options = {}) {
     moduleHost.hidden = true;
     moduleHost.replaceChildren();
     state.moduleId = "";
+    leaveModuleLifecycle(closingModuleId);
     document.documentElement.dataset.module = "hub";
     applyTheme("hub");
     state.open = true;
@@ -2660,6 +2708,7 @@ export function installHub(app, options = {}) {
   };
   window.addEventListener("hub:link", onHubLink, globalOpts());
   /* v5.7: быстрые переходы между модулями (Беглая речь → Произношение, Профиль → SRS). */
+  window.addEventListener("hub:focuschange", event => { focusSnapshot = event?.detail || null; paintFocusPill(); }, globalOpts());
   window.addEventListener("hub:open-settings", event => { openHubSettings(event?.detail?.section || ""); }, globalOpts());
   window.addEventListener("hub:open-module", event => {
     const detail = event?.detail || {};
@@ -2731,6 +2780,8 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 
 
 

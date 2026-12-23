@@ -1,3 +1,4 @@
+
 /* v4.5 MONOLITH: глобальный микшер «Atmosphere» + реактивные визуальные эффекты.
    Zero-XSS: только createElement / createElementNS / textContent, без небезопасной вставки HTML.
    Микшер доступен из Хаба, ридера EN/RU и Заметок: любой элемент с атрибутом
@@ -57,6 +58,263 @@ export function themeDisplayName(slug) {
   const key = String(slug || "").trim();
   if (!key) return "MONOLITH";
   return THEME_LABELS[key] || key;
+}
+
+/* ===== v5.40: чистый фокус-движок, кристалл Монолита и учебный автозапуск ===== */
+export const FOCUS_STATE_LS = "hub_focus_state_v1";
+export const FOCUS_LOG_LS = "hub_focus_log_v1";
+export const FOCUS_AUTOPLAY_LS = "hub_focus_autoplay_v1";
+export const FOCUS_EVENT = "hub:focuschange";
+export const FOCUS_PRESETS = Object.freeze([
+  Object.freeze({ id: "25_5", workMin: 25, breakMin: 5, label: "25 / 5" }),
+  Object.freeze({ id: "50_10", workMin: 50, breakMin: 10, label: "50 / 10" }),
+  Object.freeze({ id: "custom", workMin: 35, breakMin: 5, label: "Своё" })
+]);
+
+export function clampFocusMinutes(value) {
+  if (value === undefined || value === null || value === "") return 25;
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 25;
+  return Math.min(120, Math.max(10, Math.round(number)));
+}
+
+function clampFocusBreak(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 5;
+  return Math.min(30, Math.max(1, Math.round(number)));
+}
+
+export function formatFocusClock(ms) {
+  const seconds = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return String(minutes).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+export function createFocusSession({ presetId = "25_5", workMin = 25, breakMin = 5, phase = "work", now = Date.now() } = {}) {
+  const stamp = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  const cleanPreset = String(presetId || "25_5").trim() || "25_5";
+  const cleanWork = clampFocusMinutes(workMin);
+  const cleanBreak = clampFocusBreak(breakMin);
+  const cleanPhase = phase === "break" ? "break" : "work";
+  const totalMs = (cleanPhase === "break" ? cleanBreak : cleanWork) * 60000;
+  return {
+    id: "focus-" + Math.round(stamp).toString(36),
+    presetId: cleanPreset,
+    workMin: cleanWork,
+    breakMin: cleanBreak,
+    phase: cleanPhase,
+    startedAt: stamp,
+    endsAt: stamp + totalMs,
+    totalMs,
+    paused: false,
+    pausedRemainingMs: 0,
+    logged: false
+  };
+}
+
+export function computeFocusSnapshot(session, now = Date.now()) {
+  if (!session || typeof session !== "object") {
+    return { active: false, phase: "idle", remainingMs: 0, elapsedMs: 0, totalMs: 0, progress: 0, clock: "00:00", finished: false, paused: false };
+  }
+  const totalMs = Math.max(0, Number(session.totalMs) || 0);
+  const paused = session.paused === true;
+  let remainingMs = 0;
+  if (paused) {
+    remainingMs = Math.max(0, Math.min(totalMs, Number(session.pausedRemainingMs) || 0));
+  } else {
+    remainingMs = Math.max(0, Number(session.endsAt) - Number(now));
+  }
+  const elapsedMs = Math.max(0, totalMs - remainingMs);
+  const progress = totalMs > 0 ? Math.min(1, Math.max(0, elapsedMs / totalMs)) : 0;
+  const finished = !paused && remainingMs === 0;
+  return {
+    active: !finished,
+    phase: session.phase === "break" ? "break" : "work",
+    remainingMs,
+    elapsedMs,
+    totalMs,
+    progress,
+    clock: formatFocusClock(remainingMs),
+    finished,
+    paused
+  };
+}
+
+export function pauseFocusSession(session, now = Date.now()) {
+  if (!session || typeof session !== "object") return session;
+  if (session.paused) return { ...session };
+  const totalMs = Math.max(0, Number(session.totalMs) || 0);
+  const remainingMs = Math.max(0, Math.min(totalMs, Number(session.endsAt) - Number(now)));
+  return { ...session, paused: true, pausedRemainingMs: remainingMs };
+}
+
+export function resumeFocusSession(session, now = Date.now()) {
+  if (!session || typeof session !== "object" || !session.paused) return session;
+  const stamp = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  const totalMs = Math.max(0, Number(session.totalMs) || 0);
+  const remainingMs = Math.max(0, Math.min(totalMs, Number(session.pausedRemainingMs) || 0));
+  return { ...session, paused: false, pausedRemainingMs: 0, endsAt: stamp + remainingMs };
+}
+
+export function recordFocusCompletion(log, { minutes = 0, todayISO = "" } = {}) {
+  const source = log && typeof log === "object" && !Array.isArray(log) ? log : {};
+  const clean = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !value || typeof value !== "object") continue;
+    clean[key] = {
+      sessions: Math.max(0, Math.floor(Number(value.sessions) || 0)),
+      minutes: Math.max(0, Math.round(Number(value.minutes) || 0))
+    };
+  }
+  const day = String(todayISO || "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    const previous = clean[day] || { sessions: 0, minutes: 0 };
+    clean[day] = {
+      sessions: previous.sessions + 1,
+      minutes: previous.minutes + Math.max(0, Math.round(Number(minutes) || 0))
+    };
+  }
+  const keys = Object.keys(clean).sort();
+  const kept = keys.slice(Math.max(0, keys.length - 90));
+  return Object.fromEntries(kept.map(key => [key, clean[key]]));
+}
+
+function readFocusLog(storage) {
+  try {
+    const parsed = JSON.parse(storage?.getItem?.(FOCUS_LOG_LS) || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
+}
+
+export function readTodayFocusStats(todayISO, storage = globalThis.localStorage) {
+  const log = readFocusLog(storage);
+  const row = log?.[String(todayISO || "")];
+  return {
+    sessions: Math.max(0, Math.floor(Number(row?.sessions) || 0)),
+    minutes: Math.max(0, Math.round(Number(row?.minutes) || 0))
+  };
+}
+
+export function writeFocusCompletion(minutes, todayISO, storage = globalThis.localStorage) {
+  const next = recordFocusCompletion(readFocusLog(storage), { minutes, todayISO });
+  try { storage?.setItem?.(FOCUS_LOG_LS, JSON.stringify(next)); } catch { /* приватный режим */ }
+  const row = next?.[String(todayISO || "")];
+  return {
+    sessions: Math.max(0, Math.floor(Number(row?.sessions) || 0)),
+    minutes: Math.max(0, Math.round(Number(row?.minutes) || 0))
+  };
+}
+
+export function formatFocusTodaySummary({ sessions = 0, minutes = 0 } = {}) {
+  const count = Math.max(0, Math.floor(Number(sessions) || 0));
+  if (!count) return "Сегодня пока без фокус-сессий";
+  const mod10 = count % 10, mod100 = count % 100;
+  const plural = mod10 === 1 && mod100 !== 11 ? "сессия" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "сессии" : "сессий";
+  return "Сегодня: " + count + " " + plural + " · " + Math.max(0, Math.round(Number(minutes) || 0)) + " мин";
+}
+
+export function renderMonolithCrystalSvg(progress, { phase = "idle", doc = globalThis.document } = {}) {
+  const svgNS = "http://www.w3.org/2000/svg";
+  const make = (tag, attrs = {}) => {
+    const element = doc.createElementNS(svgNS, tag);
+    for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, String(value));
+    return element;
+  };
+  const value = Math.min(1, Math.max(0, Number(progress) || 0));
+  const phaseValue = String(phase || "idle");
+  const svg = make("svg", {
+    viewBox: "0 0 220 220", class: "focus-crystal-svg", "data-phase": phaseValue,
+    "aria-hidden": "true", focusable: "false"
+  });
+  const done = value >= 1;
+  const haloOpacity = done ? (phaseValue === "break" ? 0.12 : 0.22) : 0;
+  svg.append(make("circle", {
+    cx: 110, cy: 110, r: 94, fill: "none", stroke: "var(--accent)",
+    "stroke-width": 18, "stroke-opacity": haloOpacity, class: "focus-crystal-halo"
+  }));
+  const radius = 94, circumference = 2 * Math.PI * radius;
+  svg.append(make("circle", {
+    cx: 110, cy: 110, r: radius, fill: "none", stroke: "var(--border)",
+    "stroke-width": 2, class: "focus-crystal-ring-track"
+  }));
+  svg.append(make("circle", {
+    cx: 110, cy: 110, r: radius, fill: "none", stroke: "var(--accent)",
+    "stroke-width": 2.5, "stroke-linecap": "round", "stroke-dasharray": String(circumference),
+    "stroke-dashoffset": (circumference * (1 - value)).toFixed(3),
+    transform: "rotate(-90 110 110)", class: "focus-crystal-ring-progress"
+  }));
+  const points = [
+    [110, 44], [136, 68], [126, 110], [142, 146],
+    [110, 178], [78, 146], [94, 110], [84, 68]
+  ];
+  const center = [110, 116];
+  const facetLayer = make("g", { class: "focus-crystal-facets" });
+  for (let index = 0; index < 8; index += 1) {
+    const a = points[index], b = points[(index + 1) % 8];
+    const raw = Math.min(1, Math.max(0, (value - index / 8) * 8));
+    const reveal = raw * raw * (3 - 2 * raw);
+    const calm = phaseValue === "break" ? 0.68 : 1;
+    const fillToken = index % 3 === 0 ? "var(--accent-fill, var(--accent))" : index % 3 === 1 ? "var(--accent)" : "var(--text)";
+    facetLayer.append(make("polygon", {
+      points: [center, a, b].map(point => point.join(",")).join(" "),
+      fill: fillToken, stroke: "var(--text)", "stroke-width": 0.8,
+      "fill-opacity": (reveal * 0.52 * calm).toFixed(3),
+      "stroke-opacity": ((0.08 + reveal * 0.62) * calm).toFixed(3),
+      "data-facet": index, class: "focus-crystal-facet"
+    }));
+  }
+  svg.append(facetLayer);
+  const edges = make("g", { class: "focus-crystal-edges", stroke: "var(--border)", "stroke-width": 1, "stroke-opacity": (0.18 + value * 0.38).toFixed(3) });
+  for (const point of points) edges.append(make("line", { x1: center[0], y1: center[1], x2: point[0], y2: point[1] }));
+  edges.append(make("polygon", { points: points.map(point => point.join(",")).join(" "), fill: "none" }));
+  svg.append(edges);
+  svg.append(make("polygon", {
+    points: "110,91 123,116 110,141 97,116", fill: "var(--accent-fill, var(--accent))",
+    stroke: "var(--text)", "stroke-width": 0.9,
+    "fill-opacity": (0.12 + value * 0.54).toFixed(3),
+    "stroke-opacity": (0.18 + value * 0.58).toFixed(3), class: "focus-crystal-core"
+  }));
+  return svg;
+}
+
+export function normalizeFocusAutoplay(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  return {
+    books: source.books === true,
+    roadmap: source.roadmap === true,
+    mixId: typeof source.mixId === "string" && source.mixId.trim() ? source.mixId.trim().slice(0, 64) : "last"
+  };
+}
+
+export function readFocusAutoplay(storage = globalThis.localStorage) {
+  try { return normalizeFocusAutoplay(JSON.parse(storage?.getItem?.(FOCUS_AUTOPLAY_LS) || "{}")); }
+  catch { return normalizeFocusAutoplay({}); }
+}
+
+export function writeFocusAutoplay(prefs, storage = globalThis.localStorage) {
+  const clean = normalizeFocusAutoplay(prefs);
+  try { storage?.setItem?.(FOCUS_AUTOPLAY_LS, JSON.stringify(clean)); } catch { /* приватный режим */ }
+  return clean;
+}
+
+export function resolveStudyAutoplayMix(prefs, { moduleId, lastMix, scenes = AMBIENT_SCENES, customMixes = [] } = {}) {
+  const clean = normalizeFocusAutoplay(prefs);
+  const id = String(moduleId || "");
+  const enabled = id === "reader_en" || id === "reader_ru" ? clean.books : id === "roadmap" ? clean.roadmap : false;
+  if (!enabled) return null;
+  const sceneList = Array.isArray(scenes) ? scenes : [];
+  const customList = Array.isArray(customMixes) ? customMixes : [];
+  if (clean.mixId === "last") {
+    const hasLast = Array.isArray(lastMix) ? lastMix.length > 0 : Boolean(lastMix && typeof lastMix === "object" && Object.keys(lastMix).length);
+    if (hasLast) return { kind: "last", mix: lastMix };
+    const fallback = sceneList.find(scene => scene?.id === "deep_focus") || sceneList.find(scene => scene?.id === "deep-focus") || sceneList[0] || null;
+    return fallback ? { kind: "preset", id: String(fallback.id || ""), mix: fallback } : null;
+  }
+  const scene = sceneList.find(item => item?.id === clean.mixId);
+  if (scene) return { kind: "preset", id: String(scene.id || clean.mixId), mix: scene };
+  const custom = customList.find(item => item?.id === clean.mixId || item?.name === clean.mixId);
+  if (custom) return { kind: "preset", id: String(custom.id || clean.mixId), mix: custom };
+  return null;
 }
 
 export function clampLayerGain(value) {
@@ -207,7 +465,11 @@ const state = {
   raf: 0, lastFrame: 0, effects: true, sound: null, win: null, doc: null,
   ambient: null, sceneId: "", customId: "", paused: false, sleepFadeTimer: null,
   sleepTickTimer: null, sleepFading: false, lastMixLayers: [], category: "water",
-  favorites: [], mixOpen: false
+  favorites: [], mixOpen: false,
+  focusSession: null, focusTickTimer: null, focusPresetId: "25_5", focusCustomWork: 35,
+  focusCustomBreak: 5, focusSound: true, focusWakeEnabled: false, focusWakeSentinel: null,
+  focusUi: null, focusAutoplay: { books: false, roadmap: false, mixId: "last" },
+  focusAutoStarted: false, focusAutoManual: false, lastFocusModule: "", focusTab: "atmosphere"
 };
 
 function storage() {
@@ -283,6 +545,382 @@ function saveMix(name) {
   if (!result.ok) return false;
   paintPresets();
   return true;
+}
+
+/* ===== v5.40: жизненный цикл фокуса, кристалл и мягкий учебный автозапуск ===== */
+function focusStore() {
+  try { return state.win?.localStorage || globalThis.localStorage || null; } catch { return null; }
+}
+
+function focusTodayISO(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return year + "-" + month + "-" + day;
+}
+
+function readFocusSessionFromStore() {
+  try {
+    const raw = JSON.parse(focusStore()?.getItem?.(FOCUS_STATE_LS) || "null");
+    if (!raw || typeof raw !== "object") return null;
+    const totalMs = Math.max(0, Number(raw.totalMs) || 0);
+    if (!totalMs) return null;
+    return {
+      id: String(raw.id || "focus-stored"),
+      presetId: String(raw.presetId || "25_5"),
+      workMin: clampFocusMinutes(raw.workMin),
+      breakMin: clampFocusBreak(raw.breakMin),
+      phase: raw.phase === "break" ? "break" : "work",
+      startedAt: Number(raw.startedAt) || Date.now(),
+      endsAt: Number(raw.endsAt) || Date.now(),
+      totalMs,
+      paused: raw.paused === true,
+      pausedRemainingMs: Math.max(0, Number(raw.pausedRemainingMs) || 0),
+      logged: raw.logged === true
+    };
+  } catch { return null; }
+}
+
+function writeFocusSession(session) {
+  try {
+    if (session) focusStore()?.setItem?.(FOCUS_STATE_LS, JSON.stringify(session));
+    else focusStore()?.removeItem?.(FOCUS_STATE_LS);
+  } catch { /* приватный режим */ }
+}
+
+function focusSnapshot() {
+  return computeFocusSnapshot(state.focusSession);
+}
+
+function notifyFocus(snapshot = focusSnapshot()) {
+  try {
+    const Ctor = state.win?.CustomEvent || globalThis.CustomEvent;
+    if (!Ctor || typeof state.win?.dispatchEvent !== "function") return;
+    state.win.dispatchEvent(new Ctor(FOCUS_EVENT, { detail: snapshot }));
+  } catch { /* событие необязательно */ }
+}
+
+function startFocusTicker() {
+  if (state.focusTickTimer || !state.focusSession) return;
+  if (focusSnapshot().finished) return;
+  state.focusTickTimer = setInterval(tickFocus, 1000);
+}
+
+function stopFocusTicker() {
+  if (!state.focusTickTimer) return;
+  clearInterval(state.focusTickTimer);
+  state.focusTickTimer = null;
+}
+
+function completeFocusPhase(session) {
+  if (!session || session.logged) return;
+  const next = { ...session, logged: true };
+  if (next.phase === "work") writeFocusCompletion(next.workMin, focusTodayISO(), focusStore());
+  state.focusSession = next;
+  writeFocusSession(next);
+  stopFocusTicker();
+  if (state.focusSound) {
+    try { sound()?.playFocusBell?.(); } catch { /* без звука */ }
+  }
+  paintFocus();
+  notifyFocus(computeFocusSnapshot(next));
+}
+
+function tickFocus() {
+  const session = state.focusSession;
+  if (!session) { stopFocusTicker(); notifyFocus(); return; }
+  const snapshot = computeFocusSnapshot(session);
+  if (snapshot.finished && !session.logged) {
+    completeFocusPhase(session);
+    return;
+  }
+  if (snapshot.finished) stopFocusTicker();
+  paintFocus();
+  notifyFocus(snapshot);
+}
+
+function focusPreset(id = state.focusPresetId) {
+  return FOCUS_PRESETS.find(preset => preset.id === id) || FOCUS_PRESETS[0];
+}
+
+function startFocusSession(presetId = state.focusPresetId) {
+  const preset = focusPreset(presetId);
+  const workMin = preset.id === "custom" ? clampFocusMinutes(state.focusCustomWork) : preset.workMin;
+  const breakMin = preset.id === "custom" ? clampFocusBreak(state.focusCustomBreak) : preset.breakMin;
+  state.focusPresetId = preset.id;
+  state.focusSession = createFocusSession({ presetId: preset.id, workMin, breakMin, phase: "work" });
+  writeFocusSession(state.focusSession);
+  startFocusTicker();
+  syncFocusWakeLock();
+  paintFocus();
+  notifyFocus();
+}
+
+function startFocusBreak() {
+  const previous = state.focusSession;
+  const preset = focusPreset(previous?.presetId || state.focusPresetId);
+  const workMin = previous?.workMin || (preset.id === "custom" ? clampFocusMinutes(state.focusCustomWork) : preset.workMin);
+  const breakMin = previous?.breakMin || (preset.id === "custom" ? clampFocusBreak(state.focusCustomBreak) : preset.breakMin);
+  state.focusSession = createFocusSession({ presetId: previous?.presetId || preset.id, workMin, breakMin, phase: "break" });
+  writeFocusSession(state.focusSession);
+  startFocusTicker();
+  syncFocusWakeLock();
+  paintFocus();
+  notifyFocus();
+}
+
+function pauseFocusSessionFromUi() {
+  if (!state.focusSession || focusSnapshot().finished) return;
+  state.focusSession = pauseFocusSession(state.focusSession);
+  writeFocusSession(state.focusSession);
+  releaseFocusWakeLock();
+  paintFocus();
+  notifyFocus();
+}
+
+function resumeFocusSessionFromUi() {
+  if (!state.focusSession || !state.focusSession.paused) return;
+  state.focusSession = resumeFocusSession(state.focusSession);
+  writeFocusSession(state.focusSession);
+  startFocusTicker();
+  syncFocusWakeLock();
+  paintFocus();
+  notifyFocus();
+}
+
+function toggleFocusPause() {
+  if (state.focusSession?.paused) resumeFocusSessionFromUi();
+  else pauseFocusSessionFromUi();
+}
+
+function stopFocusSessionCalmly() {
+  state.focusSession = null;
+  writeFocusSession(null);
+  stopFocusTicker();
+  releaseFocusWakeLock();
+  paintFocus();
+  notifyFocus();
+}
+
+async function requestFocusWakeLock() {
+  if (!state.focusWakeEnabled || state.focusWakeSentinel || !state.focusSession || focusSnapshot().finished) return;
+  try {
+    const lock = await state.win?.navigator?.wakeLock?.request?.("screen");
+    if (lock) {
+      state.focusWakeSentinel = lock;
+      try { lock.addEventListener?.("release", () => { if (state.focusWakeSentinel === lock) state.focusWakeSentinel = null; }); } catch { /* ok */ }
+    }
+  } catch { /* браузер может не разрешить wake lock */ }
+}
+
+function releaseFocusWakeLock() {
+  const sentinel = state.focusWakeSentinel;
+  state.focusWakeSentinel = null;
+  if (!sentinel) return;
+  try { sentinel.release?.(); } catch { /* ok */ }
+}
+
+function syncFocusWakeLock() {
+  const snapshot = focusSnapshot();
+  if (!state.focusWakeEnabled || !state.focusSession || snapshot.finished || snapshot.paused) releaseFocusWakeLock();
+  else requestFocusWakeLock();
+}
+
+function focusQuietModeOn() {
+  try { return (state.win?.localStorage || globalThis.localStorage)?.getItem?.("hub_quiet_mode_v1") === "1"; }
+  catch { return false; }
+}
+
+function focusModuleIdFromEvent(event) {
+  const detail = event?.detail;
+  if (typeof detail === "string") return detail;
+  return String(detail?.id || detail?.moduleId || detail?.module || "");
+}
+
+function handleFocusModuleEnter(event) {
+  const moduleId = focusModuleIdFromEvent(event);
+  if (!moduleId) return;
+  state.lastFocusModule = moduleId;
+  const plan = resolveStudyAutoplayMix(state.focusAutoplay, {
+    moduleId, lastMix: state.lastMixLayers, scenes: AMBIENT_SCENES,
+    customMixes: readAmbientMixes(storage())
+  });
+  if (!plan || state.mix.length || state.paused || focusQuietModeOn()) return;
+  try { applyMix(plan.mix?.layers || plan.mix || []); } catch { return; }
+  state.focusAutoStarted = true;
+  state.focusAutoManual = false;
+}
+
+function handleFocusModuleLeave() {
+  state.lastFocusModule = "";
+  if (!state.focusAutoStarted) return;
+  if (state.focusAutoManual) { state.focusAutoStarted = false; return; }
+  if (state.focusSession && focusSnapshot().active) return;
+  state.focusAutoStarted = false;
+  fadeAndClear(3);
+}
+
+function paintFocus() {
+  const ui = state.focusUi;
+  if (!ui) return;
+  const session = state.focusSession;
+  const snapshot = focusSnapshot();
+  const preset = focusPreset(state.focusPresetId);
+  const idleClock = (preset.id === "custom" ? clampFocusMinutes(state.focusCustomWork) : preset.workMin) * 60000;
+  const finished = Boolean(session) && snapshot.finished;
+  const phaseLabel = !session ? "Готов к фокусу" : snapshot.finished ? (snapshot.phase === "break" ? "Перерыв завершён" : "Сессия завершена") : snapshot.paused ? "На паузе" : snapshot.phase === "break" ? "Перерыв" : "Глубокий фокус";
+  const svgPhase = !session ? "idle" : snapshot.finished ? (snapshot.phase === "break" ? "break" : "done_work") : snapshot.paused ? "paused" : snapshot.phase;
+  ui.stage.dataset.phase = svgPhase;
+  ui.crystalHost.replaceChildren(renderMonolithCrystalSvg(snapshot.progress, { phase: svgPhase, doc: state.doc || document }));
+  ui.clock.textContent = session ? snapshot.clock : formatFocusClock(idleClock);
+  ui.phase.textContent = phaseLabel;
+  ui.phase.dataset.phase = svgPhase;
+  for (const button of ui.presets) {
+    const active = button.dataset.preset === state.focusPresetId;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+    button.disabled = Boolean(session && snapshot.active);
+  }
+  ui.custom.hidden = Boolean(session) || state.focusPresetId !== "custom";
+  ui.customWork.textContent = String(clampFocusMinutes(state.focusCustomWork)) + " мин";
+  ui.customBreak.textContent = String(clampFocusBreak(state.focusCustomBreak)) + " мин";
+  ui.start.hidden = Boolean(session && snapshot.active);
+  ui.start.textContent = finished ? "Новая сессия" : "Начать фокус";
+  ui.pause.hidden = !session || finished;
+  ui.pause.textContent = snapshot.paused ? "Продолжить" : "Пауза";
+  ui.stop.hidden = !session || finished;
+  ui.banner.hidden = !finished;
+  ui.bannerTitle.textContent = snapshot.phase === "break" ? "Перерыв завершён" : "Фокус завершён";
+  ui.bannerText.textContent = snapshot.phase === "break" ? "Можно вернуться к делу в своём темпе." : "Фокус завершён · +" + Math.max(0, Math.round(Number(session?.workMin) || 0)) + " мин";
+  ui.breakButton.hidden = !finished || snapshot.phase !== "work";
+  ui.soundToggle.checked = state.focusSound;
+  ui.wakeToggle.checked = state.focusWakeEnabled;
+  ui.autoplayBooks.checked = state.focusAutoplay.books;
+  ui.autoplayRoadmap.checked = state.focusAutoplay.roadmap;
+  ui.autoplayMix.value = state.focusAutoplay.mixId;
+  const today = readTodayFocusStats(focusTodayISO(), focusStore());
+  ui.stats.textContent = formatFocusTodaySummary(today);
+}
+
+function buildFocusPane() {
+  const pane = node("section", { class: "ambience-pane focus-pane", "data-pane": "focus", "data-testid": "ambience-pane-focus" });
+  pane.hidden = true;
+  const intro = node("div", { class: "focus-intro" });
+  intro.append(
+    node("p", { class: "ambience-section-title", text: "РИТУАЛ ФОКУСА" }),
+    node("h3", { class: "focus-title", text: "Кристалл Монолита" }),
+    node("p", { class: "focus-subtitle", text: "Тихое время для одной задачи. Кристалл растёт вместе с вниманием, без давления и оценок." })
+  );
+  const stage = node("div", { class: "focus-crystal-stage", "data-testid": "focus-crystal-stage", "data-phase": "idle" });
+  const crystalHost = node("div", { class: "focus-crystal-host" });
+  const readout = node("div", { class: "focus-readout" });
+  const clock = node("p", { class: "focus-clock", "data-testid": "focus-clock", "aria-label": "Осталось времени", text: "25:00" });
+  const phase = node("p", { class: "focus-phase", "data-testid": "focus-phase", "aria-live": "polite", text: "Готов к фокусу" });
+  readout.append(clock, phase);
+  stage.append(crystalHost, readout);
+
+  const presetBar = node("div", { class: "focus-presets", role: "group", "aria-label": "Длительность фокуса", "data-testid": "focus-presets" });
+  const presetButtons = [];
+  for (const item of FOCUS_PRESETS) {
+    const button = node("button", { type: "button", class: "focus-preset", "data-preset": item.id, "data-testid": "focus-preset-" + item.id, "aria-pressed": "false", text: item.label });
+    button.addEventListener("click", () => {
+      if (state.focusSession && focusSnapshot().active) return;
+      if (state.focusSession?.logged) {
+        state.focusSession = null;
+        writeFocusSession(null);
+        releaseFocusWakeLock();
+      }
+      state.focusPresetId = item.id;
+      paintFocus();
+    });
+    presetButtons.push(button);
+    presetBar.append(button);
+  }
+
+  const custom = node("div", { class: "focus-custom", "data-testid": "focus-custom", hidden: true });
+  const workStepper = node("div", { class: "focus-stepper", role: "group", "aria-label": "Своя длительность фокуса" });
+  const workMinus = node("button", { type: "button", class: "focus-stepper-btn", "data-testid": "focus-custom-work-minus", "aria-label": "Меньше времени фокуса", text: "−" });
+  const customWork = node("strong", { class: "focus-stepper-value", "data-testid": "focus-custom-work-value", text: "35 мин" });
+  const workPlus = node("button", { type: "button", class: "focus-stepper-btn", "data-testid": "focus-custom-work-plus", "aria-label": "Больше времени фокуса", text: "+" });
+  workMinus.addEventListener("click", () => { state.focusCustomWork = clampFocusMinutes(state.focusCustomWork - 5); paintFocus(); });
+  workPlus.addEventListener("click", () => { state.focusCustomWork = clampFocusMinutes(state.focusCustomWork + 5); paintFocus(); });
+  workStepper.append(node("span", { class: "focus-stepper-label", text: "Фокус" }), workMinus, customWork, workPlus);
+  const breakStepper = node("div", { class: "focus-stepper", role: "group", "aria-label": "Своя длительность перерыва" });
+  const breakMinus = node("button", { type: "button", class: "focus-stepper-btn", "data-testid": "focus-custom-break-minus", "aria-label": "Меньше времени перерыва", text: "−" });
+  const customBreak = node("strong", { class: "focus-stepper-value", "data-testid": "focus-custom-break-value", text: "5 мин" });
+  const breakPlus = node("button", { type: "button", class: "focus-stepper-btn", "data-testid": "focus-custom-break-plus", "aria-label": "Больше времени перерыва", text: "+" });
+  breakMinus.addEventListener("click", () => { state.focusCustomBreak = clampFocusBreak(state.focusCustomBreak - 5); paintFocus(); });
+  breakPlus.addEventListener("click", () => { state.focusCustomBreak = clampFocusBreak(state.focusCustomBreak + 5); paintFocus(); });
+  breakStepper.append(node("span", { class: "focus-stepper-label", text: "Перерыв" }), breakMinus, customBreak, breakPlus);
+  custom.append(workStepper, breakStepper);
+
+  const actions = node("div", { class: "focus-actions" });
+  const start = node("button", { type: "button", class: "focus-start", "data-testid": "focus-start", text: "Начать фокус" });
+  const pause = node("button", { type: "button", class: "focus-pause", "data-testid": "focus-pause", text: "Пауза", hidden: true });
+  const stop = node("button", { type: "button", class: "focus-stop", "data-testid": "focus-stop", text: "Закончить", hidden: true });
+  start.addEventListener("click", () => startFocusSession());
+  pause.addEventListener("click", toggleFocusPause);
+  stop.addEventListener("click", stopFocusSessionCalmly);
+  actions.append(start, pause, stop);
+
+  const banner = node("section", { class: "focus-complete", "data-testid": "focus-complete", "aria-live": "polite", hidden: true });
+  const bannerBody = node("div", { class: "focus-complete-copy" });
+  const bannerTitle = node("strong", { class: "focus-complete-title", text: "Фокус завершён" });
+  const bannerText = node("p", { class: "focus-complete-text", text: "" });
+  bannerBody.append(bannerTitle, bannerText);
+  const bannerActions = node("div", { class: "focus-complete-actions" });
+  const breakButton = node("button", { type: "button", class: "focus-break-start", "data-testid": "focus-start-break", text: "Перерыв" });
+  const againButton = node("button", { type: "button", class: "focus-again", "data-testid": "focus-again", text: "Ещё фокус" });
+  breakButton.addEventListener("click", startFocusBreak);
+  againButton.addEventListener("click", () => startFocusSession());
+  bannerActions.append(breakButton, againButton);
+  banner.append(bannerBody, bannerActions);
+
+  const stats = node("p", { class: "focus-stats", "data-testid": "focus-stats", text: "Сегодня пока без фокус-сессий" });
+  const comfort = node("div", { class: "focus-comfort" });
+  const soundLabel = node("label", { class: "focus-toggle" });
+  const soundToggle = node("input", { type: "checkbox", "data-testid": "focus-sound-toggle" });
+  soundLabel.append(soundToggle, node("span", { text: "Мягкий звонок в конце" }));
+  const wakeLabel = node("label", { class: "focus-toggle" });
+  const wakeToggle = node("input", { type: "checkbox", "data-testid": "focus-wake-toggle" });
+  wakeLabel.append(wakeToggle, node("span", { text: "Не гасить экран" }));
+  soundToggle.checked = true;
+  soundToggle.addEventListener("change", () => { state.focusSound = soundToggle.checked; });
+  wakeToggle.addEventListener("change", () => { state.focusWakeEnabled = wakeToggle.checked; syncFocusWakeLock(); });
+  comfort.append(soundLabel, wakeLabel);
+
+  const autoplay = node("section", { class: "focus-autoplay", "data-testid": "focus-autoplay", "aria-label": "Учебный автозапуск атмосферы" });
+  autoplay.append(
+    node("p", { class: "ambience-section-title", text: "УЧЁБНЫЙ АВТОЗАПУСК" }),
+    node("p", { class: "focus-autoplay-copy", text: "Атмосфера может мягко включиться, когда вы открываете книги или план." })
+  );
+  const autoplayBooksLabel = node("label", { class: "focus-toggle" });
+  const autoplayBooks = node("input", { type: "checkbox", "data-testid": "focus-autoplay-books" });
+  autoplayBooksLabel.append(autoplayBooks, node("span", { text: "Для книг EN и RU" }));
+  const autoplayRoadmapLabel = node("label", { class: "focus-toggle" });
+  const autoplayRoadmap = node("input", { type: "checkbox", "data-testid": "focus-autoplay-roadmap" });
+  autoplayRoadmapLabel.append(autoplayRoadmap, node("span", { text: "Для плана" }));
+  const autoplayMix = node("select", { class: "focus-autoplay-mix", "data-testid": "focus-autoplay-mix", "aria-label": "Микс для учебного автозапуска" });
+  autoplayMix.append(node("option", { value: "last", text: "Последний микс" }));
+  for (const scene of AMBIENT_SCENES) autoplayMix.append(node("option", { value: scene.id, text: scene.name }));
+  for (const mix of readAmbientMixes(storage())) autoplayMix.append(node("option", { value: mix.id, text: "★ " + mix.name }));
+  const saveAutoplay = () => {
+    state.focusAutoplay = writeFocusAutoplay({
+      books: autoplayBooks.checked, roadmap: autoplayRoadmap.checked, mixId: autoplayMix.value
+    }, focusStore());
+  };
+  autoplayBooks.addEventListener("change", saveAutoplay);
+  autoplayRoadmap.addEventListener("change", saveAutoplay);
+  autoplayMix.addEventListener("change", saveAutoplay);
+  autoplay.append(autoplayBooksLabel, autoplayRoadmapLabel, autoplayMix);
+
+  pane.append(intro, stage, presetBar, custom, actions, banner, stats, comfort, autoplay);
+  state.focusUi = {
+    stage, crystalHost, clock, phase, presets: presetButtons, custom, customWork, customBreak,
+    start, pause, stop, banner, bannerTitle, bannerText, breakButton, againButton,
+    stats, soundToggle, wakeToggle, autoplayBooks, autoplayRoadmap, autoplayMix
+  };
+  return pane;
 }
 
 /* ---------- разметка листа ---------- */
@@ -450,10 +1088,13 @@ function buildSheet() {
   const nowPlaying = node("section", { class: "ambience-now-playing", id: "ambience-active-dock", "data-testid": "ambience-active-dock", "aria-label": "Сейчас звучит · активный микс" });
   nowPlaying.hidden = true;
   const music = buildMusicControl({ doc: document, getEngine: () => state.win?.earApp?.sound || state.sound, variant: "sheet", testPrefix: "ambience-music" });
-  const tabs = node("div", { class: "ambience-top-tabs", role: "tablist", "aria-label": "Атмосфера или музыка темы", "data-testid": "ambience-top-tabs" });
+  const tabs = node("div", { class: "ambience-top-tabs", role: "tablist", "aria-label": "Атмосфера, фокус или музыка темы", "data-testid": "ambience-top-tabs" });
   const atmosphereTab = node("button", { type: "button", class: "ambience-top-tab is-active", role: "tab", "aria-selected": "true", "data-pane": "atmosphere", "data-testid": "ambience-tab-atmosphere", text: "Атмосфера" });
+  const focusTab = node("button", { type: "button", class: "ambience-top-tab", role: "tab", "aria-selected": "false", "data-pane": "focus", "data-testid": "ambience-tab-focus", text: "Фокус" });
   const musicTab = node("button", { type: "button", class: "ambience-top-tab", role: "tab", "aria-selected": "false", "data-pane": "music", "data-testid": "ambience-tab-music", text: "Музыка темы" });
   const atmospherePane = node("section", { class: "ambience-pane", "data-pane": "atmosphere", "data-testid": "ambience-pane-atmosphere" });
+  const focusPane = buildFocusPane();
+  focusPane.hidden = true;
   const musicPane = node("section", { class: "ambience-pane", "data-pane": "music", "data-testid": "ambience-pane-music" });
   musicPane.hidden = true;
   let themeSlug = "";
@@ -461,32 +1102,42 @@ function buildSheet() {
   const musicTrack = node("p", { class: "ambience-music-track", "data-testid": "ambience-music-track", text: "Тема · " + themeDisplayName(themeSlug) });
   musicPane.append(musicTrack, music.node, duck);
   const setPane = pane => {
-    const isMusic = pane === "music";
-    atmospherePane.hidden = isMusic;
+    const nextPane = pane === "focus" || pane === "music" ? pane : "atmosphere";
+    const isAtmosphere = nextPane === "atmosphere";
+    const isFocus = nextPane === "focus";
+    const isMusic = nextPane === "music";
+    atmospherePane.hidden = !isAtmosphere;
+    focusPane.hidden = !isFocus;
     musicPane.hidden = !isMusic;
-    atmosphereTab.classList.toggle("is-active", !isMusic);
+    atmosphereTab.classList.toggle("is-active", isAtmosphere);
+    focusTab.classList.toggle("is-active", isFocus);
     musicTab.classList.toggle("is-active", isMusic);
-    atmosphereTab.setAttribute("aria-selected", String(!isMusic));
+    atmosphereTab.setAttribute("aria-selected", String(isAtmosphere));
+    focusTab.setAttribute("aria-selected", String(isFocus));
     musicTab.setAttribute("aria-selected", String(isMusic));
+    state.focusTab = nextPane;
+    if (isFocus) paintFocus();
     try { music.sync(); } catch { /* движок ещё не готов */ }
   };
   atmosphereTab.addEventListener("click", () => setPane("atmosphere"));
+  focusTab.addEventListener("click", () => setPane("focus"));
   musicTab.addEventListener("click", () => setPane("music"));
-  tabs.append(atmosphereTab, musicTab);
+  tabs.append(atmosphereTab, focusTab, musicTab);
   const presetArea = node("div", { class: "ambience-preset-area" }, presets, saveRow, saveHint);
   atmospherePane.append(findRow, categoryTabs, categoryCaption, binauralNote, nowPlaying, scenePanel, grid, presetArea, transport);
-  panel.append(head, tabs, atmospherePane, musicPane);
+  panel.append(head, tabs, atmospherePane, focusPane, musicPane);
   sheet.append(panel);
   sheet.addEventListener("click", event => { if (event.target === sheet) closeSheet(); });
   document.body.append(sheet);
 
   state.sheet = sheet;
-  state.ui = { play, volume, duckInput, sleepPills: pills, sleepCountdown, grid, presets, saveHint, panel, nowPlaying, count, categoryTabs, categoryCaption, categoryButtons, readout, mixChip, scenePanel, timerPop, volumePop, binauralNote };
+  state.ui = { play, volume, duckInput, sleepPills: pills, sleepCountdown, grid, presets, saveHint, panel, nowPlaying, count, categoryTabs, categoryCaption, categoryButtons, readout, mixChip, scenePanel, timerPop, volumePop, binauralNote, setPane };
   state.built = true;
   paintPresets();
   paintCategory();
   paintMix();
   paintSleep();
+  paintFocus();
   return sheet;
 }
 
@@ -921,10 +1572,11 @@ function fadeAndClear(seconds = 3) {
   }, seconds * 1000 + 120);
 }
 
-function openSheet() {
+function openSheet(tab = "atmosphere") {
   buildSheet();
   state.sheet.hidden = false;
   document.body.classList.add("ambience-open");
+  state.ui?.setPane?.(tab === "focus" || tab === "music" ? tab : "atmosphere");
   try { document.getElementById("ambience-sheet")?.querySelector(".ambience-close")?.focus(); } catch { /* ignore */ }
   pushToEngine();
   startFx();
@@ -1059,6 +1711,8 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
      при переходе между Хабом, ридером EN/RU и Заметками. */
   state.sound = engine || createSound({ win, doc });
   readNumbers();
+  state.focusAutoplay = readFocusAutoplay(focusStore());
+  state.focusSession = readFocusSessionFromStore();
   const stored = readStudioMix(win?.localStorage || null);
   syncGainsFromLayers(stored);
   state.mix = ambientMixIds(stored);
@@ -1074,18 +1728,38 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
     const trigger = event.target?.closest?.("[data-ambience-open]");
     if (!trigger) return;
     event.preventDefault();
-    openSheet();
+    const requested = String(trigger.getAttribute("data-ambience-open") || "");
+    openSheet(requested === "focus" || requested === "music" ? requested : "atmosphere");
   }, false);
+  const openFromHub = event => {
+    const detail = event?.detail;
+    const requested = typeof detail === "string" ? detail : String(detail?.tab || detail?.pane || "");
+    openSheet(requested === "focus" || requested === "music" ? requested : "atmosphere");
+  };
+  doc.addEventListener("hub:open-ambience", openFromHub);
+  try { win?.addEventListener?.("hub:open-ambience", openFromHub); } catch { /* ok */ }
+  doc.addEventListener("hub:module-enter", handleFocusModuleEnter);
+  doc.addEventListener("hub:module-leave", handleFocusModuleLeave);
+  doc.addEventListener("click", event => {
+    if (!state.focusAutoStarted) return;
+    const control = event.target?.closest?.("button, input, select");
+    if (control && state.sheet?.contains(control)) state.focusAutoManual = true;
+  }, true);
   doc.addEventListener("keydown", event => {
     if (event.key === "Escape" && state.sheet && !state.sheet.hidden) closeSheet();
   });
   doc.addEventListener("visibilitychange", () => {
     if (doc.hidden) return;
     recheckSleepTimer();
+    if (state.focusSession) tickFocus();
+    else notifyFocus();
+    syncFocusWakeLock();
     /* v5.20: вернулись из фона/по Back — общий движок звука снова синхронизирован. */
     try { state.sound?.resyncPlayback?.(); } catch { /* звук не критичен */ }
   });
   try { doc.defaultView?.addEventListener?.("pageshow", () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } }); } catch { /* ok */ }
+  startFocusTicker();
+  if (state.focusSession) tickFocus();
   startFx();
   paintFx();
   return { open: openSheet, close: closeSheet, state };
@@ -1115,7 +1789,7 @@ export function resumeAmbience(mix = null) {
   syncAtmosphereMediaSession();
   return true;
 }
-export function openAmbience() { return openSheet(); }
+export function openAmbience(tab = "atmosphere") { return openSheet(tab); }
 export function closeAmbience() { return closeSheet(); }
 export function ambienceSnapshot() {
   const layers = layersFromMix();
@@ -1144,6 +1818,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
+
 
 
 
