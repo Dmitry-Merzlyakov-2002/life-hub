@@ -1,7 +1,7 @@
 
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v535-1";
+const SHELL_CACHE = "ear-shell-v536-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -471,6 +471,31 @@ self.addEventListener("fetch", event => {
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE).catch(() => Response.error()));
 });
+
+/* v5.36: клик по локальному напоминанию Сейфа открывает документы; без сети и без имени документа. */
+self.addEventListener("notificationclick", event => {
+  event.notification?.close?.();
+  event.waitUntil((async () => {
+    let target = "./?module=vault&tab=docs";
+    try {
+      const requested = String(event.notification?.data?.url || target);
+      const parsed = new URL(requested, scope);
+      if (parsed.origin === scope.origin) target = parsed.href;
+    } catch { /* оставляем тихий маршрут по умолчанию */ }
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const exact = windows.find(client => client.url === target);
+    if (exact) { await exact.focus(); return; }
+    const existing = windows.find(client => {
+      try { return new URL(client.url).origin === scope.origin; } catch { return false; }
+    });
+    if (existing) {
+      try { await existing.focus(); await existing.navigate(target); return; } catch { /* откроем новое окно */ }
+    }
+    await self.clients.openWindow(target);
+  })());
+});
+
+
 
 
 

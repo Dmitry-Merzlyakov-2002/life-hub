@@ -230,6 +230,67 @@ export function localDayKeyFor(date = new Date()) {
   return localDayKey(date);
 }
 
+/* v5.36: тихие подсказки Сейфа в Хабе — только даты, без названий документов. */
+export const VAULT_EXPIRY_HINTS_LS = "hub_vault_expiry_hints_v1";
+export const VAULT_EXPIRY_SNOOZE_LS = "hub_vault_expiry_snooze_v1";
+export const VAULT_NOTIF_DATE_LS = "hub_vault_notif_date_v1";
+export const VAULT_SNOOZE_DAYS = 3;
+
+function isHubIsoDate(value) {
+  const text = String(value || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const [year, month, day] = text.split("-").map(Number);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+function hubShiftIsoDays(iso, deltaDays) {
+  if (!isHubIsoDate(iso)) return "";
+  const [year, month, day] = String(iso).split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + Number(deltaDays || 0));
+  return localDayKeyFor(date);
+}
+
+function hubDaysUntil(iso, todayISO) {
+  if (!isHubIsoDate(iso) || !isHubIsoDate(todayISO)) return null;
+  const [year, month, day] = String(iso).split("-").map(Number);
+  const [todayYear, todayMonth, todayDay] = String(todayISO).split("-").map(Number);
+  const target = new Date(year, month - 1, day);
+  const base = new Date(todayYear, todayMonth - 1, todayDay);
+  return Math.round((target.getTime() - base.getTime()) / 86400000);
+}
+
+export function evaluateHubVaultReminder({ hints, todayISO, snoozeUntil = "" } = {}) {
+  const today = isHubIsoDate(todayISO) ? String(todayISO) : localDayKeyFor();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(snoozeUntil || "")) && today < snoozeUntil) {
+    return { show: false, dueCount: 0, text: "" };
+  }
+  const daysLeft = [];
+  for (const hint of Array.isArray(hints) ? hints : []) {
+    const expires = String(hint?.expires || "");
+    if (!isHubIsoDate(expires)) continue;
+    const explicit = String(hint?.remindAt || "");
+    const remindAt = isHubIsoDate(explicit) ? explicit : hubShiftIsoDays(expires, -30);
+    if (!isHubIsoDate(remindAt)) continue;
+    if (!(today >= remindAt || today >= expires)) continue;
+    const left = hubDaysUntil(expires, today);
+    if (left === null) continue;
+    daysLeft.push(left);
+  }
+  if (!daysLeft.length) return { show: false, dueCount: 0, text: "" };
+  const dueCount = daysLeft.length;
+  const expiredCount = daysLeft.filter(days => days < 0).length;
+  const soonestDays = Math.min(...daysLeft);
+  let text = "";
+  if (dueCount === 1 && soonestDays < 0) text = "Сейф · истёк срок документа";
+  else if (dueCount === 1 && soonestDays === 0) text = "Сейф · срок документа истекает сегодня";
+  else if (dueCount === 1) text = "Сейф · срок документа через " + soonestDays + " " + pluralRu(soonestDays, ["день", "дня", "дней"]);
+  else text = "Сейф · " + dueCount + " " + pluralRu(dueCount, ["документ требует", "документа требуют", "документов требуют"]) + " внимания";
+  return { show: true, dueCount, expiredCount, soonestDays, text };
+}
+
 /* Детерминированный выбор: одна и та же дата — одна и та же цитата. */
 export function dailyQuoteIndex(dateKey, length = DAILY_QUOTES.length) {
   const size = Math.max(1, Math.trunc(Number(length) || DAILY_QUOTES.length));
@@ -577,6 +638,7 @@ export function installHub(app, options = {}) {
   const quickHost = el("div", { class: "hub-quick-wrap", "data-testid": "hub-quick-wrap" });
   let quickApi = null;
   let pulseNode = null;
+  let vaultBannerNode = null;
 
   const cloud = createCloudSync(app);
   let settingsDialog = null;
@@ -616,6 +678,7 @@ export function installHub(app, options = {}) {
   try {
     const off = syncBus.subscribe(message => {
       if (message?.type === "storage" && (message.store === "settings" || message.store === "hub_prefs")) resyncFromOtherTabs();
+      if (message?.type === "storage" && [VAULT_EXPIRY_HINTS_LS, VAULT_EXPIRY_SNOOZE_LS].includes(String(message.key || message.store || ""))) refreshVaultBanner();
     });
     if (typeof off === "function") unsubSyncBus = off;
   } catch { /* шина недоступна */ }
@@ -623,6 +686,7 @@ export function installHub(app, options = {}) {
     window.addEventListener("storage", event => {
       const key = String(event?.key || "");
       if (key === MODULE_THEMES_LS || key === MODULE_MODES_LS) resyncFromOtherTabs();
+      if (key === VAULT_EXPIRY_HINTS_LS || key === VAULT_EXPIRY_SNOOZE_LS) refreshVaultBanner();
     }, globalOpts());
   } catch { /* окно недоступно */ }
 
@@ -1467,6 +1531,95 @@ export function installHub(app, options = {}) {
     pulseNode = next || null;
   }
 
+  /* v5.36: тихая полоса Сейфа — только дата и число, без названий и заметок. */
+  function readVaultHintsForHub() {
+    try {
+      const rows = JSON.parse(localStorage.getItem(VAULT_EXPIRY_HINTS_LS) || "[]");
+      return Array.isArray(rows) ? rows : [];
+    } catch { return []; }
+  }
+  function readVaultSnoozeForHub() {
+    try { return String(localStorage.getItem(VAULT_EXPIRY_SNOOZE_LS) || ""); } catch { return ""; }
+  }
+  function quietModeOn() {
+    try { return localStorage.getItem("hub_quiet_mode_v1") === "1"; } catch { return false; }
+  }
+  function syncVaultBadge(reminder) {
+    if (typeof navigator === "undefined") return;
+    try {
+      if (reminder?.show) navigator.setAppBadge?.(reminder.dueCount).catch(() => {});
+      else navigator.clearAppBadge?.().catch(() => {});
+    } catch { /* бейдж не критичен */ }
+  }
+  async function maybeShowVaultNotification(reminder, todayISO) {
+    if (!reminder?.show || quietModeOn()) return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    try {
+      if (localStorage.getItem(VAULT_NOTIF_DATE_LS) === todayISO) return;
+      localStorage.setItem(VAULT_NOTIF_DATE_LS, todayISO);
+    } catch { return; }
+    const title = "MONOLITH · Сейф";
+    const options = {
+      body: reminder.text + ". Нажмите, чтобы открыть Сейф.",
+      icon: "./icons/icon-192.png",
+      badge: "./icons/icon-192.png",
+      tag: "monolith-vault-expiry",
+      data: { url: "./?module=vault&tab=docs" }
+    };
+    let registration = null;
+    try { registration = await navigator.serviceWorker?.ready || null; } catch { registration = null; }
+    if (registration?.showNotification) {
+      try { await registration.showNotification(title, options); } catch { /* уведомление не критично */ }
+      return;
+    }
+    try { new Notification(title, options); } catch { /* уведомление не критично */ }
+  }
+  function syncVaultBadgeAndNotification(reminder, todayISO) {
+    syncVaultBadge(reminder);
+    if (reminder?.show) void maybeShowVaultNotification(reminder, todayISO);
+  }
+  function buildVaultBanner() {
+    const host = el("section", { class: "hub-vault-banner", "data-testid": "hub-vault-banner", hidden: true });
+    const today = localDayKeyFor();
+    const reminder = evaluateHubVaultReminder({
+      hints: readVaultHintsForHub(),
+      todayISO: today,
+      snoozeUntil: readVaultSnoozeForHub()
+    });
+    syncVaultBadgeAndNotification(reminder, today);
+    if (!reminder.show) return host;
+    host.hidden = false;
+    const card = el("div", { class: "hub-vault-card" });
+    const open = el("button", { type: "button", class: "hub-vault-main", "data-testid": "hub-vault-open" });
+    const iconHost = el("span", { class: "hub-vault-icon", "aria-hidden": "true" });
+    const icon = createUiIcon("vault", 18);
+    if (icon) iconHost.append(icon);
+    open.append(
+      iconHost,
+      el("span", { class: "hub-vault-text", text: reminder.text }),
+      el("span", { class: "hub-vault-arrow", "aria-hidden": "true", text: "›" })
+    );
+    open.addEventListener("click", () => { void openModule("vault", { tab: "docs" }); });
+    const snooze = el("button", { type: "button", class: "hub-vault-snooze", "data-testid": "hub-vault-snooze", text: "Отложить (3 дн.)" });
+    snooze.addEventListener("click", () => {
+      const until = hubShiftIsoDays(today, VAULT_SNOOZE_DAYS);
+      try { localStorage.setItem(VAULT_EXPIRY_SNOOZE_LS, until); } catch { /* хранилище недоступно */ }
+      host.hidden = true;
+      host.replaceChildren();
+      try { navigator.clearAppBadge?.().catch(() => {}); } catch { /* бейдж не критичен */ }
+    });
+    card.append(open, snooze);
+    host.append(card);
+    return host;
+  }
+  function refreshVaultBanner() {
+    const next = buildVaultBanner();
+    if (vaultBannerNode?.isConnected) {
+      vaultBannerNode.replaceWith(next);
+      vaultBannerNode = next;
+    }
+  }
+
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
     const titleRow = el("div", { class: "hub-title-row" });
@@ -1555,7 +1708,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.35" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.36" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1564,10 +1717,13 @@ export function installHub(app, options = {}) {
     const root = el("div", { class: "hub-sheet", role: "dialog", "aria-modal": "true", "aria-label": "MONOLITH" });
     const pulseCard = buildPulseCard();
     pulseNode = pulseCard || null;
+    const vaultBanner = buildVaultBanner();
+    vaultBannerNode = vaultBanner;
     /* v5.34: быстрый ввод живёт сразу под строкой приветствия и над «Пульсом дня». */
     root.append(header, quickHost, buildNowPill(), syncPopover, bannerHost);
     if (pulseCard) root.append(pulseCard);
-    root.append(groups);
+    /* v5.36: тихая полоса Сейфа — ниже «Пульса дня» и выше групп. */
+    root.append(vaultBanner, groups);
     root.append(inspirationStrip, usbCompactHost, footer);
     backdrop.replaceChildren(root);
     refreshThemeDots();
@@ -2359,6 +2515,8 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 
 
 

@@ -458,7 +458,8 @@ export function purchaseExpensePrefill(task, todayISO = "") {
   return { comment, date };
 }
 
-/* v5.10 (ECO-04): есть ли в подсказках Сейфа срок в ближайшие days дней или уже прошедший. */
+/* v5.10 (ECO-04): есть ли в подсказках Сейфа срок в ближайшие days дней или уже прошедший.
+   v5.36: свой remindAt уважается так же, как в Сейфе; старые { expires } — 30 дней. */
 export function plannerVaultExpiryDue(hints, todayISO, days = PLANNER_VAULT_WARN_DAYS) {
   const today = /^\d{4}-\d{2}-\d{2}$/.test(String(todayISO || "")) ? String(todayISO) : plannerTodayISO();
   const base = Date.parse(today + "T00:00:00");
@@ -469,6 +470,11 @@ export function plannerVaultExpiryDue(hints, todayISO, days = PLANNER_VAULT_WARN
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expires)) continue;
     const target = Date.parse(expires + "T00:00:00");
     if (Number.isNaN(target)) continue;
+    const remindAt = String(hint?.remindAt || "");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(remindAt) && !Number.isNaN(Date.parse(remindAt + "T00:00:00"))) {
+      if (today >= remindAt || today >= expires) return true;
+      continue;
+    }
     if (Math.round((target - base) / DAY_MS) <= limit) return true;
   }
   return false;
@@ -1863,6 +1869,8 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
+
 
 
 

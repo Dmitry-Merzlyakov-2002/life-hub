@@ -25,19 +25,90 @@ export const VAULT_LS = "hub_vault_docs_v1";
 /* v5.10 (ECO-04): только сроки, без названий, номеров, заметок и id файлов. */
 export const VAULT_EXPIRY_LS = "hub_vault_expiry_hints_v1";
 export const VAULT_EXPIRY_WARN_DAYS = 30;
+export const VAULT_REMIND_PRESETS = Object.freeze([7, 14, 30, 60, 90, 180]);
 
 const EXPIRY_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+const RU_MONTHS_SHORT = Object.freeze(["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]);
 
-/* Только действующие даты — ни одного другого поля из документов. */
+function padDatePart(value) {
+  return String(value).padStart(2, "0");
+}
+
+function isoFromLocalDate(date) {
+  return `${date.getFullYear()}-${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`;
+}
+
+function localTodayISO(date = new Date()) {
+  return isoFromLocalDate(date);
+}
+
+function isIsoDate(value) {
+  const text = String(value || "");
+  if (!EXPIRY_ISO_RE.test(text)) return false;
+  const [year, month, day] = text.split("-").map(Number);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+/* Локальная календарная арифметика без UTC-сдвига. */
+function shiftIsoDate(iso, deltaDays) {
+  if (!isIsoDate(iso)) return "";
+  const [year, month, day] = String(iso).split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + Number(deltaDays || 0));
+  return isoFromLocalDate(date);
+}
+
+function formatVaultShortDate(iso, withYear = true) {
+  if (!isIsoDate(iso)) return "";
+  const [year, month, day] = String(iso).split("-").map(Number);
+  const label = `${day} ${RU_MONTHS_SHORT[month - 1] || ""}`.trim();
+  return withYear ? `${label} ${year}` : label;
+}
+
+function normalizeRemindDays(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return VAULT_EXPIRY_WARN_DAYS;
+  return Math.min(365, Math.max(1, Math.round(number)));
+}
+
+/* v5.36: срок напоминания конкретного документа. Старые документы без полей
+   остаются на прежних 30 днях — контейнер и схема не ломаются. */
+export function computeDocRemindDate(doc) {
+  if (!doc || doc.remindMode === "off") return "";
+  if (doc.remindMode === "date" && isIsoDate(doc.remindDate)) return String(doc.remindDate);
+  if (!isIsoDate(doc.expires)) return "";
+  const days = normalizeRemindDays(doc.remindDays ?? VAULT_EXPIRY_WARN_DAYS);
+  return shiftIsoDate(String(doc.expires), -days);
+}
+
+/* v5.10 (ECO-04): только сроки, без названий, номеров, заметок и id файлов.
+   v5.36: документы со своим графиком добавляют только дату напоминания. */
 export function buildVaultExpiryHints(docs) {
-  const seen = new Set();
+  const items = new Map();
   for (const doc of Array.isArray(docs) ? docs : []) {
-    const expires = String(doc?.expires || "");
-    if (!EXPIRY_ISO_RE.test(expires)) continue;
-    if (Number.isNaN(new Date(`${expires}T00:00:00`).getTime())) continue;
-    seen.add(expires);
+    if (!doc || doc.remindMode === "off") continue;
+    let expires = isIsoDate(doc.expires) ? String(doc.expires) : "";
+    const legacyDefault = (!doc.remindMode || doc.remindMode === "days")
+      && (!doc.remindDays || Number(doc.remindDays) === VAULT_EXPIRY_WARN_DAYS);
+    if (!expires && doc.remindMode === "date") {
+      const custom = computeDocRemindDate(doc);
+      if (isIsoDate(custom)) expires = custom;
+    }
+    if (!isIsoDate(expires)) continue;
+    if (legacyDefault) {
+      items.set(`${expires}|`, { expires });
+      continue;
+    }
+    const remindAt = computeDocRemindDate(doc);
+    const hint = isIsoDate(remindAt) ? { expires, remindAt: String(remindAt) } : { expires };
+    items.set(`${expires}|${hint.remindAt || ""}`, hint);
   }
-  return [...seen].sort().slice(0, 120).map(expires => ({ expires }));
+  return [...items.values()]
+    .sort((left, right) => left.expires.localeCompare(right.expires)
+      || String(left.remindAt || "").localeCompare(String(right.remindAt || "")))
+    .slice(0, 120);
 }
 
 export function writeVaultExpiryHints(docs) {
@@ -49,20 +120,134 @@ export function readVaultExpiryHints() {
   try {
     const raw = JSON.parse(localStorage.getItem(VAULT_EXPIRY_LS) || "[]");
     const list = Array.isArray(raw) ? raw : [];
-    return list.map(item => (item && EXPIRY_ISO_RE.test(String(item.expires || "")) ? { expires: String(item.expires) } : null)).filter(Boolean);
+    return list.map(item => {
+      const expires = String(item?.expires || "");
+      if (!isIsoDate(expires)) return null;
+      const remindAt = String(item?.remindAt || "");
+      return isIsoDate(remindAt) ? { expires, remindAt } : { expires };
+    }).filter(Boolean);
   } catch { return []; }
+}
+
+/* v5.36: единая оценка сроков и для Сейфа, и для Планнера, и для Хаба. */
+export function evaluateVaultExpiryHints(hints, todayISO, defaultDays = VAULT_EXPIRY_WARN_DAYS) {
+  const limit = Number.isFinite(Number(defaultDays)) ? Number(defaultDays) : VAULT_EXPIRY_WARN_DAYS;
+  const today = isIsoDate(todayISO) ? String(todayISO) : localTodayISO();
+  const dueHints = [];
+  let expiredCount = 0;
+  let soonestDays = null;
+  for (const hint of Array.isArray(hints) ? hints : []) {
+    const expires = String(hint?.expires || "");
+    if (!isIsoDate(expires)) continue;
+    const remindAt = String(hint?.remindAt || "");
+    let due = false;
+    if (isIsoDate(remindAt)) {
+      due = today >= remindAt || today >= expires;
+    } else {
+      const left = daysUntilExpiry(expires, today);
+      due = left !== null && left <= limit;
+    }
+    if (!due) continue;
+    dueHints.push(hint);
+    const left = daysUntilExpiry(expires, today);
+    if (left !== null && left < 0) expiredCount += 1;
+    if (left !== null && (soonestDays === null || left < soonestDays)) soonestDays = left;
+  }
+  return { dueCount: dueHints.length, expiredCount, soonestDays, dueHints };
 }
 
 /* Есть ли срок в ближайшие days дней или уже истёкший. */
 export function hasVaultExpirySoon(hints, todayISO, days = VAULT_EXPIRY_WARN_DAYS) {
-  const limit = Number.isFinite(Number(days)) ? Number(days) : VAULT_EXPIRY_WARN_DAYS;
-  for (const hint of Array.isArray(hints) ? hints : []) {
-    const left = daysUntilExpiry(hint?.expires, todayISO);
-    if (left === null) continue;
-    if (left <= limit) return true;
-  }
-  return false;
+  return evaluateVaultExpiryHints(hints, todayISO, days).dueCount > 0;
 }
+
+/* v5.36: приватный .ics без названия, номера и заметок документа. */
+export function buildDocReminderIcs(doc) {
+  if (!doc || doc.remindMode === "off") return "";
+  const computed = computeDocRemindDate(doc);
+  const expiry = isIsoDate(doc.expires) ? String(doc.expires) : "";
+  const start = isIsoDate(computed) ? computed : expiry;
+  if (!isIsoDate(start)) return "";
+  const end = shiftIsoDate(start, 1);
+  if (!isIsoDate(end)) return "";
+  const compact = start.replace(/-/g, "");
+  const endCompact = end.replace(/-/g, "");
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//MONOLITH//Vault Reminder//RU",
+    "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT",
+    `UID:monolith-vault-${compact}@local`,
+    `DTSTAMP:${compact}T000000Z`,
+    `DTSTART;VALUE=DATE:${compact}`,
+    `DTEND;VALUE=DATE:${endCompact}`,
+    "SUMMARY:Сейф MONOLITH — проверить срок документа",
+    `DESCRIPTION:Срок действия до: ${expiry || start}`,
+    "BEGIN:VALARM",
+    "ACTION:DISPLAY",
+    "DESCRIPTION:Сейф MONOLITH",
+    "TRIGGER:PT9H",
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR"
+  ];
+  return lines.join("\r\n") + "\r\n";
+}
+
+
+/* v5.36: маленький контроллер Screen Wake Lock для режима кассы.
+   В браузере без поддержки или при отказе — тихий no-op. */
+export function createCashierWakeLock(nav = globalThis.navigator) {
+  let sentinel = null;
+  let active = false;
+  const listeners = new Set();
+  const notify = () => {
+    for (const listener of [...listeners]) {
+      try { listener(active); } catch { /* подписчик не должен ломать кассу */ }
+    }
+  };
+  const supported = () => Boolean(nav?.wakeLock?.request);
+  async function acquire() {
+    if (active && sentinel) return true;
+    if (!supported()) { active = false; notify(); return false; }
+    try {
+      const lock = await nav.wakeLock.request("screen");
+      sentinel = lock || null;
+      active = Boolean(sentinel);
+      try {
+        sentinel?.addEventListener?.("release", () => {
+          if (sentinel !== lock) return;
+          sentinel = null;
+          active = false;
+          notify();
+        });
+      } catch { /* старый браузер без addEventListener на sentinel */ }
+      notify();
+      return active;
+    } catch {
+      sentinel = null;
+      active = false;
+      notify();
+      return false;
+    }
+  }
+  async function release() {
+    const current = sentinel;
+    sentinel = null;
+    active = false;
+    if (current) { try { await current.release?.(); } catch { /* уже отпущен системой */ } }
+    notify();
+  }
+  function isActive() { return active && Boolean(sentinel); }
+  function subscribe(listener) {
+    if (typeof listener !== "function") return () => {};
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }
+  return { acquire, release, isActive, subscribe };
+}
+
 export const VAULT_CARDS_LS = "hub_vault_cards_v1";
 export const VAULT_BACKUP_ID = "vault_docs";
 /* v5.13 (B-05): карты и фото — отдельная несекретная секция бэкапа. */
@@ -246,12 +431,16 @@ export function normalizeDoc(raw) {
   if (!raw || typeof raw !== "object") return null;
   const title = String(raw.title || "").trim().slice(0, 120);
   if (!title) return null;
+  const remindMode = raw.remindMode === "date" || raw.remindMode === "off" ? raw.remindMode : "days";
   return {
     id: String(raw.id || `doc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`),
     title,
     number: String(raw.number || "").slice(0, 80),
     note: String(raw.note || "").slice(0, 400),
     expires: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.expires || "")) ? raw.expires : "",
+    remindMode,
+    remindDays: normalizeRemindDays(raw.remindDays ?? VAULT_EXPIRY_WARN_DAYS),
+    remindDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.remindDate || "")) ? String(raw.remindDate) : "",
     files: (Array.isArray(raw.files) ? raw.files : []).map(normalizeFileMeta).filter(Boolean).slice(0, 12),
     createdAt: Number(raw.createdAt || 0) || Date.now()
   };
@@ -705,11 +894,15 @@ export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
   const state = { tab: "cards", docsUnlocked: false, docsPassword: "", docs: [], cards: [] };
-  /* v5.34: ярлык «Скидочные карты» открывает Сейф сразу на вкладке карт. */
+  /* v5.34/v5.36: ярлыки и уведомления открывают Сейф сразу на нужной вкладке. */
   try {
-    if (ctx?.launchTab === "cards" || globalThis.__hubVaultTab === "cards") state.tab = "cards";
+    const wantedTab = ctx?.launchTab || globalThis.__hubVaultTab;
+    if (wantedTab === "cards" || wantedTab === "docs") state.tab = wantedTab;
     globalThis.__hubVaultTab = "";
   } catch { /* ярлык не критичен */ }
+  /* v5.36: Screen Wake Lock живёт только пока открыт режим кассы. */
+  const cashierWake = createCashierWakeLock();
+  const cashierDialogs = new Set();
   /* v4.4 (P0-5): сейф закрывается сам — по уходу из модуля, при скрытии вкладки и по простою. */
   const readIdleMinutes = () => {
     try { return normalizeIdleMinutes(localStorage.getItem(VAULT_IDLE_LS)); } catch { return VAULT_IDLE_DEFAULT; }
@@ -734,6 +927,21 @@ export async function mount(container, ctx = {}) {
     if (!deferredDocsLock || docsAutolockHeld()) return;
     deferredDocsLock = false;
     lockDocs();
+  };
+  const attachCashierWake = (dialog, caption) => {
+    cashierDialogs.add(dialog);
+    let closed = false;
+    const update = active => { if (caption) caption.hidden = !active; };
+    const unsubscribe = cashierWake.subscribe(update);
+    update(cashierWake.isActive());
+    void cashierWake.acquire().then(() => { if (closed && !cashierDialogs.size) void cashierWake.release(); }).catch(() => {});
+    dialog.addEventListener("close", () => {
+      closed = true;
+      cashierDialogs.delete(dialog);
+      unsubscribe();
+      if (!cashierDialogs.size) void cashierWake.release();
+      update(false);
+    });
   };
   const closeViewers = () => {
     for (const dialog of [...openViewers]) { try { dialog.close(); } catch { /* уже закрыт */ } try { dialog.remove(); } catch { /* уже убран */ } }
@@ -767,6 +975,12 @@ export async function mount(container, ctx = {}) {
     scheduleIdleLock();
   };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVaultVisibility);
+  const onCashierVisibility = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible" && cashierDialogs.size) void cashierWake.acquire();
+  };
+  const onCashierPageHide = () => { void cashierWake.release(); };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onCashierVisibility);
+  if (typeof window !== "undefined") window.addEventListener("pagehide", onCashierPageHide);
   const onVaultActivity = () => scheduleIdleLock();
   const onVaultFocus = () => {
     if (!pickerGuard) return;
@@ -803,9 +1017,13 @@ export async function mount(container, ctx = {}) {
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = 0;
       if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVaultVisibility);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onCashierVisibility);
+      if (typeof window !== "undefined") window.removeEventListener("pagehide", onCashierPageHide);
       root.removeEventListener("pointerdown", onVaultActivity);
       root.removeEventListener("keydown", onVaultActivity);
       if (typeof window !== "undefined") window.removeEventListener("focus", onVaultFocus);
+      cashierDialogs.clear();
+      void cashierWake.release();
       /* v4.4: при уходе из модуля открытый сейф закрывается, пароль и документы стираются. */
       lockDocs();
     }
@@ -861,8 +1079,16 @@ export async function mount(container, ctx = {}) {
       if (doc.number) card.append(el("p", { class: "vault-mono", text: doc.number }));
       if (doc.expires) {
         const days = daysUntilExpiry(doc.expires);
-        card.append(el("p", { class: `vault-expiry${days !== null && days <= EXPIRY_WARN_DAYS ? " vault-expiry-warn" : ""}`, text: `${doc.expires} · ${expiryLabel(days)}` }));
+        const remindAt = computeDocRemindDate(doc);
+        const remindDue = doc.remindMode !== "off" && Boolean(remindAt) && localTodayISO() >= remindAt;
+        card.append(el("p", { class: `vault-expiry${remindDue ? " vault-expiry-warn" : ""}`, text: `${doc.expires} · ${expiryLabel(days)}` }));
       }
+      const remindMeta = doc.remindMode === "off"
+        ? "Без напоминания"
+        : doc.remindMode === "date" && isIsoDate(doc.remindDate)
+          ? `Напомнить ${formatVaultShortDate(doc.remindDate, false)}`
+          : Number(doc.remindDays) !== VAULT_EXPIRY_WARN_DAYS ? `Напомнить за ${normalizeRemindDays(doc.remindDays)} дн.` : "";
+      if (remindMeta) card.append(el("p", { class: "vault-remind-meta", text: remindMeta }));
       if (doc.note) card.append(el("p", { class: "vault-note", text: doc.note }));
       if (doc.files?.length) {
         const fileList = el("div", { class: "vault-files", "data-testid": "vault-doc-files" });
@@ -927,8 +1153,10 @@ export async function mount(container, ctx = {}) {
       notify("Карта удалена.");
     });
     actions.append(edit, remove);
-    dialog.append(headRow, pass, actions);
+    const wakeCaption = el("p", { class: "vault-cashier-caption", "data-testid": "vault-cashier-wake", text: "Экран не гаснет", hidden: true });
+    dialog.append(headRow, pass, actions, wakeCaption);
     root.append(dialog);
+    attachCashierWake(dialog, wakeCaption);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.showModal();
   }
@@ -1204,6 +1432,73 @@ export async function mount(container, ctx = {}) {
     const expires = el("input", { type: "date", "aria-label": "Действует до", "data-testid": "vault-doc-expires", value: existing?.expires || "" });
     const note = el("textarea", { rows: 3, placeholder: "Заметка", "aria-label": "Заметка", "data-testid": "vault-doc-note" });
     note.value = existing?.note || "";
+    /* v5.36: свой график напоминания для каждого документа. */
+    const remindState = {
+      mode: existing?.remindMode || "days",
+      days: normalizeRemindDays(existing?.remindDays ?? VAULT_EXPIRY_WARN_DAYS),
+      date: existing?.remindDate || ""
+    };
+    const remindChips = el("div", { class: "vault-remind-chips", role: "group", "aria-label": "Напомнить заранее" });
+    const remindDateInput = el("input", { type: "date", class: "vault-remind-date", "aria-label": "Дата напоминания", "data-testid": "vault-remind-date", value: remindState.date });
+    const remindHelp = el("p", { class: "vault-remind-help", "data-testid": "vault-remind-helper" });
+    const remindIcs = el("button", { type: "button", class: "vault-mini vault-remind-ics", text: "В календарь (.ics)", "data-testid": "vault-remind-ics", hidden: true });
+    const remindSection = el("section", { class: "vault-remind", "aria-label": "Напомнить" },
+      el("span", { class: "vault-label", text: "Напомнить" }), remindChips, remindDateInput, remindHelp, remindIcs);
+    const remindDraft = () => ({
+      expires: expires.value, remindMode: remindState.mode,
+      remindDays: remindState.days, remindDate: remindState.date
+    });
+    const remindChipButtons = [];
+    const addRemindChip = (label, testId, isActive, select) => {
+      const chip = el("button", { type: "button", class: "vault-remind-chip", text: label, "data-testid": testId, "aria-pressed": "false" });
+      chip.addEventListener("click", () => { select(); refreshRemind(); });
+      remindChipButtons.push({ chip, isActive });
+      remindChips.append(chip);
+    };
+    for (const days of VAULT_REMIND_PRESETS) {
+      addRemindChip(`${days} дн.`, `vault-remind-chip-${days}`,
+        () => remindState.mode === "days" && remindState.days === days,
+        () => { remindState.mode = "days"; remindState.days = days; });
+    }
+    addRemindChip("Своя дата", "vault-remind-custom",
+      () => remindState.mode === "date",
+      () => {
+        remindState.mode = "date";
+        if (!isIsoDate(remindState.date)) {
+          const fallback = computeDocRemindDate({ expires: expires.value, remindMode: "days", remindDays: VAULT_EXPIRY_WARN_DAYS });
+          remindState.date = isIsoDate(fallback) ? fallback : "";
+        }
+      });
+    addRemindChip("Выкл", "vault-remind-off",
+      () => remindState.mode === "off",
+      () => { remindState.mode = "off"; });
+    function refreshRemind() {
+      remindDateInput.value = remindState.date;
+      remindDateInput.hidden = remindState.mode !== "date";
+      for (const item of remindChipButtons) {
+        const active = Boolean(item.isActive());
+        item.chip.classList.toggle("is-active", active);
+        item.chip.setAttribute("aria-pressed", String(active));
+      }
+      const remindDate = computeDocRemindDate(remindDraft());
+      const off = remindState.mode === "off" || !isIsoDate(remindDate);
+      remindHelp.textContent = off ? "Напоминание выключено" : `Напомнит: ${formatVaultShortDate(remindDate)}`;
+      remindIcs.hidden = off;
+    }
+    remindDateInput.addEventListener("change", () => { remindState.date = remindDateInput.value || ""; refreshRemind(); });
+    expires.addEventListener("change", refreshRemind);
+    remindIcs.addEventListener("click", () => {
+      const date = computeDocRemindDate(remindDraft());
+      const body = buildDocReminderIcs(remindDraft());
+      if (!isIsoDate(date) || !body) return;
+      const blob = new Blob([body], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = el("a", { href: url, download: `monolith-vault-reminder-${date}.ics` });
+      root.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ } }, 0);
+    });
     /* v4.6: фото и PDF. Шифруются на устройстве до записи в IndexedDB. */
     let keptFiles = [...(existing?.files || [])];
     const pendingFiles = [];
@@ -1318,7 +1613,11 @@ export async function mount(container, ctx = {}) {
     });
     const save = el("button", { type: "button", class: "vault-primary", text: "Сохранить", "data-testid": "vault-doc-save" });
     save.addEventListener("click", () => {
-      const draft = normalizeDoc({ ...existing, title: title.value, number: number.value, note: note.value, expires: expires.value, files: keptFiles });
+      const draft = normalizeDoc({
+        ...existing, title: title.value, number: number.value, note: note.value,
+        expires: expires.value, remindMode: remindState.mode,
+        remindDays: remindState.days, remindDate: remindState.date, files: keptFiles
+      });
       if (!draft) { error.textContent = "Нужно название документа."; error.hidden = false; return; }
       save.disabled = true;
       void (async () => {
@@ -1350,10 +1649,12 @@ export async function mount(container, ctx = {}) {
       })();
     });
     drawFiles();
+    refreshRemind();
     dialog.append(headRow,
       el("label", { class: "vault-label", text: "Название документа" }), title,
       el("label", { class: "vault-label", text: "Номер или серия" }), number,
       el("label", { class: "vault-label", text: "Действует до" }), expires,
+      remindSection,
       el("label", { class: "vault-label", text: "Заметка" }), note,
       el("span", { class: "vault-label", text: "Фото и PDF (шифруются на устройстве, в сеть не уходят)" }),
       filesBox, el("div", { class: "vault-actions vault-attach-row" }, galleryBtn, cameraBtn, fileBtn), galleryInput, cameraInput, fileInput, compressLabel, recovery, error, save);
@@ -1719,8 +2020,11 @@ export async function mount(container, ctx = {}) {
         dialog.append(el("img", { class: "vault-cashier-photo", src: url, alt: `Фото карты ${card.title}` }));
       }
     }
+    const wakeCaption = el("p", { class: "vault-cashier-caption", "data-testid": "vault-cashier-wake", text: "Экран не гаснет", hidden: true });
+    dialog.append(wakeCaption);
     root.append(dialog);
     openViewers.add(dialog);
+    attachCashierWake(dialog, wakeCaption);
     dialog.addEventListener("close", () => { openViewers.delete(dialog); if (url) revokeUrl(url); dialog.remove(); });
     dialog.showModal();
   }
@@ -1894,6 +2198,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

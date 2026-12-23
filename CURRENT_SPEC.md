@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.35
+# CURRENT_SPEC — earApp v5.36
+## v5.36 — Vault Cashier Wake Lock, per-document reminder schedules, privacy-safe Hub strip, local notifications & .ics export
+
+- Версии: `APP_VERSION=APP_RELEASE=5.36`, `SHELL_CACHE=ear-shell-v536-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+
 ## v5.35 — Planner step-by-step habit hold, visible Ask rollover with badges, periodic habit carry-over & UI polish
 
 - Версии: `APP_VERSION=APP_RELEASE=5.35`, `SHELL_CACHE=ear-shell-v535-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.

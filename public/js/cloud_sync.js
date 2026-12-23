@@ -39,7 +39,9 @@ export const FORBIDDEN_KEYS = Object.freeze([
   /* v5.9 (FIX-07): имена локальных хранилищ приватных данных — никогда не уходят в облако. */
   "vault_files", "hub_vault_db", "hub_notes_secret_v1", "ear_ai_keys_v1",
   /* v5.10 (ECO-04): подсказки о сроках Сейфа живут только на устройстве. */
-  "hub_vault_expiry_hints_v1", "vault_expiry_hints"
+  "hub_vault_expiry_hints_v1", "vault_expiry_hints",
+  /* v5.36: отложенное напоминание и дата локального уведомления — тоже только на устройстве. */
+  "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1"
 ]);
 
 /* v5.9: секции и ключи, которые облако не принимает ни при каких условиях. */
@@ -696,5 +698,7 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
+
+
 
 
