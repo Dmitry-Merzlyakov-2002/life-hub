@@ -1,3 +1,4 @@
+
 // v3.0 Zone layer: quiet expedition planning, artifact belt and retention views.
 // Everything here is additive: the 68 relics and the FSRS scheduler stay untouched.
 import { artifactSvg, ARTIFACT_IDS } from "./art.js";
@@ -317,7 +318,8 @@ function startPlan(app, plan) {
   if (plan.kind === "srs") { app.navigate?.("srs"); return; }
   if (plan.kind === "audio") { app.navigate?.("reader"); return; }
   if (plan.kind === "speaking") {
-    Promise.resolve(app.ielts?.open?.()).then(() => app.ielts?.startOfflineBase?.()).catch(() => app.navigate?.("srs"));
+    /* v5.43 (AUDIT-W3): «Офлайн Speaking 45 сек» больше не запускает Cloze-тренажёр. */
+    Promise.resolve(app.ielts?.startOfflineSpeaking?.() || app.ielts?.open?.()).catch(() => app.navigate?.("srs"));
   }
 }
 
@@ -560,7 +562,7 @@ export function installZone(app) {
       const button = btn("★ Фразу в Архив", "zone-save-phrase", async () => {
         button.disabled = true;
         try {
-          await savePhrase({ text, source: "Книга", sourceType: "book", bookTitle: sourceBook.title || sourceBook.name || "", chapterTitle: sourceChapter.title || sourceChapter.name || "" });
+          await savePhrase({ text, source: "Книга", sourceType: "book", bookTitle: sourceBook.title || sourceBook.name || "", chapterTitle: sourceChapter.title || sourceChapter.name || sourceChapter.m4b_title || "" });
         } catch (error) { app.notify?.(error.message); }
         finally { button.disabled = false; }
       });
@@ -584,4 +586,6 @@ function boot(app) {
 
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
+
 

@@ -1,3 +1,4 @@
+
 import { playback } from "./playback_controller.js";
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -318,7 +319,8 @@ export class AudioEngine extends EventTarget {
 
   setChapter(chapter) {
     if (this.chapter?.start_ms !== chapter?.start_ms || this.chapter?.chapter_id !== chapter?.chapter_id) {
-      const continuousBoundary = this.shadowTask && this.chapter && this.timeMs >= this.chapter.end_ms && this.timeMs <= chapter.start_ms + 500;
+      /* v5.43 (AUDIT-W3): setChapter(null) больше не падает на чтении start_ms. */
+      const continuousBoundary = this.shadowTask && this.chapter && this.timeMs >= this.chapter.end_ms && this.timeMs <= (Number(chapter?.start_ms) || 0) + 500;
       if (!continuousBoundary) this.cancelShadowing("chapter");
       this.setChunkLoop({ enabled: false });
       this.learningChunks = []; this.shadowCurrent = null; this.shadowLastId = null;
@@ -641,4 +643,6 @@ export function pcm16ToWav(pcm, sampleRate = 24000) {
   v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, data.length, true); out.set(data, 44);
   return out;
 }
+
+
 

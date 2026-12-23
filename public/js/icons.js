@@ -1,3 +1,4 @@
+
 // Block 9A: thin SVG icon registry, theme metadata and small pure UI helpers.
 // Every SVG is built with createElementNS from trusted static definitions;
 // no user data is ever interpreted as markup.
@@ -23,7 +24,7 @@ export const FONT_FAMILIES = Object.freeze([
   { id: "literata", name: "Literata", note: "Книжный", css: "'Literata', Georgia, serif" },
   { id: "lora", name: "Lora", note: "Винтажный · Rusty Lake", css: "'Lora', Georgia, serif" },
   { id: "merriweather", name: "Merriweather", note: "Плотный · OLED", css: "'Merriweather', Georgia, serif" },
-  { id: "inter", name: "Inter", note: "Современный", css: "'Inter', system-ui, sans-serif" },
+  { id: "inter", name: "Inter", note: "Современный", css: "'Inter', var(--font-ui), sans-serif" },
   { id: "jetbrains", name: "JetBrains Mono", note: "Печатная машинка · Paradox", css: "'JetBrains Mono', ui-monospace, monospace" },
   { id: "eb-garamond", name: "EB Garamond", note: "Классика · Гарамон", css: "'EB Garamond', Georgia, serif" },
   { id: "pt-serif", name: "PT Serif", note: "Чёткий · Кириллица", css: "'PT Serif', Georgia, serif" },
@@ -90,7 +91,7 @@ export const ICONS = Object.freeze({
   undo: [P("M9 7L4 12l5 5"), P("M4 12h9a6 6 0 0 1 6 6v1")],
   check: [P("M5 12.500l4.500 4.500L19 7.500")],
   bolt: [P("M13 3L5 14h6l-1 7 8-11h-6z")],
-  flame: [P("M12 3c1 3.500 5.500 5.500 5.500 10.500a5.500 5.500 0 0 1-11 0c0-2.500 1.200-3.800 2.500-5 .2 1.800 1 2.800 2 3 0-3 .5-5.500 1-8.500z", { fill: "#ff7a1a", stroke: "#ff7a1a" })],
+  flame: [P("M12 3c1 3.500 5.500 5.500 5.500 10.500a5.500 5.500 0 0 1-11 0c0-2.500 1.200-3.800 2.500-5 .2 1.800 1 2.800 2 3 0-3 .5-5.500 1-8.500z", { fill: "var(--accent)", stroke: "var(--accent)" })],
   close: [P("M6 6l12 12M18 6L6 18")],
   trash: [P("M5 7h14M10 7V4.500h4V7M7 7l1 13h8l1-13")],
   leaf_ambience: [P("M5 19c0-8 5-13 14-13 0 9-5 14-13 14"), P("M5 19c3.5-4.5 7-7 11-9")],
@@ -467,5 +468,7 @@ if (globalThis.document?.readyState) {
   const start = () => mountStaticIcons(document);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true }); else start();
 }
+
+
 
 

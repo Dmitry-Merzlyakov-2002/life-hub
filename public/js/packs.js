@@ -1,5 +1,6 @@
 
 
+
 /* v5.1: офлайн-пакеты данных — общий ленивый менеджер и чистые помощники.
    Ничего из public/data/ и public/audio/ не входит в SHELL_PATHS: каждый файл грузится по первому обращению,
    живёт в памяти модуля (без повторных fetch) и кэшируется Service Worker-ом в ear-packs-*.
@@ -371,7 +372,7 @@ export function listeningClips(manifest, kind) {
 export function listeningAudioPath(file) {
   return typeof file === "string" && /^[A-Za-z0-9_-]{1,80}\.m4a$/.test(file) ? "./audio/ielts_listening/" + file : "";
 }
-const NUMBER_WORDS = Object.freeze({ zero: 0, one: 1, two: 2, three: 3, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000 });
+const NUMBER_WORDS = Object.freeze({ zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000 });
 export function strictAnswerKey(value) {
   return String(value ?? "").toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -827,3 +828,5 @@ export function buildPronunciationBridgePayload({ word, ipa = "", phonemeId = ""
     at: Date.now()
   };
 }
+
+

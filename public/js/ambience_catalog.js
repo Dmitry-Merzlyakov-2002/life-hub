@@ -1,7 +1,8 @@
+
 /* v4.6 MONOLITH (v4.5 → .m4a): каталог звуков природы «Atmosphere».
    Чистые данные + чистые функции: без DOM, без AudioContext — поэтому
    каталог импортируется и в браузере, и в Node-тестах.
-   18 слоёв в 5 категориях, 5 готовых пресетов и до 6 пользовательских миксов. */
+   18 слоёв в 5 категориях, 10 готовых пресетов и до 6 пользовательских миксов. */
 
 export const AMBIENCE_STORAGE_KEY = "hub_ambience_presets_v1";
 export const AMBIENCE_MAX_LAYERS = 5;
@@ -153,4 +154,6 @@ export function presetSummary(preset) {
   const layers = sanitizeMix(preset?.layers).map(id => AMBIENCE_LAYER_BY_ID[id].name);
   return layers.join(" · ");
 }
+
+
 

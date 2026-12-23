@@ -1,4 +1,5 @@
 
+
 import { resolvePath, fetchJSON } from "./storage.js";
 import {
   pickIpa, peekPackJson, PACK_FILES, buildWordPackNode, loadPackGroup,
@@ -840,6 +841,9 @@ export function installDictionary(app) {
   function finishSession(s, { resume = true } = {}) {
     if (!s || s.closed) return;
     s.closed = true;
+    /* v5.43 (AUDIT-W3): закрытие карточки освобождает blob фото. */
+    if (typeof s.visual?.disposePhoto === "function") { try { s.visual.disposePhoto(); } catch { /* уже освобождён */ } }
+    s.visual = null; s.visualFor = "";
     closeMini(s); defCancel(s);
     audio.setWordCardOpen?.(false);
     stopClip(s, true);
@@ -1067,7 +1071,7 @@ export function installDictionary(app) {
         !result.generalDirect && !result.generalLemma) {
       fragment.append(element("p", original
         ? "Перевод оригинала пока не найден в доступных словарях. Само слово можно сохранить."
-        : "Перевод не найден. Можно сохранить слово с контекстом или проверить другую форму в Блоке 5.",
+        : "Перевод не найден. Можно сохранить слово с контекстом или проверить другую форму слова.",
       "dict-empty"));
     }
     return fragment;
@@ -1349,6 +1353,8 @@ export function installDictionary(app) {
   }
   async function enhanceVisual(s, value, e, current) {
     if (!s.visualSlot || s.visualFor === value.lemma) return;
+    /* v5.43 (AUDIT-W3): прошлое фото отпускает blob до перезаписи визуала. */
+    if (typeof s.visual?.disposePhoto === "function") { try { s.visual.disposePhoto(); } catch { /* уже освобождён */ } }
     s.visualFor = value.lemma; s.visual = { colorHex: "", imageUrl: "", hidden: false };
     const word = value.cleanWord || value.lemma, hex = lookupColorHex(word) || lookupColorHex(value.lemma);
     if (hex) {
@@ -1454,6 +1460,9 @@ export function installDictionary(app) {
   async function populate(s, selectedWord = null) {
     const revision = ++s.revision; // renderToken: invalidates closed, replaced and switched cards.
     (s.resultCleanups || []).forEach(fn => fn()); s.resultCleanups = [];
+    /* v5.43 (AUDIT-W3): новая карточка не тянет blob прошлого фото. */
+    if (typeof s.visual?.disposePhoto === "function") { try { s.visual.disposePhoto(); } catch { /* уже освобождён */ } }
+    s.visual = null; s.visualFor = "";
     const current = () => isCurrent(s) && revision === s.revision;
     const replacement = s.payload.replacementMatch;
     const word = selectedWord || s.payload.cleanWord || s.payload.wordText;
@@ -1714,6 +1723,8 @@ if (globalThis.window?.earApp) {
     catch (error) { (event.detail || window.earApp)?.notify(error.message); }
   }, { once: true });
 }
+
+
 
 
 

@@ -1,3 +1,4 @@
+
 // Release v2.4: IELTS Lab — Academic Collocation Cloze & Paraphrase Match.
 // Весь DOM строится через createElement / textContent / createTextNode. Без небезопасной HTML-вставки.
 
@@ -1020,7 +1021,7 @@ export function installIelts(app) {
         row.append(cb, document.createTextNode(` ${t.lemma} — ${det[t.lemma] ? "найдено в тексте" : "не найдено"}`)); nodes.push(row);
         if (!det[t.lemma]) nodes.push(weakChip(t.cardKey));
       }
-      nodes.push(btn("Засчитать выбранные", "ielts-secondary", () => { const ls = boxes.filter(([, c]) => c.checked).map(([t]) => t); if (ls.length) { reportOutputUsage(app, { lemmas: ls.map(t => t.lemma), cardKeys: ls.map(t => t.cardKey), mode: "speaking" }); app.notify("Слова учтены в профиле"); } }));
+      nodes.push(btn("Засчитать выбранные", "ielts-secondary", () => { const ls = boxes.filter(([, c]) => c.checked).map(([t]) => t).filter(t => !out.used.has(t.lemma)); if (ls.length) { ls.forEach(t => out.used.add(t.lemma)); reportOutputUsage(app, { lemmas: ls.map(t => t.lemma), cardKeys: ls.map(t => t.cardKey), mode: "speaking" }); app.notify("Слова учтены в профиле"); } }));
       showResult(nodes);
     });
     actions.append(selfCheck);
@@ -1038,14 +1039,16 @@ export function installIelts(app) {
           nodes.push(ul);
           if (c.quote_fix) { const q = h("p", "ielts-anchor"); q.append(document.createTextNode("«" + c.quote_fix.bad_quote + "» → "), h("strong", "", "«" + c.quote_fix.better + "»"), document.createTextNode(c.quote_fix.why_ru ? " — " + c.quote_fix.why_ru : "")); nodes.push(q); }
           if (c.stronger_phrase_en) nodes.push(h("p", "ielts-anchor", "Сильнее: " + c.stronger_phrase_en));
-          if (good.length) reportOutputUsage(app, { lemmas: good, cardKeys: good.map(l => keys[lemmas.indexOf(l)]), mode: "speaking" });
+          /* v5.43 (AUDIT-W3): уже засчитанные слова не отправляем в профиль повторно. */
+          const fresh = good.filter(l => !out.used.has(l)); fresh.forEach(l => out.used.add(l));
+          if (fresh.length) reportOutputUsage(app, { lemmas: fresh, cardKeys: fresh.map(l => keys[lemmas.indexOf(l)]), mode: "speaking" });
           note.textContent = ""; showResult(nodes);
         } catch (e) { if (e?.name === "AbortError" || !alive(seq)) return; check.disabled = false; note.textContent = "Не удалось проверить: " + (e?.message || e); }
       });
       actions.append(check);
     } else {
       note.textContent ||= online() ? "Нет API-ключа ИИ — можно сохранить черновик или сделать самопроверку." : "Офлайн: сохраните черновик — проверка в ИИ позже, когда появится сеть.";
-      actions.append(btn("💾 Сохранить черновик", "ielts-secondary", () => { if (!needText()) return; saveDraft(localStorage, { mode: "speaking", question_en: it.question_en, target_keys: keys, target_lemmas: lemmas, user_text: ta.value }); note.textContent = "Черновик сохранён."; app.notify("Черновик сохранён"); }));
+      actions.append(btn("💾 Сохранить черновик", "ielts-secondary", () => { if (!needText()) return; /* v5.43 (AUDIT-W3): квота/приватный режим не должны ронять экран. */ try { saveDraft(localStorage, { mode: "speaking", question_en: it.question_en, target_keys: keys, target_lemmas: lemmas, user_text: ta.value }); note.textContent = "Черновик сохранён."; app.notify("Черновик сохранён"); } catch { note.textContent = "Не удалось сохранить черновик: хранилище недоступно."; } }));
     }
     actions.append(btn("Пропустить", "ielts-secondary", outputNext));
     return body;
@@ -1091,7 +1094,7 @@ export function installIelts(app) {
       actions.append(check);
     } else {
       note.textContent = online() ? "Нет API-ключа ИИ — доступны самопроверка и черновик." : "Офлайн: сохраните черновик или сделайте самопроверку.";
-      actions.append(btn("💾 Сохранить черновик", "ielts-secondary", () => { if (!needText()) return; saveDraft(localStorage, { mode: "register", question_en: p.b1_sentence, b1_sentence: p.b1_sentence, target_keys: [d.card_key], target_lemmas: [lemma], user_text: ta.value }); note.textContent = "Черновик сохранён."; app.notify("Черновик сохранён"); }));
+      actions.append(btn("💾 Сохранить черновик", "ielts-secondary", () => { if (!needText()) return; try { saveDraft(localStorage, { mode: "register", question_en: p.b1_sentence, b1_sentence: p.b1_sentence, target_keys: [d.card_key], target_lemmas: [lemma], user_text: ta.value }); note.textContent = "Черновик сохранён."; app.notify("Черновик сохранён"); } catch { note.textContent = "Не удалось сохранить черновик: хранилище недоступно."; } }));
     }
     actions.append(btn("Самопроверка", "ielts-secondary", () => {
       if (!needText()) return; if (!firstAttempt) firstAttempt = ta.value.trim(); const nodes = [...reveal()], det = usesLemma(ta.value, lemma);
@@ -1403,6 +1406,8 @@ export function installIelts(app) {
   async function playClip(file, rate, note) {
     const path = listeningAudioPath(file); const url = path ? await loadPackAudioUrl(path) : "";
     if (!url) { if (note) note.textContent = "Аудиофайл недоступен офлайн."; return false; }
+    /* v5.43 (AUDIT-W3): клип Listening Traps забирает звук у книги и озвучки. */
+    try { app.playback?.claimFocus?.("ielts_listening"); } catch { /* контроллер не поднят */ }
     stopTrapAudio(); trapAudio = new Audio(url); trapAudio.playbackRate = rate; try { trapAudio.preservesPitch = true; } catch { /* ok */ }
     try { await trapAudio.play(); if (note) note.textContent = ""; return true; } catch { if (note) note.textContent = "Не удалось воспроизвести."; return false; }
   }
@@ -1487,6 +1492,8 @@ export function installIelts(app) {
       return prepareBatchWith({ pool: app.srs?.getIeltsPool?.() || [], cache: cache(), callJson: o => app.aiTutor.callJson(o), type, count, signal, onStatus });
     },
     startOfflineBase: startOffline,
+    /* v5.43 (AUDIT-W3): отдельный вход в «Офлайн Speaking 45 сек» из Зоны. */
+    async startOfflineSpeaking() { session = null; await status(); if (!dlg.open) dlg.showModal(); await startSpeaking(); },
     startSession: list => { begin(list); if (!dlg.open) dlg.showModal(); }
   };
   app.ielts = api;
@@ -1499,4 +1506,6 @@ export function installIelts(app) {
 function boot(app) { try { installIelts(app); } catch (error) { app?.notify?.("IELTS Lab: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e.detail || window.earApp), { once: true });
+
+
 

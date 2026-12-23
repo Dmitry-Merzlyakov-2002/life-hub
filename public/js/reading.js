@@ -1,3 +1,4 @@
+
 /* Release v1.1A — reading modes (listen / sync / read), virtual pages, layout measuring.
    Works only through the public window.earApp API; pure helpers are exported for tests. */
 import { icon } from "./icons.js";
@@ -84,7 +85,7 @@ function skipIcon(direction, doc) {
   if (direction > 0) g.setAttribute("transform", "translate(24 0) scale(-1 1)");
   const arc = doc.createElementNS(NS, "path"); arc.setAttribute("d", "M5 12a7.5 7.5 0 1 0 2.4-5.5"); const head = doc.createElementNS(NS, "path"); head.setAttribute("d", "M4.5 3.8v4.4h4.4");
   g.append(arc, head);
-  const label = doc.createElementNS(NS, "text"); label.setAttribute("x", "12"); label.setAttribute("y", "15"); label.setAttribute("text-anchor", "middle"); label.setAttribute("font-size", "7.4"); label.setAttribute("font-weight", "700"); label.setAttribute("fill", "currentColor"); label.textContent = "15";
+  const label = doc.createElementNS(NS, "text"); label.setAttribute("x", "12"); label.setAttribute("y", "15"); label.setAttribute("text-anchor", "middle"); label.setAttribute("font-size", "7.4"); label.setAttribute("font-weight", "700"); label.setAttribute("fill", "currentColor"); label.textContent = "10";
   svg.append(g, label); return svg;
 }
 
@@ -534,6 +535,8 @@ export class ReadingController {
     this.doc.addEventListener("ear:navigate", () => { this.measure(); this.updateAll(true); }, sg);
     this.doc.addEventListener("ear:bookchange", () => { this.clearFluencyResults(); this.measured = {}; this.wordsCache.clear(); this.buildSegments(); this.updateAll(true); }, sg);
     this.doc.addEventListener("ear:chapterchange", event => { this.clearFluencyResults(); this.onChapter(event.detail?.chapter); }, sg);
+    /* v5.43 (AUDIT-W3): после сохранения карточки SRS оценка главы пересчитывается. */
+    this.doc.addEventListener("ear:srschange", () => { this.knownSet = null; this.paintDifficulty(this.app.reader?.chapter); }, sg);
     const a = this.app.audio;
     for (const name of ["tick", "state", "sleepchange", "chunkloopchange"]) a.addEventListener(name, () => this.updateListen(name !== "tick"), sg);
     this.scroll.addEventListener("scroll", () => this.onScroll(), { passive: true, ...sg });
@@ -854,4 +857,6 @@ export function installReading(app) {
 function boot(app) { try { installReading(app); } catch (error) { app.notify?.("Режимы чтения: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
+
 

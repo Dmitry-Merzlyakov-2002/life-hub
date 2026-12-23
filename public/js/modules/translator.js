@@ -1,4 +1,5 @@
 
+
 /* v4.2 MONOLITH: модуль «🔤 Переводчик EN ⇄ RU».
    Два слоя: мгновенный 100% офлайн (локальное ядро + словарь приложения) и
    онлайн-усиление через BYOK-слот ИИ для фраз и ненайденных слов.
@@ -400,11 +401,16 @@ export async function mount(container, ctx = {}) {
     notify("Озвучка недоступна в этом браузере.");
   }
 
-  function addToSrs(word, translation) {
+  async function addToSrs(word, translation) {
     const srs = ctx.app?.srs;
     if (srs && typeof srs.openAddWithContext === "function") {
-      try { srs.openAddWithContext({ word, translation }); return; }
-      catch { /* переход не удался — покажем подсказку */ }
+      try {
+        /* v5.43 (AUDIT-W3): закрываем Переводчик и передаём полный контекст слова —
+           раньше SRS падал на отсутствующем payload.chunk. */
+        ctx.close?.();
+        await srs.openAddWithContext({ wordText: word, cleanWord: word, translation });
+        return;
+      } catch { /* переход не удался — покажем подсказку */ }
     }
     notify("Словарь SRS открывается из Ридера: слово «" + word + "» можно добавить там.");
   }
@@ -645,7 +651,8 @@ export async function mount(container, ctx = {}) {
     const phrase = isPhrase(query);
     const word = query.split(" ")[0];
     if (direction === "en-ru") {
-      const entry = coreEntry(word);
+      /* v5.43 (AUDIT-W3): фразу целиком не режем по первому слову — её ведёт онлайн-слой. */
+      const entry = !phrase && !query.includes(" ") ? coreEntry(query) : null;
       if (entry) {
         results.replaceChildren(renderEntry(entry, entry.lemma));
         status.textContent = "Найдено в словаре · без сети";
@@ -815,6 +822,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

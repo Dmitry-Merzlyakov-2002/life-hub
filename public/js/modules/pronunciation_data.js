@@ -1,4 +1,5 @@
 
+
 /* v5.22 MONOLITH — полный инвентарь British RP и анатомический рендерер.
    Zero-XSS: SVG собирается только через createElementNS, текст — через textContent.
    Чистые функции (фильтры, выбор URL, модель артикуляции) работают в Node. */
@@ -630,7 +631,8 @@ for (const item of PRONUNCIATION_PHONEMES) {
     teeth: ["teeth", "tongue", "spread"].includes(shape) || isVowel,
     tongueTip: shape === "tongue" || ["dental", "alveolar"].some(key => String(item.contactPoint || "").toLowerCase().includes(key)),
     diphthong: isDiphthong,
-    cue: isDiphthong ? `Начните с ${glide ? glide[0].join(":") : "первой позы"} и скользите к ${glide ? glide[1].join(":") : "второй"}; ${FRONT_RU[shape]}.` : `${FRONT_RU[shape]}.`
+    /* v5.43 (AUDIT-W3): вместо сырых координат «12:8» — человеческая подсказка. */
+    cue: isDiphthong ? `Плавное скольжение от первой фазы звука ${item.ipa} ко второй; ${FRONT_RU[shape]}.` : `${FRONT_RU[shape]}.`
   });
   const consonant = item.group === C ? Object.freeze({
     place: (CONSONANT_VISUAL[item.id] || ["Нёбо", "Согласный", item.voiced ? "Звонкий" : "Глухой"])[0],
@@ -895,8 +897,9 @@ export function renderMirrorMouthSvg(phoneme, { doc = globalThis.document } = {}
 }
 
 function mapVowelPoint(point) {
-  /* Трапеция: передний ряд слева, задний справа; высокие звуки сверху. */
-  return [40 + (point[0] / 24) * 180, 28 + (point[1] / 22) * 126];
+  /* Трапеция: передний ряд слева, задний справа; высокие звуки сверху.
+     v5.43 (AUDIT-W3): X инвертирован — /iː/, /æ/ («перед») больше не уезжают вправо. */
+  return [40 + ((24 - point[0]) / 24) * 180, 28 + (point[1] / 22) * 126];
 }
 
 function vowelTrapezoidSvg(item, doc) {
@@ -930,7 +933,8 @@ function vowelTrapezoidSvg(item, doc) {
 
 function consonantMapSvg(item, doc) {
   const places = ["Губы", "Зубы", "Зубы и губа", "Альвеолы", "За альвеолами", "Нёбо", "Мягкое нёбо", "Гортань"];
-  const xs = [34, 66, 66, 100, 136, 170, 204, 232];
+  /* v5.43 (AUDIT-W3): без дубля x=66 — иначе «Зубы» и «Зубы и губа» стояли в одной точке. */
+  const xs = [30, 62, 95, 128, 160, 192, 224, 254];
   let activeIndex = places.indexOf(item.consonant?.place);
   if (activeIndex < 0) activeIndex = 3;
   const root = svg(doc, "svg", {
@@ -942,7 +946,9 @@ function consonantMapSvg(item, doc) {
   root.append(svg(doc, "line", { x1: "20", y1: "70", x2: "260", y2: "70", class: "pron-map-place-bar" }));
   places.forEach((place, index) => {
     root.append(svg(doc, "line", { x1: String(xs[index]), y1: "63", x2: String(xs[index]), y2: "77", class: "pron-map-tick" }));
-    const label = svg(doc, "text", { x: String(xs[index]), y: "105", class: "pron-map-place-label", "text-anchor": "middle" }, place);
+    /* v5.43 (AUDIT-W3): подписи в два ряда, чтобы длинные русские названия не наезжали. */
+    const labelY = index % 2 === 0 ? "98" : "116";
+    const label = svg(doc, "text", { x: String(xs[index]), y: labelY, class: "pron-map-place-label", "text-anchor": "middle" }, place);
     root.append(label);
   });
   root.append(svg(doc, "circle", { cx: String(xs[activeIndex]), cy: "70", r: "8", class: "pron-map-active" }));
@@ -1021,6 +1027,8 @@ export function uniquePronunciationWords(list = PRONUNCIATION_PHONEMES) {
   }
   return out;
 }
+
+
 
 
 

@@ -1,4 +1,5 @@
 
+
 /* v4.5 MONOLITH: глобальный микшер «Atmosphere» + реактивные визуальные эффекты.
    Zero-XSS: только createElement / createElementNS / textContent, без небезопасной вставки HTML.
    Микшер доступен из Хаба, ридера EN/RU и Заметок: любой элемент с атрибутом
@@ -477,7 +478,29 @@ function storage() {
 }
 
 function sound() {
-  return state.sound || state.win?.earApp?.sound || null;
+  /* v5.43 (AUDIT-W3): колокол фокуса должен идти через настоящий движок приложения —
+     иначе он обходил app.sound и режим тишины. */
+  return state.win?.earApp?.sound || state.sound || null;
+}
+
+/* v5.43 (AUDIT-W3): duck всех 56 каналов — 0 на записи, 0.12 под аудиокнигу. */
+function applyAmbientDuck() {
+  const engine = state.ambient;
+  if (!engine || typeof engine.setDuckMultiplier !== "function") return false;
+  let multiplier = 1;
+  try {
+    if (playback?.isRecording?.()) multiplier = 0;
+    else if (playback?.isBookPlaying?.() && state.duck) multiplier = 0.12;
+  } catch { multiplier = 1; }
+  try { engine.setDuckMultiplier(multiplier); return true; } catch { return false; }
+}
+
+/* v5.43 (AUDIT-W3): «реально ли звучит» — по движку, а не по флагу микса. */
+function ambienceActuallyPlaying() {
+  if (state.paused) return false;
+  const active = state.ambient?.active;
+  if (Array.isArray(active)) return active.length > 0;
+  return state.mix.length > 0;
 }
 
 function layersFromMix(mix = state.mix) {
@@ -520,6 +543,9 @@ function pushToEngine() {
 }
 
 function applyMix(next) {
+  /* v5.43 (AUDIT-W3): отложенный fadeAndClear(3) не должен убить только что
+     запущенный микс через три секунды. */
+  cancelFade();
   const rows = sanitizeAmbientMix(next);
   syncGainsFromLayers(rows);
   state.mix = rows.map(row => row.id);
@@ -527,6 +553,7 @@ function applyMix(next) {
   writeStudioMix(storage(), rows);
   writeStoredMix(storage(), state.mix);
   pushToEngine();
+  applyAmbientDuck();
   try {
     if (state.sleepFading && state.sleepMinutes) {
       const plan = ambientSleepPlan(state.sleepMinutes, state.sleepStartedAt, Date.now());
@@ -619,7 +646,8 @@ function completeFocusPhase(session) {
   state.focusSession = next;
   writeFocusSession(next);
   stopFocusTicker();
-  if (state.focusSound) {
+  releaseFocusWakeLock();
+  if (state.focusSound && !focusQuietModeOn()) {
     try { sound()?.playFocusBell?.(); } catch { /* без звука */ }
   }
   paintFocus();
@@ -673,6 +701,8 @@ function pauseFocusSessionFromUi() {
   if (!state.focusSession || focusSnapshot().finished) return;
   state.focusSession = pauseFocusSession(state.focusSession);
   writeFocusSession(state.focusSession);
+  /* v5.43 (AUDIT-W3): на паузе не перерисовываем SVG каждую секунду. */
+  stopFocusTicker();
   releaseFocusWakeLock();
   paintFocus();
   notifyFocus();
@@ -745,7 +775,7 @@ function handleFocusModuleEnter(event) {
     moduleId, lastMix: state.lastMixLayers, scenes: AMBIENT_SCENES,
     customMixes: readAmbientMixes(storage())
   });
-  if (!plan || state.mix.length || state.paused || focusQuietModeOn()) return;
+  if (!plan || ambienceActuallyPlaying() || focusQuietModeOn()) return;
   try { applyMix(plan.mix?.layers || plan.mix || []); } catch { return; }
   state.focusAutoStarted = true;
   state.focusAutoManual = false;
@@ -971,7 +1001,12 @@ function buildSheet() {
   const duck = node("label", { class: "ambience-duck" });
   const duckInput = node("input", { type: "checkbox", "data-testid": "ambience-duck" });
   duckInput.checked = state.duck;
-  duckInput.addEventListener("change", () => { state.duck = duckInput.checked; persist(DUCK_KEY, state.duck); });
+  duckInput.addEventListener("change", () => {
+    state.duck = duckInput.checked; persist(DUCK_KEY, state.duck);
+    /* v5.43 (AUDIT-W3): приглушение применяется сразу, без перезапуска микса. */
+    if (state.duck) applyAmbientDuck();
+    else { try { state.ambient?.setDuckMultiplier?.(playback?.isRecording?.() ? 0 : 1); } catch { /* движок недоступен */ } }
+  });
   duck.append(duckInput, node("span", { text: "Приглушать под аудиокнигу" }));
 
   /* Фиксированный нижний транспорт: Таймер · play/pause · Громкость. */
@@ -1715,11 +1750,16 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
   state.focusSession = readFocusSessionFromStore();
   const stored = readStudioMix(win?.localStorage || null);
   syncGainsFromLayers(stored);
-  state.mix = ambientMixIds(stored);
+  /* v5.43 (AUDIT-W3): на холодном старте звук ещё не запущен — сохранённый микс
+     держим как «последний», а не как активный, иначе Play и авто-старт врали. */
+  state.lastMixLayers = sanitizeAmbientMix(stored);
+  state.lastMix = ambientMixIds(stored);
+  state.mix = [];
+  state.paused = true;
   /* v4.7: PlaybackController знает об Атмосфере: пилюля в шапке Хаба показывает её и умеет ставить на паузу. */
   playback.registerAmbience({
-    setBookActive: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } },
-    setSuppressed: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } },
+    setBookActive: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } applyAmbientDuck(); },
+    setSuppressed: () => { try { state.sound?.resyncPlayback?.(); } catch { /* ok */ } applyAmbientDuck(); },
     isActive: () => state.mix.length > 0 && !state.paused,
     pause: () => pauseAmbience(),
     getTitle: () => ambientSnapshotLabel(layersFromMix())
@@ -1818,6 +1858,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
+
 
 
 

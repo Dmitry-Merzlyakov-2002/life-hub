@@ -1,3 +1,4 @@
+
 /* v5.25 MONOLITH — Binaural Studio.
    Zero-XSS: этот модуль не трогает DOM. Микшер строит ambient_fx.js только через createElement.
    Звук: 56 каналов в 7 категориях. Восемь бинауральных каналов — чистые стерео-синусы Web Audio
@@ -343,7 +344,7 @@ const rnd = (min, max) => min + Math.random() * (max - min);
 const exp = value => Math.max(0.0001, value);
 
 export function createAmbientStudio({ win = globalThis, fetchImpl = null, onState = null } = {}) {
-  let ctx = null, master = null, fadeGain = null, analyser = null, volume = 0.7;
+  let ctx = null, master = null, duckGain = null, fadeGain = null, analyser = null, volume = 0.7;
   let layers = new Map();
   let disposed = false;
   const noiseBuffers = new Map();
@@ -361,15 +362,20 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
       try {
         ctx = new AudioCtor();
         master = ctx.createGain();
+        /* v5.43 (AUDIT-W3): отдельный duck-узел между master и fade — диктофон и
+           аудиокнига приглушают все 56 каналов, не ломая пользовательскую громкость. */
+        duckGain = ctx.createGain();
         fadeGain = ctx.createGain();
         analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         master.gain.value = volume;
+        duckGain.gain.value = 1;
         fadeGain.gain.value = 1;
-        master.connect(fadeGain);
+        master.connect(duckGain);
+        duckGain.connect(fadeGain);
         fadeGain.connect(analyser);
         analyser.connect(ctx.destination);
-      } catch { ctx = null; master = null; fadeGain = null; analyser = null; return null; }
+      } catch { ctx = null; master = null; duckGain = null; fadeGain = null; analyser = null; return null; }
     }
     try { if (ctx.state === "suspended") void ctx.resume(); } catch { /* жест ещё не был */ }
     return ctx;
@@ -433,6 +439,22 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     } catch { /* огибающая best-effort */ }
   }
 
+  /* v5.43 (AUDIT-W3): одноразовые узлы (капли, птицы, чаши) живут до onended и
+     затем отключаются и выпадают из layer.nodes — иначе за час дождя в графе
+     копились тысячи Gain/Oscillator и Web Audio постепенно деградировал. */
+  function trackOnce(layer, source, nodes) {
+    for (const node of nodes) { if (node) layer.nodes.push(node); }
+    if (!source || typeof source !== "object") return;
+    source.onended = () => {
+      for (const node of nodes) {
+        if (!node) continue;
+        try { node.disconnect?.(); } catch { /* уже отключён */ }
+        const index = layer.nodes.indexOf(node);
+        if (index >= 0) layer.nodes.splice(index, 1);
+      }
+    };
+  }
+
   function eventNoise(layer, at, { dur = 0.1, gain = 0.1, type = "bandpass", freq = 2000, q = 1, pan = 0, kind = "white" } = {}) {
     if (!ctx || layer.stopped) return;
     const src = ctx.createBufferSource(); src.buffer = buffer(kind);
@@ -443,7 +465,7 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     else amp.connect(layer.proc);
     envelope(amp, at, gain, 0.004, at + dur);
     try { src.start(at); src.stop(at + dur + 0.02); } catch { /* уже остановлен */ }
-    layer.nodes.push(src, filter, amp, ...(panner ? [panner] : []));
+    trackOnce(layer, src, [src, filter, amp, ...(panner ? [panner] : [])]);
   }
 
   function eventTone(layer, at, { freq = 1000, endFreq = 0, dur = 0.12, gain = 0.05, type = "sine", pan = 0, attack = 0.004 } = {}) {
@@ -456,7 +478,7 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     else amp.connect(layer.proc);
     envelope(amp, at, gain, attack, at + dur);
     try { osc.start(at); osc.stop(at + dur + 0.03); } catch { /* уже остановлен */ }
-    layer.nodes.push(osc, amp, ...(panner ? [panner] : []));
+    trackOnce(layer, osc, [osc, amp, ...(panner ? [panner] : [])]);
   }
 
   function droplet(layer) {
@@ -503,7 +525,7 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
       }
     }
     try { osc.start(at); osc.stop(at + phrases * 0.27 + 0.12); } catch { /* уже остановлен */ }
-    layer.nodes.push(osc, amp, ...(panner ? [panner] : []));
+    trackOnce(layer, osc, [osc, amp, ...(panner ? [panner] : [])]);
   }
 
   function bird(layer) {
@@ -528,7 +550,7 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
       } catch { /* частота best-effort */ }
       envelope(amp, start, rnd(0.025, 0.065), 0.006, start + rnd(0.06, 0.16));
       try { osc.start(start); mod.start(start); osc.stop(start + 0.2); mod.stop(start + 0.2); } catch { /* уже остановлен */ }
-      layer.nodes.push(osc, mod, modAmp, amp, ...(panner ? [panner] : []));
+      trackOnce(layer, osc, [osc, mod, modAmp, amp, ...(panner ? [panner] : [])]);
     }
   }
 
@@ -574,7 +596,7 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
         else amp.connect(layer.proc);
         envelope(amp, at, ratio === 1 ? 0.055 : ratio < 3 ? 0.025 : 0.012, 0.015, at + rnd(3.8, 6.5));
         try { osc.start(at); osc.stop(at + 7); } catch { /* уже остановлен */ }
-        layer.nodes.push(osc, amp, ...(panner ? [panner] : []));
+        trackOnce(layer, osc, [osc, amp, ...(panner ? [panner] : [])]);
       }
     }
   }
@@ -738,9 +760,15 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     } else if (id === "ocean_waves") {
       const surf = noiseNode("pink", { type: "lowpass", freq: 820, q: 0.55, gain: 0.13, target });
       add(surf);
-      const surge = ctx.createGain(); surge.gain.value = 0.12; const lfo = ctx.createOscillator(); lfo.type = "sine"; lfo.frequency.value = rnd(0.09, 0.125);
-      const depth = ctx.createGain(); depth.gain.value = 0.09; lfo.connect(depth); depth.connect(surge.gain);
-      const filter = surf[1]; if (filter) { try { lfo.start(); } catch { /* уже запущен */ } layer.nodes.push(lfo, depth); }
+      /* v5.43 (AUDIT-W3): прилив раньше висел неподключённым узлом — теперь LFO
+         действительно качает громкость прибоя. */
+      const waveAmp = surf[2];
+      const lfo = ctx.createOscillator(); lfo.type = "sine"; lfo.frequency.value = rnd(0.09, 0.125);
+      const depth = ctx.createGain(); depth.gain.value = 0.06;
+      lfo.connect(depth);
+      if (waveAmp?.gain) {
+        try { depth.connect(waveAmp.gain); lfo.start(); layer.nodes.push(lfo, depth); } catch { /* LFO best-effort */ }
+      }
       const trough = sine(52, { target, gain: 0.015 }); add(trough);
     } else if (id === "night_forest") {
       add(noiseNode("pink", { type: "bandpass", freq: 1500, q: 0.4, gain: 0.028, target }));
@@ -1014,6 +1042,13 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
       nodes.push(entry);
       current = entry;
       try { source.stop(at + audioBuffer.duration + 0.02); } catch { /* уже остановлен */ }
+      /* v5.43 (AUDIT-W3): отыгравшая дека отключается и уходит из очереди. */
+      source.onended = () => {
+        try { source.disconnect(); gain.disconnect(); } catch { /* уже отключены */ }
+        const index = nodes.indexOf(entry);
+        if (index >= 0) nodes.splice(index, 1);
+        if (current === entry) current = null;
+      };
       timer = win?.setTimeout?.(() => play(ctx.currentTime), period * 1000) || null;
     };
     layer.deck = { nodes, get timer() { return timer; }, set timer(value) { timer = value; } };
@@ -1108,6 +1143,19 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     return volume;
   }
 
+  /* v5.43 (AUDIT-W3): плавное приглушение 0..1 — 0 на записи, 0.12 под аудиокнигу. */
+  function setDuckMultiplier(multiplier, rampSec = 0.25) {
+    const target = Math.max(0, Math.min(1, Number(multiplier)));
+    if (!duckGain || !ctx || !Number.isFinite(target)) return false;
+    const seconds = Math.max(0, Number(rampSec) || 0);
+    try {
+      duckGain.gain.cancelScheduledValues?.(ctx.currentTime);
+      duckGain.gain.setValueAtTime(Math.max(0, Number(duckGain.gain.value) || 0), ctx.currentTime);
+      duckGain.gain.linearRampToValueAtTime(target, ctx.currentTime + seconds);
+      return true;
+    } catch { duckGain.gain.value = target; return false; }
+  }
+
   function fadeMaster(seconds = AMBIENT_SLEEP_FADE_SECONDS, to = 0.0001) {
     if (!fadeGain || !ctx) return false;
     try {
@@ -1162,9 +1210,11 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     disposed = true;
     clear();
     try { ctx?.close?.(); } catch { /* уже закрыт */ }
-    ctx = null; master = null; fadeGain = null; analyser = null;
+    ctx = null; master = null; duckGain = null; fadeGain = null; analyser = null;
   }
 
-  return { sync, startLayer, stopLayer, setLayerGain, setVolume, fadeMaster, cancelFade, pause, resume, clear, level, reloadLoop, destroy, getContext: () => ctx, get active() { return [...layers.keys()]; } };
+  return { sync, startLayer, stopLayer, setLayerGain, setVolume, setDuckMultiplier, fadeMaster, cancelFade, pause, resume, clear, level, reloadLoop, destroy, getContext: () => ctx, get active() { return [...layers.keys()]; } };
 }
+
+
 

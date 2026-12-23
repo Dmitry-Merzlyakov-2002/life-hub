@@ -1,4 +1,5 @@
 
+
 import { playback } from "./playback_controller.js";
 // Block 9B: procedural sound engine (Web Audio API, zero audio files).
 // Only sine/triangle/sawtooth voices are used; every note has an exponential envelope,
@@ -810,7 +811,10 @@ export class SoundEngine {
         try { buffer = await tryUrl(url); } catch { buffer = null; }
         if (buffer) break;
       }
-      if (!buffer || this.disposed) return;
+      if (!buffer || this.disposed) {
+        this.natureLoads.delete(String(id));
+        return;
+      }
       if (!natureFileStillWanted({ requestGen: gen, currentGen: this.natureGen.get(String(id)) || 0, active: Boolean(this.natureNodes.get(id)) })) return;
       this.natureBuffers.set(id, buffer);
       this.natureLru = [id, ...this.natureLru.filter(item => item !== id)].slice(0, 6);
@@ -825,7 +829,11 @@ export class SoundEngine {
         entry.group.gain.setValueAtTime(entry.group.gain.value, c.currentTime);
         entry.group.gain.linearRampToValueAtTime((NATURE_SPECS[id]?.gain ?? 0.4) * 0.9, c.currentTime + 1.2);
       } catch { /* запись не подошла — процедурный слой продолжает играть */ }
-    })().catch(() => {});
+    })().catch(() => {
+      /* v5.43 (AUDIT-W3): неудачная загрузка не должна навсегда «отравлять» слой —
+         иначе после одного сетевого сбоя запись больше не пробовалась. */
+      if ((this.natureGen.get(String(id)) || 0) === gen) this.natureLoads.delete(String(id));
+    });
   }
   scheduleNatureEvents() {
     if (this.natureTimer || !this.ctx) return;
@@ -903,6 +911,8 @@ export function natureVisualMood(ids = [], bookActive = false) {
 }
 
 export function createSound(options) { return new SoundEngine(options); }
+
+
 
 
 

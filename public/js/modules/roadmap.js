@@ -1,4 +1,5 @@
 
+
 /* v4.0 MONOLITH: модуль «🗺️ Roadmap».
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
@@ -614,6 +615,13 @@ export function computeCatchUpDays(pendingCount, startDate, examDate, {
   };
 }
 
+/* v5.43 (AUDIT-W3): «остался 131 урок» / «осталось 2 урока» — согласование по числу. */
+export function roadmapRemainPhraseRu(count) {
+  const n = Math.abs(Math.trunc(Number(count) || 0));
+  const verb = n % 10 === 1 && n % 100 !== 11 ? "остался" : "осталось";
+  return `${verb} ${n} ${roadmapPluralRu(n, "урок", "урока", "уроков")}`;
+}
+
 /* Текст ритма без двойных точек: «Финиш: … · нагон N дн. · При обычном ритме: …». */
 export function roadmapPaceStatus(roadmap, {
   todayIso = localDayKey(),
@@ -629,8 +637,9 @@ export function roadmapPaceStatus(roadmap, {
   const normalPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: "normal", extraSlots: 0 });
   if (mode === "normal") {
     const segments = [`Финиш: ${formatRoadmapDate(normalPlan.finishIso) || "—"}`];
-    segments.push(`осталось ${queue.pending.length} ${roadmapPluralRu(queue.pending.length, "урок", "урока", "уроков")}`);
-    if (exam && normalPlan.finishIso && normalPlan.finishIso > exam) segments.push(`экзамен ${formatRoadmapDate(exam)}`);
+    segments.push(roadmapRemainPhraseRu(queue.pending.length));
+    /* v5.43 (AUDIT-W3): спокойная подсказка вместо сухого «экзамен …». */
+    if (exam && normalPlan.finishIso && normalPlan.finishIso > exam) segments.push("включите «Нагон», чтобы успеть к экзамену");
     return {
       text: segments.join(" · "),
       mode,
@@ -682,7 +691,8 @@ export function normalizeRoadmapTodayCompletion(roadmap, {
   keep = null
 } = {}) {
   const queue = roadmapTodayQueue(roadmap, { todayIso, paceMode });
-  const limit = keep == null ? Math.max(0, queue.quota + Math.max(0, Math.trunc(Number(tolerance) || 0))) : Math.max(0, Math.trunc(Number(keep) || 0));
+  const extra = Math.max(0, Math.trunc(Number(roadmap?.todayExtra?.[normalizeIsoDate(todayIso, localDayKey())]) || 0));
+  const limit = keep == null ? Math.max(0, queue.quota + extra + Math.max(0, Math.trunc(Number(tolerance) || 0))) : Math.max(0, Math.trunc(Number(keep) || 0));
   const excess = queue.doneToday.length - limit;
   if (excess <= 0) return { count: 0, ids: [] };
   const earliest = [...queue.doneToday].sort((a, b) => a.index - b.index).slice(0, excess);
@@ -705,7 +715,6 @@ export function setRoadmapTaskDone(roadmap, taskId, done, {
 } = {}) {
   const today = normalizeIsoDate(todayIso, localDayKey());
   const queue = roadmapTodayQueue(roadmap, { todayIso: today, paceMode });
-  const inQueue = new Set([...queue.pendingToday, ...queue.doneToday].map(item => item.id));
   let hit = null;
   for (const day of Array.isArray(roadmap?.days) ? roadmap.days : []) {
     for (const task of Array.isArray(day.tasks) ? day.tasks : []) {
@@ -720,7 +729,10 @@ export function setRoadmapTaskDone(roadmap, taskId, done, {
     return hit;
   }
   hit.done = true;
-  hit.completedAt = inQueue.has(String(taskId)) ? today : ROADMAP_PRIOR_MARKER;
+  /* v5.43 (AUDIT-W3): дело, сделанное заранее, тоже закрыто «сегодня» — раньше оно
+     молча превращалось в prior и выглядело давно пройденным. */
+  const inToday = new Set([...queue.doneToday, ...queue.pendingToday].map(item => String(item.id))).has(String(hit.id));
+  hit.completedAt = inToday ? today : ROADMAP_PRIOR_MARKER;
   return hit;
 }
 
@@ -1543,10 +1555,11 @@ export function buildPlan90Roadmap(startDate) {
 /* ---------- v5.7: реальный 13-недельный план IELTS Advantage VIP (1 дек 2026 → 1 мар 2027) ---------- */
 export const IELTS_PLAN_START = "2026-12-01";
 export const IELTS_PLAN_EXAM = "2027-03-01";
-export const IELTS_PLAN_TARGET = "Band 7.5 (Writing · Speaking · Reading · Listening)";
+/* v5.43 (AUDIT-W3): никаких числовых IELTS Band в интерфейсе — только навыки. */
+export const IELTS_PLAN_TARGET = "Writing · Speaking · Reading · Listening";
 export const IELTS_PLAN_WEEKLY_HOURS = 10;
 export const IELTS_PLAN_TOTAL_HOURS = 130;
-export const IELTS_PLAN_TITLE = "IELTS · Band 7.5 · 13 недель";
+export const IELTS_PLAN_TITLE = "IELTS · 13 недель";
 export const IELTS_PLAN_BUTTON = "Загрузить мой план IELTS (1 дек 2026 → 1 мар 2027)";
 export const OVERDUE_LABEL = "Отложенные дела";
 
@@ -1647,7 +1660,7 @@ const IELTS_WEEKS = [
     ["2027-02-26", "Improving Your Grammar ~ GEC ;; Sentence Stress ~ GEC"],
     ["2027-02-27", "Light review of 5 writing feedback reports & 2 mock Speaking notes ~ X"],
     ["2027-02-28", "День отдыха перед экзаменом (без зубрёжки) ~ X ~ ~ 0"],
-    ["2027-03-01", "★ День экзамена IELTS (цель: Band 7.5) ~ X ~ ~ 0"]]]
+    ["2027-03-01", "★ День экзамена IELTS ~ X ~ ~ 0"]]]
 ];
 
 /* Куда ведёт тихая ссылка на задаче: IELTS Lab (письмо, лексика, Listening) или Произношение. */
@@ -2207,7 +2220,8 @@ export async function mount(container, ctx = {}) {
   function mapBanner(journey) {
     const banner = el("section", { class: "roadmap-map-banner", "data-testid": "roadmap-map-banner", "aria-label": "Маршрут IELTS" });
     const text = el("div", { class: "roadmap-map-banner-text" });
-    text.append(el("p", { class: "roadmap-map-title", text: "Маршрут IELTS · Band 7.5" }));
+    /* v5.43 (AUDIT-W3): заголовок берём из самого маршрута, без хардкода Band. */
+    text.append(el("p", { class: "roadmap-map-title", text: String(roadmap?.title || "Маршрут IELTS") }));
     text.append(el("p", { class: "roadmap-map-progress", "data-testid": "roadmap-map-progress", text: `Пройдено ${journey.done} из ${journey.total} · ${journey.percent}%` }));
     if (journey.examIso) {
       const days = Math.max(0, roadmapDaysBetween(journey.todayIso, journey.examIso));
@@ -2317,7 +2331,7 @@ export async function mount(container, ctx = {}) {
       svgEl("circle", { cx: 32, cy: 51, r: 3.2, class: "roadmap-map-finale-gem" })
     );
     const text = el("div", { class: "roadmap-map-finale-text" });
-    text.append(el("p", { class: "roadmap-map-finale-title", text: "Финиш · Экзамен IELTS Band 7.5" }));
+    text.append(el("p", { class: "roadmap-map-finale-title", text: "Финиш · Маршрут пройден" }));
     text.append(el("p", { class: "roadmap-map-finale-meta", "data-testid": "roadmap-map-finale-date", text: `Ожидаемый финиш: ${journey.finishIso ? formatRoadmapDate(journey.finishIso) : "дата уточняется"}` }));
     wrap.append(svg, text);
     return wrap;
@@ -2614,9 +2628,13 @@ export async function mount(container, ctx = {}) {
     const addDay = el("button", { type: "button", class: "roadmap-btn", text: "+ День" });
     addDay.addEventListener("click", () => {
       const index = roadmap.days.length + 1;
-      roadmap.days.push({ dayIndex: index, dateLabel: `День ${index}`, phase: roadmap.days.at(-1)?.phase || "", tasks: [] });
+      const day = { dayIndex: index, dateLabel: `День ${index}`, phase: roadmap.days.at(-1)?.phase || "", tasks: [] };
+      roadmap.days.push(day);
       save();
       rerender();
+      /* v5.43 (AUDIT-W3): новый день сразу открывает редактор первого дела. */
+      openTaskEditor(day, null);
+      if (typeof ctx.notify === "function") ctx.notify(`День ${index} добавлен — впишите первое дело.`);
     });
     const resetPlan = el("button", { type: "button", class: "roadmap-btn", text: "↻ План B2 → C1 · 90 дней" });
     resetPlan.addEventListener("click", () => { roadmap = buildPlan90Roadmap(startIso()); save(); view = "today"; rerender(); });
@@ -2714,6 +2732,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

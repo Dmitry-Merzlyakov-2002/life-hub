@@ -1,3 +1,4 @@
+
 import { fetchJSON, resolvePath } from "./storage.js";
 import { normalizeKey, lemmaCandidates } from "./dictionary.js";
 import { scheduleCard, downloadText } from "./srs.js";
@@ -500,7 +501,8 @@ export async function installLearning(app){
         const more=button("Разобрать ▾",()=>{menu.hidden=!menu.hidden;more.textContent=menu.hidden?"Разобрать ▾":"Разобрать ▴";more.setAttribute("aria-expanded",String(!menu.hidden));},"walk-act walk-act-more");more.setAttribute("aria-expanded","false");
         const addBtn=button("+ В словарь",async()=>{walkSaveTarget=saved;await walkAdd(item);},"walk-act");
         menu.append(button("✦ С ИИ",()=>walkAI(item),"walk-act"),addBtn,button("✨ Во Вдохновение",()=>{
-          const ch=app.reader.meta?.chapters?.[item.chapter_index||0],bk=app.reader.book||{};
+          /* v5.43 (AUDIT-W3): цитата «С прогулки» берёт книгу из своей закладки, а не открытую сейчас. */
+          const bk=app.library?.find?.(item.book_id)||{},same=String(app.reader.book?.book_id||"")===String(item.book_id||""),ch=same?app.reader.meta?.chapters?.[item.chapter_index||0]:null;
           const detail={type:"inspiration",payload:{text:item.text_snippet,bookTitle:bk.title||"",author:bk.author||"",chapter:ch?.title||`Глава ${(item.chapter_index||0)+1}`},promise:null};
           try{window.dispatchEvent(new CustomEvent("hub:link",{detail}));}catch{}
           Promise.resolve(detail.promise).then(r=>{saved.textContent=r?"✓ Во Вдохновении":"Вдохновение недоступно";saved.hidden=false;}).catch(()=>{});
@@ -731,6 +733,8 @@ export async function installLearning(app){
 function boot(app){installLearning(app).catch(error=>app.notify("Учебный слой: "+error.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",event=>boot(event.detail||window.earApp),{once:true});
+
+
 
 
 

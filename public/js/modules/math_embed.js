@@ -1,3 +1,4 @@
+
 /* v4.0 MONOLITH: «∑ Живая математика».
    Модуль — тонкая обёртка: компактная полоса сверху и полноэкранный iframe с офлайн-книгой.
    Никаких CSS/JS-конфликтов с ридером: всё живёт внутри своего контейнера. */
@@ -338,6 +339,8 @@ export async function mount(container, ctx = {}) {
     try {
       themeObserver = new MutationObserver(() => { paintThemeInto(frame); });
       themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-mode"] });
+      /* v5.43 (AUDIT-W3): наблюдатель живёт на mounted и снимается в unmount(). */
+      if (mounted) mounted.stopTheme = () => { try { themeObserver?.disconnect(); } catch { /* уже отключён */ } };
     } catch { themeObserver = null; }
   };
 
@@ -383,13 +386,11 @@ export async function mount(container, ctx = {}) {
       const status = cloud.status();
       if (status?.status !== "signed") return;
       if (mode === "pull") {
+        /* v5.43 (AUDIT-W3): не «докидываем отсутствующее», а сливаем прогресс,
+           иначе облако и локальная копия расходились по разным ключам. */
         const remote = (await cloud.pull("math"))?.progress || {};
         const local = collectMathProgress();
-        const missing = {};
-        for (const [key, value] of Object.entries(remote)) {
-          if (key.startsWith(MATH_LS_PREFIX) && typeof value === "string" && !(key in local)) missing[key] = value;
-        }
-        applyMathProgress(missing);
+        applyMathProgress(mergeMathProgress(local, remote));
       }
       /* v5.12: не пишем в Firestore напрямую — только через очередь и общий merge. */
       const progress = collectMathProgress();
@@ -407,6 +408,8 @@ export async function mount(container, ctx = {}) {
 
   const flush = () => { void syncMath("push"); };
   try { window.addEventListener("pagehide", flush); } catch { /* среда без window */ }
+  /* v5.43 (AUDIT-W3): pagehide снимается в unmount(), иначе висящий flush. */
+  if (mounted) mounted.stopMath = () => { try { window.removeEventListener("pagehide", flush); } catch { /* уже снят */ } };
 
   return () => {
     try { themeObserver?.disconnect(); } catch { /* уже отключён */ }
@@ -423,9 +426,13 @@ export function unmount() {
   if (frame) frame.setAttribute("src", "about:blank");
   try { mounted.observer?.disconnect?.(); } catch { /* наблюдателя нет */ }
   try { mounted.stopActivity?.(); } catch { /* слушатель уже снят */ }
+  try { mounted.stopTheme?.(); } catch { /* тема уже отключена */ }
+  try { mounted.stopMath?.(); } catch { /* pagehide уже снят */ }
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

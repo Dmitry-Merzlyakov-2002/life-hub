@@ -1,3 +1,4 @@
+
 import { ZipArchive, diagnoseBookZip } from "./zip.js";
 import { storage, fetchJSON, resolvePath } from "./storage.js";
 import { icon, setIcon, shouldShowAttachButton, audioBadgeText, extractDominantColors, applyAmbient, FALLBACK_AMBIENT,
@@ -287,8 +288,10 @@ export class Library {
     const info = element("div");
     if (isHero) info.append(element("p", "Продолжить", "hero-label"));
     info.append(element("h2", book.title), element("p", book.author), element("p", book.level, "muted"));
-    const percent = Math.min(100, Math.max(0, (progress?.current_time_ms || 0) / (book.expected_duration_ms || 1) * 100));
-    info.append(element("p", progress ? `${percent.toFixed(1)}% · глава ${progress.chapter_index + 1}` : "Чтение ещё не начато", "muted"));
+    /* v5.43 (AUDIT-W3): без известной длительности не рисуем ложные 100%. */
+    const totalMs = Number(book.expected_duration_ms) || 0;
+    const percent = totalMs > 0 ? Math.min(100, Math.max(0, (progress?.current_time_ms || 0) / totalMs * 100)) : 0;
+    info.append(element("p", progress ? (totalMs > 0 ? `${percent.toFixed(1)}% · глава ${progress.chapter_index + 1}` : `глава ${progress.chapter_index + 1}`) : "Чтение ещё не начато", "muted"));
     const badges = element("p");
     if (book.source) badges.append(element("span", book.source === "opfs" ? "В памяти (OPFS)" : "Сессия", "local-book-badge"));
     const badgeText = audioBadgeText(status);
@@ -472,6 +475,8 @@ export class Library {
     document.body.append(dialog); dialog.showModal();
   }
 }
+
+
 
 
 

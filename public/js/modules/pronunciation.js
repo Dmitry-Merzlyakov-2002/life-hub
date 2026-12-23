@@ -1,5 +1,6 @@
 
 
+
 /* v4.2 MONOLITH: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
@@ -518,9 +519,10 @@ export function buildDemoFeedback(referenceText = "Think about this thing") {
     return { word, status: "good", heard_as: word, phoneme_ipa: "", tip_ru: "" };
   });
   return {
-    clarity: 78,
+    /* v5.43 (AUDIT-W3): демо больше не рисует выдуманные 78/100 — оценки нет вообще. */
+    clarity: null,
     words: scored,
-    rhythm: "Ритм ровный. Ориентир по разборчивости — 78 из 100: это подсказка, а не экзаменационная оценка. Добавьте лёгкое придыхание в начале ударных слогов.",
+    rhythm: "Ритм ровный. Это пример интерфейса разбора без оценки вашей речи.",
     drills: [...new Set(scored.filter(item => item.status !== "good").map(item => item.word))].slice(0, 6)
   };
 }
@@ -647,6 +649,9 @@ export async function mount(container, ctx = {}) {
   const root = el("div", { class: "pron-root" });
   let prefs = readPrefs();
   let mode = "diag";
+  /* v5.43 (AUDIT-W3): текст диагностики живёт вне diagView — иначе «Отработать этот
+     звук» открывал чужую фразу. */
+  let diagText = preload ? preload.text : "Think about this thing, then thank the three thinkers.";
   const preload = readPronPreload();
   let activeGuide = PHONEME_GUIDES[0];
   let lastFeedback = null;
@@ -659,6 +664,9 @@ export async function mount(container, ctx = {}) {
   let recording = false;
   let playbackAudio = null;
   let playbackUrl = "";
+  /* v5.43 (AUDIT-W3): активная кнопка и VU — чтобы stopRecording() возвращал их в покой. */
+  let recordButton = null;
+  let recordVu = null;
   /* v5.1: манифест студийной озвучки грузится лениво при открытии модуля; один переиспользуемый <audio>. */
   let pronManifest = null;
   let clipAudio = null;
@@ -669,6 +677,8 @@ export async function mount(container, ctx = {}) {
   let studioAudio = null;
   let studioAudioUrl = "";
   let studioBadge = null;
+  /* v5.43 (AUDIT-W3): последняя озвученная фраза — чтобы A → B дожидалось её конца. */
+  let lastSpeechUtterance = null;
   /* v5.38: RAM-сравнение и его ресурсы живут только внутри открытого экрана. */
   let sheetVoiceScope = [];
   let paintVoiceScope = [];
@@ -747,7 +757,7 @@ export async function mount(container, ctx = {}) {
     wrap.append(el("h2", { class: "pron-h2", text: "Диагностика текста" }));
     wrap.append(el("p", { class: "pron-muted", text: "Прочитайте вслух короткую фразу. Запись остаётся на устройстве; разбор — по кнопке." }));
     const input = el("textarea", { class: "pron-text", rows: "3", "data-testid": "pron-text", "aria-label": "Текст для чтения", placeholder: "Think about this thing, then thank the three thinkers." });
-    input.value = preload ? preload.text : "Think about this thing, then thank the three thinkers.";
+    input.value = diagText;
     wrap.append(input);
     if (preload) {
       const card = el("div", { class: "pron-preload", "data-testid": "pron-preload" });
@@ -789,7 +799,7 @@ export async function mount(container, ctx = {}) {
     const analyze = el("button", { type: "button", class: "pron-primary", "data-testid": "pron-analyze", text: "✦ Разобрать с ИИ" });
     analyze.addEventListener("click", () => void analyzeCurrent(input.value, wrap));
     const demo = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-demo", text: "◇ Демо-разбор" });
-    demo.addEventListener("click", () => { renderFeedback(buildDemoFeedback(input.value), wrap); notify("Демо-разбор: пример интерфейса без обращения к ИИ."); });
+    demo.addEventListener("click", () => { renderFeedback({ ...buildDemoFeedback(input.value), demo: true }, wrap); notify("Демо-разбор: пример интерфейса без обращения к ИИ."); });
     const play = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-mine", text: "🎙 Моя запись" });
     play.addEventListener("click", playRecording);
     actions.append(analyze, demo, play);
@@ -810,9 +820,12 @@ export async function mount(container, ctx = {}) {
     studioBadge = null;
   }
 
-  function phonemeListForStudio() {
+  function phonemeListForStudio(current = null) {
     const rows = phonemesForFilter(studioFilter);
-    if (rows.some(item => item.id === activeGuide?.id)) return rows;
+    /* v5.43 (AUDIT-W3): звук из диплинка может не входить в текущий фильтр —
+       добавляем его, иначе карточка терялась при листании. */
+    const wanted = current?.id ? current : (Array.isArray(activeGuide?.pairs) ? activeGuide : null);
+    if (wanted && !rows.some(item => item.id === wanted.id)) return [wanted, ...rows];
     return rows;
   }
 
@@ -827,7 +840,7 @@ export async function mount(container, ctx = {}) {
     closePhonemeSheet();
     cleanupScope(sheetVoiceScope);
     sheetVoiceScope = [];
-    const list = phonemeListForStudio();
+    const list = phonemeListForStudio(phoneme);
     const index = Math.max(0, list.findIndex(item => item.id === phoneme.id));
     const previous = list[(index - 1 + list.length) % list.length] || phoneme;
     const following = list[(index + 1) % list.length] || phoneme;
@@ -969,7 +982,11 @@ export async function mount(container, ctx = {}) {
     const phrase = el("button", { type: "button", class: "pron-studio-phrase", "data-testid": "pron-studio-phrase", "aria-label": "Прослушать фразу", text: "▶ " + phoneme.sentence });
     phrase.addEventListener("click", () => speakBritish(phoneme.sentence, badge));
     const drill = el("button", { type: "button", class: "pron-primary pron-studio-drill", "data-testid": "pron-studio-drill", text: "▶ Отработать этот звук" });
-    drill.addEventListener("click", () => { closePhonemeSheet(); mode = "diag"; lastFeedback = null; paint(); notify("Открыта диагностика: прочитайте фразу вслух."); });
+    drill.addEventListener("click", () => {
+      /* v5.43 (AUDIT-W3): в диагностику уходит фраза выбранного звука. */
+      diagText = phoneme.sentence || phoneme.anchorWord || diagText;
+      closePhonemeSheet(); mode = "diag"; lastFeedback = null; paint(); notify("Открыта диагностика: прочитайте фразу вслух.");
+    });
     body.append(...[focusCard, art, guide, l1Notes, compare, words, pairs, phrase, drill].filter(Boolean));
     panel.append(head, body);
     sheet.append(panel);
@@ -1212,6 +1229,7 @@ export async function mount(container, ctx = {}) {
       if (!synth) { setStudioBadge("Голос устройства", badge); speakFallback(phrase); return false; }
       synth.cancel();
       const utterance = new SpeechSynthesisUtterance(phrase);
+      lastSpeechUtterance = utterance;
       utterance.lang = "en-GB";
       utterance.rate = Number(rate) > 0 ? Number(rate) : 0.88;
       const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
@@ -1606,7 +1624,16 @@ export async function mount(container, ctx = {}) {
   async function startRecording(referenceText, button, vuFill) {
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("Микрофон не поддерживается");
+      recordButton = button || null;
+      recordVu = vuFill || null;
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      /* v5.43 (AUDIT-W3): пока ждали разрешение, модуль могли закрыть. */
+      if (!mounted) {
+        try { for (const track of mediaStream.getTracks()) track.stop(); } catch { /* уже остановлены */ }
+        mediaStream = null; recording = false;
+        playback.claimRecording(false);
+        return;
+      }
       const mime = typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.("audio/webm;codecs=opus")
         ? "audio/webm;codecs=opus" : "";
       mediaRecorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream);
@@ -1626,6 +1653,9 @@ export async function mount(container, ctx = {}) {
       notify("Микрофон недоступен: " + (error?.message || "нет разрешения"));
       recording = false;
       playback.claimRecording(false);
+      if (recordButton) recordButton.textContent = "🎙 Записать";
+      if (recordVu) { try { recordVu.style.width = "0%"; } catch { /* нет стиля */ } }
+      recordButton = null; recordVu = null;
     }
   }
 
@@ -1664,6 +1694,10 @@ export async function mount(container, ctx = {}) {
   function stopRecording() {
     try { if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop(); } catch { /* уже остановлен */ }
     recording = false;
+    /* v5.43 (AUDIT-W3): кнопка и индикатор возвращаются в исходное состояние. */
+    if (recordButton) { try { recordButton.textContent = "🎙 Записать"; } catch { /* нет кнопки */ } }
+    if (recordVu) { try { recordVu.style.width = "0%"; } catch { /* нет стиля */ } }
+    recordButton = null; recordVu = null;
     playback.claimRecording(false);
     if (rafHandle) { cancelAnimationFrame(rafHandle); rafHandle = 0; }
     if (analyser) analyser = null;
@@ -1817,7 +1851,10 @@ export async function mount(container, ctx = {}) {
     target.replaceChildren();
     const card = el("section", { class: "pron-result", "data-testid": "pron-result" });
     const score = el("div", { class: "pron-score" });
-    if (Number.isFinite(feedback.clarity)) {
+    if (feedback.demo) {
+      /* v5.43 (AUDIT-W3): у демо нет числовой оценки — только спокойная подпись. */
+      score.append(el("span", { class: "pron-score-label", "data-testid": "pron-demo-score", text: "Пример разбора · без числовой оценки" }));
+    } else if (Number.isFinite(feedback.clarity)) {
       score.append(
         el("span", { class: "pron-score-value", text: String(feedback.clarity) }),
         el("span", { class: "pron-score-label", text: "разборчивость / 100 · ориентир" })
@@ -1937,21 +1974,64 @@ export async function mount(container, ctx = {}) {
   let earState = null;
   let earSetup = { mode: "rounds", contrastId: "" };
 
-  async function playBlindWord(word, { button = null, rate = 1 } = {}) {
+  /* v5.43 (AUDIT-W3): ждём фактический конец воспроизведения, а не фиксированную
+     паузу — иначе «Сравнить A → B» обрезало слово A на полуслове. */
+  function waitForAudioEnd(audio, maxMs = 8000) {
+    if (!audio || typeof audio.addEventListener !== "function") return Promise.resolve();
+    return new Promise(resolve => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { audio.removeEventListener("ended", finish); audio.removeEventListener("error", finish); } catch { /* нет слушателей */ }
+        resolve();
+      };
+      const timer = setTimeout(finish, maxMs);
+      try {
+        audio.addEventListener("ended", finish, { once: true });
+        audio.addEventListener("error", finish, { once: true });
+      } catch { finish(); }
+    });
+  }
+
+  function waitForSpeechEnd(utterance, maxMs = 8000) {
+    if (!utterance) return Promise.resolve();
+    return new Promise(resolve => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, maxMs);
+      try { utterance.onend = finish; utterance.onerror = finish; } catch { finish(); }
+    });
+  }
+
+  async function playBlindWord(word, { button = null, rate = 1, waitEnd = false } = {}) {
     const clean = String(word || "").trim().slice(0, 80);
     if (!clean) return false;
     playback.claimFocus("pronunciation");
     const clip = pronClipFor(pronManifest, clean);
     if (clip) {
       const ok = await playClip(clip, button, rate);
-      if (ok) return true;
+      if (ok) {
+        if (waitEnd) await waitForAudioEnd(clipAudio);
+        return true;
+      }
     }
     const cached = await readCachedPronBlob(clean);
     if (cached instanceof Blob) {
       const ok = await playPronBlob(cached, null, rate);
-      if (ok) return true;
+      if (ok) {
+        if (waitEnd) await waitForAudioEnd(studioAudio);
+        return true;
+      }
     }
     speakBritish(clean, null, rate === 1 ? 0.88 : 0.88 * 0.85);
+    if (waitEnd) await waitForSpeechEnd(lastSpeechUtterance);
     return true;
   }
 
@@ -2092,7 +2172,7 @@ export async function mount(container, ctx = {}) {
         compare.addEventListener("click", () => {
           clearTimeout(earCompareTimer);
           first.classList.add("is-playing");
-          void playBlindWord(round.pair[0], { button: first }).then(() => {
+          void playBlindWord(round.pair[0], { button: first, waitEnd: true }).then(() => {
             if (earState !== st) return;
             earCompareTimer = setTimeout(() => {
               if (earState !== st) return;
@@ -2153,7 +2233,7 @@ export async function mount(container, ctx = {}) {
         const ab = el("button", { type: "button", class: "pron-l1-word is-compare", text: "▶ " + pair.a + " → " + pair.b });
         ab.addEventListener("click", () => {
           clearTimeout(earCompareTimer);
-          void playBlindWord(pair.a).then(() => {
+          void playBlindWord(pair.a, { waitEnd: true }).then(() => {
             earCompareTimer = setTimeout(() => { void playBlindWord(pair.b); }, BLIND_PAIR_COMPARE_PAUSE_MS);
           });
         });
@@ -2174,6 +2254,8 @@ export async function mount(container, ctx = {}) {
   }
 
   function paint() {
+    /* v5.43 (AUDIT-W3): уходя с «Диагностики», гасим микрофон немедленно. */
+    if (mode !== "diag" && recording) stopRecording();
     if (earCompareTimer) { clearTimeout(earCompareTimer); earCompareTimer = 0; }
     if (mode !== "ear" && earState?.timer) { clearInterval(earState.timer); earState.timer = 0; }
     cleanupScope(paintVoiceScope);
@@ -2191,7 +2273,7 @@ export async function mount(container, ctx = {}) {
      short-lived preload payload; a valid sound opens its anatomy sheet at once. */
   const launchOptions = ctx.launchOptions && typeof ctx.launchOptions === "object" ? ctx.launchOptions : {};
   const launchId = String(launchOptions.phonemeId || preload?.phonemeId || "").trim();
-  const launchPhoneme = launchId ? PHONEME_GUIDES.find(item => item.id === launchId) : null;
+  const launchPhoneme = launchId ? PRONUNCIATION_PHONEMES.find(item => item.id === launchId) : null;
   if (launchPhoneme) {
     mode = "sound";
     paint();
@@ -2206,6 +2288,9 @@ export async function mount(container, ctx = {}) {
     cleanupScope(paintVoiceScope); paintVoiceScope = [];
     closePhonemeSheet(); releaseStudioAudio(); stopRecording(); stopClip();
     try { playbackAudio?.pause(); } catch { /* ok */ }
+    /* v5.43 (AUDIT-W3): blob:-URL последней записи больше не утекает. */
+    if (playbackUrl) { try { URL.revokeObjectURL(playbackUrl); } catch { /* уже освобождён */ } playbackUrl = ""; }
+    playbackAudio = null;
     unregisterPlayback();
   };
   mounted = { root, cleanup };
@@ -2218,6 +2303,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

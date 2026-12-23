@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.42
+# CURRENT_SPEC — earApp v5.43
+## v5.43 — 360 Audit Wave 3: Pronunciation, RU Reader, Atmosphere/Focus, Translator, SRS, Roadmap & Math hardening
+
+- Версии: `APP_VERSION=APP_RELEASE=5.43`, `SHELL_CACHE=ear-shell-v543-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+
 ## v5.42 — 360 Audit Wave 2: Expenses, Notes, Planner, Habits, Vault, News & Inspiration hardening
 
 - Версии: `APP_VERSION=APP_RELEASE=5.42`, `SHELL_CACHE=ear-shell-v542-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.

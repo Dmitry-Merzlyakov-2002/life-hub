@@ -1,5 +1,8 @@
 
+
 import { normalizeSettings } from "./storage.js";
+/* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
+import { audioMimeFor } from "./audio.js";
 import { wordDiff } from "./ielts.js";
 import { attachSrsPackExtras } from "./packs.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
@@ -596,7 +599,7 @@ export class ExcerptPlayer {
   async play(card,{rate=null,quiet=false}={}){
     const start=card.audio_start_ms;if(!card.book_id||!finiteNonnegative(start)||!(card.audio_end_ms>start)){if(!quiet)this.app.notify("У карточки нет книжного аудиоотрывка.");return false;}
     if(this.bookId!==card.book_id)this.release();else this.stop();const token=this.token;this.bookId=card.book_id;let ok=false;
-    try{let url=this.urls.get(card.book_id);if(!url){const source=await this.app.storage.getAudio(card.book_id);if(token!==this.token)return false;if(!source?.file){if(!quiet)this.app.notify("Подключите .m4b в Библиотеке, чтобы слушать голос из книги");return false;}url=URL.createObjectURL(source.file.slice(0,source.file.size,"audio/mp4"));this.urls.set(card.book_id,url);}
+    try{let url=this.urls.get(card.book_id);if(!url){const source=await this.app.storage.getAudio(card.book_id);if(token!==this.token)return false;if(!source?.file){if(!quiet)this.app.notify("Подключите .m4b в Библиотеке, чтобы слушать голос из книги");return false;}url=URL.createObjectURL(source.file.slice(0,source.file.size,audioMimeFor(source.file)));this.urls.set(card.book_id,url);}
       if(this.app.audio.playing)this.app.audio.pause();globalThis.speechSynthesis?.cancel();
       if(this.el.getAttribute("src")!==url||this.el.readyState<1){await new Promise((resolve,reject)=>{
         let timer;const clean=()=>{clearTimeout(timer);this.el.removeEventListener("loadedmetadata",loaded);this.el.removeEventListener("error",failed);if(this.pendingCancel===cancel)this.pendingCancel=null;};
@@ -1190,7 +1193,7 @@ export function mountSRS(container,app,service){
       const archive=button("★ В Архив фраз",()=>{
         const phrase=parsed.natural_version||lastSentence;if(!phrase)return;
         if(typeof app.zone?.savePhrase!=="function"){app.notify("Архив фраз ещё загружается.");return;}
-        try{Promise.resolve(app.zone.savePhrase({text:phrase,source:"Своё предложение",sourceType:"sentence_studio"})).then(()=>app.notify("Фраза сохранена в Профиль → Фразы.")).catch(e=>app.notify(e?.message||"Не удалось сохранить фразу."));}
+        try{Promise.resolve(app.zone.savePhrase({text:phrase,source:"Своё предложение",sourceType:"ielts"})).then(()=>app.notify("Фраза сохранена в Профиль → Фразы.")).catch(e=>app.notify(e?.message||"Не удалось сохранить фразу."));}
         catch(e){app.notify(e?.message||"Не удалось сохранить фразу.");}
       },"srs-sentence-archive");
       const nextWords=button("Следующие слова →",()=>{targets=selectSentenceStudioWords(service.cards,wordCount,{exclude:targets.map(c=>c.key||c.lemma)});paintWords();resultBox.replaceChildren();bottom.replaceChildren();input.value="";updateCounter();},'srs-sentence-next');
@@ -1451,7 +1454,11 @@ export function mountSRS(container,app,service){
     grade=async function(rating){
       if(ratingBusy||session?.queue[0]!==cardKey)return;ratingBusy=true;stopStudyAudio();
       const before=clone(session);try{
-        await flushNotes();const next=await service.rate(cardKey,rating,{responseMs:answerMs??Date.now()-session.startedAt,mode});
+        /* v5.43 (AUDIT-W3): пасс «на слух» засчитываем только за точное значение. */
+        const typedExact = stage==="audio"&&typedRu.trim()
+          ? checkMeaningAnswer(typedRu,c,{activeSense,direction:"ru"}).status==="exact"
+          : false;
+        await flushNotes();const next=await service.rate(cardKey,rating,{responseMs:answerMs??Date.now()-session.startedAt,mode,typedExact});
         if(!alive||!study.open||!session)return;
         localUndo=before;session.queue.shift();session.completed++;
         if(next.status!=="known"&&["learning","relearning"].includes(next.fsrs_state))session.queue=requeueLearning(session.queue,next.key);
@@ -1675,7 +1682,9 @@ export function mountSRS(container,app,service){
     search.placeholder="Английское слово или выражение";const searchRow=node("div",undefined,"srs-actions");searchRow.append(field("Найти в словаре",search),button("Найти",()=>lookup()));form.append(searchRow,status);
     const fields={},dirty=new Set();let data={zipf:editing?.zipf??null},request=0,selection=payload?collocationSelection(payload.chunk,payload.wordIndex):null;
     const names=[["lemma","Слово / выражение"],["ipa","IPA UK"],["ipa_us","IPA US"],["pos","Часть речи"],["en_def","English definition"],["translation","Перевод RU"],["context","Пример EN"],["context_ru","Перевод примера RU"],["en_example","Готовый словарный пример"],["note","Личная ассоциация"],["confusable_with","Не путать с…"],["tags","Теги через запятую"]];
-    const values={...editing};if(payload){values.context=payload.chunk.text||"";values.context_ru=payload.chunk.ru||"";values.lemma=selection?.text||payload.wordText;values.tags=["Книга"];}
+    /* v5.43 (AUDIT-W3): payload.chunk необязателен — «★ В словарь» из Переводчика
+       раньше падал на чтении chunk.text. */
+    const values={...editing};if(payload){values.context=payload.chunk?.text||"";values.context_ru=payload.chunk?.ru||"";values.lemma=selection?.text||payload.lemma||payload.wordText||payload.word||payload.cleanWord||"";if(payload.translation)values.translation=payload.translation;values.tags=["Книга"];}
     if(!values.tags)values.tags=["IELTS"];
     const zip=zipfNode(data.zipf);form.append(zip);
     let collocationBox=null;
@@ -1998,6 +2007,8 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
+
 
 
 

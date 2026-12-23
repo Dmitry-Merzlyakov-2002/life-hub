@@ -1,10 +1,13 @@
+
 import { HUB_MODULES } from "./hub.js";
 import { HABIT_ICON_IDS as HABIT_ICONS } from "./habit_icons.js";
 import { BACKUP_SECTIONS } from "./backup_usb.js";
+/* v5.43 (AUDIT-W3): версия в руководстве берётся из приложения, а не хардкодится. */
+import { APP_VERSION } from "./profile.js";
 
 // v3.3: ленивое офлайн-руководство. Модуль не трогает DOM до открытия из Настроек.
 export const GUIDE_SECTIONS = Object.freeze([
-  { id: "start", label: "Старт", title: "MONOLITH v5.5: быстрый старт", markdown: [
+  { id: "start", label: "Старт", title: `MONOLITH v${APP_VERSION}: быстрый старт`, markdown: [
     "### 1.1. Что такое MONOLITH",
     "MONOLITH — полностью офлайн-комплекс для чтения, слушания, памяти и тихого порядка в делах. Внутри тринадцать модулей, шесть тем, режимы День и Ночь. Данные остаются на устройстве; облако и ИИ включаются только по вашему желанию.",
     "### 1.2. Первые пять минут",
@@ -59,13 +62,13 @@ export const GUIDE_SECTIONS = Object.freeze([
     "- 360 Audit Wave 1: Trash, Quick Capture, Android Back, Sync, USB Backup, Offline & Diagnostics.",
     "",
     "### 1.37. Что нового в v5.40",
-    "- Forest-style Focus Ritual in Atmosphere: Monolith Crystallization SVG, 25/5 & 50/10 & Custom timers, synthesized bell & study auto-start.",
+    "- Ритуал фокуса в «Атмосфере»: кристаллизация MONOLITH, таймеры 25/5, 50/10 и свой, синтезированный колокол и автозапуск занятия.",
     "",
     "### 1.36. Что нового в v5.39",
     "- English Ecosystem Bridges: Book EN & Translator to Pronunciation 3-View Anatomy, Mindful SRS to Habits link & Pronunciation tabs polish.",
     "",
     "### 1.35. Что нового в v5.38",
-    "- Anti-BoldVoice Pronunciation Studio: 3s RAM Voice vs Reference, 10-round Blind Pairs & L1 Russian Accent Focus.",
+    "- Студия произношения без выдуманных оценок: запись 3 секунды в памяти против эталона, 10 раундов слепых пар и работа с русским акцентом.",
     "",
     "### 1.34. Что нового в v5.37",
     "- 7-day local Trash Bin (Notes, Habits, Expenses, Planner), persistent storage on pack download & live midnight day-change.",
@@ -222,7 +225,7 @@ export const GUIDE_SECTIONS = Object.freeze([
 ]);
 
 const GUIDE_TITLE = "Руководство и методика";
-const GUIDE_SUBTITLE = "MONOLITH v5.5 · полностью офлайн";
+const GUIDE_SUBTITLE = `MONOLITH v${APP_VERSION} · полностью офлайн`;
 const TAB_IDS = Object.freeze(GUIDE_SECTIONS.map(section => section.id));
 let guideDialog = null;
 let guideTabs = null;
@@ -516,6 +519,8 @@ export function openGuide(options = {}) {
   selectSection(activeSection);
   requestAnimationFrame(() => activeTab?.focus());
 }
+
+
 
 
 

@@ -1,3 +1,4 @@
+
 /* Release v1.3 (расширение v1.2) — выход в актив, Connected Speech 0.80×, культурные сноски, Colab-импорт.
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
@@ -916,6 +917,8 @@ export const AI_TIER_MODELS = Object.freeze({
 export const AI_TIER_PROVIDER_ORDER = Object.freeze({
   reasoning: Object.freeze(["gemini", "groq", "cohere", "openrouter", "huggingface", "custom"]),
   translate: Object.freeze(["cohere", "gemini", "groq", "openrouter", "huggingface", "custom"]),
+  /* v5.43 (AUDIT-W3): быстрые провайдеры идут первыми — короткий ответ не ждёт Gemini. */
+  fast: Object.freeze(["groq", "gemini", "cohere", "openrouter", "huggingface", "custom"]),
   search: Object.freeze(["gemini", "groq", "cohere", "openrouter", "huggingface", "custom"])
 });
 const AI_TRANSLATE_COHERE_TIER1 = Object.freeze(["command-a-translate-08-2025", "command-a-plus-05-2026"]);
@@ -1009,6 +1012,8 @@ export function tierProfileFor(profile = "reasoning") {
   if (value === "news_json") return "news_json";
   if (value === "news_fast") return "news_fast";
   if (value === "news_translate") return "news_translate";
+  /* v5.43 (AUDIT-W3): быстрый профиль больше не проваливается в «reasoning». */
+  if (value === "fast") return "fast";
   return "reasoning";
 }
 function pushNewsLinks(links, buckets, tier, provider, model, { allowTranslateModel = false } = {}) {
@@ -1445,7 +1450,7 @@ export class ProviderChain {
     const links = isFastNews ? buildNewsFastLinks(keys)
       : kind === "news_json" ? buildNewsCurationLinks(keys)
       : kind === "news_translate" ? buildNewsTranslateLinks(keys)
-      : buildTieredLinks(keys, { profile: kind === "translate" ? "translate" : "reasoning", customModel: view.customModel || models.customModel });
+      : buildTieredLinks(keys, { profile: kind === "translate" ? "translate" : kind === "fast" ? "fast" : "reasoning", customModel: view.customModel || models.customModel });
     /* v5.19: попытка новостей не может длиться дольше 18 с.
        v5.33: быстрая новостная попытка обрывается за 13 с и не тянет thinking. */
     const attemptTimeoutMs = isFastNews
@@ -3675,7 +3680,15 @@ export function installAiTutor(app) {
           holder.replaceChildren(box2);
         } catch (e) { holder.replaceChildren($el("p", "muted small", "Разбор не выполнен: " + (e?.message || e) + ". Можно ответить письменно выше.")); }
       });
-      button._rec = recorder; recorder.start(); tick;
+      button._rec = recorder;
+      try { recorder.start(); } catch {
+        /* v5.43 (AUDIT-W3): неудачный старт записи отпускает микрофон. */
+        clearInterval(tick); try { stream.getTracks().forEach(t => t.stop()); } catch { /* уже закрыт */ }
+        button._rec = null; button.textContent = idle;
+        holder.replaceChildren($el("p", "muted small", "Не удалось начать запись. Попробуйте ещё раз."));
+        return;
+      }
+      tick;
     }
 
     function renderTask() {
@@ -3894,6 +3907,8 @@ export function installAiTutor(app) {
         else { blob = await fetchAiVoice(clean, voice, undefined); try { await c?.put(req, new Response(blob, { headers: { "Content-Type": blob.type || "audio/wav" } })); } catch {} }
         ttsMem.set(key, blob); if (ttsMem.size > 20) ttsMem.delete(ttsMem.keys().next().value);
       }
+      /* v5.43 (AUDIT-W3): новый блоб освобождает предыдущий, иначе двойное аудио и утечка. */
+      stopTtsAudio();
       const url = URL.createObjectURL(blob), a = new Audio(url); ttsAudio = a; ttsUrl = url;
       const release = () => {
         try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ }
@@ -4315,6 +4330,8 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
+
 
 
 

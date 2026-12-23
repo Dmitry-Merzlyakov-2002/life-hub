@@ -1,3 +1,4 @@
+
 /* v4.2 MONOLITH: модуль «📚 Книги RU» — спокойная читалка и аудиоплеер русских книг.
    Без словарей, без SRS и без учебных заметок: только чтение, слушание и «Fun Facts».
    Чистое ядро (parseFb2Chapters, buildRuFunFactsPrompt, normalizeGenre, chapterShortLabel)
@@ -887,12 +888,14 @@ async function fingerprintFiles(files) {
   return await contentFingerprint({ size, name, head, tail });
 }
 
-/* Вставка импортированной книги: тот же id заменяет запись, новый — добавляется сверху. */
-function applyImportedBook(imported) {
-  const list = Array.isArray(shelf) ? shelf : [];
-  const index = list.findIndex(item => String(item?.id || "") === String(imported.id));
-  shelf = index >= 0 ? list.map((item, i) => (i === index ? imported : item)) : [imported, ...list];
-  return writeShelf(shelf);
+/* Вставка импортированной книги: тот же id заменяет запись, новый — добавляется сверху.
+   v5.43 (AUDIT-W3): чистая функция — не трогает `shelf` из mount() (раньше это давало
+   ReferenceError: shelf is not defined при любом импорте). Возвращает { ok, shelf }. */
+function applyImportedBook(currentShelf, imported) {
+  const list = Array.isArray(currentShelf) ? currentShelf : [];
+  const index = list.findIndex(item => String(item?.id || "") === String(imported?.id || ""));
+  const next = index >= 0 ? list.map((item, i) => (i === index ? imported : item)) : [imported, ...list];
+  return { ok: writeShelf(next), shelf: next };
 }
 
 /* v4.8: чистое планирование удаления RU-книги — тестируется в Node. */
@@ -1230,7 +1233,8 @@ export async function mount(container, ctx = {}) {
   const positionInChapter = () => {
     if (!playerAudio) return 0;
     const range = currentRange();
-    const position = Math.max(0, Number(playerAudio.currentTime) - range.start);
+    /* v5.43 (AUDIT-W3): позиция учитывает задержку Bluetooth-наушников. */
+    const position = Math.max(0, applyBluetoothOffset(playerAudio.currentTime, prefs.bluetoothOffsetMs) - range.start);
     return range.duration > 0 ? Math.min(range.duration, position) : position;
   };
 
@@ -1278,10 +1282,18 @@ export async function mount(container, ctx = {}) {
   }
 
   function savePosition(force = false) {
-    if (!book || !playerAudio) return;
+    if (!book) return;
     const now = Date.now();
     if (!force && now - savedAt < 5000) return;
     savedAt = now;
+    /* v5.43 (AUDIT-W3): у текстовой книги нет <audio> — сохраняем хотя бы главу. */
+    if (!playerAudio) {
+      if (!writePlaybackProgress(book.id, chapterIndex, 0, now) && !progressWarned) {
+        progressWarned = true;
+        notify("Не удалось сохранить прогресс чтения на устройстве.");
+      }
+      return;
+    }
     const range = currentRange();
     const seconds = range.duration > 0 ? Math.min(range.duration, positionInChapter()) : positionInChapter();
     if (!writePlaybackProgress(book.id, chapterIndex, seconds, now) && !progressWarned) {
@@ -1291,11 +1303,18 @@ export async function mount(container, ctx = {}) {
   }
 
   /* v5.6 (P1-05): позиция сохраняется и при уходе со страницы / сворачивании вкладки, а не только на паузе. */
-  document.addEventListener("visibilitychange", () => {
+  /* v5.43 (AUDIT-W3): именованные слушатели — их можно снять в cleanup(). */
+  const onVisibility = () => {
     if (document.visibilityState !== "hidden") return;
     try { savePosition(true); updatePositionState(); } catch { /* плеер ещё не готов */ }
-  });
-  window.addEventListener("pagehide", () => { try { savePosition(true); } catch { /* плеер ещё не готов */ } });
+  };
+  const onPageHide = () => { try { savePosition(true); } catch { /* плеер ещё не готов */ } };
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("pagehide", onPageHide);
+  const detachLifecycle = () => {
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pagehide", onPageHide);
+  };
 
   function updatePositionState() {
     if (!playerAudio || !("mediaSession" in navigator)) return;
@@ -1887,7 +1906,9 @@ export async function mount(container, ctx = {}) {
       embeddedChecked: true,
       embeddedChapters: embedded
     };
-    if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+    const applied = applyImportedBook(shelf, imported);
+    if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+    shelf = applied.shelf;
     book = imported;
     chapterIndex = 0;
     view = "listen";
@@ -1957,7 +1978,9 @@ export async function mount(container, ctx = {}) {
           embeddedChecked: true,
           embeddedChapters: embeddedZip
         };
-        if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+        const applied = applyImportedBook(shelf, imported);
+        if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+        shelf = applied.shelf;
         book = imported;
         chapterIndex = 0;
         view = "listen";
@@ -2069,7 +2092,13 @@ export async function mount(container, ctx = {}) {
       const btn = el("button", { type: "button", class: "rur-toc-item" });
       if (index === chapterIndex) btn.classList.add("is-active");
       btn.append(el("span", { class: "rur-toc-num", text: String(index + 1) }), el("span", { class: "rur-toc-title", text: prettyRuTitle(item.title) }));
-      btn.addEventListener("click", () => { savePosition(true); releasePlayer(); chapterIndex = index; pendingResumeSec = 0; dialog.close(); paint(); });
+      btn.addEventListener("click", () => {
+        savePosition(true); releasePlayer();
+        chapterIndex = index; pendingResumeSec = 0;
+        /* v5.43 (AUDIT-W3): переход по оглавлению сразу фиксирует главу. */
+        writePlaybackProgress(book.id, chapterIndex, 0);
+        dialog.close(); paint();
+      });
       list.append(btn);
     });
     dialog.append(head, shelfBtn, list);
@@ -2194,6 +2223,12 @@ export async function mount(container, ctx = {}) {
         }
         card.addEventListener("click", () => {
           savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null;
+          /* v5.43 (AUDIT-W3): открываем книгу там, где остановились, а не с нуля. */
+          const savedProgress = readPlaybackProgress(item.id);
+          if (savedProgress && savedProgress.chapterIndex < (item.chapters?.length || 0)) {
+            chapterIndex = savedProgress.chapterIndex;
+            if (savedProgress.positionSec > 0) pendingResumeSec = savedProgress.positionSec;
+          }
           dialog.close(); paint();
           void hydrateBookChapters(item).then(changed => { if (changed && root.isConnected) paint(); });
         });
@@ -2311,7 +2346,9 @@ export async function mount(container, ctx = {}) {
         chapters
       };
       void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
-      if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+      const applied = applyImportedBook(shelf, imported);
+      if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+      shelf = applied.shelf;
       book = imported;
       chapterIndex = 0;
       dialog?.close();
@@ -2367,7 +2404,9 @@ export async function mount(container, ctx = {}) {
         chapters
       };
       void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
-      if (!applyImportedBook(imported)) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+      const applied = applyImportedBook(shelf, imported);
+      if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+      shelf = applied.shelf;
       book = imported;
       chapterIndex = 0;
       dialog?.close();
@@ -2445,6 +2484,25 @@ export async function mount(container, ctx = {}) {
     indentInput.addEventListener("change", () => { prefs = writePrefs({ indent: indentInput.checked }); applyPrefs(); });
     indentRow.append(indentInput, el("span", { class: "rur-settings-label", text: "Красная строка" }));
     body.append(el("h3", { class: "settings-section-title", "data-testid": "rur-settings-behaviour", text: "Поведение" }), indentRow);
+
+    /* v5.43 (AUDIT-W3): компенсация задержки Bluetooth-наушников — раньше prefs
+       существовали, но выбрать смещение было негде. */
+    const btRow = el("div", { class: "rur-settings-row" });
+    btRow.append(el("span", { class: "rur-settings-label", text: "Задержка Bluetooth" }));
+    const btChips = el("div", { class: "rur-chips" });
+    for (const ms of [-300, -150, 0, 150, 300]) {
+      const testId = "rur-bt-" + (ms > 0 ? "plus" : ms < 0 ? "minus" : "") + Math.abs(ms);
+      const text = ms === 0 ? "0 мс" : (ms > 0 ? "+" : "−") + Math.abs(ms) + " мс";
+      const btn = el("button", { type: "button", class: "rur-chip", "data-testid": testId, text });
+      if (Number(prefs.bluetoothOffsetMs) === ms) btn.classList.add("is-active");
+      btn.addEventListener("click", () => {
+        prefs = writePrefs({ bluetoothOffsetMs: ms });
+        refreshActive(btChips, testId);
+      });
+      btChips.append(btn);
+    }
+    btRow.append(btChips);
+    body.append(btRow);
 
     const switchRow = el("div", { class: "rur-settings-row" });
     switchRow.append(el("span", { class: "rur-settings-label", text: "Язык чтения" }));
@@ -2530,7 +2588,8 @@ export async function mount(container, ctx = {}) {
       const list = parseFactsPayload(data);
       const body = list.length
         ? list.slice(0, 6).map(item => `• ${String(item?.title || "Факт").slice(0, 120)} — ${String(item?.body || "").slice(0, 400)}`).join("\n")
-        : String(typeof parsed === "string" ? parsed : parsed?.text || "").slice(0, 2000);
+        /* v5.43 (AUDIT-W3): здесь был undefined `parsed` — Fun Facts падали. */
+        : String(typeof data === "string" ? data : data?.text || "").slice(0, 2000);
       const text = body || "Пустой ответ ИИ.";
       factsCache.set(cacheKey, text);
       note.remove();
@@ -2550,6 +2609,7 @@ export async function mount(container, ctx = {}) {
     root,
     cleanup: () => {
       savePosition(true);
+      detachLifecycle();
       clearSleep();
       playback.notifyPlaying("ru_book", false);
       unsubscribeSleepEnd();
@@ -2569,6 +2629,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 
