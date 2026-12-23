@@ -360,7 +360,7 @@ test("v2.9: APP_RELEASE offline.js равен APP_VERSION profile.js", () => {
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
   const release = offline.match(/APP_RELEASE\s*=\s*"([^"]+)"/)?.[1];
   const version = profile.match(/APP_VERSION\s*=\s*"([^"]+)"/)?.[1];
-  assert.equal(release, version); assert.equal(release, "5.32");
+  assert.equal(release, version); assert.equal(release, "5.33");
 });
 
 
@@ -508,7 +508,7 @@ test("v3.0: sound.js знает пятую погоду zone и UI stash/expedit
 });
 
 test("v3.0: profile APP_VERSION и THEME_LIST синхронны релизу", () => {
-  assert.equal(profile30.APP_VERSION, "5.32"); assert.equal(profile30.PROFILE_META.version, "5.32");
+  assert.equal(profile30.APP_VERSION, "5.33"); assert.equal(profile30.PROFILE_META.version, "5.33");
   assert.deepEqual([...profile30.THEME_LIST], ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 });
 
@@ -675,10 +675,10 @@ test("v3.2.1: кэш оболочки и релиз синхронны", () => {
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const offline = readFileSync(new URL("../public/js/offline.js", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../public/js/profile.js", import.meta.url), "utf8");
-  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v532-1"/);
-  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v532-1"/);
-  assert.match(offline, /APP_RELEASE\s*=\s*"5\.32"/);
-  assert.match(profile, /APP_VERSION\s*=\s*"5\.32"/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*"ear-shell-v533-1"/);
+  assert.match(offline, /SHELL_CACHE\s*=\s*"ear-shell-v533-1"/);
+  assert.match(offline, /APP_RELEASE\s*=\s*"5\.33"/);
+  assert.match(profile, /APP_VERSION\s*=\s*"5\.33"/);
   assert.match(offline, /DATA_CACHE\s*=\s*"ear-data-v7b-1"/);
   assert.match(offline, /EXT_CACHE\s*=\s*"ear-dict-ext-v7b-1"/);
 });
@@ -1619,7 +1619,7 @@ test("v4.2: в подвале Хаба шесть кнопок-точек тем
   const { readFileSync } = await import("node:fs");
   const hub = readFileSync(new URL("../public/js/hub.js", import.meta.url), "utf8");
   assert.match(hub, /class: "hub-theme-dot", "aria-label": "Тема: " \+ label, title: "Тема: " \+ label/);
-  assert.match(hub, /text: "MONOLITH v5\.32"/);
+  assert.match(hub, /text: "MONOLITH v5\.33"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -2595,7 +2595,7 @@ test("v4.6: backup_registry — 0 импортов, регистрация и с
 
 test("v4.6: backup_usb — schema_version и предупреждение о будущей версии", async () => {
   const usb = await import("../public/js/backup_usb.js");
-  assert.equal(usb.APP_VERSION, "5.32");
+  assert.equal(usb.APP_VERSION, "5.33");
   const future = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION + 1 });
   assert.equal(future.ok === false || future.warn === true || Boolean(future.message), true);
   const same = usb.checkBackupCompat({ schema_version: usb.BACKUP_SCHEMA_VERSION });
@@ -2858,7 +2858,7 @@ test("v4.7: версии и кэши синхронны, playback_controller в 
   const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
   const off = src47("offline.js");
   for (const text of [sw, off]) assert.match(text, /"\.\/js\/playback_controller\.js"/);
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v532-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v533-1"/); assert.match(sw, /DATA_CACHE = "ear-data-v7b-1"/);
   assert.match(off, /EXT_CACHE = "ear-dict-ext-v7b-1"/);
   const themes = readFileSync(new URL("../public/css/themes.css", import.meta.url), "utf8");
   for (const token of ["--border-strong", "--focus", "--font-mono", "--surface-strong"]) assert.match(themes, new RegExp(token + ":"));
@@ -3468,13 +3468,13 @@ test("v5.1: цитата дня детерминирована и не повт�
 test("v5.1/v5.2: версии 5.2 синхронны, оболочка лёгкая, PACKS_CACHE отдельный", () => {
   const sw = readV51("sw.js"), off = readV51("js/offline.js");
   for (const text of [sw, off]) {
-    assert.match(text, /ear-shell-v532-1/);
+    assert.match(text, /ear-shell-v533-1/);
     const block = text.match(/SHELL_PATHS\s*=\s*\[(.*?)\]\s*;/s)[1];
     assert.doesNotMatch(block, /\.\/data\/(?:dict_ru_en|ielts|ielts_pro|dual_coding|quotes_verified)|\.\/audio\//);
     assert.match(block, /"\.\/js\/packs\.js"/);
   }
   assert.match(sw, /PACKS_CACHE = "ear-packs-v2"/); assert.doesNotMatch(sw, /startsWith\("ear-packs-"\)/);
-  assert.match(off, /APP_RELEASE = "5\.32"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.32"/);
+  assert.match(off, /APP_RELEASE = "5\.33"/); assert.match(readV51("js/backup_usb.js"), /APP_VERSION = "5\.33"/);
 });
 test("v5.1: новые и изменённые файлы без innerHTML/eval и с кнопкой пакетов", () => {
   const bad = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|new\s+Function)\b/;
@@ -4295,7 +4295,7 @@ test("v5.7: версия 5.7 и SHELL_PATHS синхронны, library.json п�
   const a = grab(sw), b = grab(off);
   assert.deepEqual(a, b); assert.equal(a.at(-1), "./data/library.json");
   for (const f of ["./js/sound_controls.js", "./js/back_nav.js", "./js/inspector.js"]) assert.ok(a.includes(f), f);
-  assert.match(sw, /ear-shell-v532-1/);
+  assert.match(sw, /ear-shell-v533-1/);
 });
 
 /* ===== v5.8: архитектура настроек, одна прокрутка, единые кнопки ===== */
@@ -4686,12 +4686,12 @@ test("v5.10 HARD-01: шесть тёмных иконок — чистый #0000
 
 test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS синхронны", () => {
   const sw = v510("sw.js"), off = v510("js/offline.js"), prof = v510("js/profile.js"), usb = v510("js/backup_usb.js"), hub = v510("js/hub.js");
-  assert.match(sw, /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(off, /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(off, /APP_RELEASE = "5\.32"/);
-  assert.match(prof, /APP_VERSION = "5\.32"/);
-  assert.match(usb, /APP_VERSION = "5\.32"/);
-  assert.match(hub, /MONOLITH v5\.32/);
+  assert.match(sw, /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(off, /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(off, /APP_RELEASE = "5\.33"/);
+  assert.match(prof, /APP_VERSION = "5\.33"/);
+  assert.match(usb, /APP_VERSION = "5\.33"/);
+  assert.match(hub, /MONOLITH v5\.33/);
   const grab = text => {
     const start = text.indexOf("SHELL_PATHS = [");
     assert.ok(start > 0);
@@ -4704,13 +4704,13 @@ test("v5.10/v5.11 HARD-04: версии 5.11, SHELL_CACHE и SHELL_PATHS син�
   assert.equal(swPaths.at(-1), "./data/library.json");
   const cache = sw.match(/SHELL_CACHE = "([^"]+)"/)[1];
   assert.match(cache, /^ear-shell-v\d+-\d+$/);
-  assert.ok(cache.includes("532"));
+  assert.ok(cache.includes("533"));
   const spec = v510read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /# CURRENT_SPEC — earApp v5\.32/);
-  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.32"));
+  assert.match(spec, /# CURRENT_SPEC — earApp v5\.33/);
+  assert.ok(spec.replace(/ /g, "").includes("APP_RELEASE=5.33"));
   const workflow = v510read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v532-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.32"'));
+  assert.ok(workflow.includes("ear-shell-v533-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.33"'));
 });
 
 test("v5.10 HARD-03: тесты не зависят от рабочей папки", () => {
@@ -4757,7 +4757,7 @@ test("v5.11 POL-02: три секции Хаба ровно по четыре п
 test("v5.11 POL-03: подвал Хаба — три строки, дисклеймера больше нет", () => {
   const hub = v511("js/hub.js");
   assert.match(hub, /"data-testid": "hub-legal"/);
-  assert.match(hub, /text: "MONOLITH v5\.32"/);
+  assert.match(hub, /text: "MONOLITH v5\.33"/);
   assert.match(hub, /text: "© 2026 Дмитрий Мерзляков"/);
   assert.match(hub, /text: "Все права защищены"/);
   assert.doesNotMatch(hub, /Офлайн-first · локальные файлы и ключи не покидают устройство/);
@@ -4842,25 +4842,25 @@ test("v5.11 POL-06/07/08: CSS-маркеры полировки", () => {
   assert.match(themes, /data-reading-surface="night"\] #ambient-fog\s*\{\s*display:\s*none/);
 });
 
-test("v5.11: версия 5.11 и кэш ear-shell-v532-1 во всех точках синхронизации", () => {
+test("v5.11: версия 5.11 и кэш ear-shell-v533-1 во всех точках синхронизации", () => {
   const files = {
     profile: v511("js/profile.js"), offline: v511("js/offline.js"), sw: v511("sw.js"),
     usb: v511("js/backup_usb.js"), hub: v511("js/hub.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.32"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.32"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.32"/);
-  assert.match(files.hub, /MONOLITH v5\.32/);
+  assert.match(files.profile, /APP_VERSION = "5\.33"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.33"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.33"/);
+  assert.match(files.hub, /MONOLITH v5\.33/);
   assert.match(v511("js/guide.js"), /v5\.12/);
   const spec = v511read(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /APP_RELEASE=5\.32/);
+  assert.match(spec, /APP_RELEASE=5\.33/);
   const readme = v511read(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.32/);
+  assert.match(readme, /MONOLITH v5\.33/);
   const wf = v511read(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.match(wf, /ear-shell-v532-1/);
-  assert.match(wf, /APP_VERSION = "5\.32"/);
+  assert.match(wf, /ear-shell-v533-1/);
+  assert.match(wf, /APP_VERSION = "5\.33"/);
 });
 
 
@@ -5155,23 +5155,23 @@ test("v5.13 G: IDB-ошибки, квота очереди, blob.slice в SW и 
   assert.ok(scheduled.interval_days <= 3650);
 });
 
-test("v5.18: версия 5.18 и ear-shell-v532-1 во всех точках синхронизации", async () => {
+test("v5.18: версия 5.18 и ear-shell-v533-1 во всех точках синхронизации", async () => {
   const { readFileSync } = await import("node:fs");
   const read = path => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
-  assert.match(read("js/profile.js"), /APP_VERSION = "5\.32"/);
-  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.32"/);
-  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.32"/);
-  assert.match(read("js/hub.js"), /MONOLITH v5\.32/);
+  assert.match(read("js/profile.js"), /APP_VERSION = "5\.33"/);
+  assert.match(read("js/offline.js"), /APP_RELEASE = "5\.33"/);
+  assert.match(read("js/offline.js"), /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(read("sw.js"), /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(read("js/backup_usb.js"), /APP_VERSION = "5\.33"/);
+  assert.match(read("js/hub.js"), /MONOLITH v5\.33/);
   assert.match(read("js/guide.js"), /v5\.27/);
   const spec = readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
   assert.match(spec, /v5\.27/);
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.match(readme, /MONOLITH v5\.32/);
+  assert.match(readme, /MONOLITH v5\.33/);
   const workflow = readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v532-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.32"'));
+  assert.ok(workflow.includes("ear-shell-v533-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.33"'));
   const grab = text => [...text.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\n\];/)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
   const swPaths = grab(read("sw.js"));
   const offPaths = grab(read("js/offline.js"));
@@ -7135,26 +7135,26 @@ test("v5.31 PRONUNCIATION: 44 cueRu, компактный глиф в сетке
   assert.match(css, /\.pron-studio-filters\s*\{[\s\S]*?padding: 2px 10px 8px;/);
 });
 
-test("v5.31 VERSION SYNC: 5.31 и ear-shell-v532-1 во всех точках", () => {
+test("v5.31 VERSION SYNC: 5.31 и ear-shell-v533-1 во всех точках", () => {
   const files = {
     profile: read531("js/profile.js"), offline: read531("js/offline.js"), sw: read531("sw.js"),
     usb: read531("js/backup_usb.js"), hub: read531("js/hub.js"), guide: read531("js/guide.js")
   };
-  assert.match(files.profile, /APP_VERSION = "5\.32"/);
-  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(files.offline, /APP_RELEASE = "5\.32"/);
-  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v532-1"/);
-  assert.match(files.usb, /APP_VERSION = "5\.32"/);
-  assert.match(files.hub, /MONOLITH v5\.32/);
-  assert.match(files.guide, /Что нового в v5\.32/);
+  assert.match(files.profile, /APP_VERSION = "5\.33"/);
+  assert.match(files.offline, /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(files.offline, /APP_RELEASE = "5\.33"/);
+  assert.match(files.sw, /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(files.usb, /APP_VERSION = "5\.33"/);
+  assert.match(files.hub, /MONOLITH v5\.33/);
+  assert.match(files.guide, /Что нового в v5\.33/);
   const workflow = fsPicker530.readFileSync(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
-  assert.ok(workflow.includes("ear-shell-v532-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.32"'));
-  assert.ok(workflow.includes("MONOLITH v5.32"));
-  assert.ok(workflow.includes('"v5.32"'));
+  assert.ok(workflow.includes("ear-shell-v533-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.33"'));
+  assert.ok(workflow.includes("MONOLITH v5.33"));
+  assert.ok(workflow.includes('"v5.33"'));
   const spec = fsPicker530.readFileSync(new URL("../CURRENT_SPEC.md", import.meta.url), "utf8");
-  assert.match(spec, /CURRENT_SPEC — earApp v5\.32/);
-  assert.match(spec, /APP_VERSION=APP_RELEASE=5\.32/);
+  assert.match(spec, /CURRENT_SPEC — earApp v5\.33/);
+  assert.match(spec, /APP_VERSION=APP_RELEASE=5\.33/);
 });
 
 
@@ -7210,7 +7210,8 @@ test("v5.32 NEWS: мягкое обновление, пачки 2–3, непу�
   const existing = [manual, oldWorld];
   assert.equal(news.mergeNewsRefreshPreserving(existing, [], ["world", "tech"]), existing);
   const src = await read532("js/modules/news.js");
-  assert.match(src, /maxTokens:\s*2048/);
+  assert.match(src, /maxTokens:\s*1536/);
+  assert.match(src, /maxOutputTokens:\s*1536/);
   assert.match(src, /thinking:\s*"fast"/);
   assert.match(src, /validateData:\s*value\s*=>\s*Boolean\(normalizeNewsChatAnswer\(value\)\)/);
   assert.match(src, /пустой ответ модели/);
@@ -7274,7 +7275,7 @@ test("v5.32 ROADMAP: заголовок по видимой очереди, за
 
 test("v5.32 UI POLISH: подвал Хаба в три строки и callout с полной рамкой", async () => {
   const hub = await read532("js/hub.js");
-  assert.match(hub, /text:\s*"MONOLITH v5\.32"/);
+  assert.match(hub, /text:\s*"MONOLITH v5\.33"/);
   assert.match(hub, /© 2026 Дмитрий Мерзляков/);
   assert.match(hub, /Все права защищены/);
   const hubCss = await read532("css/hub.css");
@@ -7434,4 +7435,181 @@ test("v5.32 WAVE 2 ZERO-XSS: Vault, Pronunciation и Habits не создают 
     const src = await read532(path);
     assert.equal(/\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b|\beval\s*\(|\bnew Function\b|\bdocument\.write\b/.test(src), false, path);
   }
+});
+
+
+/* ===== v5.33: 10-outlet news pools, fast AI ladder, habit creation floor ===== */
+const read533 = async path => {
+  const { readFileSync } = await import("node:fs");
+  return readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+};
+
+test("v5.33 VERSION SYNC: 5.33 и ear-shell-v533-1 во всех точках", async () => {
+  const root = async path => {
+    const { readFileSync } = await import("node:fs");
+    return readFileSync(new URL("../" + path, import.meta.url), "utf8");
+  };
+  assert.match(await read533("js/profile.js"), /APP_VERSION = "5\.33"/);
+  assert.match(await read533("js/offline.js"), /APP_RELEASE = "5\.33"/);
+  assert.match(await read533("js/offline.js"), /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(await read533("sw.js"), /SHELL_CACHE = "ear-shell-v533-1"/);
+  assert.match(await read533("js/backup_usb.js"), /APP_VERSION = "5\.33"/);
+  assert.match(await read533("js/hub.js"), /MONOLITH v5\.33/);
+  assert.match(await read533("js/guide.js"), /Что нового в v5\.33/);
+  const workflow = await root(".github/workflows/pages.yml");
+  assert.ok(workflow.includes("ear-shell-v533-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.33"'));
+  assert.ok(workflow.includes("MONOLITH v5.33"));
+  assert.ok(workflow.includes('"v5.33"'));
+  assert.ok(workflow.includes("sleep 20"));
+  assert.ok(workflow.includes("len(sw_paths) != 118"));
+  const spec = await root("CURRENT_SPEC.md");
+  assert.match(spec, /CURRENT_SPEC — earApp v5\.33/);
+  assert.match(spec, /APP_VERSION=APP_RELEASE=5\.33/);
+  assert.match(await root("README.md"), /MONOLITH v5\.33/);
+});
+
+test("v5.33 NEWS OUTLETS: десять сфер по десять изданий и GDELT-запрос на сферу", async () => {
+  const news = await import("../public/js/modules/news.js");
+  const spheres = ["world", "ai", "tech", "science", "economy", "serbia", "russia", "health", "culture", "unexpected"];
+  assert.deepEqual(Object.keys(news.NEWS_SPHERE_OUTLETS).sort(), [...spheres].sort());
+  for (const id of spheres) {
+    const pool = news.NEWS_SPHERE_OUTLETS[id];
+    assert.equal(Array.isArray(pool), true, id + " pool");
+    assert.equal(pool.length, 10, id + " должно быть 10 изданий");
+    assert.equal(new Set(pool).size, 10, id + " без дублей");
+    for (const domain of pool) assert.match(domain, /^[a-z0-9.-]+\.[a-z]{2,}$/, id + " " + domain);
+  }
+  assert.equal(news.NEWS_SPHERE_OUTLETS.world.includes("reuters.com"), true);
+  assert.equal(news.NEWS_SPHERE_OUTLETS.ai.includes("openai.com"), true);
+  assert.equal(news.NEWS_SPHERE_OUTLETS.ai.includes("anthropic.com"), true);
+  assert.equal(news.NEWS_SPHERE_OUTLETS.serbia.includes("n1info.rs"), true);
+  assert.equal(news.NEWS_SPHERE_OUTLETS.russia.includes("meduza.io"), true);
+  assert.equal(news.NEWS_SPHERE_OUTLETS.health.includes("who.int"), true);
+  assert.equal(news.NEWS_SPHERE_OUTLETS.culture.includes("pitchfork.com"), true);
+  assert.equal(news.NEWS_SPHERE_OUTLETS.unexpected.includes("atlasobscura.com"), true);
+  assert.equal(news.NEWS_OUTLET_MAXRECORDS, 15);
+  assert.equal(news.NEWS_OUTLET_TIMESPAN, "48h");
+  for (const id of spheres) {
+    const url = news.buildSphereOutletQuery(id);
+    assert.equal(typeof url, "string");
+    assert.equal(url.includes("api.gdeltproject.org"), true, id + " gdelt");
+    assert.equal(url.includes("timespan=48h"), true, id + " timespan");
+    assert.equal(url.includes("maxrecords=15"), true, id + " maxrecords");
+    assert.equal(url.includes("sort=DateDesc"), true, id + " sort");
+    assert.equal(url.includes("domain:" + news.NEWS_SPHERE_OUTLETS[id][0]), true, id + " первый домен");
+    assert.equal(url.toLowerCase().includes("wikipedia"), false, id + " без энциклопедий");
+  }
+  assert.equal(news.buildSphereOutletQuery("нет-такой-сферы").includes("domain:bbc.co.uk"), true, "неизвестная сфера безопасно падает в world");
+  const src = await read533("js/modules/news.js");
+  assert.equal(src.includes("export function buildWikimediaFeaturedUrl"), true, "старые helpers остаются для совместимости");
+  const liveStart = src.indexOf("export function buildLiveFeedRequests");
+  const liveBody = src.slice(liveStart, src.indexOf("\nexport function", liveStart + 10));
+  assert.equal(/buildWikimedia(Featured|OnthisDay)Url\(/.test(liveBody), false, "живой сбор не зовёт Wikipedia helpers");
+});
+
+test("v5.33 AI FAST: быстрые модели принимаются, reasoning/translate/7B отклоняются", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const banned = [
+    "command-a-reasoning-08-2025", "command-a-translate-05-2026",
+    "deepseek-r1", "DeepSeek-R1", "deepseek_r1", "some-reasoning-model",
+    "llama-7b", "qwen/qwen-7b-chat"
+  ];
+  for (const model of banned) assert.equal(ai.isFastNewsModel("groq", model), false, "banned " + model);
+  const fast = [
+    ["groq", "openai/gpt-oss-120b"], ["gemini", "gemini-3.8-flash"],
+    ["gemini", "gemini-3.6-flash"], ["gemini", "gemini-3-flash-preview"],
+    ["cohere", "command-a-plus-05-2026"], ["cohere", "command-a-03-2025"],
+    ["groq", "qwen/qwen3.8-27b"], ["groq", "qwen/qwen3-32b"], ["groq", "openai/gpt-oss-20b"],
+    ["gemini", "gemini-3.5-flash-lite"], ["gemini", "gemini-2.5-flash-lite"],
+    ["cohere", "command-r-plus-08-2024"], ["cohere", "command-r-08-2024"],
+    ["openrouter", "meta-llama/llama-3.3-70b-instruct:free"]
+  ];
+  for (const [provider, model] of fast) assert.equal(ai.isFastNewsModel(provider, model), true, "fast " + model);
+  assert.equal(ai.isFastNewsModel("groq", ""), false);
+  assert.equal(ai.NEWS_FAST_ATTEMPT_TIMEOUT_MS >= 12000, true);
+  assert.equal(ai.NEWS_FAST_ATTEMPT_TIMEOUT_MS <= 14000, true);
+  assert.equal(ai.NEWS_FAST_MAX_OUTPUT_TOKENS, 1536);
+  assert.deepEqual([...ai.NEWS_FAST_PROVIDER_ORDER].slice(0, 2), ["groq", "gemini"]);
+  assert.equal(ai.NEWS_ATTEMPT_TIMEOUT_MS, 18000);
+  const links = ai.buildNewsFastLinks({ groqKey: "g", geminiKey: "m", cohereKey: "c", openrouterKey: "o" });
+  assert.equal(links.length > 0, true);
+  assert.deepEqual([links[0].provider, links[0].model, links[0].tier], ["groq", "openai/gpt-oss-120b", 1]);
+  const firstTier2 = links.findIndex(link => link.tier === 2);
+  assert.equal(firstTier2 > 0, true);
+  assert.equal(links.slice(firstTier2).every(link => link.tier === 2), true, "Tier 1 идёт целиком раньше Tier 2");
+  assert.equal(links.every(link => ai.isFastNewsModel(link.provider, link.model)), true);
+});
+
+test("v5.33 AI GROUNDING: быстрые Gemini 2.5 идут первыми", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  const models = [...ai.GROUNDING_MODELS];
+  assert.equal(models[0], "gemini-2.5-flash-lite");
+  assert.equal(models[1], "gemini-2.5-flash");
+  assert.equal(models.findIndex(model => model.startsWith("gemini-3")) > 1, true);
+});
+
+test("v5.33 AI ABORT: статус гаснет, чат новостей отменяется и не висит", async () => {
+  const ai = await import("../public/js/ai_tutor.js");
+  assert.equal(ai.AI_STATUS_STALE_MS, 45000);
+  const aiSrc = await read533("js/ai_tutor.js");
+  assert.equal(aiSrc.includes('phase: "cancel"'), true);
+  assert.equal(aiSrc.includes("AI_STATUS_STALE_MS"), true);
+  assert.equal(aiSrc.includes("attemptTimeoutMs"), true);
+  assert.equal(aiSrc.includes("NEWS_FAST_ATTEMPT_TIMEOUT_MS"), true);
+  assert.equal(aiSrc.includes("aborted"), true);
+  const src = await read533("js/modules/news.js");
+  assert.equal(src.includes("chatAbort"), true);
+  assert.equal(src.includes("timeoutMs: 25000"), true);
+  assert.match(src, /profile: "news_fast"/);
+  assert.equal(src.includes("maxOutputTokens: 1536"), true);
+  assert.equal(src.includes("news-stop"), true);
+  assert.equal(src.includes("↻ Повторить: "), true);
+  assert.equal(src.includes("Загружено ${"), true);
+});
+
+test("v5.33 HABITS: дата создания — нижняя граница проекции в Планнере", async () => {
+  const habits = await import("../public/js/modules/habits.js");
+  const created = new Date(2026, 11, 22, 12, 0, 0).getTime();
+  assert.equal(habits.habitStartDateIso({}), "");
+  assert.equal(habits.habitStartDateIso(null), "");
+  assert.equal(habits.habitStartDateIso({ startDate: "2026-12-22", createdAt: created }), "2026-12-22");
+  assert.equal(habits.habitStartDateIso({ startDate: "2026-12-05", createdAt: created }), "2026-12-05");
+  assert.equal(habits.habitStartDateIso({ createdAt: created }), "2026-12-22");
+  assert.equal(habits.habitStartDateIso({ createdAt: 0 }), "");
+  assert.equal(habits.habitStartDateIso({ createdAt: -5 }), "");
+  assert.equal(habits.habitStartDateIso({ createdAt: created, logs: { "2026-12-19": 1 } }), "2026-12-19");
+  assert.equal(habits.habitStartDateIso({ startDate: "2026-12-22", logs: { "2026-12-20": 0 } }), "2026-12-22");
+
+  const habit = {
+    id: "h533", name: "Зарядка", syncToPlanner: true, plannerCat: "Дом", plannerTime: "08:00",
+    goal: 1, schedule: { type: "daily" }, createdAt: created
+  };
+  const empty = habits.buildHabitLogsMap([]);
+  assert.equal(habits.plannerLinkedHabits([habit], empty, "2026-11-19").length, 0);
+  assert.equal(habits.plannerLinkedHabits([habit], empty, "2026-12-21").length, 0);
+  assert.equal(habits.plannerLinkedHabits([habit], empty, "2026-12-22").length, 1);
+  assert.equal(habits.plannerLinkedHabits([habit], empty, "2026-12-23").length, 1);
+  assert.equal(habits.plannerLinkedHabits([habit], empty, "2027-01-05").length, 1);
+  const logged = habits.buildHabitLogsMap([{ habitId: "h533", date: "2026-12-20", count: 1 }]);
+  assert.equal(habits.plannerLinkedHabits([habit], logged, "2026-12-20").length, 1);
+  assert.equal(habits.plannerLinkedHabits([habit], logged, "2026-12-19").length, 0);
+  const floors = { h533: "2026-12-22" };
+  assert.equal(habits.plannerLinkedHabits([{ ...habit, startDate: "2026-12-22" }], empty, "2026-12-21", floors).length, 0);
+  const src = await read533("js/modules/habits.js");
+  assert.equal(src.includes("createdAt: Date.now()"), true);
+  assert.equal(src.includes("startDate: habitDateISO()"), true);
+  assert.equal(src.includes("habits-icon-search"), true);
+  assert.equal(src.includes("habit-icon-cat-"), true);
+});
+
+test("v5.33 NEWS CSS: прогресс, «Стоп» и чип повтора с accent-fill", async () => {
+  const css = await read533("css/modules/news.css");
+  for (const cls of [".news-progress", ".news-progress-text", ".news-progress-track", ".news-progress-fill", ".news-progress-stop", ".news-retry-row", ".news-retry-chip"]) {
+    assert.equal(css.includes(cls), true, cls);
+  }
+  assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length);
+  assert.equal(/\.news-progress-stop[^{]*{[^}]*background:\s*var\(--accent\)\s*;/.test(css), false);
+  assert.equal(/\.news-retry-chip[^{]*{[^}]*background:\s*var\(--accent\)\s*;/.test(css), false);
+  assert.match(css, /\.news-retry-chip\s*{[\s\S]*?background:\s*var\(--accent-fill, var\(--accent\)\);[\s\S]*?color:\s*var\(--on-accent, #111\);/);
 });

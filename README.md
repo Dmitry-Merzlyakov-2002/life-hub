@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.33
+
+Streaming news one sphere at a time with ten-outlet pools, a fast AI ladder that never hangs, and a creation-date floor for habits in the Planner. Each sphere has its own ten-publisher pool and a single GDELT `domain:` query at 48 hours and 15 records; live collection no longer calls Wikipedia, direct GDELT comes first, specialty APIs second, at most a couple of sphere-only `rss2json` fallbacks when fewer than two fresh candidates appear, and single-sphere Gemini grounding only for an empty sphere. Spheres are read strictly one by one: every card is rendered and persisted before the next sphere starts, refresh keeps old cards and replaces only that sphere's auto-card, a failure keeps the old card, and missed spheres leave `↻ Повторить: <Сфера>` chips. Progress reads `Загружено 3 из 10 · читаю: Наука` with a `Стоп` button that aborts the active controller and keeps what loaded. Russian candidates skip translation tokens. `isFastNewsModel` rejects reasoning, translate and 7B models, the fast ladder runs Groq `gpt-oss-120b`, Gemini 3.x with `thinkingBudget: 0`, Cohere `command-a-plus` and fast `:free` OpenRouter models before Tier 2, and `GROUNDING_MODELS` prefers Gemini 2.5. News attempts hard-abort at 12–14 s with a real fetch abort, AI status always finalizes, the floating pill dismisses after 45 s without a heartbeat or on tap, and news chat has its own abort at 25 s, on dialog close and on unmount with plain text and 1536 output tokens. `habitStartDateIso` gives the Planner a floor from `startDate`, `createdAt` or the earliest real log, so a habit created on 2026-12-22 no longer appears on 2026-11-19 while its creation day, later days and any day with a real manual log still show. Version 5.33 / `ear-shell-v533-1`; `SHELL_PATHS` stays at 118, and icons, data, audio, fonts and `daily_phrases.js` are untouched.
+
 ## MONOLITH v5.32
 
 Wave 1 core fixes: hidden native selects are skipped by the custom UI while both Settings tabs scroll inside the sheet, the RU Reader sends the EN chip to the English library and gives the active RU chip a high-contrast fill. News card chat now answers in Russian from the card plus general knowledge, treats an empty reply as a soft provider failure, uses 2048 output tokens with minimal thinking, and never wipes the visible feed; missing spheres get up to two top-up waves in chunks of two or three. Notes keep prose and checklists separate, drop phantom checklist rows and repeated `- [ ]` prefixes, and replace local idea suggestions in the UI with a privacy-safe `✦ Спросить ИИ` question flow whose prompt contains only the question. Math keeps explicit Gallery / Night Hall themes over injected Hub tokens, fixes task numbers and duplicate titles, hides the inner brand when embedded and uses readable inputs. Roadmap uses `queue.visible.length`, shows `Сегодня ✓` for work completed today and removes double parentheses; Hub has exactly three footer lines and shared callouts use a full 1px border with a straight accent bar. Version 5.32 / `ear-shell-v532-1`; `SHELL_PATHS` stays at 118, and icons, data, audio, fonts and `daily_phrases.js` are untouched.
@@ -246,6 +250,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 

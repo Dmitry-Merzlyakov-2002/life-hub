@@ -665,3 +665,65 @@ body:has(dialog[open]) #ai-status-open {
   justify-content: center;
   text-align: center;
 }
+
+
+/* v5.33: последовательный стриминг сфер — прогресс, «Стоп» и повтор пропущенных. */
+.news-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt, var(--surface));
+}
+.news-progress-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font: 600 12px/1.35 var(--font-ui);
+  color: var(--text-secondary, var(--text));
+}
+.news-progress-track {
+  flex: 0 0 96px;
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+  overflow: hidden;
+}
+.news-progress-fill {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.news-progress-stop {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font: 600 12px/1 var(--font-ui);
+  cursor: pointer;
+}
+.news-retry-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.news-retry-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font: 600 11px/1 var(--font-ui);
+  cursor: pointer;
+}
+.news-progress[hidden],
+.news-retry-row[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .news-progress-fill { transition: none; }
+}

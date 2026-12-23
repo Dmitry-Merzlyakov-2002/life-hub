@@ -652,6 +652,33 @@ export function buildNewsExtrasPrompt(sphereId, excluded = []) {
   ].join("\n");
 }
 
+/* v5.33: у каждой из 10 сфер свой пул изданий. GDELT получает ОДИН
+   domain-OR запрос на сферу, а не общий поток новостей. */
+export const NEWS_SPHERE_OUTLETS = Object.freeze({
+  world: Object.freeze(["bbc.co.uk", "reuters.com", "apnews.com", "theguardian.com", "aljazeera.com", "dw.com", "france24.com", "npr.org", "euronews.com", "ft.com"]),
+  ai: Object.freeze(["techcrunch.com", "theverge.com", "arstechnica.com", "wired.com", "venturebeat.com", "technologyreview.com", "openai.com", "anthropic.com", "deepmind.google", "semafor.com"]),
+  tech: Object.freeze(["arstechnica.com", "theverge.com", "wired.com", "engadget.com", "9to5mac.com", "theregister.com", "zdnet.com", "cnet.com", "tomshardware.com", "spectrum.ieee.org"]),
+  science: Object.freeze(["sciencedaily.com", "nature.com", "science.org", "newscientist.com", "phys.org", "space.com", "scientificamerican.com", "quantamagazine.org", "livescience.com", "nasa.gov"]),
+  economy: Object.freeze(["cnbc.com", "reuters.com", "ft.com", "bloomberg.com", "wsj.com", "economist.com", "bbc.co.uk", "marketwatch.com", "imf.org", "euronews.com"]),
+  serbia: Object.freeze(["n1info.rs", "danas.rs", "b92.net", "rts.rs", "nova.rs", "politika.rs", "balkaninsight.com", "vreme.com", "nin.rs", "nedeljnik.rs"]),
+  russia: Object.freeze(["kommersant.ru", "rbc.ru", "vedomosti.ru", "lenta.ru", "tass.ru", "forbes.ru", "interfax.ru", "fontanka.ru", "meduza.io", "ria.ru"]),
+  health: Object.freeze(["statnews.com", "sciencedaily.com", "nature.com", "medicalnewstoday.com", "who.int", "nih.gov", "thelancet.com", "nejm.org", "fiercebiotech.com", "biopharmadive.com"]),
+  culture: Object.freeze(["variety.com", "hollywoodreporter.com", "ign.com", "pitchfork.com", "theguardian.com", "indiewire.com", "eurogamer.net", "polygon.com", "rollingstone.com", "vulture.com"]),
+  unexpected: Object.freeze(["atlasobscura.com", "smithsonianmag.com", "iflscience.com", "odditycentral.com", "bbc.com", "theguardian.com", "mentalfloss.com", "npr.org", "livescience.com", "gizmodo.com"])
+});
+export const NEWS_OUTLET_MAXRECORDS = 15;
+export const NEWS_OUTLET_TIMESPAN = "48h";
+export function sphereOutletDomainQuery(sphereId) {
+  const id = NEWS_SPHERE_IDS.includes(sphereId) ? sphereId : "world";
+  return (NEWS_SPHERE_OUTLETS[id] || NEWS_SPHERE_OUTLETS.world).map(domain => `domain:${domain}`).join(" OR ");
+}
+/* v5.33: один GDELT-запрос на сферу: пул изданий, 15 записей, 48 часов, свежие сверху. */
+export function buildSphereOutletQuery(sphereId) {
+  const query = "(" + sphereOutletDomainQuery(sphereId) + ")";
+  return "https://api.gdeltproject.org/api/v2/doc/doc?query=" + query.replace(/ /g, "%20")
+    + `&mode=artlist&maxrecords=${NEWS_OUTLET_MAXRECORDS}&timespan=${NEWS_OUTLET_TIMESPAN}&sort=DateDesc&format=json`;
+}
+
 export const NEWS_HN_URL = "https://hn.algolia.com/api/v1/search_by_date?tags=story&numericFilters=points>40";
 export const NEWS_HN_AI_URL = `https://hn.algolia.com/api/v1/search_by_date?tags=story&query=${encodeURIComponent("AI OR LLM OR OpenAI OR Anthropic OR Gemini")}`;
 export const NEWS_HN_UNEXPECTED_URL = "https://hn.algolia.com/api/v1/search_by_date?tags=story&numericFilters=points>100";
@@ -726,13 +753,9 @@ export function buildLiveFeedRequests(activeSphereIds = null) {
     .filter(feed => !allowed || allowed.has(feed.sphere))
     .map(feed => ({
       ...feed,
-      url: feed.kind === "gdelt"
-        ? buildGdeltUrl(feed.query)
-        : feed.kind === "wikimedia-featured"
-          ? buildWikimediaFeaturedUrl(feed.lang)
-          : feed.kind === "wikimedia-onthisday"
-            ? buildWikimediaOnthisDayUrl()
-            : feed.url
+      /* v5.33: живой сбор больше не ходит в Wikipedia и Wikimedia —
+         их построители остаются только для совместимости старых тестов. */
+      url: feed.kind === "gdelt" ? buildGdeltUrl(feed.query) : feed.url
     }));
 }
 
@@ -1083,6 +1106,7 @@ function writeJson(key, value) {
 
 let mounted = null;
 let digestAbort = null;
+let chatAbort = null;
 let digestRunId = 0;
 
 export async function mount(container, ctx = {}) {
@@ -1105,7 +1129,10 @@ export async function mount(container, ctx = {}) {
     summaryStartedAt: 0,
     extrasBusy: "",
     extrasStartedAt: 0,
-    extrasSeconds: 0
+    extrasSeconds: 0,
+    /* v5.33: последовательный стриминг сфер — прогресс, пропуски и повтор. */
+    streamProgress: null,
+    missedSpheres: []
   };
 
   const root = el("div", { class: "news-root", "data-testid": "news-root" });
@@ -1153,6 +1180,25 @@ export async function mount(container, ctx = {}) {
     if (!node) return;
     node.textContent = String(text || "");
     node.hidden = !text;
+  }
+
+  /* v5.33: живой прогресс «Загружено N из 10 · читаю: Сфера» без перерисовки ленты. */
+  function progressLabel(progress = state.streamProgress) {
+    if (!progress) return "";
+    const title = progress.sphereId ? sphereTitle(progress.sphereId) : "";
+    return `Загружено ${progress.loaded} из ${progress.total}${title ? " · читаю: " + title : ""}`;
+  }
+  function paintProgress() {
+    const bar = root.querySelector('[data-testid="news-progress"]');
+    const node = root.querySelector('[data-testid="news-progress-text"]');
+    if (!bar || !node) return;
+    if (!state.summaryBusy || !state.streamProgress) {
+      node.textContent = "";
+      bar.hidden = true;
+      return;
+    }
+    node.textContent = progressLabel();
+    bar.hidden = false;
   }
 
   function mergeUniqueCards(target, incoming, allowedSpheres = null) {
@@ -1463,6 +1509,149 @@ export async function mount(container, ctx = {}) {
     return cards;
   }
 
+  /* v5.33: сбор одной сферы — сначала пул изданий через GDELT, затем
+     специализированные API, при нехватке свежего — 1–2 rss2json только этой
+     сферы, и только при полном нуле — Gemini Search по одной сфере. */
+  function sphereOutletFeed(sphereId) {
+    return { kind: "gdelt", sphere: sphereId, url: buildSphereOutletQuery(sphereId) };
+  }
+  function sphereSpecialtyFeeds(sphereId) {
+    return NEWS_LIVE_FEEDS.filter(feed => feed.sphere === sphereId && (feed.kind === "hn" || feed.kind === "spaceflight" || feed.kind === "europepmc"));
+  }
+  function sphereRssFallbacks(sphereId) {
+    return NEWS_LIVE_FEEDS.filter(feed => feed.sphere === sphereId && feed.kind === "rss2json").slice(0, 2);
+  }
+  function dedupeArticles(articles) {
+    const seen = new Set();
+    const out = [];
+    for (const article of Array.isArray(articles) ? articles : []) {
+      if (!article || !article.url || seen.has(article.url)) continue;
+      seen.add(article.url);
+      out.push(article);
+    }
+    return out.sort((a, b) => (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0));
+  }
+  async function fetchSphereArticles(sphereId, feeds, signal) {
+    const out = [];
+    for (const feed of feeds) {
+      if (signal?.aborted) break;
+      let data = null;
+      try { data = await fetchJson(feed.url, 6500, signal); } catch { data = null; }
+      if (!data || signal?.aborted) continue;
+      const parsed = parseLiveFeedPayload(data, feed)
+        .filter(article => article.sphere === sphereId && isFreshNews(article.publishedAt, prefs.horizon))
+        .filter(article => !isBlockedNewsSource(article.url) && !isStaleNewsArticle(article, Date.now(), 72));
+      out.push(...parsed);
+    }
+    return dedupeArticles(out);
+  }
+  async function collectSphereCandidates(sphereId, signal = null) {
+    if (signal?.aborted) return [];
+    let articles = await fetchSphereArticles(sphereId, [sphereOutletFeed(sphereId), ...sphereSpecialtyFeeds(sphereId)], signal);
+    if (signal?.aborted) return [];
+    if (articles.length < 2) {
+      const extra = await fetchSphereArticles(sphereId, sphereRssFallbacks(sphereId), signal);
+      articles = dedupeArticles([...articles, ...extra]);
+    }
+    return articles;
+  }
+  async function groundSphereCards(sphereId, ai, signal = null) {
+    if (!ai || typeof ai.callGroundedText !== "function" || signal?.aborted) return [];
+    try {
+      const result = await ai.callGroundedText({
+        system: ["Ты выпускающий редактор одной новостной сферы. Используй поиск Google и верни только строгий JSON-массив из одной свежей карточки.", ...NEWS_EDITOR_RULES].join("\n"),
+        user: buildNewsCardsPrompt([sphereId]) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов. Ровно одна карточка.`,
+        maxTokens: 1600,
+        timeoutMs: 14000,
+        provider: "gemini",
+        model: "",
+        search: true,
+        signal: signal || undefined
+      });
+      return parseGroundedCards(result, [sphereId], "gemini-search").slice(0, 1);
+    } catch { return []; }
+  }
+  /* Русские кандидаты не тратят токены на перевод и не портятся. */
+  function isRussianCandidate(article, sphereId) {
+    const title = String(article?.title || "");
+    return isMostlyRussian(title) || (["russia", "serbia"].includes(sphereId) && /[\u0400-\u04ff]/.test(title));
+  }
+  async function curateSphereCards(sphereId, articles, ai, signal = null) {
+    const ordered = dedupeArticles(articles).slice(0, 6);
+    const russian = ordered.filter(article => isRussianCandidate(article, sphereId));
+    const foreign = ordered.filter(article => !isRussianCandidate(article, sphereId));
+    const cards = [];
+    if (russian.length) cards.push(...directLiveCards(russian.slice(0, 1), 1));
+    if (foreign.length && prefs.autoTranslate && ai && typeof ai.callJson === "function" && !signal?.aborted) {
+      const candidates = selectCurationCandidates(foreign, [sphereId], NEWS_CANDIDATES_PER_SPHERE);
+      const allowedUrls = new Set(candidates.map(row => row.url).filter(Boolean));
+      if (candidates.length) {
+        try {
+          const { data } = await ai.callJson({
+            system: "Ты выпускающий редактор новостей. Переводишь и редактируешь только переданные строки ленты, ничего не добавляешь из памяти. Отвечаешь строгим JSON-массивом.",
+            user: buildFastCurationPrompt(candidates, [sphereId]),
+            profile: "news_fast",
+            maxTokens: 1200,
+            timeoutMs: 14000,
+            signal: signal || undefined,
+            validateData: value => {
+              const rows = Array.isArray(value) ? value : Array.isArray(value?.cards) ? value.cards : Array.isArray(value?.items) ? value.items : [];
+              return rows.some(row => row && newsSphereId(row.sphere || row.sphereId) === sphereId
+                && isCleanRussianCard({ title: row.title, summary: row.summary, details: row.details }));
+            }
+          });
+          const parsed = parseNewsCardsResponse(data, [], { defaultOrigin: "live-feed", allowedUrls })
+            .filter(card => card.sphereId === sphereId && isCleanRussianCard(card));
+          if (parsed.length) cards.push(...parsed.slice(0, 1));
+        } catch { /* покажем лучшего реального кандидата напрямую */ }
+      }
+    }
+    if (!cards.length) {
+      const best = russian[0] || ordered[0];
+      if (best) cards.push(...directLiveCards([best], 1));
+    }
+    return capNewsPerSphere(cards, [sphereId]).slice(0, 1);
+  }
+  async function collectSphereCards(sphereId, ai, signal = null) {
+    if (signal?.aborted) return [];
+    const articles = await collectSphereCandidates(sphereId, signal);
+    if (signal?.aborted) return [];
+    if (!articles.length) return groundSphereCards(sphereId, ai, signal);
+    return curateSphereCards(sphereId, articles, ai, signal);
+  }
+  /* Повтор одной пропущенной сферы: старые карточки других сфер не трогаем. */
+  async function retrySphere(sphereId) {
+    if (state.summaryBusy || !NEWS_SPHERE_IDS.includes(sphereId)) return;
+    const runAbort = new AbortController();
+    digestAbort?.abort();
+    digestAbort = runAbort;
+    const runId = ++digestRunId;
+    const scope = prefs.activeSpheres.includes(sphereId) ? [...prefs.activeSpheres] : [...prefs.activeSpheres, sphereId];
+    state.summaryBusy = true;
+    state.summaryStartedAt = Date.now();
+    state.streamProgress = { loaded: 0, total: 1, sphereId };
+    paint();
+    try {
+      const ai = ctx.app?.aiTutor || ctx.hub?.ai;
+      const got = await collectSphereCards(sphereId, ai, runAbort.signal);
+      if (runId !== digestRunId || runAbort.signal.aborted) return;
+      if (got.length) {
+        saveItems(mergeNewsRefreshPreserving(state.items, got, scope));
+        state.missedSpheres = state.missedSpheres.filter(id => id !== sphereId);
+        if (!state.spheres.includes(sphereId)) state.spheres = [...state.spheres, sphereId];
+        notify(`Сфера обновлена: ${sphereTitle(sphereId)}.`);
+      } else {
+        notify(`Свежих карточек нет — прежняя карточка сохранена: ${sphereTitle(sphereId)}.`);
+      }
+    } finally {
+      if (runId === digestRunId) {
+        state.summaryBusy = false;
+        state.streamProgress = null;
+        paint();
+      }
+    }
+  }
+
   function runSummary() {
     digestAbort?.abort();
     const runAbort = new AbortController();
@@ -1470,35 +1659,56 @@ export async function mount(container, ctx = {}) {
     const runId = ++digestRunId;
     state.summaryBusy = true;
     state.summaryStartedAt = Date.now();
-    state.summaryStatus = { mode: "search", model: "Gemini Flash", total: NEWS_SPHERE_IDS.length, seconds: 0 };
+    state.summaryStatus = null;
+    state.statusText = "";
+    state.missedSpheres = [];
+    state.streamProgress = { loaded: 0, total: 0, sphereId: "" };
     paint();
     const started = Date.now();
     const elapsed = () => (Date.now() - started) / 1000;
     const statusTimer = setInterval(() => {
       try {
-        if (!state.summaryStatus) return;
-        state.summaryStatus.seconds = elapsed();
-        paintStatusText(statusLine());
-      } catch { /* статус не должен ломать сводку */ }
+        if (!state.streamProgress && !state.summaryStatus) return;
+        if (state.streamProgress) state.streamProgress.seconds = elapsed();
+        paintProgress();
+      } catch { /* прогресс не должен ломать сводку */ }
     }, 1000);
     void (async () => {
       const ai = ctx.app?.aiTutor || ctx.hub?.ai;
       const active = [...prefs.activeSpheres];
       if (!active.length) { notify("Включите хотя бы одну сферу в настройках."); return; }
-      let cards = capNewsPerSphere(await runTrackA(active, ai, elapsed, runAbort.signal), active);
-      if (runAbort.signal.aborted || runId !== digestRunId) return;
+      const cards = [];
+      const total = active.length;
+      for (let index = 0; index < total; index += 1) {
+        if (runAbort.signal.aborted || runId !== digestRunId) break;
+        const sphereId = active[index];
+        state.streamProgress = { loaded: index, total, sphereId };
+        paint();
+        const got = await collectSphereCards(sphereId, ai, runAbort.signal);
+        if (runAbort.signal.aborted || runId !== digestRunId) break;
+        if (got.length) {
+          cards.push(...got);
+          saveItems(mergeNewsRefreshPreserving(state.items, got, active));
+          if (!state.spheres.includes(sphereId)) state.spheres = [...state.spheres, sphereId];
+        }
+        state.missedSpheres = active.filter(id => !cards.some(card => card.sphereId === id));
+        state.streamProgress = { loaded: index + 1, total, sphereId: active[index + 1] || "" };
+        paint();
+      }
+      if (runAbort.signal.aborted || runId !== digestRunId) {
+        const stopped = visibleDigestStats();
+        state.statusText = `Показано ${stopped.sphereCount} из ${active.length} сфер · остановлено`;
+        return;
+      }
       let missing = active.filter(id => !cards.some(card => card.sphereId === id));
       if (missing.length) {
-        const fallback = await runTrackB(missing, ai, elapsed, runAbort.signal);
-        cards = capNewsPerSphere([...cards, ...fallback], active);
-      }
-      if (runAbort.signal.aborted || runId !== digestRunId) return;
-      missing = active.filter(id => !cards.some(card => card.sphereId === id));
-      if (missing.length) {
+        state.streamProgress = { loaded: total, total, sphereId: "" };
+        paint();
         const topUp = await runMissingSphereTopUp(missing, ai, elapsed, runAbort.signal);
-        cards = capNewsPerSphere([...cards, ...topUp], active);
+        if (runAbort.signal.aborted || runId !== digestRunId) return;
+        cards.push(...topUp);
       }
-      if (runAbort.signal.aborted || runId !== digestRunId) return;
+      state.missedSpheres = active.filter(id => !cards.some(card => card.sphereId === id));
       if (!cards.length) {
         const view = visibleDigestStats();
         state.statusText = `Показано ${view.sphereCount} из ${active.length} сфер`;
@@ -1515,16 +1725,17 @@ export async function mount(container, ctx = {}) {
       state.statusText = `Показано ${view.sphereCount} из ${active.length} сфер · ${view.itemCount} карточек · ${Math.max(1, Math.round((Date.now() - started) / 1000))} с`;
       notify(`Показано ${view.sphereCount} из ${active.length} сфер · карточек: ${view.itemCount}.`);
     })().catch(error => {
-      if (runId !== digestRunId || runAbort.signal.aborted) return;
-      const reason = error?.name === "AbortError" ? "ИИ не ответил за 25 секунд" : (error?.message || "нет сети или ключа");
+      if (runId !== digestRunId) return;
+      const reason = error?.name === "AbortError" ? "ИИ не ответил вовремя" : (error?.message || "нет сети или ключа");
       const view = visibleDigestStats();
-      state.statusText = `Показано ${view.sphereCount} из ${active.length} сфер`;
+      state.statusText = `Показано ${view.sphereCount} из ${Math.max(1, prefs.activeSpheres.length)} сфер`;
       notify("Сводка не собрана: " + reason.replace(/\.$/, "") + ".");
     }).finally(() => {
       clearInterval(statusTimer);
       if (runId !== digestRunId) return;
       state.summaryBusy = false;
       state.summaryStatus = null;
+      state.streamProgress = null;
       state.statusHideAt = Date.now() + 4000;
       paint();
       setTimeout(() => { if (!state.summaryBusy) paint(); }, 4200);
@@ -1738,7 +1949,41 @@ export async function mount(container, ctx = {}) {
       list.append(section);
     }
 
-    body.replaceChildren(sphereRow, toolbar, statusCard, list);
+    const progress = el("div", { class: "news-progress", "data-testid": "news-progress", role: "group", "aria-label": "Загрузка новостей" });
+    const progressText = el("p", { class: "news-progress-text", "data-testid": "news-progress-text", "aria-live": "polite" });
+    const progressTrack = el("div", { class: "news-progress-track" });
+    const progressFill = el("span", { class: "news-progress-fill" });
+    progressTrack.append(progressFill);
+    const stopBtn = el("button", { type: "button", class: "news-progress-stop", "data-testid": "news-stop", text: "Стоп" });
+    stopBtn.addEventListener("click", () => {
+      try { digestAbort?.abort(); } catch { /* отмена не критична */ }
+    });
+    progress.append(progressText, progressTrack, stopBtn);
+    if (state.summaryBusy && state.streamProgress) {
+      progressText.textContent = progressLabel();
+      const ratio = state.streamProgress.total ? Math.min(1, state.streamProgress.loaded / state.streamProgress.total) : 0;
+      progressFill.style.width = Math.round(ratio * 100) + "%";
+      progress.setAttribute("aria-valuenow", String(state.streamProgress.loaded));
+    } else {
+      progress.hidden = true;
+      progressFill.style.width = "0%";
+    }
+
+    const retryRow = el("div", { class: "news-retry-row", "data-testid": "news-retry-row" });
+    if (!state.summaryBusy) {
+      for (const missedId of state.missedSpheres) {
+        if (!NEWS_SPHERE_IDS.includes(missedId)) continue;
+        const retryChip = el("button", {
+          type: "button", class: "news-retry-chip", "data-testid": `news-retry-${missedId}`,
+          text: `↻ Повторить: ${sphereTitle(missedId)}`
+        });
+        retryChip.addEventListener("click", () => retrySphere(missedId));
+        retryRow.append(retryChip);
+      }
+    }
+    if (!retryRow.childNodes.length) retryRow.hidden = true;
+
+    body.replaceChildren(sphereRow, toolbar, statusCard, progress, list, retryRow);
   }
 
   /* v5.19: ИИ-чат по ОДНОЙ карточке — контекст этой новости уже загружен. */
@@ -1771,26 +2016,45 @@ export async function mount(container, ctx = {}) {
       }
       void (async () => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 30000);
+        chatAbort?.abort();
+        chatAbort = controller;
+        const timer = setTimeout(() => controller.abort(), 25000);
+        const system = buildNewsCardChatSystemPrompt();
+        const user = buildNewsCardChatPrompt(item, text);
         try {
-          const { data } = await ai.callJson({
-            system: buildNewsCardChatSystemPrompt(),
-            user: buildNewsCardChatPrompt(item, text),
-            profile: "fast",
-            maxTokens: 2048,
-            thinking: "fast",
-            signal: controller.signal,
-            timeoutMs: 30000,
-            validateData: value => Boolean(normalizeNewsChatAnswer(value))
-          });
-          const raw = normalizeNewsChatAnswer(data);
+          let raw = "";
+          /* v5.33: сначала строгий JSON-ответ, затем обычный текст — пустой
+             ответ одной модели не обрывает чат. */
+          if (typeof ai.callJson === "function") {
+            try {
+              const { data } = await ai.callJson({
+                system, user,
+                profile: "news_fast",
+                maxTokens: 1536,
+                maxOutputTokens: 1536,
+                thinking: "fast",
+                signal: controller.signal,
+                timeoutMs: 25000,
+                validateData: value => Boolean(normalizeNewsChatAnswer(value))
+              });
+              raw = normalizeNewsChatAnswer(data);
+            } catch { raw = ""; }
+          }
+          if (!raw && !controller.signal.aborted && typeof ai.callText === "function") {
+            try {
+              const out = await ai.callText({ system, user, profile: "news_fast", maxTokens: 1536, signal: controller.signal, timeoutMs: 25000 });
+              raw = normalizeNewsChatAnswer(out?.text);
+            } catch { raw = ""; }
+          }
           if (!raw) throw new Error("пустой ответ модели");
           answer.textContent = trimToCompleteSentence(raw, 4000);
         } catch (error) {
-          const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
+          if (controller.signal.aborted && chatAbort !== controller) return;
+          const reason = error?.name === "AbortError" ? "ИИ не ответил за 25 секунд" : (error?.message || "нет сети или ключа");
           answer.textContent = "Не удалось получить ответ: " + reason.replace(/\.$/, "") + ". Проверьте интернет и ключ ИИ, затем повторите вопрос.";
         } finally {
           clearTimeout(timer);
+          if (chatAbort === controller) chatAbort = null;
         }
       })();
     };
@@ -1807,7 +2071,11 @@ export async function mount(container, ctx = {}) {
     }
     dialog.append(headRow, context, chips, log, input, send);
     root.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => {
+      chatAbort?.abort();
+      chatAbort = null;
+      dialog.remove();
+    });
     dialog.showModal();
   }
 
@@ -1872,11 +2140,14 @@ catch { /* реестр бэкапа недоступен — новости п�
 export function unmount() {
   digestAbort?.abort();
   digestAbort = null;
+  chatAbort?.abort();
+  chatAbort = null;
   digestRunId += 1;
   if (!mounted) return;
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

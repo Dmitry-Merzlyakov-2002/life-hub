@@ -37,7 +37,7 @@ export const REGISTER_LABELS = Object.freeze({ academic: "академ.", neutra
    gemini-2.5-flash с 1.12.2026 маршрутизируется в 3.5-flash-lite; gemini-2.5-flash-lite доступен без дедлайна,
    но только проектам с прежним использованием 2.5 (там бесплатно ≈500 запросов/сутки).
    Модели 3.x с поиском на бесплатном ключе недоступны (нужен платный проект) — они идут вторым и третьим звеном. */
-export const GROUNDING_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]);
+export const GROUNDING_MODELS = Object.freeze(["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3-flash-preview"]);
 export function groundingErrorMessage(status, detail = "") {
   const tail = String(detail || "").trim().slice(0, 160);
   if (Number(status) === 429) return "Лимит поиска Google исчерпан или поиск недоступен на бесплатном ключе (для моделей Gemini 3.x нужен платный проект; на 2.5-flash-lite бесплатно около 500 запросов в сутки). Попробуйте завтра или подключите платный ключ." + (tail ? " · " + tail : "");
@@ -924,16 +924,24 @@ const AI_TRANSLATE_COHERE_TIER1 = Object.freeze(["command-a-translate-08-2025", 
    перемешивают русский с английским и CJK. */
 export const NEWS_JSON_PROVIDER_ORDER = Object.freeze(["gemini", "groq", "cohere", "openrouter"]);
 export const NEWS_JSON_TIER1 = Object.freeze({
-  gemini: Object.freeze(["gemini-3-flash-preview", "gemini-3.5-flash-lite"]),
-  groq: Object.freeze(["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "qwen/qwen3-32b"]),
-  cohere: Object.freeze(["command-a-plus-05-2026", "command-a-03-2025", "command-a-reasoning-08-2025"]),
-  openrouter: Object.freeze(["openrouter/free"])
+  gemini: Object.freeze(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview"]),
+  groq: Object.freeze(["openai/gpt-oss-120b"]),
+  cohere: Object.freeze(["command-a-plus-05-2026", "command-a-03-2025"]),
+  openrouter: Object.freeze(["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"])
 });
 export const NEWS_JSON_TIER2 = Object.freeze([
-  Object.freeze({ provider: "cohere", model: "command-r-plus-08-2024" }),
+  Object.freeze({ provider: "gemini", model: "gemini-3.5-flash-lite" }),
   Object.freeze({ provider: "gemini", model: "gemini-2.5-flash-lite" }),
+  Object.freeze({ provider: "cohere", model: "command-r-plus-08-2024" }),
+  Object.freeze({ provider: "cohere", model: "command-r-08-2024" }),
+  Object.freeze({ provider: "groq", model: "qwen/qwen3.8-27b" }),
+  Object.freeze({ provider: "groq", model: "qwen/qwen3-32b" }),
   Object.freeze({ provider: "groq", model: "openai/gpt-oss-20b" })
 ]);
+/* v5.33: быстрый профиль новостей — сначала Groq GPT-OSS 120B, затем Gemini 3.x
+   с thinkingBudget 0, Cohere A+ и быстрые :free модели OpenRouter. Медленные
+   reasoning-модели и 7B сюда не попадают никогда. */
+export const NEWS_FAST_PROVIDER_ORDER = Object.freeze(["groq", "gemini", "cohere", "openrouter"]);
 export const NEWS_TRANSLATE_MODELS = Object.freeze([
   Object.freeze({ provider: "gemini", model: "gemini-3-flash-preview" }),
   Object.freeze({ provider: "groq", model: "openai/gpt-oss-120b" }),
@@ -942,6 +950,26 @@ export const NEWS_TRANSLATE_MODELS = Object.freeze([
 ]);
 /* v5.19: жёсткие потолки новостей — одна застрявшая модель не съедает минуты. */
 export const NEWS_ATTEMPT_TIMEOUT_MS = 18000;
+/* v5.33: быстрый новостной профиль обрывает одну попытку за 13 с и всегда
+   отменяет реальный fetch, а не только ждёт ответа. */
+export const NEWS_FAST_ATTEMPT_TIMEOUT_MS = 13000;
+export const NEWS_FAST_MAX_OUTPUT_TOKENS = 1536;
+export function isFastNewsProfile(profile = "") {
+  return String(profile || "") === "news_fast";
+}
+/* v5.33: медленные и «переводящие» модели не годятся для новостного JSON:
+   reasoning-варианты думают десятки секунд, 7B путают языки. */
+export function isFastNewsModel(provider, model) {
+  const id = String(model || "").trim().toLowerCase();
+  if (!id) return false;
+  if (provider === "custom") return true;
+  if (/command-a-reasoning/.test(id)) return false;
+  if (/command-a-translate/.test(id)) return false;
+  if (/deepseek[-_/.]?r1/.test(id)) return false;
+  if (/(?:^|[\/_\-.])reasoning(?:$|[\/_\-.:])/.test(id) || /-reasoning/.test(id)) return false;
+  if (/(?:^|[\/_\-])7b(?:$|[\/_\-.:])/.test(id)) return false;
+  return true;
+}
 export const NEWS_CURATION_MAX_TOKENS = 2400;
 export const NEWS_TRANSLATE_MAX_TOKENS = 1200;
 export const PAYMENT_SKIP_MS = 60 * 60000;
@@ -961,6 +989,11 @@ export function tierModelsFor(profile, tier, provider) {
     if (tier === 2) return NEWS_JSON_TIER2.filter(row => row.provider === provider).map(row => row.model).filter(model => !isNewsBannedModel(model));
     return [];
   }
+  if (profile === "news_fast") {
+    if (tier === 1) return [...(NEWS_JSON_TIER1[provider] || [])].filter(model => isFastNewsModel(provider, model));
+    if (tier === 2) return NEWS_JSON_TIER2.filter(row => row.provider === provider).map(row => row.model).filter(model => isFastNewsModel(provider, model));
+    return [];
+  }
   if (profile === "news_translate") {
     if (tier !== 1) return [];
     return NEWS_TRANSLATE_MODELS.filter(row => row.provider === provider).map(row => row.model).filter(model => !isNewsBannedModel(model) || model === "command-a-translate-08-2025");
@@ -974,6 +1007,7 @@ export function tierProfileFor(profile = "reasoning") {
   const value = String(profile || "reasoning");
   if (value === "translate") return "translate";
   if (value === "news_json") return "news_json";
+  if (value === "news_fast") return "news_fast";
   if (value === "news_translate") return "news_translate";
   return "reasoning";
 }
@@ -997,6 +1031,19 @@ export function buildNewsCurationLinks(keys) {
     for (const model of tierModelsFor("news_json", 1, provider)) pushNewsLinks(links, buckets, 1, provider, model);
   }
   for (const row of NEWS_JSON_TIER2) pushNewsLinks(links, buckets, 2, row.provider, row.model);
+  return links;
+}
+/* v5.33: порядок быстрого новостного профиля — Groq, затем Gemini 3.x, Cohere A+
+   и быстрые :free модели OpenRouter; Tier 2 идёт после полного Tier 1. */
+export function buildNewsFastLinks(keys) {
+  const buckets = expandKeys(keysView(keys)), links = [];
+  for (const provider of NEWS_FAST_PROVIDER_ORDER) {
+    for (const model of tierModelsFor("news_fast", 1, provider)) pushNewsLinks(links, buckets, 1, provider, model);
+  }
+  const tier2 = [...new Set(NEWS_JSON_TIER2.map(row => row.provider))];
+  for (const provider of tier2) {
+    for (const model of tierModelsFor("news_fast", 2, provider)) pushNewsLinks(links, buckets, 2, provider, model);
+  }
   return links;
 }
 export function buildNewsTranslateLinks(keys) {
@@ -1083,6 +1130,8 @@ function dispatchAiStatus(event) {
   } catch { /* статус не должен ломать запрос */ }
 }
 export const AI_STATUS_HIDE_MS = 5000;
+/* v5.33: без свежего heartbeat активная строка живёт не дольше 45 с. */
+export const AI_STATUS_STALE_MS = 45000;
 export const AI_STATUS_ACTIVE_PHASES = Object.freeze(["start", "run"]);
 export const AI_STATUS_FINAL_PHASES = Object.freeze(["done", "fail"]);
 /* v5.20: готовая строка ИИ живёт 5 секунд, плавно гаснет и полностью скрывается,
@@ -1103,7 +1152,7 @@ export function attachAiStatusBar(container, options = {}) {
   const text = doc.createElement("span"); text.className = "ai-status-text";
   root.append(dot, text);
   container.append(root);
-  let started = 0, timer = null, hideTimer = null, last = null;
+  let started = 0, timer = null, hideTimer = null, last = null, lastAt = 0;
   const clearHide = () => { if (hideTimer) { timers.clear(hideTimer); hideTimer = null; } };
   const paint = event => {
     last = event;
@@ -1124,6 +1173,8 @@ export function attachAiStatusBar(container, options = {}) {
   };
   const onStatus = event => {
     if (!event || typeof event !== "object") return;
+    if (event.phase === "cancel") { dismiss(); return; }
+    lastAt = Date.now();
     if (event.phase === "start") { started = Date.now(); clearHide(); stop(); root.dataset.state = "run"; }
     if (!started) started = Date.now();
     paint(event);
@@ -1138,9 +1189,14 @@ export function attachAiStatusBar(container, options = {}) {
       hideTimer = timers.set(() => { hideTimer = null; dismiss(); }, hideDelayMs);
       return;
     }
-    if (!timer) timer = setInterval(() => { if (last) paint({ ...last, seconds: Math.max(0, Math.round((Date.now() - started) / 1000)) }); }, 1000);
+    if (!timer) timer = setInterval(() => {
+      if (!last) return;
+      if (Date.now() - lastAt > AI_STATUS_STALE_MS) { stop(); dismiss(); return; }
+      paint({ ...last, seconds: Math.max(0, Math.round((Date.now() - started) / 1000)) });
+    }, 1000);
   };
-  const onClick = () => { if (root.dataset.state === "done" || root.dataset.state === "fail") dismiss(); };
+  /* v5.33: тап закрывает строку в любом состоянии, включая забытую активную. */
+  const onClick = () => { dismiss(); };
   root.addEventListener("click", onClick);
   const handler = event => onStatus(event?.detail);
   doc.addEventListener("ear:aistatus", handler);
@@ -1382,15 +1438,23 @@ export class ProviderChain {
     const view = keysView(keys);
     const models = this.getModels() || {};
     const kind = tierProfileFor(profile);
-    const isNews = kind === "news_json" || kind === "news_translate";
-    /* v5.19: у новостей свой каскад моделей — без plain-text translate и 7B. */
-    const links = kind === "news_json" ? buildNewsCurationLinks(keys)
+    const isFastNews = kind === "news_fast";
+    const isNews = kind === "news_json" || kind === "news_translate" || isFastNews;
+    /* v5.19: у новостей свой каскад моделей — без plain-text translate и 7B.
+       v5.33: у быстрого профиля свой порядок провайдеров и свои потолки времени. */
+    const links = isFastNews ? buildNewsFastLinks(keys)
+      : kind === "news_json" ? buildNewsCurationLinks(keys)
       : kind === "news_translate" ? buildNewsTranslateLinks(keys)
       : buildTieredLinks(keys, { profile: kind === "translate" ? "translate" : "reasoning", customModel: view.customModel || models.customModel });
-    /* v5.19: попытка новостей не может длиться дольше 18 с. */
-    const attemptTimeoutMs = isNews
-      ? Math.min(NEWS_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_ATTEMPT_TIMEOUT_MS))
-      : timeoutMs;
+    /* v5.19: попытка новостей не может длиться дольше 18 с.
+       v5.33: быстрая новостная попытка обрывается за 13 с и не тянет thinking. */
+    const attemptTimeoutMs = isFastNews
+      ? Math.min(NEWS_FAST_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_FAST_ATTEMPT_TIMEOUT_MS))
+      : isNews
+        ? Math.min(NEWS_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_ATTEMPT_TIMEOUT_MS))
+        : timeoutMs;
+    const newsThinking = isFastNews || kind === "news_json" ? "fast" : thinking;
+    const linkProfile = isFastNews || kind === "news_json" ? "fast" : kind === "translate" ? "balanced" : "deep";
     const t0 = this.now();
     const emit = (event, kind = "") => {
       const payload = { ...event, kind, seconds: Math.max(0, Math.floor((this.now() - t0) / 1000)) };
@@ -1417,8 +1481,8 @@ export class ProviderChain {
       emit({ ...base, phase: "run" });
       try {
         const raw = await this.callLink(link, system, user, signal, {
-          timeoutMs: attemptTimeoutMs, thinking, maxOutputTokens, temperature,
-          profile: kind === "translate" ? "balanced" : "deep"
+          timeoutMs: attemptTimeoutMs, thinking: newsThinking, maxOutputTokens, temperature,
+          profile: linkProfile
         });
         const text = stripThinkingOutput(raw);
         if (!text || isAiRefusalText(text)) throw new AiError("Модель вернула пустой или отказной ответ.", 0, link.id);
@@ -1431,7 +1495,11 @@ export class ProviderChain {
       } catch (error) {
         this.current = null;
         bumpProviderUsage(link.provider, "errors");
-        if (error?.name === "AbortError" || signal?.aborted) throw error;
+        if (error?.name === "AbortError" || signal?.aborted) {
+          /* v5.33: отмена тоже закрывает активный статус — пилюля не висит вечно. */
+          emit({ ...base, phase: "cancel", reason: "запрос отменён" });
+          throw error;
+        }
         this.lastError = { provider: link.provider, model: link.model, link: link.id, status: error?.status || 0, message: String(error?.message || error).slice(0, 160), raw: error?.raw || "", timeoutMs: error?.timeoutMs || 0, at: this.now(), tier: link.tier };
         last = error;
         const status = Number(error?.status) || 0;
@@ -4247,6 +4315,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

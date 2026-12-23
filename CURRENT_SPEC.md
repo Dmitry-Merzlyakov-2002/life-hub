@@ -1,4 +1,15 @@
-# CURRENT_SPEC — earApp v5.32
+# CURRENT_SPEC — earApp v5.33
+## v5.33 — Streaming 1-by-1 News with 10-Outlet Pools, Fast Non-Hanging AI Ladder & Zombie Status Fix, Creation-Date Floor for Habits in Planner
+
+- Версии: `APP_VERSION=APP_RELEASE=5.33`, `SHELL_CACHE=ear-shell-v533-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+- Новости, пулы: `NEWS_SPHERE_OUTLETS` держит по десять изданий на каждую из десяти сфер, `buildSphereOutletQuery(sphere)` собирает один GDELT-запрос `domain:… OR …` с `maxrecords=15`, `timespan=48h`, `sort=DateDesc`. Живой сбор больше не ходит в Wikipedia и Wikimedia: их построители остались только ради совместимости.
+- Новости, порядок источников: сначала прямой GDELT по пулу сферы, затем профильные API (HN, Spaceflight, Europe PMC), максимум 1–2 `rss2json`-фолбэка только при менее двух свежих кандидатов, и только при полном нуле — Gemini Search grounding по одной сфере.
+- Новости, стриминг: сферы читаются по одной, карточка сразу рисуется и сохраняется до перехода к следующей. Обновление сохраняет старые карточки, заменяет только авто-карточку своей сферы, при сбое оставляет прежнюю и показывает нижние чипы `↻ Повторить: <Сфера>`. Прогресс — `Загружено 3 из 10 · читаю: Наука` с кнопкой `Стоп`, которая прерывает активный контроллер и сохраняет загруженное.
+- Новости, язык: русские кандидаты не тратят токены перевода и не портятся; при полной недоступности ИИ показывается лучший реальный кандидат с чистым русским бейджем или `Перевести`.
+- ИИ, лестница: `isFastNewsModel(provider, model)` отбрасывает `command-a-reasoning-*`, DeepSeek-R1, `*-reasoning*`, `command-a-translate-*` и 7B модели. Быстрый порядок — Groq `openai/gpt-oss-120b`, Gemini `gemini-3.8-flash` / `gemini-3.6-flash` / `gemini-3-flash-preview` с `thinkingBudget: 0`, Cohere `command-a-plus-05-2026` / `command-a-03-2025`, быстрые `:free` OpenRouter; Tier 2 — `qwen/qwen3.8-27b`, `qwen/qwen3-32b`, `openai/gpt-oss-20b`, `gemini-3.5-flash-lite`, `gemini-2.5-flash-lite`, `command-r-plus-08-2024`, `command-r-08-2024`. `GROUNDING_MODELS` ставит `gemini-2.5-flash-lite` и `gemini-2.5-flash` раньше Gemini 3.x.
+- ИИ, без зависаний: у новостных попыток жёсткий таймаут 12000–14000 мс, связанный с сигналом вызывающего, и настоящий abort fetch. Статус закрывается в любом исходе, включая отмену; плавающая плашка гаснет после 45 с без свежего heartbeat и по тапу. Чат новостей имеет отдельный `chatAbort`, отменяется на 25 с, при закрытии диалога и при уходе с экрана, отвечает простым текстом с `maxOutputTokens: 1536` и `thinkingBudget: 0`, а пустой ответ уходит следующему провайдеру.
+- Привычки и Планнер: `habitStartDateIso(habit)` берёт валидный `startDate`, иначе положительный `createdAt` через локальный день, а самая ранняя реальная отметка опускает границу. Новая привычка хранит `createdAt: Date.now()` и `startDate: todayISO()`. Проекция пропускает привычку, если день раньше границы и на этот день нет настоящей отметки: день создания и позже проецируются как обычно.
+
 ## v5.32 — Wave 1 Core Fixes: Readers, Reliable News AI Chat & Preserving Digest, Clean Notes Checklists & Privacy-Safe AI, Living Math, Roadmap Counters & UI Polish
 
 - Версии: `APP_VERSION=APP_RELEASE=5.32`, `SHELL_CACHE=ear-shell-v532-1` (118 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
@@ -574,6 +585,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

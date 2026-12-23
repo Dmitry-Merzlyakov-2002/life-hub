@@ -527,6 +527,31 @@ export function habitGoal(habit) {
   return Math.min(20, Math.max(1, Math.round(Number(habit?.goal) || 1)));
 }
 
+/* v5.33: нижняя граница проекции привычки в Планнер — дата её создания.
+   Валидный startDate главнее, иначе берём createdAt, а самая ранняя реальная
+   отметка может опустить границу ниже. Без всех трёх полей — пустая строка,
+   чтобы старые записи продолжали проецироваться как раньше. */
+function localDayKey(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return "";
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
+export function habitStartDateIso(habit) {
+  if (!habit || typeof habit !== "object") return "";
+  let floor = typeof habit.startDate === "string" && parseISO(habit.startDate) ? habit.startDate : "";
+  if (!floor) {
+    const created = Number(habit.createdAt);
+    if (Number.isFinite(created) && created > 0) floor = localDayKey(new Date(created));
+  }
+  const logs = habit.logs && typeof habit.logs === "object" && !Array.isArray(habit.logs) ? habit.logs : null;
+  if (logs) {
+    const days = Object.keys(logs)
+      .filter(key => parseISO(key) && Number(logs[key]) > 0)
+      .sort();
+    if (days.length && (!floor || days[0] < floor)) floor = days[0];
+  }
+  return floor;
+}
+
 /* Запланирована ли привычка на дату. Пропуск НЕзапланированного дня не считается провалом. */
 export function isHabitScheduledForDate(habit, dateISO) {
   if (!habit || typeof habit !== "object") return false;
@@ -1014,13 +1039,19 @@ export function plannerHabitLogCount(habit, done) {
 }
 
 /* Чистая проекция для Планнера — без DOM и без IndexedDB. */
-export function plannerLinkedHabits(habits, logsMap, dateISO) {
+export function plannerLinkedHabits(habits, logsMap, dateISO, floors = null) {
   const out = [];
   for (const habit of Array.isArray(habits) ? habits : []) {
     if (!habit || typeof habit !== "object") continue;
     if (habit.archived || habit.deleted) continue;
     if (!habit.syncToPlanner) continue;
     if (!isHabitScheduledForDate(habit, dateISO)) continue;
+    /* v5.33: привычка не появляется раньше даты создания, если на этот день нет
+       настоящей отметки. Сама дата создания и более поздние дни — норма. */
+    const floorIso = floors && typeof floors === "object" && Object.prototype.hasOwnProperty.call(floors, String(habit.id))
+      ? String(floors[String(habit.id)] || "")
+      : habitStartDateIso(habit);
+    if (floorIso && String(dateISO || "") < floorIso && habitLogCount(logsMap || {}, habit.id, dateISO) <= 0) continue;
     const goal = habitGoal(habit);
     const count = habitLogCount(logsMap || {}, habit.id, dateISO);
     out.push({
@@ -1048,7 +1079,14 @@ export async function readPlannerLinkedHabits(dateISO = habitDateISO()) {
     const db = await openDb();
     const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
     const map = buildHabitLogsMap(activeHabitLogs(logs));
-    return plannerLinkedHabits(habits.map(normalizeHabit).filter(Boolean), map, dateISO);
+    /* Границы считаем по СЫРЫМ записям: normalizeHabit подставляет сегодняшнюю
+       дату, и по ней нельзя отличить старую привычку от новой. */
+    const floors = {};
+    for (const raw of habits) {
+      if (!raw || typeof raw !== "object" || !raw.id) continue;
+      floors[String(raw.id)] = habitStartDateIso(raw);
+    }
+    return plannerLinkedHabits(habits.map(normalizeHabit).filter(Boolean), map, dateISO, floors);
   } catch { return []; }
 }
 
@@ -2585,6 +2623,7 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 
 
 
