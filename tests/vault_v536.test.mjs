@@ -125,7 +125,7 @@ test("v5.36 VAULT/PLANNER: свои remindAt и старая совместим�
   ], "2026-12-23");
   assert.equal(evaluated.dueCount, 2);
   assert.equal(evaluated.expiredCount, 1);
-  assert.equal(evaluated.soonestDays, -3);
+  assert.equal(evaluated.nearestDays, -3);
 });
 
 test("v5.36 VAULT: .ics не раскрывает документ", async () => {

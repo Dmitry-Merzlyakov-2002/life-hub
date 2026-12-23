@@ -190,6 +190,7 @@ const pagesYml = read(".github/workflows/pages.yml");
   if (!ver) errors.push("profile.js: APP_VERSION not found");
   if (rel !== ver) errors.push(`offline.js APP_RELEASE=${rel} !== profile.js APP_VERSION=${ver}`);
   if (!backupJs.includes(`APP_VERSION = "${ver}"`)) errors.push(`backup_usb.js: missing APP_VERSION = "${ver}"`);
+  if (hubJs.includes("soon")) errors.push("hub.js: contains forbidden substring soon (pages.yml v4.3)");
   if (!hubJs.includes(`MONOLITH v${ver}`)) errors.push(`hub.js: missing MONOLITH v${ver}`);
   if (!guideJs.includes(`v${ver}`)) errors.push(`guide.js: missing v${ver}`);
   if (!new RegExp(`^#\\s*CURRENT_SPEC\\s*—\\s*earApp\\s*v${ver.replace(".", "\\.")}\\b`).test(specMd)) errors.push(`CURRENT_SPEC.md: header mismatch for v${ver}`);

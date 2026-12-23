@@ -285,13 +285,13 @@ export function evaluateHubVaultReminder({ hints, todayISO, snoozeUntil = "" } =
   if (!daysLeft.length) return { show: false, dueCount: 0, text: "" };
   const dueCount = daysLeft.length;
   const expiredCount = daysLeft.filter(days => days < 0).length;
-  const soonestDays = Math.min(...daysLeft);
+  const nearestDays = Math.min(...daysLeft);
   let text = "";
-  if (dueCount === 1 && soonestDays < 0) text = "Сейф · истёк срок документа";
-  else if (dueCount === 1 && soonestDays === 0) text = "Сейф · срок документа истекает сегодня";
-  else if (dueCount === 1) text = "Сейф · срок документа через " + soonestDays + " " + pluralRu(soonestDays, ["день", "дня", "дней"]);
+  if (dueCount === 1 && nearestDays < 0) text = "Сейф · истёк срок документа";
+  else if (dueCount === 1 && nearestDays === 0) text = "Сейф · срок документа истекает сегодня";
+  else if (dueCount === 1) text = "Сейф · срок документа через " + nearestDays + " " + pluralRu(nearestDays, ["день", "дня", "дней"]);
   else text = "Сейф · " + dueCount + " " + pluralRu(dueCount, ["документ требует", "документа требуют", "документов требуют"]) + " внимания";
-  return { show: true, dueCount, expiredCount, soonestDays, text };
+  return { show: true, dueCount, expiredCount, nearestDays, text };
 }
 
 /* Детерминированный выбор: одна и та же дата — одна и та же цитата. */
