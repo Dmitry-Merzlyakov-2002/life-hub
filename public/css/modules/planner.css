@@ -1,3 +1,4 @@
+
 /* v5.0 MONOLITH — Планнер: тактильные сферы, список и календарь.
    Все цвета — только из токенов темы, чтобы 6 тем × День/Ночь держали WCAG AA. */
 
@@ -276,6 +277,11 @@
 .planner-row[data-done="true"] .planner-row-title { color: var(--muted); text-decoration: line-through; }
 .planner-check {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  text-align: center;
   width: 44px;
   height: 44px;
   padding: 0;
@@ -290,7 +296,13 @@
   border-color: var(--accent-fill, var(--accent));
   color: var(--on-accent, #111);
 }
-.planner-row[data-done="true"] .planner-check::after { content: "✓"; font-size: 17px; }
+.planner-row[data-done="true"] .planner-check::after { content: "✓"; font-size: 18px; font-weight: 700; line-height: 1; }
+.planner-row[data-partial="true"] .planner-check {
+  background: color-mix(in srgb, var(--accent-fill, var(--accent)) 14%, var(--surface-raised, var(--surface)));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  color: var(--accent);
+}
+.planner-row[data-partial="true"] .planner-check::after { content: attr(data-progress); font-size: 12px; font-weight: 650; line-height: 1; }
 .planner-row-body {
   flex: 1 1 auto;
   min-width: 0;
@@ -446,10 +458,40 @@
 @media (prefers-reduced-motion: reduce) { .planner-root .is-pulse, .planner-check.is-pulse { animation: none; } }
 
 /* v5.6 (P1-10): заметка раскрывается под строкой дела, быстрое добавление — внизу списка. */
-.planner-row-wrap { display: grid; gap: 4px; }
-.planner-row-details { margin: -2px 0 8px 44px; }
-.planner-row-details-summary { min-height: 36px; display: flex; align-items: center; color: var(--muted); font: 600 12px var(--font-ui); cursor: pointer; list-style: none; }
+/* v5.35: одна карточка — строка и раскрытая заметка внутри неё. */
+.planner-row-wrap {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
+  overflow: hidden;
+}
+.planner-row-wrap > .planner-row {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.planner-row-details {
+  margin: 0;
+  padding: 0 12px 0 60px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+.planner-row-details-summary { min-height: 36px; display: flex; align-items: center; gap: 8px; color: var(--muted); font: 600 12px var(--font-ui); cursor: pointer; list-style: none; }
+.planner-row-details-summary::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 160ms ease;
+}
+.planner-row-details[open] > .planner-row-details-summary::before { transform: rotate(45deg); }
 .planner-row-details-summary::-webkit-details-marker { display: none; }
+.planner-row-details .planner-row-note { padding: 0 0 10px; }
 .planner-row-note { margin: 0; color: var(--muted); font: 400 13px/1.45 var(--font-ui); overflow-wrap: anywhere; white-space: pre-wrap; }
 .planner-quick { position: sticky; bottom: 4px; display: grid; grid-template-columns: 1fr 52px; gap: 8px; margin-top: 12px; padding: 8px; border-radius: var(--radius-card, 16px); background: var(--card-bg, var(--surface)); border: var(--card-border, 1px solid var(--border)); }
 .planner-quick-input { min-height: 44px; }
@@ -742,6 +784,24 @@
 .planner-sphere-field.is-magnetic .planner-prism-svg { transition: none; }
 .planner-hold-perimeter { transition: none !important; animation: none !important; }
 .planner-hold-arc { transition: none !important; animation: none !important; }
+.planner-rollover-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-fill, var(--accent)) 10%, var(--surface-raised, var(--surface)));
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.planner-sphere-rollover { display: block; color: var(--muted); font-size: 9.5px; line-height: 1.2; letter-spacing: .01em; }
+@keyframes planner-step-pulse { 0% { transform: scale(1); } 45% { transform: scale(1.035); } 100% { transform: scale(1); } }
+.planner-sphere.is-stepping .planner-sphere-orb { animation: planner-step-pulse 240ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .planner-sphere.is-stepping .planner-sphere-orb { animation: none; } }
+
 .planner-rollover {
   display: grid;
   gap: 8px;
@@ -766,3 +826,5 @@
 :root[data-mode="dark"] .planner-prism-shape { stroke: color-mix(in srgb, #e2c27d 82%, #fff 8%); }
 .planner-prism-kicker { padding-inline: 3px; }
 .planner-top .module-settings-button svg { width: 20px; height: 20px; display: block; }
+
+

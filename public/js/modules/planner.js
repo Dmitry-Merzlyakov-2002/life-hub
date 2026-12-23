@@ -1,4 +1,5 @@
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -10,7 +11,12 @@ import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton,
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { registerBackupProvider } from "../backup_registry.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
-import { readPlannerLinkedHabits, setHabitDoneForDate } from "./habits.js";
+import {
+  readPlannerLinkedHabits,
+  setHabitDoneForDate,
+  setHabitCountForDate,
+  findPeriodicHabitCarryOverDate as findPeriodicHabitCarryOverDateBase
+} from "./habits.js";
 /* v5.10 (ECO-02): тихий якорь дня Roadmap. */
 import { readRoadmapForProjection, roadmapQueuePlannerTasks, ROADMAP_PLANNER_LS, completeRoadmapTask } from "./roadmap.js";
 
@@ -36,9 +42,13 @@ export const PLANNER_SUBS_ROW_LABEL = "Подписка";
 export const PLANNER_VAULT_ROW_LABEL = "Сейф: проверьте срок действия документа";
 export const PLANNER_ROADMAP_LS_KEY = ROADMAP_PLANNER_LS;
 
+/* v5.35: пошаговые обновления привычек доступны и потребителям Планнера. */
+export { setHabitCountForDate, setHabitDoneForDate };
+
 const DAY_MS = 86400000;
 const WEEKDAYS = Object.freeze(["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]);
 const MONTHS = Object.freeze(["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]);
+const SHORT_MONTHS = Object.freeze(["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]);
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -82,6 +92,41 @@ export function plannerAddDays(iso, delta) {
   const date = new Date(parts[0], parts[1] - 1, parts[2]);
   date.setDate(date.getDate() + Number(delta || 0));
   return plannerIso(date);
+}
+
+/* v5.35: один шаг привычки. Частичный шаг не закрывает цель, а полный сброс
+   возвращает журнал в 0. Чистая функция без DOM и хранилища. */
+export function stepHabitProgress(currentCount, goal) {
+  const g = Math.max(1, Math.trunc(Number(goal) || 1));
+  const c = Math.max(0, Math.trunc(Number(currentCount) || 0));
+  if (c < g) {
+    const count = c + 1;
+    const done = count >= g;
+    return { count, done, completedNow: done, stepped: true };
+  }
+  return { count: 0, done: false, completedNow: false, stepped: false };
+}
+
+/* v5.35: делегирующий чистый помощник живёт рядом с Планнером, логика — в habits.js. */
+export function findPeriodicCarryOverDate(habit, logsMap, todayIso, maxLookbackDays = 14) {
+  return findPeriodicHabitCarryOverDateBase(habit, logsMap, todayIso, maxLookbackDays);
+}
+
+function shortRolloverDate(iso) {
+  const parts = String(iso || "").split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return "";
+  const month = SHORT_MONTHS[parts[1] - 1];
+  return month ? `${parts[2]} ${month}` : "";
+}
+
+/* v5.35: спокойный бейдж «Перенесено» с понятной датой источника. */
+export function formatRolloverBadge(originalDate, todayIso) {
+  const original = String(originalDate || "");
+  const today = String(todayIso || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(original) || !/^\d{4}-\d{2}-\d{2}$/.test(today)) return "";
+  if (original >= today) return "";
+  const label = original === plannerAddDays(today, -1) ? "вчера" : shortRolloverDate(original);
+  return label ? "Перенесено · " + label : "";
 }
 
 /* +n месяцев с корректным концом месяца: 31 янв + 1 мес = 28/29 фев. */
@@ -723,11 +768,13 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
     suppressClick = true;
     tapCandidate = false;
     setTimeout(() => { suppressClick = false; }, 650);
+    let outcome = null;
+    try { outcome = onPop?.(); } catch { /* выполнение важнее анимации */ }
+    if (outcome && typeof outcome === "object" && outcome.preventPop) return;
     button.classList.add("is-popping");
     try { popSound(button); } catch { /* звук необязателен */ }
     try { globalThis.navigator?.vibrate?.(18); } catch { /* вибрация недоступна */ }
     if (!prefersReducedMotion()) burst(button);
-    try { onPop?.(); } catch { /* выполнение важнее анимации */ }
   };
   if (enabled) {
     button.addEventListener("contextmenu", event => event.preventDefault());
@@ -941,10 +988,12 @@ export async function mount(container, ctx = {}) {
     card.append(head);
     for (const entry of entries) {
       const row = el("div", { class: "planner-rollover-row" });
-      row.append(el("span", { class: "planner-rollover-title", text: entry.source.title || "Дело" }), el("span", { class: "planner-rollover-from", text: entry.from }));
+      const originBadge = formatRolloverBadge(entry.from, todayIso);
+      const originLabel = originBadge ? originBadge.replace("Перенесено · ", "") : entry.from;
+      row.append(el("span", { class: "planner-rollover-title", text: entry.source.title || "Дело" }), el("span", { class: "planner-rollover-from", text: originLabel }));
       const today = el("button", { type: "button", class: "planner-rollover-today", text: "На сегодня" });
       today.addEventListener("click", () => applyRollover([entry]));
-      const cancel = el("button", { type: "button", class: "planner-rollover-cancel", text: "Отменить" });
+      const cancel = el("button", { type: "button", class: "planner-rollover-cancel", text: "Скрыть", title: "Убрать из предложения на сегодня" });
       cancel.addEventListener("click", () => { dismissedRollover.add(entry.source.id); rerender(); });
       row.append(today, cancel);
       card.append(row);
@@ -1040,6 +1089,35 @@ export async function mount(container, ctx = {}) {
     rerender();
   }
 
+  function habitStepPulse(button) {
+    if (!button?.classList) return;
+    button.classList.remove("is-stepping");
+    void button.offsetWidth;
+    button.classList.add("is-stepping");
+    setTimeout(() => button.classList.remove("is-stepping"), 260);
+    try { globalThis.navigator?.vibrate?.(8); } catch { /* вибрация недоступна */ }
+  }
+
+  async function stepHabitProjection(projection, { announce = false } = {}) {
+    const step = stepHabitProgress(projection.count, projection.goal);
+    const ok = await setHabitCountForDate(projection, projection.date, step.count);
+    if (!ok) return null;
+    /* Оптимистично обновляем кэш: квадрат не исчезает между шагами 0/2 → 1/2. */
+    const cached = habitCache.get(projection.date);
+    if (Array.isArray(cached)) {
+      habitCache.set(projection.date, cached.map(item => item.id === projection.id
+        ? { ...item, count: step.count, done: step.done }
+        : item));
+    }
+    habitAt.set(projection.date, Date.now());
+    rerender();
+    ensureHabits(projection.date, true);
+    if (announce && step.stepped && !step.done) {
+      showToast({ message: `${projection.title} · ${step.count}/${projection.goal}`, testid: "planner-habit-step", ms: 1600 });
+    }
+    return step;
+  }
+
   function openHabitDialog(projection) {
     const dialog = el("dialog", { class: "planner-dialog", "aria-label": "Привычка в Планнере" });
     const form = el("div", { class: "planner-form" });
@@ -1052,8 +1130,15 @@ export async function mount(container, ctx = {}) {
       text: `${projection.tag}${projection.time ? " · " + projection.time : ""} · ${projection.count}/${projection.goal}`
     });
     const actions = el("div", { class: "planner-dialog-actions" });
-    const complete = el("button", { type: "button", class: "planner-primary", "data-testid": "planner-habit-toggle", text: projection.done ? "Вернуть" : "Выполнить" });
-    complete.addEventListener("click", () => { dialog.close(); void toggleHabitProjection(projection); });
+    const nextStep = stepHabitProgress(projection.count, projection.goal);
+    let completeLabel = "Сбросить отметку";
+    if (!projection.done && projection.count < projection.goal) {
+      completeLabel = nextStep.done
+        ? `Завершить (${projection.goal}/${projection.goal})`
+        : `Отметить (+1 · ${nextStep.count}/${projection.goal})`;
+    }
+    const complete = el("button", { type: "button", class: "planner-primary", "data-testid": "planner-habit-toggle", text: completeLabel });
+    complete.addEventListener("click", () => { dialog.close(); void stepHabitProjection(projection, { announce: true }); });
     const openHabits = el("button", { type: "button", class: "planner-secondary", "data-testid": "planner-habit-open", text: "Открыть в Привычках" });
     openHabits.addEventListener("click", () => { dialog.close(); openModule("habits"); });
     actions.append(complete, openHabits);
@@ -1073,7 +1158,8 @@ export async function mount(container, ctx = {}) {
       "data-testid": "planner-habit-bubble",
       "data-shape": "square",
       "data-cat": PLANNER_CAT[projection.tag] || "personal",
-      "aria-label": (projection.done ? "Привычка выполнена: " : "Привычка: ") + projection.title + ". Удерживайте 3 секунды, чтобы выполнить"
+      "data-partial": String(projection.count > 0 && projection.count < projection.goal),
+      "aria-label": (projection.done ? "Привычка выполнена: " : "Привычка: ") + projection.title + ". Удерживайте 3 секунды, чтобы отметить шаг"
     });
     if (!projection.color && !PLANNER_CAT[projection.tag]) button.style.setProperty("--pl-c", plannerPastelFor(projection.habitId || projection.id || projection.title));
     const orb = el("span", { class: "planner-sphere-orb" });
@@ -1081,6 +1167,12 @@ export async function mount(container, ctx = {}) {
     body.append(el("span", { class: "planner-sphere-title", text: projection.title }));
     if (projection.time) body.append(el("span", { class: "planner-sphere-time", text: projection.time }));
     body.append(el("span", { class: "planner-habit-count", text: `${projection.count}/${projection.goal}` }));
+    if (projection.carriedOverFrom) {
+      const carried = projection.carriedOverFrom === plannerAddDays(todayIso, -1)
+        ? "со вчера"
+        : "с " + shortRolloverDate(projection.carriedOverFrom);
+      if (carried.trim()) body.append(el("span", { class: "planner-sphere-rollover", text: carried }));
+    }
     const badge = el("span", { class: "planner-habit-badge", "aria-hidden": "true" });
     orb.append(body, badge);
     button.append(orb);
@@ -1089,10 +1181,17 @@ export async function mount(container, ctx = {}) {
       enabled: !projection.done,
       onTap: () => openHabitDialog(projection),
       onPop: () => {
+        const step = stepHabitProgress(projection.count, projection.goal);
+        if (!step.done) {
+          /* Промежуточный шаг: тихий импульс, квадрат остаётся на «Сферах». */
+          habitStepPulse(button);
+          void stepHabitProjection(projection, { announce: true });
+          return { preventPop: true };
+        }
         button.style.setProperty("--pl-c", "var(--habit-color, var(--accent))");
         setTimeout(() => {
           button.classList.remove("is-popping");
-          void toggleHabitProjection(projection);
+          void stepHabitProjection(projection, { announce: true });
         }, prefersReducedMotion() ? 40 : POP_MS);
       }
     });
@@ -1100,17 +1199,25 @@ export async function mount(container, ctx = {}) {
   }
 
   function habitListRow(projection) {
-    const row = el("div", { class: "planner-row planner-habit-row", dataset: { done: String(projection.done) } });
+    const partial = projection.count > 0 && projection.count < projection.goal;
+    const row = el("div", {
+      class: "planner-row planner-habit-row",
+      dataset: { done: String(projection.done), partial: String(partial) }
+    });
     const check = el("button", {
       type: "button", class: "planner-check", role: "checkbox",
       "aria-checked": String(projection.done), "aria-label": "Отметить привычку: " + projection.title,
-      "data-testid": "planner-habit-check"
+      "data-testid": "planner-habit-check", "data-progress": `${projection.count}/${projection.goal}`
     });
-    check.addEventListener("click", () => { void toggleHabitProjection(projection); });
+    check.addEventListener("click", () => { void stepHabitProjection(projection); });
     const body = el("button", { type: "button", class: "planner-row-body" });
     body.append(el("span", { class: "planner-row-title", text: projection.title }));
     const meta = el("span", { class: "planner-row-meta" });
     if (projection.time) meta.append(el("span", { text: projection.time }));
+    if (projection.carriedOverFrom) {
+      const badgeText = formatRolloverBadge(projection.carriedOverFrom, todayIso);
+      if (badgeText) meta.append(el("span", { class: "planner-rollover-badge", text: badgeText }));
+    }
     meta.append(el("span", { text: projection.tag }), el("span", { text: `${projection.count}/${projection.goal}` }));
     body.append(meta);
     body.addEventListener("click", () => openHabitDialog(projection));
@@ -1378,6 +1485,9 @@ export async function mount(container, ctx = {}) {
     const body = el("span", { class: "planner-sphere-body" });
     body.append(el("span", { class: "planner-sphere-title", text: task.title }));
     if (task.time) body.append(el("span", { class: "planner-sphere-time", text: task.time }));
+    if (!task.done && formatRolloverBadge(task.originalDate, todayIso)) {
+      body.append(el("span", { class: "planner-sphere-rollover", text: "перенесено" }));
+    }
     orb.append(body);
     button.append(orb);
     button.setAttribute("aria-label", (task.done ? "Вернуть дело: " : "Открыть дело: ") + task.title + (task.done ? "" : ". Удерживайте 3 секунды, чтобы выполнить"));
@@ -1411,6 +1521,12 @@ export async function mount(container, ctx = {}) {
     next.append(createUiArrowSvg("right"));
     next.addEventListener("click", () => { cursorISO = plannerAddDays(cursorISO, 1); rerender(); });
     nav.append(prev, label, next);
+    wrap.append(nav);
+
+    if (cursorISO === todayIso) {
+      const rollover = rolloverCard();
+      if (rollover) wrap.append(rollover);
+    }
 
     const active = getPlannerTasksForDate(tasks, cursorISO).filter((task) => !task.done);
     const done = getPlannerTasksForDate(tasks, cursorISO).filter((task) => task.done);
@@ -1432,7 +1548,7 @@ export async function mount(container, ctx = {}) {
     for (const projection of linked) field.append(habitBubble(projection));
     for (const prism of prisms) field.append(prism);
     startMagneticField(field);
-    wrap.append(nav, field);
+    wrap.append(field);
     const quiet = quietRows(cursorISO);
     if (quiet) wrap.append(quiet);
     return wrap;
@@ -1449,10 +1565,13 @@ export async function mount(container, ctx = {}) {
     body.append(el("span", { class: "planner-row-title", text: task.title }));
     const meta = el("span", { class: "planner-row-meta" });
     if (task.main) meta.append(el("span", { class: "planner-row-main", text: "Главное" }));
-    if (task.originalDate && task.originalDate !== task.date) {
-      const moved = el("span", { class: "planner-row-moved", text: "перенесено", "data-testid": "planner-rolled" });
-      moved.title = "Было на " + task.originalDate;
-      meta.append(moved);
+    if (!task.done && task.originalDate && task.date && task.originalDate < task.date) {
+      const badgeText = formatRolloverBadge(task.originalDate, todayIso);
+      if (badgeText) {
+        const badge = el("span", { class: "planner-rollover-badge", text: badgeText, "data-testid": "planner-rolled" });
+        badge.title = "Было на " + task.originalDate;
+        meta.append(badge);
+      }
     }
     if (task.time) meta.append(el("span", { text: task.time }));
     if (withDate && task.date) meta.append(el("span", { text: plannerDayTitle(task.date, todayIso) }));
@@ -1471,6 +1590,8 @@ export async function mount(container, ctx = {}) {
 
   function listView() {
     const wrap = el("div", { class: "planner-list" });
+    const rollover = rolloverCard();
+    if (rollover) wrap.append(rollover);
     const groups = [
       ["Сегодня", getPlannerTasksForDate(tasks, todayIso).filter((task) => !task.done)],
       ["Завтра", getPlannerTasksForDate(tasks, plannerAddDays(todayIso, 1)).filter((task) => !task.done)],
@@ -1695,8 +1816,6 @@ export async function mount(container, ctx = {}) {
 
   function paint() {
     root.replaceChildren(header(), viewSwitch());
-    const rollover = rolloverCard();
-    if (rollover) root.append(rollover);
     if (view === "spheres") root.append(spheresView());
     else if (view === "list") root.append(listView());
     else root.append(calendarView());
@@ -1744,6 +1863,8 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
+
 
 
 

@@ -153,7 +153,7 @@ async function main() {
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 2, mobile: true });
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `
-      localStorage.setItem("hub_daily_quote_pref", "off");
+      const _d=new Date();localStorage.setItem("hub_daily_quote_date",_d.getFullYear()+"-"+String(_d.getMonth()+1).padStart(2,"0")+"-"+String(_d.getDate()).padStart(2,"0"));localStorage.setItem("hub_daily_quote_pref","off");
       localStorage.setItem("hub_pulse_open_v1", "1");
     `
   });
@@ -187,6 +187,8 @@ async function main() {
         }
       })()`);
       await sleep(screen === "hub" ? 500 : 1000);
+      await cdp.evalJs("document.querySelectorAll('dialog[open]').forEach(d=;document.querySelector('.hub-chest-close,[data-testid=hub-chest-close]')?.click();document.documentElement.dataset.theme="+JSON.stringify(THEME)+";document.documentElement.dataset.mode="+JSON.stringify(mode)+";");
+      await sleep(160);
       const metrics = await cdp.evalJs(`({
         overflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
         scrollWidth: document.documentElement.scrollWidth,

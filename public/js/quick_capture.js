@@ -1,3 +1,4 @@
+
 /* v5.34: Quick Capture — «Быстрый ввод за 5 секунд».
    Один текстовый разбор для трёх модулей: Расходы, Планнер, Заметки.
    Никаких side-effects на импорте: файл можно безопасно импортировать в Node (тесты).
@@ -894,7 +895,7 @@ export function mountQuickCapture(host, deps = {}) {
     class: "hub-quick-input",
     id: "hub-quick-input",
     "data-testid": "hub-quick-input",
-    placeholder: "Быстрый ввод · 450 rsd кофе, завтра врач…",
+    placeholder: "450 rsd кофе · завтра врач · идея",
     autocomplete: "off",
     "aria-label": "Быстрый ввод"
   });
@@ -1287,3 +1288,5 @@ export function mountQuickCapture(host, deps = {}) {
     }
   };
 }
+
+

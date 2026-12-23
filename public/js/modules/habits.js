@@ -1,3 +1,4 @@
+
 /* v4.1 MONOLITH: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
    Принципы:
    - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
@@ -1034,18 +1035,53 @@ export function normalizePlannerTime(value) {
 }
 
 /* Сколько отметок писать в лог: выполнение доводит до цели, снятие возвращает к нулю. */
+/* v5.35: периодическая привычка, пропустившая последний плановый день, один раз
+   «доезжает» на сегодня. daily и times_per_week сюда не попадают. */
+export function findPeriodicHabitCarryOverDate(habit, logsMap, todayIso, maxLookbackDays = 14) {
+  if (!habit || typeof habit !== "object") return "";
+  if (habit.archived || habit.deleted || !habit.syncToPlanner) return "";
+  const schedule = scheduleOf(habit);
+  if (schedule.type !== "every_n_days" && schedule.type !== "weekdays") return "";
+  const today = String(todayIso || "");
+  if (!parseISO(today)) return "";
+  if (isHabitScheduledForDate(habit, today)) return "";
+  const startIso = habitStartDateIso(habit);
+  if (!startIso || startIso >= today) return "";
+  const lookback = Math.max(1, Math.trunc(Number(maxLookbackDays) || 14));
+  const floorIso = addDaysISO(today, -lookback);
+  let missedIso = "";
+  for (let day = addDaysISO(today, -1); day && day >= floorIso; day = addDaysISO(day, -1)) {
+    if (day < startIso) break;
+    if (isHabitScheduledForDate(habit, day)) { missedIso = day; break; }
+  }
+  if (!missedIso) return "";
+  const goal = habitGoal(habit);
+  /* Закрытая ранее (строго до сегодня) плановая попытка отменяет перенос.
+     Отметка/прогресс сегодня сохраняет карточку на сегодня, а не прячет её. */
+  for (let day = missedIso; day && day < today; day = addDaysISO(day, 1)) {
+    if (logCountFor(logsMap, habit.id, day) >= goal) return "";
+  }
+  return missedIso;
+}
+
 export function plannerHabitLogCount(habit, done) {
   return done ? habitGoal(habit) : 0;
 }
 
 /* Чистая проекция для Планнера — без DOM и без IndexedDB. */
-export function plannerLinkedHabits(habits, logsMap, dateISO, floors = null) {
+export function plannerLinkedHabits(habits, logsMap, dateISO, floors = null, options = {}) {
   const out = [];
   for (const habit of Array.isArray(habits) ? habits : []) {
     if (!habit || typeof habit !== "object") continue;
     if (habit.archived || habit.deleted) continue;
     if (!habit.syncToPlanner) continue;
-    if (!isHabitScheduledForDate(habit, dateISO)) continue;
+    const scheduledToday = isHabitScheduledForDate(habit, dateISO);
+    let carriedOverFrom = "";
+    if (!scheduledToday) {
+      if (options?.carryOverToday !== true) continue;
+      carriedOverFrom = findPeriodicHabitCarryOverDate(habit, logsMap, dateISO);
+      if (!carriedOverFrom) continue;
+    }
     /* v5.33: привычка не появляется раньше даты создания, если на этот день нет
        настоящей отметки. Сама дата создания и более поздние дни — норма. */
     const floorIso = floors && typeof floors === "object" && Object.prototype.hasOwnProperty.call(floors, String(habit.id))
@@ -1054,7 +1090,7 @@ export function plannerLinkedHabits(habits, logsMap, dateISO, floors = null) {
     if (floorIso && String(dateISO || "") < floorIso && habitLogCount(logsMap || {}, habit.id, dateISO) <= 0) continue;
     const goal = habitGoal(habit);
     const count = habitLogCount(logsMap || {}, habit.id, dateISO);
-    out.push({
+    const projection = {
       id: "habit:" + habit.id,
       habitId: habit.id,
       date: String(dateISO || ""),
@@ -1064,7 +1100,9 @@ export function plannerLinkedHabits(habits, logsMap, dateISO, floors = null) {
       done: count >= goal,
       count,
       goal
-    });
+    };
+    if (carriedOverFrom) projection.carriedOverFrom = carriedOverFrom;
+    out.push(projection);
   }
   return out.sort((a, b) => {
     const at = a.time || "99:99", bt = b.time || "99:99";
@@ -1086,22 +1124,41 @@ export async function readPlannerLinkedHabits(dateISO = habitDateISO()) {
       if (!raw || typeof raw !== "object" || !raw.id) continue;
       floors[String(raw.id)] = habitStartDateIso(raw);
     }
-    return plannerLinkedHabits(habits.map(normalizeHabit).filter(Boolean), map, dateISO, floors);
+    return plannerLinkedHabits(habits.map(normalizeHabit).filter(Boolean), map, dateISO, floors, {
+      carryOverToday: String(dateISO || "") === habitDateISO()
+    });
   } catch { return []; }
 }
 
-/* Обратная связь: отметка привычки из Планнера сразу ложится в журнал hub_habits_db. */
-export async function setHabitDoneForDate(habit, dateISO, done) {
+/* Обратная связь: точный счётчик шага привычки ложится в журнал hub_habits_db. */
+export async function setHabitCountForDate(habit, dateISO, nextCount) {
   const habitId = String(habit?.habitId || habit?.id || "");
   const date = String(dateISO || "");
   if (!habitId || !parseISO(date)) return false;
-  const count = Math.min(20, Math.max(0, plannerHabitLogCount(habit, Boolean(done))));
-  const record = { id: `${habitId}_${date}`, habitId, date, count, updatedAt: Date.now(), deleted: count === 0 };
+  const count = Math.min(20, Math.max(0, Math.trunc(Number(nextCount) || 0)));
+  const record = { id: `${habitId}_${date}`, habitId, date, count, updatedAt: Date.now(), deleted: count <= 0 };
   try {
     const db = await openDb();
     await idbPut(db, "logs", record);
-    return true;
   } catch { return false; }
+  try { globalThis.__monolithCloud?.requestSync?.("habits"); } catch { /* облако недоступно */ }
+  try {
+    const Bus = globalThis.BroadcastChannel;
+    if (typeof Bus === "function") {
+      const bus = new Bus("life_hub_sync_v1");
+      bus.postMessage({ type: "habits:changed", habitId, date, count });
+      bus.close?.();
+    }
+  } catch { /* канал недоступен */ }
+  if (count >= habitGoal(habit)) {
+    try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "habits" } })); } catch { /* шина */ }
+  }
+  return true;
+}
+
+/* Старый контракт сохранён: done=true пишет цель, done=false сбрасывает в ноль. */
+export async function setHabitDoneForDate(habit, dateISO, done) {
+  return setHabitCountForDate(habit, dateISO, done ? habitGoal(habit) : 0);
 }
 
 /* v5.10 (ECO-02): одна привычка «IELTS Roadmap» с autoEvent: "roadmap" — без дублей. */
@@ -2623,6 +2680,8 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
+
 
 
 

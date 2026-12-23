@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.35
+
+Planner step-by-step habit hold, visible Ask rollover with badges, periodic habit carry-over & UI polish
+
 ## MONOLITH v5.34
 
 Quick Capture (text & voice) for Expenses, Planner & Notes + Android Shortcuts
