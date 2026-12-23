@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.37
+
+7-day local Trash Bin (Notes, Habits, Expenses, Planner), persistent storage on pack download & live midnight day-change
+
 ## MONOLITH v5.36
 
 Vault Cashier Wake Lock, per-document reminder schedules, privacy-safe Hub strip, local notifications & .ics export

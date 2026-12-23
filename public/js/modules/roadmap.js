@@ -1,3 +1,4 @@
+
 /* v4.0 MONOLITH: модуль «🗺️ Roadmap».
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
@@ -1850,6 +1851,7 @@ export async function mount(container, ctx = {}) {
   let calYear = todayStamp.getFullYear();
   let calMonth = todayStamp.getMonth() + 1;
   let selectedIso = localDayKey(todayStamp);
+  let currentTodayIso = localDayKey(todayStamp);
 
   const save = () => {
     writeRoadmap(roadmap);
@@ -2684,15 +2686,36 @@ export async function mount(container, ctx = {}) {
 
   paint();
   container.replaceChildren(root);
-  mounted = { root };
+  const onDayChange = event => {
+    const next = String(event?.detail?.today || localDayKey());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return;
+    const prev = currentTodayIso;
+    currentTodayIso = next;
+    if (selectedIso === prev) selectedIso = next;
+    if (`${calYear}-${String(calMonth).padStart(2, "0")}` === prev.slice(0, 7)) {
+      calYear = Number(next.slice(0, 4));
+      calMonth = Number(next.slice(5, 7));
+    }
+    rerender();
+  };
+  if (typeof window !== "undefined") window.addEventListener("hub:daychange", onDayChange);
+  mounted = {
+    root,
+    cleanup() {
+      if (typeof window !== "undefined") window.removeEventListener("hub:daychange", onDayChange);
+    }
+  };
   return () => unmount();
 }
 
 export function unmount() {
   if (!mounted) return;
+  try { mounted.cleanup?.(); } catch { /* очистка не критична */ }
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

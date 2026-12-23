@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.36
+# CURRENT_SPEC — earApp v5.37
+## v5.37 — 7-day local Trash Bin (Notes, Habits, Expenses, Planner), persistent storage on pack download & live midnight day-change
+
+- Версии: `APP_VERSION=APP_RELEASE=5.37`, `SHELL_CACHE=ear-shell-v537-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+
 ## v5.36 — Vault Cashier Wake Lock, per-document reminder schedules, privacy-safe Hub strip, local notifications & .ics export
 
 - Версии: `APP_VERSION=APP_RELEASE=5.36`, `SHELL_CACHE=ear-shell-v536-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.

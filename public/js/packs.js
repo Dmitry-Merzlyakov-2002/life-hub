@@ -1,8 +1,11 @@
+
 /* v5.1: офлайн-пакеты данных — общий ленивый менеджер и чистые помощники.
    Ничего из public/data/ и public/audio/ не входит в SHELL_PATHS: каждый файл грузится по первому обращению,
    живёт в памяти модуля (без повторных fetch) и кэшируется Service Worker-ом в ear-packs-*.
    Любая ошибка (нет файла, нет сети) превращается в null — вызывающий код тихо скрывает блок или берёт фолбэк.
    Разметка — только createElement/textContent (Zero-XSS). */
+
+import { ensurePersistentStorage } from "./storage.js";
 
 export const PACKS_VERSION = 2;
 export const PACKS_CACHE = "ear-packs-v2";
@@ -599,6 +602,10 @@ export function packResultMessage(result) {
 }
 export async function precachePackFiles(paths, { signal, onProgress = () => {}, concurrency = 4, cacheStorage = globalThis.caches, fetchImpl = globalThis.fetch?.bind(globalThis) } = {}) {
   const files = [...new Set((paths || []).filter(safePackPath))];
+  if (files.length > 0) {
+    try { void Promise.resolve(ensurePersistentStorage()).catch(() => {}); }
+    catch { /* защита хранилища не должна ломать скачивание */ }
+  }
   let done = 0, failed = 0, quotaFailed = 0, networkFailed = 0;
   const cache = cacheStorage ? await cacheStorage.open(PACKS_CACHE).catch(() => null) : null;
   let cursor = 0;
@@ -737,3 +744,5 @@ export async function attachSrsPackExtras(back, lemma, { loadJson = loadPackJson
     if (c1 && back.isConnected !== false && !back.querySelector(".srs-c1")) back.append(c1);
   } catch { /* украшение не должно ломать повтор */ }
 }
+
+

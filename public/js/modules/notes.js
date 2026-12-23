@@ -1,4 +1,5 @@
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
@@ -12,6 +13,7 @@ import { sealWithPassword, openSealed } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
 import { NOTES_TOMBSTONES_LS } from "../sync_merge.js";
 import { createUiIcon } from "../ui_icons.js";
+import { addTrashItem } from "../storage.js";
 
 export const NOTES_LS = "hub_notes_v1";
 export const NOTES_SECRET_LS = "hub_notes_secret_v1";
@@ -523,6 +525,52 @@ export async function addQuickNote(input = {}) {
   return { ok: true, note };
 }
 
+/* v5.37: восстановление обычной заметки из локальной корзины. */
+function clearNoteTombstone(id) {
+  const noteId = String(id || "");
+  if (!noteId) return false;
+  try {
+    const next = readNoteTombstones().filter(item => String(item.id) !== noteId);
+    localStorage.setItem(NOTES_TOMBSTONES_LS, JSON.stringify(next));
+    return true;
+  } catch { return false; }
+}
+
+function broadcastNoteRestore(note) {
+  try {
+    if (typeof globalThis.BroadcastChannel === "function") {
+      const channel = new globalThis.BroadcastChannel("life_hub_sync_v1");
+      channel.postMessage({ type: "notes", action: "restore", id: note.id, folder: note.folder });
+      channel.close();
+    }
+  } catch { /* шина недоступна */ }
+  try {
+    if (typeof globalThis.dispatchEvent === "function" && typeof globalThis.CustomEvent === "function") {
+      globalThis.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "notes", action: "restore", id: note.id } }));
+    }
+  } catch { /* шина недоступна */ }
+  try { globalThis.__monolithCloud?.requestSync?.("notes"); } catch { /* облако недоступно */ }
+}
+
+export async function restoreNoteFromTrash(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const folder = payload.folder === "secret" ? "main" : normalizeFolderId(payload.folder);
+  const note = normalizeNote({
+    ...payload,
+    folder,
+    updatedAt: Date.now(),
+    createdAt: Number(payload.createdAt || 0) || Date.now()
+  });
+  if (!note || note.folder === "secret") return null;
+  await defaultStore.migrate();
+  const list = await defaultStore.load();
+  const saved = await defaultStore.save([note, ...list.filter(item => item.id !== note.id)]);
+  if (!saved) return null;
+  clearNoteTombstone(note.id);
+  broadcastNoteRestore(note);
+  return note;
+}
+
 export function readNoteTombstones() {
   try {
     const parsed = JSON.parse(localStorage.getItem(NOTES_TOMBSTONES_LS) || "[]");
@@ -996,7 +1044,17 @@ export async function mount(container, ctx = {}) {
             return;
           }
           rememberNoteTombstone(existing.id);
-          if (await saveAll(getNotes().filter(note => note.id !== existing.id))) { dialog.close(); paint(); notify("Заметка удалена."); }
+          const trashed = existing.folder === "secret" ? null : addTrashItem({
+            kind: "note",
+            title: existing.title,
+            meta: `Папка: ${folderTitle(existing.folder)}`,
+            payload: existing
+          });
+          if (await saveAll(getNotes().filter(note => note.id !== existing.id))) {
+            dialog.close();
+            paint();
+            notify(trashed ? "Заметка удалена · в корзине 7 дн." : "Заметка удалена.");
+          }
         })();
       });
     }
@@ -1087,6 +1145,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

@@ -1,4 +1,5 @@
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -13,7 +14,8 @@ import {
   MODULE_MODES_LS, getModuleTheme, setModuleTheme, normalizeModuleThemes,
   getModuleMode, setModuleMode, toggleModuleMode, normalizeModuleModes, THEME_DEFAULT_MODE,
   syncBus, ensurePersistentStorage, isIosLike, isStandaloneDisplay, shouldShowHomeScreenBanner,
-  readStorageStatus, resolveModuleLook, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT
+  readStorageStatus, resolveModuleLook, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT,
+  readTrashItems, removeTrashItem, clearTrash, filterTrashItems, trashDaysRemaining
 } from "./storage.js";
 import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
 import { collectLocalSection, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
@@ -33,6 +35,7 @@ import { buildMaintenancePanel } from "./offline.js";
 import { createAppFooter } from "./profile.js";
 import { buildMusicControl } from "./sound_controls.js";
 import { PACK_FILES, loadPackJson, normalizeQuotes, pickDailyQuoteAvoiding, dayNumberFromKey } from "./packs.js";
+import { createDayChangeWatcher } from "./time.js";
 
 export { getModuleTheme, setModuleTheme, normalizeModuleThemes, shouldRemindUsbBackup, MODULE_IDS, DEFAULT_MODULE_THEMES };
 
@@ -639,6 +642,7 @@ export function installHub(app, options = {}) {
   let quickApi = null;
   let pulseNode = null;
   let vaultBannerNode = null;
+  let dayWatcher = null;
 
   const cloud = createCloudSync(app);
   let settingsDialog = null;
@@ -1531,6 +1535,13 @@ export function installHub(app, options = {}) {
     pulseNode = next || null;
   }
 
+  function refreshHubHeaderDate() {
+    const greeting = backdrop.querySelector('[data-testid="hub-greeting-time"]');
+    const date = backdrop.querySelector('[data-testid="hub-greeting-date"]');
+    if (greeting) greeting.textContent = hubGreetingPart(new Date());
+    if (date) date.textContent = hubShortDateDisplay();
+  }
+
   /* v5.36: тихая полоса Сейфа — только дата и число, без названий и заметок. */
   function readVaultHintsForHub() {
     try {
@@ -1708,7 +1719,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.36" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.37" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1905,6 +1916,151 @@ export function installHub(app, options = {}) {
       storage,
       aiKeyCount
     };
+  }
+
+  function refreshTrashSettingsLabel() {
+    const button = document.querySelector('[data-testid="hub-trash-open"]');
+    if (!button) return;
+    const count = readTrashItems().length;
+    button.textContent = count ? `Корзина (${count})` : "Корзина · пусто";
+  }
+
+  function openTrashDialog() {
+    const existing = document.querySelector(".hub-trash-dialog");
+    if (existing) { existing.remove(); }
+    const dialog = el("dialog", {
+      class: "hub-trash-dialog",
+      "data-testid": "hub-trash-dialog",
+      "aria-label": "Корзина · 7 дней"
+    });
+    const labels = { note: "Заметка", habit: "Привычка", expense: "Расход", task: "Дело" };
+    const filters = [
+      ["all", "Все"], ["note", "Заметки"], ["habit", "Привычки"],
+      ["expense", "Расходы"], ["task", "Дела"]
+    ];
+    let filter = "all";
+    let confirmClear = false;
+
+    const loadRestore = kind => {
+      if (kind === "note") return import("./modules/notes.js").then(mod => mod.restoreNoteFromTrash);
+      if (kind === "habit") return import("./modules/habits.js").then(mod => mod.restoreHabitFromTrash);
+      if (kind === "expense") return import("./modules/expenses.js").then(mod => mod.restoreExpenseFromTrash);
+      if (kind === "task") return import("./modules/planner.js").then(mod => mod.restorePlannerTaskFromTrash);
+      return Promise.resolve(null);
+    };
+
+    const paint = () => {
+      const all = readTrashItems();
+      const items = filterTrashItems(all, filter);
+      const head = el("div", { class: "hub-trash-head" });
+      const close = el("button", {
+        type: "button", class: "hub-trash-close", "data-testid": "hub-trash-close",
+        "aria-label": "Закрыть корзину", text: "×"
+      });
+      close.addEventListener("click", () => dialog.close());
+      head.append(el("h2", { text: "Корзина · 7 дней" }), close);
+
+      const chips = el("div", { class: "hub-trash-filters", role: "group", "aria-label": "Фильтр корзины" });
+      for (const [id, label] of filters) {
+        const chip = el("button", {
+          type: "button", class: "hub-trash-chip" + (filter === id ? " is-active" : ""),
+          "data-filter": id, "data-testid": "hub-trash-filter-" + id,
+          "aria-pressed": String(filter === id), text: label
+        });
+        chip.addEventListener("click", () => { filter = id; paint(); });
+        chips.append(chip);
+      }
+
+      const list = el("div", { class: "hub-trash-list", "data-testid": "hub-trash-list" });
+      if (!all.length) {
+        list.append(el("p", {
+          class: "hub-trash-empty",
+          text: "Корзина пуста. Удалённые заметки, привычки, расходы и дела хранятся здесь 7 дней."
+        }));
+      } else if (!items.length) {
+        list.append(el("p", { class: "hub-trash-empty", text: "В этой категории пусто." }));
+      } else {
+        for (const item of items) {
+          const row = el("div", { class: "hub-trash-row", "data-kind": item.kind, "data-testid": "hub-trash-row" });
+          const info = el("div", { class: "hub-trash-info" });
+          const top = el("div", { class: "hub-trash-row-top" });
+          top.append(
+            el("span", { class: "hub-trash-kind", text: labels[item.kind] || "Запись" }),
+            el("strong", { class: "hub-trash-title", text: item.title || "Без названия" })
+          );
+          const days = trashDaysRemaining(item);
+          const metaText = [item.meta, `осталось ${days} дн.`].filter(Boolean).join(" · ");
+          info.append(top, el("p", { class: "hub-trash-meta", text: metaText }));
+          const actions = el("div", { class: "hub-trash-actions" });
+          const restore = el("button", {
+            type: "button", class: "hub-trash-restore", "data-testid": "hub-trash-restore", text: "Восстановить"
+          });
+          restore.addEventListener("click", async () => {
+            restore.disabled = true;
+            try {
+              const helper = await loadRestore(item.kind);
+              const restored = helper ? await helper(item.payload) : null;
+              if (!restored) {
+                notify("Не удалось восстановить запись");
+                restore.disabled = false;
+                return;
+              }
+              removeTrashItem(item.id);
+              notify(`Восстановлено: ${item.title || "Без названия"}`);
+              refreshPulseCard();
+              paint();
+            } catch {
+              notify("Не удалось восстановить запись");
+              restore.disabled = false;
+            }
+          });
+          const remove = el("button", {
+            type: "button", class: "hub-trash-delete", "data-testid": "hub-trash-delete",
+            "aria-label": `Удалить навсегда: ${item.title || "Без названия"}`, text: "×"
+          });
+          remove.addEventListener("click", () => {
+            removeTrashItem(item.id);
+            paint();
+          });
+          actions.append(restore, remove);
+          row.append(info, actions);
+          list.append(row);
+        }
+      }
+
+      const footer = el("div", { class: "hub-trash-footer" });
+      if (all.length) {
+        if (!confirmClear) {
+          const clear = el("button", {
+            type: "button", class: "hub-trash-clear", "data-testid": "hub-trash-clear", text: "Очистить корзину"
+          });
+          clear.addEventListener("click", () => { confirmClear = true; paint(); });
+          footer.append(clear);
+        } else {
+          footer.append(el("span", { class: "hub-trash-confirm", text: "Точно очистить?" }));
+          const sure = el("button", {
+            type: "button", class: "hub-trash-clear", "data-testid": "hub-trash-clear-confirm", text: "Очистить"
+          });
+          sure.addEventListener("click", () => {
+            clearTrash();
+            confirmClear = false;
+            paint();
+          });
+          const cancel = el("button", {
+            type: "button", class: "hub-trash-cancel", "data-testid": "hub-trash-clear-cancel", text: "Отмена"
+          });
+          cancel.addEventListener("click", () => { confirmClear = false; paint(); });
+          footer.append(sure, cancel);
+        }
+      }
+      dialog.replaceChildren(head, chips, list, footer);
+      refreshTrashSettingsLabel();
+    };
+
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+    paint();
   }
 
   function openDataDiagnostics() {
@@ -2113,9 +2269,41 @@ export function installHub(app, options = {}) {
     /* 6. Обслуживание и версия — строго последняя карточка перед футером. */
     const maintHost = el("section", { class: "hub-set-card hub-set-maint settings-card", "data-section": "hub-sec-maint" });
     adopt("settings-maintenance", maintHost);
+    const storageLine = el("p", { class: "hub-storage-status", "data-testid": "hub-storage-status", text: "Проверяю защиту хранилища…" });
+    const protectBtn = el("button", {
+      type: "button", class: "hub-persist-btn", "data-testid": "hub-persist-btn",
+      text: "Защитить хранилище", hidden: true
+    });
+    const updateStorageStatus = async () => {
+      try {
+        const status = await readStorageStatus();
+        storageLine.textContent = status.protection?.label || status.line;
+        protectBtn.hidden = status.persisted !== false;
+      } catch {
+        storageLine.textContent = "Статус защиты недоступен в этом браузере";
+        protectBtn.hidden = true;
+      }
+    };
+    protectBtn.addEventListener("click", async () => {
+      protectBtn.disabled = true;
+      try {
+        const persisted = await ensurePersistentStorage({ force: true });
+        await updateStorageStatus();
+        notify(persisted ? "Хранилище защищено от автоочистки" : "Браузер пока не защитил хранилище");
+      } catch {
+        notify("Не удалось защитить хранилище");
+      } finally {
+        protectBtn.disabled = false;
+      }
+    });
+    const trashOpen = el("button", {
+      type: "button", class: "hub-trash-open", "data-testid": "hub-trash-open", text: "Корзина · пусто"
+    });
+    trashOpen.addEventListener("click", () => openTrashDialog());
     const diagBtn = el("button", { type: "button", class: "hub-diagnostics-open", text: "Диагностика данных и бэкапа", "data-testid": "hub-data-diagnostics" });
     diagBtn.addEventListener("click", () => openDataDiagnostics());
-    maintHost.append(el("h3", { text: "Данные и бэкап" }), diagBtn);
+    maintHost.append(el("h3", { text: "Данные и бэкап" }), storageLine, protectBtn, trashOpen, diagBtn);
+    void updateStorageStatus();
     body.append(maintHost);
     const settingsFooter = createAppFooter(document);
     settingsFooter.classList.add("hub-settings-footer");
@@ -2123,6 +2311,7 @@ export function installHub(app, options = {}) {
 
     settingsDialog.append(head, body);
     document.body.append(settingsDialog);
+    refreshTrashSettingsLabel();
     settingsDialog.addEventListener("close", () => { release(); settingsDialog?.remove(); settingsDialog = null; });
     settingsDialog.showModal();
     if (wanted) scrollHubSettingsTo(wanted);
@@ -2396,6 +2585,7 @@ export function installHub(app, options = {}) {
       moduleHost.remove();
       settingsDialog?.remove();
       try { unsubNow(); clearInterval(nowTimer); clearInterval(syncTimer); clearInterval(cloudSectionTimer); } catch { /* уже снято */ }
+      try { dayWatcher?.stop(); dayWatcher = null; } catch { /* уже снято */ }
       try { unsubSyncBus(); } catch { /* уже снято */ }
       /* v5.6 (P1-06): все глобальные слушатели Хаба снимаются одним abort(). */
       try { hubAbort.abort(); } catch { /* окружение без AbortController */ }
@@ -2499,6 +2689,18 @@ export function installHub(app, options = {}) {
     }
   }
 
+  /* v5.37: один сторож полуночи обновляет дневные поверхности Хаба без перезагрузки. */
+  dayWatcher = createDayChangeWatcher({
+    onDayChange: () => {
+      refreshHubHeaderDate();
+      refreshPulseCard();
+      refreshVaultBanner();
+      readTrashItems();
+      refreshTrashSettingsLabel();
+    }
+  });
+  dayWatcher.start();
+
   return api;
 }
 
@@ -2515,6 +2717,8 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 
 
 

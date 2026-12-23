@@ -1,5 +1,6 @@
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -10,6 +11,7 @@ import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton,
 
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { registerBackupProvider } from "../backup_registry.js";
+import { addTrashItem, removeTrashItem } from "../storage.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
 import {
   readPlannerLinkedHabits,
@@ -560,6 +562,45 @@ export async function writePlannerTask(task) {
   return clean;
 }
 
+/* v5.37: восстановление ручного дела из локальной корзины. */
+function broadcastPlannerRestore(task) {
+  try {
+    if (typeof globalThis.BroadcastChannel === "function") {
+      const channel = new globalThis.BroadcastChannel("life_hub_sync_v1");
+      channel.postMessage({ type: "planner", action: "restore", id: task.id });
+      channel.close();
+    }
+  } catch { /* шина недоступна */ }
+  try {
+    if (typeof globalThis.dispatchEvent === "function" && typeof globalThis.CustomEvent === "function") {
+      globalThis.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "planner", action: "restore", id: task.id } }));
+    }
+  } catch { /* шина недоступна */ }
+  try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
+}
+
+export async function restorePlannerTaskFromTrash(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const now = Date.now();
+  const task = normalizePlannerTask({
+    ...payload,
+    deleted: false,
+    deletedAt: 0,
+    updatedAt: now,
+    createdAt: Number(payload.createdAt || 0) || now
+  });
+  if (!task) return null;
+  const written = await writePlannerTask(task);
+  if (!written) return null;
+  const all = await readPlannerTasks();
+  const merged = all.some(item => item.id === written.id)
+    ? all.map(item => item.id === written.id ? written : item)
+    : [...all, written];
+  mirrorWrite(merged);
+  broadcastPlannerRestore(written);
+  return written;
+}
+
 /* ---------- v5.34: Quick Capture → дело ---------- */
 
 function quickPlannerBus(payload = {}) {
@@ -610,6 +651,7 @@ export async function addQuickPlannerTask(input = {}) {
 /* ---------- UI ---------- */
 
 let mounted = null;
+let dayChangeCleanup = null;
 /* v5.10: снятие слушателя видимости при любом способе размонтирования. */
 let visibilityCleanup = null;
 let audioCtx = null;
@@ -938,7 +980,7 @@ export async function mount(container, ctx = {}) {
   const root = el("div", { class: "planner-root", "data-testid": "planner-root" });
   let prefs=normalizeModulePrefs("planner",readPreference("hub_planner_prefs_v1"));
   applyModulePrefs("planner",prefs,root);
-  const todayIso = plannerTodayISO();
+  let todayIso = plannerTodayISO();
   let tasks = await readPlannerTasks();
   let cursorISO = todayIso;
   let selectedISO = todayIso;
@@ -1440,12 +1482,21 @@ export async function mount(container, ctx = {}) {
     if (item.source === "roadmap" || item.habitId || item.habit || item.roadmapId || item.roadmap || item.kind === "habit" || item.kind === "roadmap") return;
     const task = item;
     const now = Date.now();
+    const trashed = addTrashItem({
+      kind: "task",
+      title: task.title,
+      meta: [task.date || "Без даты", task.tag || ""].filter(Boolean).join(" · "),
+      payload: task
+    });
     const next = { ...task, deleted: true, deletedAt: now, updatedAt: now };
     tasks = [...tasks.filter((item) => item.id !== task.id), next];
     rerender();
     void writePlannerTask(next);
     /* v5.20: «Отменить дело» можно вернуть в течение 5 секунд. */
-    if (undo) showUndoToast("Дело отменено", () => save({ ...task, deleted: false, deletedAt: 0 }), "Вернуть");
+    if (undo) showUndoToast("Дело отменено · в корзине 7 дн.", () => {
+      if (trashed?.trashId) removeTrashItem(trashed.trashId);
+      return save({ ...task, deleted: false, deletedAt: 0 });
+    }, "Вернуть");
   };
 
   function header() {
@@ -1840,6 +1891,29 @@ export async function mount(container, ctx = {}) {
   };
   document.addEventListener("visibilitychange", onVisible);
   visibilityCleanup = () => document.removeEventListener("visibilitychange", onVisible);
+  const onDayChange = event => {
+    const next = String(event?.detail?.today || plannerTodayISO());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return;
+    const wasViewingToday = selectedISO === todayIso;
+    const wasCursorToday = cursorISO === todayIso;
+    todayIso = next;
+    habitCache.clear();
+    habitAt.clear();
+    subsLabelCache.clear();
+    quietRoadmap = null;
+    if (wasViewingToday) {
+      selectedISO = next;
+      if (wasCursorToday) cursorISO = next;
+      calYear = Number(next.slice(0, 4));
+      calMonth = Number(next.slice(5, 7));
+      rolloverNow(next);
+    }
+    rerender();
+  };
+  if (typeof window !== "undefined") window.addEventListener("hub:daychange", onDayChange);
+  dayChangeCleanup = () => {
+    if (typeof window !== "undefined") window.removeEventListener("hub:daychange", onDayChange);
+  };
   paint();
   container.replaceChildren(root);
   return () => unmount();
@@ -1866,9 +1940,12 @@ try { registerBackupProvider("planner", exportPlannerBackup, importPlannerBackup
 export function unmount() {
   if (typeof magneticCleanup === "function") magneticCleanup();
   if (typeof visibilityCleanup === "function") { visibilityCleanup(); visibilityCleanup = null; }
+  if (typeof dayChangeCleanup === "function") { dayChangeCleanup(); dayChangeCleanup = null; }
   if (mounted) mounted.remove();
   mounted = null;
 }
+
+
 
 
 

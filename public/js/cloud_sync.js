@@ -1,3 +1,4 @@
+
 /* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
@@ -41,7 +42,9 @@ export const FORBIDDEN_KEYS = Object.freeze([
   /* v5.10 (ECO-04): подсказки о сроках Сейфа живут только на устройстве. */
   "hub_vault_expiry_hints_v1", "vault_expiry_hints",
   /* v5.36: отложенное напоминание и дата локального уведомления — тоже только на устройстве. */
-  "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1"
+  "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1",
+  /* v5.37: корзина и защита локального хранилища не синхронизируются. */
+  "hub_trash_bin_v1", "hub_storage_persist_v1"
 ]);
 
 /* v5.9: секции и ключи, которые облако не принимает ни при каких условиях. */
@@ -698,6 +701,8 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
+
+
 
 
 

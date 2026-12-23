@@ -1,4 +1,5 @@
 
+
 /* v4.1 MONOLITH: модуль «💳 Расходы» — трекер трат пары.
    Полностью переписан с нуля (без Alpine.js), совместим с базой Firestore `expense-7f67f`:
    users/{uid} · workspaces/{wid} · workspaces/{wid}/expenses/{id} · workspaces/{wid}/fxTrades/{id}.
@@ -15,7 +16,7 @@ import { registerBackupProvider } from "../backup_registry.js";
 import { SUBS_TOMBSTONES_LS } from "../sync_merge.js";
 import { monthKey, parseDayKey } from "../time.js";
 import { createUiIcon } from "../ui_icons.js";
-import { THEME_LABELS } from "../storage.js";
+import { THEME_LABELS, addTrashItem } from "../storage.js";
 
 export const EXPENSES_DB_NAME = "hub_expenses_db";
 export const EXPENSES_DB_VERSION = 3;
@@ -347,7 +348,8 @@ function quickNotifyBus(payload = {}) {
 }
 
 /* Быстрый расход из Хаба: целые центы, детерминированный clientTxId = docId,
-   только type "one", никаких deleted/deletedAt в общих коллекциях. */
+   по умолчанию type "one"; восстановление из корзины может вернуть recurring.
+   Никаких deleted/deletedAt в общих коллекциях. */
 export async function addQuickExpense(input = {}) {
   const amountCents = Number(input.amountCents);
   if (!Number.isFinite(amountCents) || amountCents <= 0) return { ok: false, error: "Сумма должна быть больше нуля" };
@@ -356,6 +358,7 @@ export async function addQuickExpense(input = {}) {
   const method = String(input.method || "");
   if (!PAYMENT_METHODS.includes(method)) return { ok: false, error: "Неизвестный способ оплаты" };
   const catId = typeof input.catId === "string" && input.catId ? input.catId : "other";
+  const type = EXPENSE_TYPES.includes(input.type) ? input.type : "one";
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(input.date || "")) ? String(input.date) : localDateISO();
   const comment = String(input.comment || "").replace(/\s+/g, " ").trim().slice(0, 280);
   const now = Date.now();
@@ -368,7 +371,7 @@ export async function addQuickExpense(input = {}) {
     amountCents: cents,
     currency,
     catId,
-    type: "one",
+    type,
     date,
     comment,
     method,
@@ -390,7 +393,7 @@ export async function addQuickExpense(input = {}) {
     lastCurrency: item.currency,
     lastCatId: item.catId,
     lastMethod: item.method,
-    lastType: "one"
+    lastType: item.type
   });
   syncQuickLastMethod(item.method);
   /* Офлайн-путь: та же очередь hub_expenses_queue_v1, что и у обычного сохранения.
@@ -406,6 +409,34 @@ export async function addQuickExpense(input = {}) {
   try { await store.put("queue", queueRecord); } catch { /* очередь переживёт следующий синк */ }
   quickNotifyBus({ id: item.id });
   return { ok: true, item };
+}
+
+/* v5.37: восстановление расхода из корзины через тот же чистый путь quick-add. */
+export async function restoreExpenseFromTrash(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const amountCents = Math.round(Number(payload.amountCents));
+  if (!Number.isFinite(amountCents) || amountCents <= 0) return null;
+  const currency = String(payload.currency || "").toUpperCase();
+  if (!CURRENCIES.includes(currency)) return null;
+  const method = String(payload.method || "");
+  if (!PAYMENT_METHODS.includes(method)) return null;
+  const date = String(payload.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const type = EXPENSE_TYPES.includes(payload.type) ? payload.type : "one";
+  const catId = typeof payload.catId === "string" && payload.catId ? payload.catId : "other";
+  const comment = String(payload.comment || "").replace(/\s+/g, " ").trim().slice(0, 280);
+  const clientTxId = makeClientTxId("exp", `restore:${date}:${amountCents}:${catId}:${currency}:${comment}:${Date.now()}:${Math.random()}`);
+  const result = await addQuickExpense({
+    amountCents,
+    currency,
+    catId,
+    type,
+    date,
+    comment,
+    method,
+    clientTxId
+  });
+  return result.ok ? result.item : null;
 }
 
 /* ---------- v4.7: авто-подписки (чистое ядро) ---------- */
@@ -1985,6 +2016,22 @@ export async function mount(container, ctx = {}) {
     if (pending.timer) clearTimeout(pending.timer);
     state.pendingDelete = null;
     hideToast();
+    const snapshot = {
+      amount: pending.item.amount,
+      amountCents: pending.item.amountCents,
+      currency: pending.item.currency,
+      catId: pending.item.catId,
+      type: pending.item.type,
+      date: pending.item.date,
+      comment: pending.item.comment,
+      method: pending.item.method
+    };
+    addTrashItem({
+      kind: "expense",
+      title: `Расход · ${formatMoney(pending.item.amountCents, pending.item.currency)}`,
+      meta: `${catById(pending.item.catId).name} · ${pending.item.date}`,
+      payload: snapshot
+    });
     try { await store.remove("expenses", pending.item.id); } catch { /* запись уже удалена */ }
     rememberExpenseZombie(pending.item.id);
     const done = await deleteRemote("expense", pending.item.id);
@@ -2025,7 +2072,7 @@ export async function mount(container, ctx = {}) {
     hideToast();
     toastNode = el("div", { class: "expenses-toast", role: "status", "data-testid": "exp-undo-toast" });
     toastNode.append(
-      el("span", { text: "Расход удалён" }),
+      el("span", { text: "Расход удалён · в корзине 7 дн." }),
       el("button", { type: "button", class: "expenses-toast-btn", text: "Отменить", "data-testid": "exp-undo", onclick: () => { void undoDelete(); } })
     );
     root.append(toastNode);
@@ -3249,6 +3296,8 @@ function attachChipScroller(box, activeSel) {
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
 }
+
+
 
 
 

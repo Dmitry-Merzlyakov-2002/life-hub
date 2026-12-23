@@ -1,3 +1,4 @@
+
 import { ZipArchive, safeZipPath } from "./zip.js";
 import { bookFingerprint } from "./sync_merge.js";
 
@@ -114,6 +115,144 @@ export function createSyncBus({ channelName = SYNC_CHANNEL_NAME, storage: ls = g
 }
 
 export const syncBus = createSyncBus();
+
+/* ---------- v5.37: локальная корзина на 7 дней ---------- */
+export const TRASH_BIN_LS = "hub_trash_bin_v1";
+export const TRASH_TTL_DAYS = 7;
+export const TRASH_TTL_MS = TRASH_TTL_DAYS * 86400000;
+export const TRASH_MAX_ITEMS = 150;
+export const TRASH_KINDS = Object.freeze(["note", "habit", "expense", "task"]);
+
+const TRASH_PRIVATE_KEYS = new Set([
+  "secret", "sealed", "cipher", "encrypted", "password", "passphrase", "token",
+  "apiKey", "api_key", "privateKey", "private_key", "secretKey", "secret_key",
+  "encryptionKey", "fileKey"
+]);
+
+/* Снимок для открытой корзины не должен даже вложенно нести секретные маркеры или ключи. */
+function cleanTrashPayload(value, depth = 0) {
+  if (depth > 16) return null;
+  if (Array.isArray(value)) return value.map(item => cleanTrashPayload(item, depth + 1)).filter(item => item !== undefined);
+  if (!value || typeof value !== "object") return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (TRASH_PRIVATE_KEYS.has(key)) continue;
+    const clean = cleanTrashPayload(item, depth + 1);
+    if (clean !== undefined) out[key] = clean;
+  }
+  return out;
+}
+
+export function isTrashEligible(kind, payload) {
+  if (!TRASH_KINDS.includes(kind) || !payload || typeof payload !== "object") return false;
+  if (payload.secret === true || payload.folder === "secret" || payload.sealed === true) return false;
+  if (typeof payload.cipher === "string" || payload.encrypted === true) return false;
+  return true;
+}
+
+export function pruneTrashEntries(items, now = Date.now(), ttlMs = TRASH_TTL_MS) {
+  const current = Number(now);
+  const ttl = Number(ttlMs);
+  if (!Number.isFinite(current) || !Number.isFinite(ttl)) return [];
+  const horizon = current + 86400000;
+  return (Array.isArray(items) ? items : [])
+    .filter(entry => entry && typeof entry === "object" && Number.isFinite(Number(entry.deletedAt)))
+    .filter(entry => {
+      const deletedAt = Number(entry.deletedAt);
+      return current - deletedAt < ttl && deletedAt <= horizon;
+    })
+    .sort((a, b) => Number(b.deletedAt) - Number(a.deletedAt))
+    .slice(0, TRASH_MAX_ITEMS);
+}
+
+export function trashDaysRemaining(entry, now = Date.now(), ttlMs = TRASH_TTL_MS) {
+  const deletedAt = Number(entry?.deletedAt);
+  const current = Number(now);
+  const ttl = Number(ttlMs);
+  if (!Number.isFinite(deletedAt) || !Number.isFinite(current) || !Number.isFinite(ttl)) return 0;
+  const remaining = ttl - (current - deletedAt);
+  if (remaining <= 0) return 0;
+  return Math.max(1, Math.min(7, Math.ceil(remaining / 86400000)));
+}
+
+function readTrashRaw() {
+  try {
+    const raw = JSON.parse(globalThis.localStorage?.getItem(TRASH_BIN_LS) || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+}
+
+function writeTrashRaw(items) {
+  try { globalThis.localStorage?.setItem(TRASH_BIN_LS, JSON.stringify(items)); return true; }
+  catch { return false; }
+}
+
+function notifyTrashChange() {
+  try { syncBus.post({ type: "trash-change" }); } catch { /* шина не критична */ }
+}
+
+export function readTrashItems(now = Date.now()) {
+  const raw = readTrashRaw();
+  const items = pruneTrashEntries(raw, now);
+  if (items.length !== raw.length) writeTrashRaw(items);
+  return items;
+}
+
+function trashDedupeKey(kind, payload) {
+  const id = String(payload?.id || payload?.clientTxId || "").trim();
+  return id ? `${kind}:${id}` : "";
+}
+
+export function addTrashItem({ kind, title, meta = "", payload, now = Date.now() } = {}) {
+  if (!isTrashEligible(kind, payload)) return null;
+  const at = Number(now) || Date.now();
+  const clean = cleanTrashPayload(payload);
+  if (!isTrashEligible(kind, clean)) return null;
+  const existing = readTrashItems(at);
+  const dedupe = trashDedupeKey(kind, clean);
+  if (dedupe) {
+    const duplicate = existing.find(entry => trashDedupeKey(entry.kind, entry.payload) === dedupe);
+    if (duplicate) return duplicate;
+  }
+  const entry = {
+    trashId: `${kind}_${at}_${Math.random().toString(36).slice(2, 8)}`,
+    kind,
+    title: String(title || "").trim().slice(0, 140),
+    meta: String(meta || "").trim().slice(0, 140),
+    deletedAt: at,
+    payload: clean
+  };
+  const items = pruneTrashEntries([entry, ...existing], at);
+  const saved = items.find(item => item.trashId === entry.trashId) || null;
+  if (!saved) return null;
+  writeTrashRaw(items);
+  notifyTrashChange();
+  return saved;
+}
+
+export function removeTrashItem(trashId) {
+  const id = String(trashId || "");
+  if (!id) return false;
+  const items = readTrashItems().filter(entry => entry.trashId !== id);
+  const ok = writeTrashRaw(items);
+  notifyTrashChange();
+  return ok;
+}
+
+export function clearTrash(kind = "all") {
+  const items = kind === "all"
+    ? []
+    : readTrashItems().filter(entry => entry.kind !== kind);
+  const ok = writeTrashRaw(items);
+  notifyTrashChange();
+  return ok;
+}
+
+export function filterTrashItems(items, kind = "all") {
+  const list = Array.isArray(items) ? items : [];
+  return kind === "all" ? list.slice() : list.filter(entry => entry.kind === kind);
+}
+
 export const THEME_IDS = Object.freeze(["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"]);
 /* v4.3: красивые русские названия тем для всего UI (внутренние id не меняются). */
 export const THEME_LABELS = Object.freeze({
@@ -1093,11 +1232,22 @@ export function formatStorageLine(usage, quota, persisted) {
   return `Занято ${formatBytesRu(usage)} из ${formatBytesRu(quota)} · ${state}`;
 }
 
+export function formatStorageProtectionState({ persisted = null, usageBytes = null, quotaBytes = null } = {}) {
+  void usageBytes;
+  void quotaBytes;
+  if (persisted === true) return { persisted: true, label: "Хранилище защищено от автоочистки", needsAction: false };
+  if (persisted === false) return { persisted: false, label: "Хранилище пока не защищено браузером", needsAction: true };
+  return { persisted: null, label: "Статус защиты недоступен в этом браузере", needsAction: false };
+}
+
 export async function readStorageStatus() {
-  let usage = null, quota = null, persisted = false;
-  try { const est = await navigator.storage?.estimate?.(); usage = est?.usage ?? null; quota = est?.quota ?? null; } catch { /* нет estimate */ }
-  try { persisted = Boolean(await navigator.storage?.persisted?.()); } catch { persisted = false; }
-  return { usage, quota, persisted, line: formatStorageLine(usage, quota, persisted) };
+  let usage = null, quota = null, persisted = null;
+  try { const est = await globalThis.navigator?.storage?.estimate?.(); usage = est?.usage ?? null; quota = est?.quota ?? null; } catch { /* нет estimate */ }
+  try {
+    if (globalThis.navigator?.storage?.persisted) persisted = Boolean(await globalThis.navigator.storage.persisted());
+  } catch { persisted = null; }
+  const protection = formatStorageProtectionState({ persisted, usageBytes: usage, quotaBytes: quota });
+  return { usage, quota, persisted, protection, line: formatStorageLine(usage, quota, persisted) };
 }
 
 /* v5.3 (DEV-43): чистый расчёт chrome-цветов по активному режиму, а не по имени темы. */
@@ -1135,5 +1285,7 @@ export function installVisualViewportSupport(doc = globalThis.document, win = gl
   paint();
   return () => { vv?.removeEventListener?.("resize", paint); vv?.removeEventListener?.("scroll", paint); doc.removeEventListener("focusin", onFocus); };
 }
+
+
 
 

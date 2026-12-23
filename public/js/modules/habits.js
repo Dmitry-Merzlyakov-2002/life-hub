@@ -1,4 +1,5 @@
 
+
 /* v4.1 MONOLITH: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
    Принципы:
    - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
@@ -11,6 +12,7 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { createUiIcon } from "../ui_icons.js";
+import { addTrashItem } from "../storage.js";
 import {
   HABIT_ICON_CATEGORIES, HABIT_ICONS_DATA, HABIT_ICON_IDS, HABIT_ICON_PATHS,
   HABIT_ICON_LABELS, habitIconsByCategory, searchHabitIcons, resolveHabitIcon, suggestHabitIcon
@@ -1256,6 +1258,48 @@ export function mergeHabitRecords(localList, remoteList) {
   return [...byId.values()];
 }
 
+/* v5.37: восстановление привычки и её живых отметок из локальной корзины. */
+function broadcastHabitRestore(habit) {
+  try { globalThis.__monolithCloud?.requestSync?.("habits"); } catch { /* облако недоступно */ }
+  try {
+    const Bus = globalThis.BroadcastChannel;
+    if (typeof Bus === "function") {
+      const bus = new Bus("life_hub_sync_v1");
+      bus.postMessage({ type: "habits:changed", habitId: habit.id, restored: true });
+      bus.close?.();
+    }
+  } catch { /* канал недоступен */ }
+  try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "habits", action: "restore", id: habit.id } })); }
+  catch { /* шина */ }
+}
+
+export async function restoreHabitFromTrash(payload) {
+  const source = payload?.habit && typeof payload.habit === "object" ? payload.habit : payload;
+  if (!source || typeof source !== "object") return null;
+  const now = Date.now();
+  const habit = normalizeHabit({
+    ...source,
+    archived: false,
+    deleted: false,
+    deletedAt: 0,
+    updatedAt: Math.max(now, Number(source.updatedAt || 0) + 1),
+    createdAt: Number(source.createdAt || 0) || now
+  });
+  if (!habit) return null;
+  const logs = (Array.isArray(payload?.logs) ? payload.logs : [])
+    .map(normalizeHabitLogRecord)
+    .filter(record => record && record.habitId === habit.id && !record.deleted && record.count > 0)
+    .map((record, index) => ({ ...record, updatedAt: Math.max(now + index, Number(record.updatedAt || 0) + 1), deleted: false }));
+  try {
+    const store = createStore();
+    await store.init();
+    await store.put("habits", habit);
+    for (const record of logs) await store.put("logs", record);
+  } catch { return null; }
+  broadcastHabitRestore(habit);
+  return habit;
+}
+
 /* Отметка дня: ключ `${habitId}_${dateISO}`, значение { count, updatedAt }.
    Ноль — это надгробие (deleted), а не повод удалить документ и потерять факт удаления. */
 export function normalizeHabitLogRecord(raw) {
@@ -1425,7 +1469,12 @@ export async function mount(container, ctx = {}) {
     logs: {},
     syncing: false
   };
-  const todayISO = () => habitDateISO();
+  let todayISOValue = habitDateISO();
+  const todayISO = () => {
+    const current = habitDateISO();
+    if (current) todayISOValue = current;
+    return todayISOValue;
+  };
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
   const playSound = type => { try { ctx.app?.sound?.playUi?.(type); } catch { /* звук запрещён настройками */ } };
   const syncTheme = () => {
@@ -2017,9 +2066,25 @@ export async function mount(container, ctx = {}) {
       const remove = el("button", { type: "button", class: "habits-secondary habits-danger", text: "Удалить", "data-testid": "habit-delete" });
       remove.addEventListener("click", () => {
         const ask = globalThis.confirm;
-        if (typeof ask === "function" && !ask("Удалить привычку? Записи сохранятся в архиве устройства.")) return;
-        void saveHabit({ ...draft, icon, deleted: true, deletedAt: Date.now() })
-          .then(() => { dialog.close(); notify("Привычка удалена."); });
+        if (typeof ask === "function" && !ask("Удалить привычку? Записи сохранятся в корзине 7 дней.")) return;
+        void (async () => {
+          let logs = [];
+          try {
+            logs = (await store.all("logs"))
+              .map(normalizeHabitLogRecord)
+              .filter(record => record && record.habitId === existing.id && !record.deleted && record.count > 0);
+          } catch { logs = []; }
+          const snapshot = normalizeHabit({ ...existing, archived: false, deleted: false, deletedAt: 0 });
+          const trashed = snapshot ? addTrashItem({
+            kind: "habit",
+            title: snapshot.name,
+            meta: habitScheduleLabel(snapshot),
+            payload: { habit: snapshot, logs }
+          }) : null;
+          await saveHabit({ ...draft, icon, deleted: true, deletedAt: Date.now() });
+          dialog.close();
+          notify(trashed ? "Привычка удалена · в корзине 7 дн." : "Привычка удалена.");
+        })();
       });
       const order = el("div", { class: "habits-order" });
       const up = el("button", { type: "button", class: "habits-mini", "aria-label": "Выше" });
@@ -2637,11 +2702,18 @@ export async function mount(container, ctx = {}) {
     if (changed) notify("Привычка отмечена по событию Хаба.");
   };
   if (typeof window !== "undefined") window.addEventListener("hub:activity", onActivity);
+  const onDayChange = event => {
+    const next = String(event?.detail?.today || "");
+    if (next) todayISOValue = next;
+    paint();
+  };
+  if (typeof window !== "undefined") window.addEventListener("hub:daychange", onDayChange);
 
   mounted = {
     root,
     cleanup() {
       if (typeof window !== "undefined") window.removeEventListener("hub:activity", onActivity);
+      if (typeof window !== "undefined") window.removeEventListener("hub:daychange", onDayChange);
       if (rerenderTimer) clearTimeout(rerenderTimer);
       if (cloudTimer) clearTimeout(cloudTimer);
     }
@@ -2680,6 +2752,8 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
+
 
 
 
