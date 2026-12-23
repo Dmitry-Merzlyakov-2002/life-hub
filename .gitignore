@@ -3,3 +3,5 @@
 *.m4a
 .DS_Store
 Thumbs.db
+tmp/
+bundle_*.txt

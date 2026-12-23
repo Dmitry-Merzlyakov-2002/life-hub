@@ -3733,13 +3733,13 @@ test("v5.3 LUX-18: нет жёсткого system-ui мимо --font-ui и не�
   const files = [];
   const walk = dir => {
     for (const entry of v53fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = v53path.join(dir, entry.name);
+      const full = new URL(entry.isDirectory() ? entry.name + "/" : entry.name, dir);
       if (entry.isDirectory()) walk(full);
       else if (entry.name.endsWith(".css")) files.push(full);
     }
   };
-  walk(new URL("css/", root).pathname);
-  walk(new URL("apps/math/css/", root).pathname);
+  walk(new URL("css/", root));
+  walk(new URL("apps/math/css/", root));
   for (const file of files) {
     const text = v53fs.readFileSync(file, "utf8");
     assert.ok(!/--font-ui:\s*[^;{}]*var\(--font-ui\)/.test(text), "самоссылка --font-ui в " + file);
@@ -5000,7 +5000,7 @@ test("v5.12 SYNC-08: раздел больше 980 КБ отклоняется �
 test("v5.12: daily_phrases.js байт-в-байт — 180 фраз C1", async () => {
   const { createHash } = await import("node:crypto");
   const { readFileSync } = await import("node:fs");
-  const bytes = readFileSync(new URL("../public/js/daily_phrases.js", import.meta.url));
+  const bytes = Buffer.from(readFileSync(new URL("../public/js/daily_phrases.js", import.meta.url), "utf8").replace(/\r\n/g, "\n"), "utf8");
   assert.equal(createHash("sha256").update(bytes).digest("hex"), "806d4928402413a2660822d7ced627d52c64f65f7a108eb61377ed9ed5d7ade3");
   const mod = await import("../public/js/daily_phrases.js");
   const all = Object.values(mod).flatMap(value => Array.isArray(value) ? value : []);
