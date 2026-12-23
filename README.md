@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.39
+
+English Ecosystem Bridges: Book EN & Translator to Pronunciation 3-View Anatomy, Mindful SRS to Habits link & Pronunciation tabs polish
+
 ## MONOLITH v5.38
 
 Anti-BoldVoice Pronunciation Studio: 3s RAM Voice vs Reference, 10-round Blind Pairs & L1 Russian Accent Focus

@@ -1,3 +1,4 @@
+
 /* v4.2 Life Hub: «🔤 Переводчик EN ⇄ RU».
    Только theme-токены: тема модуля переключается независимо и целиком. */
 
@@ -256,3 +257,50 @@
 .tr-swap .tr-swap-arrow { font-size: 18px; line-height: 1; }
 .tr-clear[hidden] { display: none; }
 .tr-dir-row .tr-clear { min-width: 44px; min-height: 44px; }
+
+
+
+/* v5.39: EN → RU card bridge to the Top-14 sound studio. */
+.tr-word-block .pron-bridge-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 5px;
+}
+.tr-word-block .pron-bridge-label {
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.tr-word-block .pron-bridge-chip {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.tr-word-block .pron-bridge-chip:active { border-color: var(--accent); }
+.tr-word-block .pron-bridge-link {
+  flex: 0 0 auto;
+  align-self: start;
+  min-height: 32px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}

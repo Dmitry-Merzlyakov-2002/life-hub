@@ -1,4 +1,5 @@
 
+
 /* v4.2 MONOLITH: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
@@ -265,7 +266,17 @@ export function readPronPreload(storage = globalThis.localStorage, now = Date.no
     const data = JSON.parse(raw);
     if (!data || typeof data.text !== "string" || !data.text.trim()) return null;
     if (now - Number(data.at || 0) > 10 * 60 * 1000) return null;
-    return { text: data.text.trim().slice(0, 300), ipa: String(data.ipa || "").slice(0, 120), audio: data.audio && Number.isFinite(data.audio.start_ms) && Number.isFinite(data.audio.end_ms) ? { start_ms: data.audio.start_ms, end_ms: data.audio.end_ms } : null };
+    const out = {
+      text: data.text.trim().slice(0, 300),
+      ipa: String(data.ipa || "").slice(0, 120),
+      audio: data.audio && Number.isFinite(data.audio.start_ms) && Number.isFinite(data.audio.end_ms)
+        ? { start_ms: data.audio.start_ms, end_ms: data.audio.end_ms } : null
+    };
+    /* v5.39: optional deep-link fields are absent for legacy v5.7 payloads. */
+    if (Object.prototype.hasOwnProperty.call(data, "phonemeId")) out.phonemeId = String(data.phonemeId || "").trim().slice(0, 80);
+    if (typeof data.openSheet === "boolean") out.openSheet = data.openSheet;
+    if (data.mode === "sound" || data.mode === "diag") out.mode = data.mode;
+    return out;
   } catch { return null; }
 }
 
@@ -809,8 +820,10 @@ export async function mount(container, ctx = {}) {
     return createUiArrowSvg(direction === "prev" ? "left" : "right", 18);
   }
 
-  function openPhonemeSheet(phoneme) {
+  function openPhonemeSheet(phoneme, opts = {}) {
     if (!phoneme) return;
+    const focusWord = String(opts?.focusWord || "").trim().slice(0, 80);
+    const focusIpa = String(opts?.focusIpa || "").trim().slice(0, 120);
     closePhonemeSheet();
     cleanupScope(sheetVoiceScope);
     sheetVoiceScope = [];
@@ -840,6 +853,15 @@ export async function mount(container, ctx = {}) {
     controls.append(prev, next, close);
     head.append(identity, controls);
     const body = el("div", { class: "pron-studio-sheet-body" });
+    const focusCard = focusWord ? el("section", { class: "pron-dict-focus", "data-testid": "pron-dict-focus" }) : null;
+    if (focusCard) {
+      const focusText = el("div", { class: "pron-dict-focus-text" });
+      focusText.append(el("p", { class: "pron-dict-focus-label", text: "Из словаря: " + focusWord }));
+      if (focusIpa) focusText.append(el("p", { class: "pron-dict-focus-ipa", text: focusIpa }));
+      const focusPlay = el("button", { type: "button", class: "pron-dict-focus-play", "data-testid": "pron-dict-focus-play", "aria-label": "Озвучить слово " + focusWord, text: "▶" });
+      focusPlay.addEventListener("click", () => speakBritish(focusWord, badge));
+      focusCard.append(focusText, focusPlay);
+    }
     const art = el("div", { class: "pron-studio-sheet-art", "data-testid": "pron-studio-art" });
     const views = renderPhonemeViews(phoneme, { showLabels: true });
     const viewSwitch = el("div", { class: "pron-view-switch", role: "tablist", "aria-label": "Ракурс артикуляции" });
@@ -921,7 +943,7 @@ export async function mount(container, ctx = {}) {
     const compare = el("section", { class: "pron-studio-compare" });
     compare.append(
       el("h3", { class: "pron-studio-h3", text: "Сравнить с эталоном" }),
-      buildVoiceCompareWidget({ word: phoneme.anchorWord, soundId: phoneme.id, scope: sheetVoiceScope })
+      buildVoiceCompareWidget({ word: focusWord || phoneme.anchorWord, soundId: phoneme.id, scope: sheetVoiceScope })
     );
     const words = el("section", { class: "pron-studio-words" });
     words.append(el("h3", { class: "pron-studio-h3", text: "Слова для тренировки" }));
@@ -948,7 +970,7 @@ export async function mount(container, ctx = {}) {
     phrase.addEventListener("click", () => speakBritish(phoneme.sentence, badge));
     const drill = el("button", { type: "button", class: "pron-primary pron-studio-drill", "data-testid": "pron-studio-drill", text: "▶ Отработать этот звук" });
     drill.addEventListener("click", () => { closePhonemeSheet(); mode = "diag"; lastFeedback = null; paint(); notify("Открыта диагностика: прочитайте фразу вслух."); });
-    body.append(...[art, guide, l1Notes, compare, words, pairs, phrase, drill].filter(Boolean));
+    body.append(...[focusCard, art, guide, l1Notes, compare, words, pairs, phrase, drill].filter(Boolean));
     panel.append(head, body);
     sheet.append(panel);
     sheet.tabIndex = -1;
@@ -2165,6 +2187,19 @@ export async function mount(container, ctx = {}) {
 
   paint();
   container.replaceChildren(root);
+  /* v5.39: Book EN / Translator deep link arrives through launchOptions and the
+     short-lived preload payload; a valid sound opens its anatomy sheet at once. */
+  const launchOptions = ctx.launchOptions && typeof ctx.launchOptions === "object" ? ctx.launchOptions : {};
+  const launchId = String(launchOptions.phonemeId || preload?.phonemeId || "").trim();
+  const launchPhoneme = launchId ? PHONEME_GUIDES.find(item => item.id === launchId) : null;
+  if (launchPhoneme) {
+    mode = "sound";
+    paint();
+    openPhonemeSheet(launchPhoneme, {
+      focusWord: launchOptions.word || preload?.text || "",
+      focusIpa: launchOptions.ipa || preload?.ipa || ""
+    });
+  }
   const cleanup = () => {
     if (earCompareTimer) { clearTimeout(earCompareTimer); earCompareTimer = 0; }
     if (earState?.timer) { clearInterval(earState.timer); earState.timer = 0; }
@@ -2183,6 +2218,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

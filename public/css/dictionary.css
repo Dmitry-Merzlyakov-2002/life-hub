@@ -1,3 +1,4 @@
+
 /* Стили Блока 4: палитра полностью наследуется от themes.css. */
 .dictionary-card {
   color: var(--text);
@@ -374,3 +375,49 @@
 .pk-muted { margin: 0; font-size: 13px; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) { .pk-block { animation: pk-in .18s ease-out; } }
 @keyframes pk-in { from { opacity: 0; } to { opacity: 1; } }
+
+
+
+/* v5.39: Book EN → Pronunciation bridge. Chips stay quiet and wrap inside the entry head. */
+.pron-bridge-row {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pron-bridge-label {
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.pron-bridge-chip {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.pron-bridge-chip:active { border-color: var(--accent); }
+.pron-bridge-link {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dict-top-meta .pron-bridge-row { flex-basis: 100%; }

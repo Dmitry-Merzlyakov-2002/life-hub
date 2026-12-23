@@ -1,4 +1,5 @@
 
+
 /* v5.1: офлайн-пакеты данных — общий ленивый менеджер и чистые помощники.
    Ничего из public/data/ и public/audio/ не входит в SHELL_PATHS: каждый файл грузится по первому обращению,
    живёт в памяти модуля (без повторных fetch) и кэшируется Service Worker-ом в ear-packs-*.
@@ -746,3 +747,83 @@ export async function attachSrsPackExtras(back, lemma, { loadJson = loadPackJson
 }
 
 
+
+
+
+/* v5.39: English ecosystem bridge — Top-14 Russian-L1 sounds extracted from IPA.
+   The table intentionally ships with the lazy packs layer so Book EN and Translator
+   never need a startup import of the full Pronunciation inventory. */
+export const TOP14_RU_IPA_TOKENS = Object.freeze({
+  ii: Object.freeze(["iː", "i:", "i"]),
+  ih: Object.freeze(["ɪ"]),
+  schwa: Object.freeze(["ə"]),
+  er: Object.freeze(["ɜː", "ɜ:", "ɝː", "ɝ:", "əː", "ə:", "ɝ", "ɚ"]),
+  ae: Object.freeze(["æ"]),
+  th_voiceless: Object.freeze(["θ"]),
+  th_voiced: Object.freeze(["ð"]),
+  w: Object.freeze(["w"]),
+  v: Object.freeze(["v"]),
+  r: Object.freeze(["r", "ɹ"]),
+  ng: Object.freeze(["ŋ"]),
+  h: Object.freeze(["h"]),
+  tch: Object.freeze(["t͡ʃ", "tʃ", "ʧ"]),
+  dzh: Object.freeze(["d͡ʒ", "dʒ", "ʤ"])
+});
+
+const TOP14_RU_IPA_META = Object.freeze({
+  ii: Object.freeze({ ipa: "/iː/", label: "/iː/" }),
+  ih: Object.freeze({ ipa: "/ɪ/", label: "/ɪ/" }),
+  schwa: Object.freeze({ ipa: "/ə/", label: "/ə/" }),
+  er: Object.freeze({ ipa: "/ɜː/", label: "/ɜː/" }),
+  ae: Object.freeze({ ipa: "/æ/", label: "/æ/" }),
+  th_voiceless: Object.freeze({ ipa: "/θ/", label: "/θ/" }),
+  th_voiced: Object.freeze({ ipa: "/ð/", label: "/ð/" }),
+  w: Object.freeze({ ipa: "/w/", label: "/w/" }),
+  v: Object.freeze({ ipa: "/v/", label: "/v/" }),
+  r: Object.freeze({ ipa: "/r/", label: "/r/" }),
+  ng: Object.freeze({ ipa: "/ŋ/", label: "/ŋ/" }),
+  h: Object.freeze({ ipa: "/h/", label: "/h/" }),
+  tch: Object.freeze({ ipa: "/tʃ/", label: "/tʃ/" }),
+  dzh: Object.freeze({ ipa: "/dʒ/", label: "/dʒ/" })
+});
+
+const TOP14_RU_SCAN = Object.freeze(Object.entries(TOP14_RU_IPA_TOKENS)
+  .flatMap(([id, tokens]) => tokens.map(token => Object.freeze({ id, token })))
+  .sort((a, b) => b.token.length - a.token.length || a.id.localeCompare(b.id)));
+
+export function extractTopRuPhonemesFromIpa(ipa, { max = 5 } = {}) {
+  if (typeof ipa !== "string") return [];
+  const capValue = Number(max);
+  const cap = Number.isFinite(capValue) ? Math.min(20, Math.max(0, Math.trunc(capValue))) : 5;
+  if (!cap) return [];
+  const clean = ipa.replace(/[\/\[\]ˈˌ.\s]/g, "");
+  if (!clean) return [];
+  const out = [];
+  const seen = new Set();
+  for (let at = 0; at < clean.length;) {
+    const hit = TOP14_RU_SCAN.find(item => clean.startsWith(item.token, at));
+    if (!hit) { at += 1; continue; }
+    if (!seen.has(hit.id)) {
+      const meta = TOP14_RU_IPA_META[hit.id];
+      out.push({ id: hit.id, ipa: meta.ipa, label: meta.label });
+      seen.add(hit.id);
+      if (out.length >= cap) break;
+    }
+    at += hit.token.length;
+  }
+  return out;
+}
+
+export function buildPronunciationBridgePayload({ word, ipa = "", phonemeId = "", openSheet = false } = {}) {
+  const cleanWord = String(word ?? "").trim().slice(0, 300);
+  const cleanIpa = String(ipa ?? "").trim().slice(0, 120);
+  const cleanPhoneme = String(phonemeId ?? "").trim().slice(0, 80);
+  return {
+    text: cleanWord,
+    ipa: cleanIpa,
+    phonemeId: cleanPhoneme,
+    openSheet: Boolean(openSheet && cleanPhoneme),
+    mode: cleanPhoneme ? "sound" : "diag",
+    at: Date.now()
+  };
+}

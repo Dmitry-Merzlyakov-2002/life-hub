@@ -1,3 +1,4 @@
+
 import { normalizeSettings } from "./storage.js";
 import { wordDiff } from "./ielts.js";
 import { attachSrsPackExtras } from "./packs.js";
@@ -991,6 +992,26 @@ export function mountSRS(container,app,service){
       const id=[p.a.key,p.b.key||("virtual:"+keyText(p.b.lemma))].sort().join("|");if(seen.has(id))continue;seen.add(id);out.push(p);}
     return out;}
   function startL1L2(){return startStudy(selectedDeck,"day").then(()=>{if(!session||!session.queue.length)return;mode="l1_to_l2";renderStudy();});}
+  /* v5.39: SRS never closes a habit automatically. This calm button only offers
+     the manual transition; Habits itself owns every database write. */
+  async function mountHabitBridgeSlot(container){
+    if(!container||typeof container.querySelectorAll!=="function")return;
+    for(const old of container.querySelectorAll(".srs-habit-bridge"))old.remove();
+    let habit=null;
+    try{const habits=await import("./modules/habits.js");habit=await habits.readUnfinishedEnglishHabit(habits.habitDateISO());}catch{return;}
+    if(!alive||!habit)return;
+    for(const old of container.querySelectorAll(".srs-habit-bridge"))old.remove();
+    const count=Number(habit.count)||0,goal=Number(habit.goal)||1;
+    const label=`Перейти к привычке «${habit.name}» →`+(goal>1?` · ${count}/${goal}`:"");
+    const bridge=node("button",label,"srs-habit-bridge");bridge.type="button";
+    bridge.setAttribute("data-testid","srs-habit-bridge");
+    bridge.addEventListener("click",()=>{
+      try{globalThis.localStorage?.setItem?.("hub_habits_highlight_v1",JSON.stringify({id:habit.id,at:Date.now()}));}catch{}
+      if(study.open)study.close();
+      try{window.dispatchEvent(new CustomEvent("hub:open-module",{detail:{id:"habits",moduleId:"habits",highlightHabitId:habit.id}}));}catch{}
+    });
+    container.append(bridge);
+  }
   function renderHome(){
     if(!alive)return;updateBadge();if(activeView!=="home"||study.open||hfDialog.open||ewaDialog.open)return;
     const o=service.options,now=Date.now(),date=dayKey(),done=o.history[date]||0,all=service.getDeckStats(now),todayAll=all[0];
@@ -1036,6 +1057,7 @@ export function mountSRS(container,app,service){
     const cpairs=contrastPairs();
     if(cpairs.length){const ct=button(`Различение похожих (${cpairs.length})`,()=>runContrast(cpairs),"srs-contrast-tile");ct.id="srs-contrasts-v21";extras.push(ct);}
     home.replaceChildren(hero,...extras,seg,counts,modes,bar);
+    if(plan.state==="done"&&done>0)void mountHabitBridgeSlot(home);
   }
   /* v4.0 Stage 1: «✍️ Своё предложение» — свой текст, разбор от ИИ по 4 критериям. */
   function openSentenceStudio(){
@@ -1284,7 +1306,7 @@ export function mountSRS(container,app,service){
       end.append(completeIcon(),node("h2","Сессия завершена"),completeSum);
       stack.append(button("К колодам",()=>study.close(),"srs-primary"));
       if(service.cards.some(c=>c.status!=="known"&&c.fsrs_state==="new"&&deckMatches(c,session.deck)))stack.append(button("Ещё +5 новых",async()=>{const date=dayKey(),count=(o.bonusNew.date===date?o.bonusNew.count:0)+5;await service.setOptions({bonusNew:{date,count}});await startStudy(session.deck,"day");},"srs-secondary"));
-      end.append(stack);study.replaceChildren(makeTop(""),end);return;
+      end.append(stack);study.replaceChildren(makeTop(""),end);if(session.completed>0)void mountHabitBridgeSlot(end);return;
     }
     const c=migrateCard(current),stage=studyStage(c,mode,service.options),cardKey=c.key;
     const L1=stage==="l1_to_l2",ACT=stage==="active"||L1;
@@ -1976,6 +1998,8 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
+
 
 
 

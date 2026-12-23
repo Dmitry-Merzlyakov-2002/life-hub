@@ -1,3 +1,4 @@
+
 /* v4.1 Life Hub: модуль «✅ Привычки». Тактильные карточки, теплокарта и фокус дня
    на токенах активной темы; цвет привычки приходит через --habit-color. */
 
@@ -1356,4 +1357,14 @@
 .habits-root .habits-card.is-dragging .habits-strip { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .habits-root .habits-card { transition: none; }
+}
+
+
+
+/* v5.39: calm one-time highlight after the SRS session offers a manual habit close. */
+.habit-bridge-highlight {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-card, 14px);
+  transition: outline-color 180ms ease, outline-offset 180ms ease;
 }

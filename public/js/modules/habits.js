@@ -1,5 +1,6 @@
 
 
+
 /* v4.1 MONOLITH: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
    Принципы:
    - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
@@ -25,6 +26,8 @@ export const HABITS_SYNC_DOC = uid => `users/${String(uid || "").trim()}/hub_syn
 
 /* v4.7: источники авто-отметки; «math» — Живая математика, «roadmap» — дело дня маршрута. */
 export const HABIT_AUTO_EVENTS = Object.freeze(["reader", "roadmap", "news", "math"]);
+export const HABIT_HIGHLIGHT_LS = "hub_habits_highlight_v1";
+const ENGLISH_HABIT_NAME = /англ|english|слов|слова|srs|ielts|чтени|книг|vocab|лексик/i;
 export const HABIT_AUTO_LABELS = Object.freeze({ reader: "После чтения книги", roadmap: "После дела Roadmap", news: "После новостей", math: "∑ Живая математика" });
 export const HABIT_AUTO_BADGES = Object.freeze({ roadmap: "🗺️", math: "∑" });
 
@@ -847,6 +850,35 @@ export function linkedHabitsStatus(habits, logsMap, source, dateISO) {
   return out;
 }
 
+/* v5.39: SRS → Habits bridge only offers a calm manual transition. This lookup is read-only. */
+export function findEnglishHabitCandidate(habits, logsMap, todayISO) {
+  const today = String(todayISO || "");
+  const candidates = (Array.isArray(habits) ? habits : []).filter(habit => {
+    if (!habit || typeof habit !== "object" || !habit.id) return false;
+    if (habit.archived || habit.deleted) return false;
+    if (!isHabitScheduledForDate(habit, today)) return false;
+    return !isHabitDone(habit, logsMap || {}, today);
+  });
+  const match = candidates.find(habit => habit.autoEvent === "reader")
+    || candidates.find(habit => ENGLISH_HABIT_NAME.test(String(habit.name || "")));
+  if (!match) return null;
+  return {
+    id: match.id,
+    name: String(match.name || ""),
+    count: habitLogCount(logsMap || {}, match.id, today),
+    goal: habitGoal(match)
+  };
+}
+
+export async function readUnfinishedEnglishHabit(todayISO = habitDateISO()) {
+  try {
+    const db = await openDb();
+    const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    const normalized = habits.map(normalizeHabit).filter(Boolean);
+    return findEnglishHabitCandidate(normalized, buildHabitLogsMap(activeHabitLogs(logs)), todayISO);
+  } catch { return null; }
+}
+
 export async function readLinkedHabits(source = "roadmap", dateISO = habitDateISO()) {
   try {
     const db = await openDb();
@@ -1470,6 +1502,7 @@ export async function mount(container, ctx = {}) {
     syncing: false
   };
   let todayISOValue = habitDateISO();
+  let bridgeHighlightTimer = 0;
   const todayISO = () => {
     const current = habitDateISO();
     if (current) todayISOValue = current;
@@ -1490,6 +1523,39 @@ export async function mount(container, ctx = {}) {
     if (rerenderTimer) clearTimeout(rerenderTimer);
     rerenderTimer = setTimeout(() => { rerenderTimer = 0; if (mounted) paint(); }, 0);
   };
+
+  function readHabitBridgeHighlight() {
+    const fromLaunch = String(ctx.launchOptions?.highlightHabitId || "").trim();
+    if (fromLaunch) return fromLaunch;
+    try {
+      const raw = globalThis.localStorage?.getItem?.(HABIT_HIGHLIGHT_LS);
+      if (!raw) return "";
+      globalThis.localStorage?.removeItem?.(HABIT_HIGHLIGHT_LS);
+      const data = JSON.parse(raw);
+      if (!data || typeof data.id !== "string" || !data.id.trim()) return "";
+      if (Date.now() - Number(data.at || 0) >= 60 * 1000) return "";
+      return data.id.trim();
+    } catch { return ""; }
+  }
+
+  function revealHabitBridge(id) {
+    if (!id) return;
+    const exists = state.habits.some(habit => habit.id === id && !habit.archived && !habit.deleted);
+    if (!exists) return;
+    state.screen = "board";
+    state.view = "today";
+    paint();
+    const card = [...root.querySelectorAll(".habits-today-row[data-id], .habits-card[data-id]")]
+      .find(node => node.dataset.id === id);
+    if (!card) return;
+    card.classList.add("habit-bridge-highlight");
+    try { card.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* прокрутка необязательна */ }
+    if (bridgeHighlightTimer) clearTimeout(bridgeHighlightTimer);
+    bridgeHighlightTimer = setTimeout(() => {
+      bridgeHighlightTimer = 0;
+      card.classList.remove("habit-bridge-highlight");
+    }, 2200);
+  }
 
   async function loadAll() {
     const [habits, logs] = await Promise.all([store.all("habits"), store.all("logs")]);
@@ -2527,6 +2593,7 @@ export async function mount(container, ctx = {}) {
     const goal = habitGoal(habit);
     const isDone = count >= goal;
     const row = el("button", { type: "button", class: "habits-today-row", "data-testid": "habit-today-row", "aria-pressed": String(isDone) });
+    row.dataset.id = habit.id;
     row.dataset.done = String(isDone);
     row.style.setProperty("--habit-color", color);
     const circle = el("span", { class: "habits-today-check" });
@@ -2716,12 +2783,14 @@ export async function mount(container, ctx = {}) {
       if (typeof window !== "undefined") window.removeEventListener("hub:daychange", onDayChange);
       if (rerenderTimer) clearTimeout(rerenderTimer);
       if (cloudTimer) clearTimeout(cloudTimer);
+      if (bridgeHighlightTimer) clearTimeout(bridgeHighlightTimer);
     }
   };
 
   await recoverPlannerDeletedHabits();
   await loadAll();
   paint();
+  revealHabitBridge(readHabitBridgeHighlight());
   try {
     if (ctx.hub?.cloud?.status?.().status === "signed") void pullCloud(null);
   } catch { /* облако не блокирует открытие привычек */ }
@@ -2752,6 +2821,8 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
+
 
 
 

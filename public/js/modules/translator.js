@@ -1,3 +1,4 @@
+
 /* v4.2 MONOLITH: модуль «🔤 Переводчик EN ⇄ RU».
    Два слоя: мгновенный 100% офлайн (локальное ядро + словарь приложения) и
    онлайн-усиление через BYOK-слот ИИ для фраз и ненайденных слов.
@@ -8,7 +9,10 @@ import { createUiIcon } from "../ui_icons.js";
 
 import { COLOR_SWATCHES } from "../dictionary.js";
 import { registerBackupProvider } from "../backup_registry.js";
-import { lookupRuEn, lookupRuEnLazy, groupRuEnSenses, splitRuWords, normalizeRuWord } from "../packs.js";
+import {
+  lookupRuEn, lookupRuEnLazy, groupRuEnSenses, splitRuWords, normalizeRuWord,
+  extractTopRuPhonemesFromIpa, buildPronunciationBridgePayload
+} from "../packs.js";
 
 /* v5.1: чистый поиск RU → EN по офлайн-пакету public/data/dict_ru_en (для unit-тестов). */
 export { lookupRuEn, groupRuEnSenses, splitRuWords };
@@ -280,6 +284,42 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+const PRON_BRIDGE_LS = "hub_pronunciation_preload_v1";
+function dispatchPronunciationBridge(payload) {
+  try { globalThis.localStorage?.setItem?.(PRON_BRIDGE_LS, JSON.stringify(payload)); } catch { /* приватный режим */ }
+  const sheet = document.getElementById("bottom-sheet-word");
+  if (sheet?.open) { try { sheet.close(); } catch { /* шторка уже закрыта */ } }
+  try {
+    window.dispatchEvent(new CustomEvent("hub:open-module", { detail: {
+      id: "pronunciation", moduleId: "pronunciation",
+      phonemeId: payload.phonemeId, word: payload.text, ipa: payload.ipa,
+      openSheet: payload.openSheet, mode: payload.mode
+    } }));
+  } catch { /* навигация недоступна */ }
+}
+function pronunciationBridge(word, ipa) {
+  const text = String(word || "").trim();
+  const cleanIpa = String(ipa || "").trim();
+  if (!text || !cleanIpa || !/[\p{Script=Latin}]/u.test(text)) return null;
+  const matches = extractTopRuPhonemesFromIpa(cleanIpa);
+  if (!matches.length) {
+    const link = el("button", { type: "button", class: "pron-bridge-link", text: "Разобрать звуки →" });
+    link.addEventListener("click", () => dispatchPronunciationBridge(buildPronunciationBridgePayload({ word: text, ipa: cleanIpa })));
+    return link;
+  }
+  const row = el("div", { class: "pron-bridge-row" });
+  row.append(el("span", { class: "pron-bridge-label", text: "Звуки" }));
+  for (const phoneme of matches) {
+    const chip = el("button", { type: "button", class: "pron-bridge-chip", text: phoneme.ipa });
+    chip.setAttribute("aria-label", "Разобрать звук " + phoneme.ipa + " в слове " + text);
+    chip.addEventListener("click", () => dispatchPronunciationBridge(buildPronunciationBridgePayload({
+      word: text, ipa: cleanIpa, phonemeId: phoneme.id, openSheet: true
+    })));
+    row.append(chip);
+  }
+  return row;
+}
+
 let mounted = null;
 
 export async function mount(container, ctx = {}) {
@@ -409,6 +449,8 @@ export async function mount(container, ctx = {}) {
     const head = el("div", { class: "tr-entry-head" });
     const word = el("div", { class: "tr-word-block" });
     word.append(el("strong", { class: "tr-word", text: sourceWord }), el("span", { class: "tr-ipa", text: entry.ipa || "" }));
+    const bridge = pronunciationBridge(sourceWord, entry.ipa || "");
+    if (bridge) word.append(bridge);
     head.append(word);
     if (Number.isFinite(entry.zipf)) {
       head.append(el("span", { class: "tr-zipf", text: "Zipf " + entry.zipf.toFixed(1) }));
@@ -773,6 +815,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

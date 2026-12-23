@@ -1,5 +1,6 @@
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -1719,7 +1720,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.38" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.39" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -2495,6 +2496,7 @@ export function installHub(app, options = {}) {
       backToHub: () => closeModule(),
       openModule: async nextId => { await closeModule(); await openModule(nextId); },
       launchTab: typeof options.tab === "string" ? options.tab : "",
+      launchOptions: options,
       notify
     };
     const seq = ++mountSeq;
@@ -2659,7 +2661,19 @@ export function installHub(app, options = {}) {
   window.addEventListener("hub:link", onHubLink, globalOpts());
   /* v5.7: быстрые переходы между модулями (Беглая речь → Произношение, Профиль → SRS). */
   window.addEventListener("hub:open-settings", event => { openHubSettings(event?.detail?.section || ""); }, globalOpts());
-  window.addEventListener("hub:open-module", event => { const id = event?.detail?.id; if (id) void openModule(id); }, globalOpts());
+  window.addEventListener("hub:open-module", event => {
+    const detail = event?.detail || {};
+    const id = detail.id || detail.moduleId;
+    if (!id) return;
+    const options = {};
+    if (typeof detail.tab === "string") options.tab = detail.tab;
+    if (typeof detail.phonemeId === "string") options.phonemeId = detail.phonemeId;
+    if (typeof detail.word === "string") options.word = detail.word;
+    if (typeof detail.ipa === "string") options.ipa = detail.ipa;
+    if (typeof detail.openSheet === "boolean") options.openSheet = detail.openSheet;
+    if (typeof detail.highlightHabitId === "string") options.highlightHabitId = detail.highlightHabitId;
+    void openModule(id, options);
+  }, globalOpts());
 
   /* v4.6 (P1-3): просим браузер не очищать хранилище — один раз на старте и после смены книги. */
   setTimeout(() => { void ensurePersistentStorage().catch(() => {}); }, 2500);
@@ -2717,6 +2731,8 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 
 
 

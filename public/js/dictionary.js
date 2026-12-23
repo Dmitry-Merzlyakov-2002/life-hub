@@ -1,5 +1,9 @@
+
 import { resolvePath, fetchJSON } from "./storage.js";
-import { pickIpa, peekPackJson, PACK_FILES, buildWordPackNode, loadPackGroup } from "./packs.js";
+import {
+  pickIpa, peekPackJson, PACK_FILES, buildWordPackNode, loadPackGroup,
+  extractTopRuPhonemesFromIpa, buildPronunciationBridgePayload
+} from "./packs.js";
 
 const WORD_PATTERN = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
 const MAX_INPUT = 180;
@@ -1000,7 +1004,11 @@ export function installDictionary(app) {
     if (pair) head.append(element("span", pair[0], "dict-badge dict-badge-" + pair[1]));
     if (base) head.append(element("span", "Базовая форма", "dict-badge"));
     box.append(head);
-    if (entry?.i) box.append(element("p", entry.i, "dict-ipa"));
+    if (entry?.i) {
+      box.append(element("p", entry.i, "dict-ipa"));
+      const bridge = pronunciationBridge(title, entry.i);
+      if (bridge) box.append(bridge);
+    }
     const senses = getSenses(entry);
     if (senses.length) {
       const list = element("ul", undefined, "dict-senses");
@@ -1077,12 +1085,51 @@ export function installDictionary(app) {
     return frag;
   }
   function isAwlEntry(e) { return e.awl === true || e.awl === 1 || ["sm","wn","wk"].some(f => rows(e,f).some(r => Array.isArray(r[3]) && r[3].some(t => /^awl$/i.test(String(t))))); }
+  const PRON_BRIDGE_LS = "hub_pronunciation_preload_v1";
+  function dispatchPronunciationBridge(payload) {
+    try { globalThis.localStorage?.setItem?.(PRON_BRIDGE_LS, JSON.stringify(payload)); } catch { /* приватный режим */ }
+    const sheet = document.getElementById("bottom-sheet-word");
+    if (sheet?.open) { try { sheet.close(); } catch { /* шторка уже закрыта */ } }
+    try {
+      window.dispatchEvent(new CustomEvent("hub:open-module", { detail: {
+        id: "pronunciation", moduleId: "pronunciation",
+        phonemeId: payload.phonemeId, word: payload.text, ipa: payload.ipa,
+        openSheet: payload.openSheet, mode: payload.mode
+      } }));
+    } catch { /* навигация недоступна */ }
+  }
+  function pronunciationBridge(word, ipa) {
+    const text = String(word || "").trim();
+    const cleanIpa = String(ipa || "").trim();
+    if (!text || !cleanIpa || !/[\p{Script=Latin}]/u.test(text)) return null;
+    const matches = extractTopRuPhonemesFromIpa(cleanIpa);
+    if (!matches.length) {
+      const link = element("button", "Разобрать звуки →", "pron-bridge-link");
+      link.type = "button";
+      link.addEventListener("click", () => dispatchPronunciationBridge(buildPronunciationBridgePayload({ word: text, ipa: cleanIpa })));
+      return link;
+    }
+    const row = element("div", undefined, "pron-bridge-row");
+    row.append(element("span", "Звуки", "pron-bridge-label"));
+    for (const phoneme of matches) {
+      const chip = element("button", phoneme.ipa, "pron-bridge-chip");
+      chip.type = "button";
+      chip.setAttribute("aria-label", "Разобрать звук " + phoneme.ipa + " в слове " + text);
+      chip.addEventListener("click", () => dispatchPronunciationBridge(buildPronunciationBridgePayload({
+        word: text, ipa: cleanIpa, phonemeId: phoneme.id, openSheet: true
+      })));
+      row.append(chip);
+    }
+    return row;
+  }
   function metaBadges(result) {
     const e = mergeEN(result.enCore, result.enExt), out = [];
     /* v5.1: британская RP-транскрипция Britfone в приоритете над общим/espeak IPA. */
     const best = pickIpa(result.lemma || result.cleanWord, peekPackJson(PACK_FILES.britfone), e.i);
     if (best.ipa) out.push(element("span", best.ipa, "dict-ipa" + (best.source === "britfone" ? " dict-ipa-rp" : "")));
     if (e.iu && e.iu !== e.i) out.push(element("span", "US " + e.iu, "dict-ipa"));
+    const bridge = pronunciationBridge(result.cleanWord || result.lemma, result.ipa || best.ipa || e.i);
+    if (bridge) out.push(bridge);
     if (Number.isFinite(e.z) && e.z > 0) {
       const tiers = e.z >= 5 ? ["Базовое",5] : e.z >= 4 ? ["Ядро B1–B2",4] : e.z >= 3 ? ["IELTS B2–C1",3] : e.z >= 2 ? ["Книжное C2",2] : ["Редкое",1];
       // Russian text here is an interface label, never a translation.
@@ -1667,6 +1714,8 @@ if (globalThis.window?.earApp) {
     catch (error) { (event.detail || window.earApp)?.notify(error.message); }
   }, { once: true });
 }
+
+
 
 
 
