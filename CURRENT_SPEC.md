@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.37
+# CURRENT_SPEC — earApp v5.38
+## v5.38 — Anti-BoldVoice Pronunciation Studio: 3s RAM Voice vs Reference, 10-round Blind Pairs & L1 Russian Accent Focus
+
+- Версии: `APP_VERSION=APP_RELEASE=5.38`, `SHELL_CACHE=ear-shell-v538-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+
 ## v5.37 — 7-day local Trash Bin (Notes, Habits, Expenses, Planner), persistent storage on pack download & live midnight day-change
 
 - Версии: `APP_VERSION=APP_RELEASE=5.37`, `SHELL_CACHE=ear-shell-v537-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.

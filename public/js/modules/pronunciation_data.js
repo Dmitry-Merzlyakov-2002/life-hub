@@ -1,3 +1,4 @@
+
 /* v5.22 MONOLITH — полный инвентарь British RP и анатомический рендерер.
    Zero-XSS: SVG собирается только через createElementNS, текст — через textContent.
    Чистые функции (фильтры, выбор URL, модель артикуляции) работают в Node. */
@@ -444,6 +445,66 @@ export const PRONUNCIATION_PHONEMES = Object.freeze([
     words: ["yes", "year", "young", "yellow", "music", "use", "few", "beyond"],
     pairs: [["yes", "jess", "j vs dʒ"], ["year", "jeer", "j vs dʒ"]],
     sentence: "The young yellow bird used a few new notes."
+  }
+]);
+
+/* v5.38: четыре русские ловушки — спокойные наблюдения без оценок и процентов. */
+export const L1_RUSSIAN_TRAPS = Object.freeze([
+  {
+    id: "final_devoicing",
+    titleRu: "Оглушение звонких на конце",
+    badgeRu: "B · D · G · V · Z",
+    ruleRu: "В русском звонкие на конце оглушаются («дуб» → «дуп»). В английском /b, d, g, v, z/ остаются мягкими и звонкими до самого конца, а гласный перед ними тянется дольше.",
+    checkTipRu: "Потяните гласный и удерживайте голос до самого конца: bag, bed, eyes.",
+    phonemeIds: ["b", "d", "g", "v", "z"],
+    pairs: [
+      { a: "bag", b: "back", ipaA: "/bæɡ/", ipaB: "/bæk/", noteRu: "Голос до конца против резкого глухого /k/." },
+      { a: "bed", b: "bet", ipaA: "/bed/", ipaB: "/bet/", noteRu: "В bed /d/ сохраняет голос, в bet конец глухой." },
+      { a: "cab", b: "cap", ipaA: "/kæb/", ipaB: "/kæp/", noteRu: "Губы смыкаются, но в cab голос остаётся." },
+      { a: "eyes", b: "ice", ipaA: "/aɪz/", ipaB: "/aɪs/", noteRu: "Перед /z/ гласный длиннее, чем перед /s/." }
+    ]
+  },
+  {
+    id: "vowel_length_voicing",
+    titleRu: "Длина гласных перед звонкими",
+    badgeRu: "Долгота гласного",
+    ruleRu: "Гласный перед глухим согласным резко обрывается (beat), а перед звонким тянется почти вдвое дольше (bead) — именно длина гласного чаще всего различает слова на слух.",
+    checkTipRu: "Сравните beat и bead: во втором гласный заметно длиннее, а согласный не добавляет отдельного слога.",
+    phonemeIds: ["ii", "ih"],
+    pairs: [
+      { a: "beat", b: "bead", ipaA: "/biːt/", ipaB: "/biːd/", noteRu: "Одинаковый гласный, разная длина перед концом." },
+      { a: "seat", b: "seed", ipaA: "/siːt/", ipaB: "/siːd/", noteRu: "Перед /d/ гласный тянется дольше." },
+      { a: "sheep", b: "ship", ipaA: "/ʃiːp/", ipaB: "/ʃɪp/", noteRu: "Долгий напряжённый /iː/ против короткого /ɪ/." },
+      { a: "live", b: "leave", ipaA: "/lɪv/", ipaB: "/liːv/", noteRu: "Короткий /ɪ/ против долгого /iː/." }
+    ]
+  },
+  {
+    id: "aspiration_ptk",
+    titleRu: "Придыхание /pʰ, tʰ, kʰ/",
+    badgeRu: "P · T · K",
+    ruleRu: "В начале ударного слога глухие /p, t, k/ произносятся с коротким выдохом-щелчком, как будто сдуваете пушинку. Без придыхания англичанин слышит /b, d, g/.",
+    checkTipRu: "Проверьте ладонью у рта: на pin, top, cat должен быть короткий толчок воздуха.",
+    phonemeIds: ["p", "t", "k"],
+    pairs: [
+      { a: "pin", b: "spin", ipaA: "/pʰɪn/", ipaB: "/spɪn/", noteRu: "В начале слова есть выдох, после /s/ его почти нет." },
+      { a: "top", b: "stop", ipaA: "/tʰɒp/", ipaB: "/stɒp/", noteRu: "Слушайте короткий толчок воздуха после /t/." },
+      { a: "cat", b: "scat", ipaA: "/kʰæt/", ipaB: "/skæt/", noteRu: "В cat /k/ с придыханием, в scat — без." },
+      { a: "pear", b: "bear", ipaA: "/pʰeə/", ipaB: "/beə/", noteRu: "Придыхание помогает отличить глухой /p/ от /b/." }
+    ]
+  },
+  {
+    id: "dental_labiodental",
+    titleRu: "Зубные /θ, ð/ и губно-зубные /w, v/",
+    badgeRu: "TH · W · V",
+    ruleRu: "Для /θ, ð/ кончик языка касается края верхних зубов (не /с, з/). Для /w/ губы собираются в узкую трубочку без касания зубов — зубы касаются нижней губы только на /v/.",
+    checkTipRu: "Поднесите палец к губам: на /w/ губы трубочкой, на /v/ верхние зубы касаются нижней губы.",
+    phonemeIds: ["th_voiceless", "th_voiced", "w", "v"],
+    pairs: [
+      { a: "think", b: "sink", ipaA: "/θɪŋk/", ipaB: "/sɪŋk/", noteRu: "Кончик языка между зубами, а не за альвеолами." },
+      { a: "then", b: "zen", ipaA: "/ðen/", ipaB: "/zen/", noteRu: "Звонкий /ð/ с языком у зубов, не /z/." },
+      { a: "west", b: "vest", ipaA: "/west/", ipaB: "/vest/", noteRu: "На /w/ нет касания зубов и губы." },
+      { a: "wine", b: "vine", ipaA: "/waɪn/", ipaB: "/vaɪn/", noteRu: "Губы трубочкой против верхних зубов на нижней губе." }
+    ]
   }
 ]);
 
@@ -960,6 +1021,8 @@ export function uniquePronunciationWords(list = PRONUNCIATION_PHONEMES) {
   }
   return out;
 }
+
+
 
 
 

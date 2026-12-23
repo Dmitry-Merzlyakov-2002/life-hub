@@ -1,3 +1,4 @@
+
 /* v4.2 Life Hub: «🎙️ Произношение» — тренажёр в стиле BoldVoice.
    Миниатюры артикуляции и контур интонации — чистый SVG, только theme-токены. */
 
@@ -44,17 +45,21 @@
 
 .pron-tabs {
   display: flex;
-  gap: 2px;
+  flex: 0 0 auto;
+  gap: 4px;
+  -webkit-overflow-scrolling: touch;
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.pron-tabs::-webkit-scrollbar { display: none; }
 .pron-tab {
-  flex: 1 1 0;
+  flex: 0 0 auto;
   min-height: 40px;
-  min-width: 0;
-  padding: 4px 6px;
+  padding: 6px 12px;
   border: 0;
   border-radius: 9px;
   background: transparent;
@@ -344,6 +349,157 @@
 .pron-ear-option.is-wrong { opacity: .6; }
 .pron-ear-verdict, .pron-ear-result { margin: 6px 0; font-size: 15px; }
 .pron-ear-feedback { display: grid; gap: 10px; }
+
+/* v5.38: спокойные слепые пары, L1-ловушки и RAM-сравнение голоса. */
+.pron-ear-modes,
+.pron-ear-filters,
+.pron-l1-phonemes,
+.pron-l1-pair-words,
+.pron-compare-controls {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.pron-ear-modes::-webkit-scrollbar,
+.pron-ear-filters::-webkit-scrollbar,
+.pron-l1-phonemes::-webkit-scrollbar,
+.pron-l1-pair-words::-webkit-scrollbar,
+.pron-compare-controls::-webkit-scrollbar { display: none; }
+.pron-ear-mode,
+.pron-ear-filter,
+.pron-l1-phoneme,
+.pron-l1-word,
+.pron-compare-record,
+.pron-compare-ab,
+.pron-compare-clear {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.pron-ear-mode.is-active,
+.pron-ear-filter.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--text);
+  font-weight: 600;
+}
+.pron-ear-modes + .pron-ear-filters { margin-top: 8px; }
+.pron-ear-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pron-ear-option {
+  min-height: 72px;
+  padding: 10px 8px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.pron-ear-option.is-correct {
+  border-color: var(--ai-ok, var(--accent));
+  background: color-mix(in srgb, var(--ai-ok, var(--accent)) 9%, var(--surface-raised, var(--surface)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai-ok, var(--accent)) 44%, transparent);
+}
+.pron-ear-option.is-wrong { opacity: .68; border-color: var(--danger); }
+.pron-ear-option:disabled { cursor: default; }
+.pron-ear-cue { margin: 0; font-size: 12.5px; color: var(--muted); }
+.pron-ear-pair { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.pron-ear-pair-word,
+.pron-l1-word {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.pron-ear-pair-word.is-playing,
+.pron-l1-word.is-playing { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pron-ear-mistakes { display: grid; gap: 8px; padding-top: 4px; }
+.pron-ear-mistake { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.pron-ear-mistake-label { flex: 1 1 140px; min-width: 0; font-size: 13px; }
+
+.pron-l1-panel { gap: 12px; }
+.pron-l1-list { display: grid; gap: 12px; }
+.pron-l1-card {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised, var(--surface));
+}
+.pron-l1-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.pron-l1-title { margin: 0; font-size: 14.5px; font-weight: 650; }
+.pron-l1-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+.pron-l1-rule { margin: 0; font-size: 13px; line-height: 1.5; }
+.pron-l1-phoneme { border-radius: 999px; font-size: 14px; }
+.pron-l1-pairs { display: grid; gap: 2px; }
+.pron-l1-pair { display: grid; gap: 5px; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent); }
+.pron-l1-pair:first-child { border-top: 0; padding-top: 0; }
+.pron-l1-ipa { font-size: 11.5px; color: var(--muted); }
+.pron-l1-note { font-size: 12px; color: var(--muted); }
+.pron-l1-check { margin: 0; padding: 8px 10px; border-left: 3px solid color-mix(in srgb, var(--accent) 46%, transparent); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); font-size: 12px; color: var(--muted); }
+.pron-l1-callout { display: grid; gap: 8px; padding: 10px 11px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised, var(--surface)); }
+.pron-l1-callout-row { display: grid; gap: 4px; }
+.pron-l1-callout-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pron-l1-callout-title { font-size: 13px; }
+.pron-l1-callout-text { margin: 0; font-size: 12px; color: var(--muted); }
+
+.pron-compare { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.pron-compare-controls { padding: 0; }
+.pron-compare-record {
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  color: var(--text);
+  font-weight: 600;
+}
+.pron-compare-ab:disabled,
+.pron-compare-clear:disabled { opacity: .5; cursor: default; }
+.pron-compare-status { min-height: 1.4em; margin: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pron-compare-card { display: grid; gap: 7px; padding: 9px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-raised, var(--surface)); }
+.pron-compare-card[hidden] { display: none; }
+.pron-compare-svg { display: block; width: 100%; height: auto; }
+.pron-contour-ref { fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-dasharray: 4 3; stroke-linecap: round; }
+.pron-contour-user { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; }
+.pron-compare-legend { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--muted); }
+.pron-compare-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.pron-compare-legend-item.is-ref::before { content: "┄"; color: var(--muted); }
+.pron-compare-legend-item.is-user::before { content: "—"; color: var(--accent); }
+.pron-compare-duration,
+.pron-compare-hint { margin: 0; font-size: 12px; color: var(--muted); }
+
+@media (max-width: 420px) {
+  .pron-ear-pair { align-items: stretch; }
+  .pron-ear-pair-word { white-space: normal; }
+  .pron-l1-card { padding: 11px; }
+  .pron-compare { padding: 9px; }
+}
 .pron-preload {
   position: relative;
   overflow: hidden;
@@ -768,3 +924,5 @@
   .pron-view-tab { font-size: 10px; min-height: 32px; }
   .pron-view-card { padding-inline: 5px; }
 }
+
+

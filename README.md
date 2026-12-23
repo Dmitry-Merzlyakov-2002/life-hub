@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.38
+
+Anti-BoldVoice Pronunciation Studio: 3s RAM Voice vs Reference, 10-round Blind Pairs & L1 Russian Accent Focus
+
 ## MONOLITH v5.37
 
 7-day local Trash Bin (Notes, Habits, Expenses, Planner), persistent storage on pack download & live midnight day-change
