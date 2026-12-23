@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.42
+
+360 Audit Wave 2: Expenses, Notes, Planner, Habits, Vault, News & Inspiration hardening
+
 ## MONOLITH v5.41
 
 360 Audit Wave 1: Trash, Quick Capture, Android Back, Sync, USB Backup, Offline & Diagnostics

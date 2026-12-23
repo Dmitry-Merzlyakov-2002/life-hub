@@ -211,14 +211,33 @@ export async function exportEncryptedFilesForBackup() {
 }
 
 /* Восстановление: archive — ZipArchive (entries/blob/json). Возвращает число файлов. */
+/* v5.42 (AUDIT-W2): восстановление понимает и ZipArchive с blob(), и простую карту
+   с готовыми байтами — раньше второй вариант молча ничего не восстанавливал. */
+async function readArchiveEntryBytes(archive, name) {
+  if (typeof archive?.blob === "function") {
+    const file = await archive.blob(name);
+    if (file && typeof file.arrayBuffer === "function") return new Uint8Array(await file.arrayBuffer());
+  }
+  const direct = archive?.entries instanceof Map ? archive.entries.get(name) : archive?.entries?.[name];
+  if (!direct) return null;
+  if (direct instanceof Uint8Array) return direct;
+  if (direct instanceof ArrayBuffer) return new Uint8Array(direct);
+  if (typeof direct.arrayBuffer === "function") return new Uint8Array(await direct.arrayBuffer());
+  return null;
+}
+
 export async function restoreEncryptedFilesFromArchive(archive) {
   let restored = 0;
-  const names = archive?.entries ? [...archive.entries.keys()] : [];
+  const names = archive?.entries instanceof Map
+    ? [...archive.entries.keys()]
+    : (archive?.entries ? Object.keys(archive.entries) : []);
   for (const name of names) {
     const m = /^vault_files\/([A-Za-z0-9_-]+)\.enc$/.exec(name);
     if (!m) continue;
     try {
-      const bytes = new Uint8Array(await (await archive.blob(name)).arrayBuffer());
+      const raw = await readArchiveEntryBytes(archive, name);
+      if (!raw || !raw.length) continue;
+      const bytes = raw;
       unpackEncrypted(bytes); /* валидация формата */
       await vaultStore.put({ id: m[1], blob: bytes, size: bytes.length, createdAt: Date.now() });
       restored += 1;
@@ -294,3 +313,4 @@ export async function compressImageFile(file, { maxSide = 1600, quality = 0.82 }
   } catch { return file; }
   finally { try { bitmap?.close?.(); } catch { /* не критично */ } }
 }
+

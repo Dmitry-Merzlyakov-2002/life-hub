@@ -43,7 +43,7 @@ export const PAYMENT_METHODS = Object.freeze(["card", "cash"]);
 export const PERIODS = Object.freeze([
   { id: "day", label: "День" },
   { id: "week", label: "Неделя" },
-  { id: "month", label: "Месяц" },
+  { id: "month", label: "30 дней" },
   { id: "all", label: "Всё время" },
   { id: "custom", label: "Свой период" }
 ]);
@@ -219,7 +219,7 @@ export function computeExpenseStats(expenses, period = "month", baseCurrency = "
   let days = 1;
   if (period === "custom" && win.from) {
     days = Math.max(1, Math.round((new Date(win.to + "T00:00:00") - new Date(win.from + "T00:00:00")) / 86400000) + 1);
-  } else if (period === "all") {
+  } else if (period === "all" || !win.from) {
     if (earliest) {
       const span = Math.round((new Date(localDateISO() + "T00:00:00") - new Date(earliest + "T00:00:00")) / 86400000) + 1;
       days = Math.max(1, span);
@@ -341,7 +341,7 @@ function quickNotifyBus(payload = {}) {
   } catch { /* шина недоступна */ }
   try {
     if (typeof document !== "undefined" && typeof globalThis.CustomEvent === "function") {
-      document.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "expenses", action: "quick-add", ...payload } }));
+      globalThis.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "expenses", action: "quick-add", ...payload } }));
     }
   } catch { /* шина недоступна */ }
   try { globalThis.__monolithCloud?.requestSync?.("expenses"); } catch { /* облако недоступно */ }
@@ -363,7 +363,7 @@ export async function addQuickExpense(input = {}) {
   const comment = String(input.comment || "").replace(/\s+/g, " ").trim().slice(0, 280);
   const now = Date.now();
   const cents = Math.round(amountCents);
-  const seed = `${date}:${cents}:${catId}:${currency}:${comment.slice(0, 40)}`;
+  const seed = `${date}:${cents}:${catId}:${currency}:${comment.slice(0, 40)}:${now}:${Math.random().toString(36).slice(2, 8)}`;
   const clientTxId = String(input.clientTxId || "").trim().slice(0, 80) || makeClientTxId("exp", seed);
   const item = normalizeExpense({
     id: clientTxId,
@@ -376,7 +376,9 @@ export async function addQuickExpense(input = {}) {
     comment,
     method,
     createdBy: typeof input.createdBy === "string" ? input.createdBy : quickUid(),
-    createdAt: now,
+    /* v5.42 (AUDIT-W2): createdAt уходит в Firestore ТОЛЬКО как serverTimestamp().
+       Локальная метка — createdAtLocal, иначе couple-expenses.html получает Number. */
+    createdAt: null,
     createdAtLocal: now,
     updatedAt: now
   });
@@ -836,7 +838,11 @@ function parseImportDate(raw) {
 
 function importCurrencyFromToken(token, fallback) {
   const key = String(token ?? "").trim().toLowerCase();
-  return IMPORT_CURRENCY_TOKENS[key] || (CURRENCIES.includes(String(token || "").toUpperCase()) ? String(token).toUpperCase() : fallback);
+  const mapped = IMPORT_CURRENCY_TOKENS[key];
+  /* v5.42: валюта вне CURRENCIES (например GBP) не подставляется как есть —
+     иначе она молча превращалась бы в EUR 1:1 в normalizeExpense. */
+  if (mapped && CURRENCIES.includes(mapped)) return mapped;
+  return CURRENCIES.includes(String(token || "").toUpperCase()) ? String(token).toUpperCase() : fallback;
 }
 
 const IMPORT_CATEGORY_HINTS = Object.freeze([
@@ -907,9 +913,11 @@ export function parseExpensesImportFile(text, filename = "", options = {}) {
   }
 
   const lines = source.split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+  /* v5.42 (AUDIT-W2): файл из одних комментариев/пустых строк не должен падать. */
+  if (!lines.length) return [];
   const delimiter = lines[0].includes("\t") ? "\t" : lines[0].includes(";") ? ";" : lines[0].includes(",") ? "," : "";
   for (const line of lines) {
-    if (/^\"?(date|дата|amount|сумма)\"?([;,t]|$)/i.test(line)) continue;
+    if (/^\"?(date|дата|amount|сумма)\"?([;,\t]|$)/i.test(line)) continue;
     let date = "";
     let amountCents = 0;
     let currency = baseCurrency;
@@ -928,7 +936,9 @@ export function parseExpensesImportFile(text, filename = "", options = {}) {
     } else {
       const dateMatch = line.match(/\b(\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})\b/);
       if (dateMatch) date = parseImportDate(dateMatch[1]);
-      const currencyMatch = line.match(/\b(RSD|EUR|USD|RUB|GBP)\b/i) || line.match(/[€$₽£]/);
+      /* v5.42 (AUDIT-W2): распознаём GEL/₾. GBP/£ в списке валют нет — раньше он
+         молча превращался в EUR 1:1 и искажал суммы. */
+      const currencyMatch = line.match(/\b(RSD|EUR|USD|RUB|GEL)\b/i) || line.match(/[€$₽₾]/);
       if (currencyMatch) currency = importCurrencyFromToken(currencyMatch[0], baseCurrency);
       const withoutDate = line.replace(dateMatch ? dateMatch[0] : "", "").replace(currencyMatch ? currencyMatch[0] : "", "");
       const amountMatch = withoutDate.match(/(\d[\d\s.,]*\d|\d)/);
@@ -1166,6 +1176,10 @@ function createStore() {
       if (db) {
         try {
           const list = await idbAll(db, store);
+          /* v5.42 (AUDIT-W2): зеркало памяти обязано повторять IndexedDB,
+             иначе put()/remove() запишут в localStorage массив из одной записи. */
+          memory[store].clear();
+          for (const item of list) if (item?.id) memory[store].set(item.id, item);
           mirror(store, list);
           return list;
         } catch { /* переходим к кэшу */ }
@@ -1176,6 +1190,9 @@ function createStore() {
     async put(store, value) {
       const record = { ...value };
       if (!record.id) return false;
+      /* v5.42: перед мутацией гидратируем зеркало из IndexedDB, чтобы не потерять
+         остальные записи при перезаписи localStorage. */
+      if (db && memory[store].size === 0) { try { await this.all(store); } catch { /* кэш */ } }
       memory[store].set(record.id, record);
       if (db) {
         try { await idbPut(db, store, record); }
@@ -1186,6 +1203,8 @@ function createStore() {
       return true;
     },
     async remove(store, id) {
+      /* v5.42: та же гидратация, иначе mirror() затрёт localStorage одной записью. */
+      if (db && memory[store].size === 0) { try { await this.all(store); } catch { /* кэш */ } }
       memory[store].delete(id);
       if (db) {
         try { await idbDelete(db, store, id); }
@@ -1412,6 +1431,12 @@ export async function mount(container, ctx = {}) {
   let toastTimer = 0;
   let toastNode = null;
   let rerenderTimer = 0;
+  /* v5.42 (AUDIT-W2): уборки chip-скроллеров живут до ближайшей перерисовки. */
+  let chipCleanups = [];
+  const flushChipCleanups = () => {
+    for (const fn of chipCleanups) { try { fn(); } catch { /* уже отписан */ } }
+    chipCleanups = [];
+  };
 
   const rerender = () => {
     if (!mounted) return;
@@ -1811,7 +1836,9 @@ export async function mount(container, ctx = {}) {
       comment: item.comment || "",
       method: item.method,
       createdBy: item.createdBy || uid,
-      createdAt: item.createdAt ?? serverTimestamp()
+      /* v5.42: в Firestore уходит либо уже готовый Timestamp, либо serverTimestamp().
+         Примитивный Number ломает сортировку в couple-expenses.html. */
+      createdAt: (item.createdAt && typeof item.createdAt === "object") ? item.createdAt : serverTimestamp()
     };
   }
 
@@ -1825,7 +1852,8 @@ export async function mount(container, ctx = {}) {
       toAmountCents: Math.round(item.toAmountCents),
       date: item.date,
       createdBy: item.createdBy || uid,
-      createdAt: item.createdAt ?? serverTimestamp()
+      /* v5.42: никаких Number в createdAt — только Timestamp или serverTimestamp(). */
+      createdAt: (item.createdAt && typeof item.createdAt === "object") ? item.createdAt : serverTimestamp()
     };
   }
 
@@ -1960,6 +1988,10 @@ export async function mount(container, ctx = {}) {
             await handle.db.collection("workspaces").doc(workspaceId).collection("fxTrades").doc(op.payload.id).set(fxDoc(op.payload, handle.uid), { merge: true });
           } else if (op.op === "delete-expense") {
             await handle.db.collection("workspaces").doc(workspaceId).collection("expenses").doc(op.payload.id).delete();
+          } else if (op.op === "delete-fx") {
+            /* v5.42 (AUDIT-W2): офлайн-удаление обмена валюты не теряется —
+               документ fxTrades удаляется, только когда облако подтвердило. */
+            if (!(await deleteRemote("fx", op.payload.id))) continue;
           }
           await dequeue(op.id);
         } catch { /* оставим в очереди до следующего раза */ }
@@ -2060,8 +2092,10 @@ export async function mount(container, ctx = {}) {
     state.pendingDelete = null;
     state.expenses = sortExpenses([...state.expenses, pending.item]);
     await store.put("expenses", pending.item);
-    await dequeue(`expense:${pending.item.id}`);
+    /* v5.42 (AUDIT-W2): НЕ снимаем с очереди "expense:<id>" — если запись ещё не
+       ушла в облако (createdAt === null), отмена не должна её терять. */
     await dequeue(`delete-expense:${pending.item.id}`);
+    if (!pending.item.createdAt) await enqueue("expense", pending.item);
     forgetExpenseZombie(pending.item.id);
     hideToast();
     paint();
@@ -2357,6 +2391,9 @@ export async function mount(container, ctx = {}) {
         del.addEventListener("click", () => {
           void (async () => {
             state.fx = state.fx.filter(fx => fx.id !== trade.id);
+            /* v5.42 (AUDIT-W2): офлайн-удаление курса ставится в очередь и не воскресает. */
+            rememberExpenseZombie(trade.id);
+            await enqueue("delete-fx", { id: trade.id, deletedAt: Date.now() });
             await store.remove("fx", trade.id);
             if (state.prefs.workspaceId) void deleteRemote("fx", trade.id);
             row.remove();
@@ -2476,7 +2513,9 @@ export async function mount(container, ctx = {}) {
         })();
       });
 
+      /* v5.42 (AUDIT-W2): head первым аргументом — иначе на мобильном нет кнопки «Закрыть». */
       dialog.append(
+        head,
         el("p", { class: "expenses-muted", text: `Найдено строк: ${items.length}. Снимите галочки с лишних и проверьте категории.` }),
         el("div", { class: "expenses-import-actions" }, selectAll),
         list,
@@ -2531,7 +2570,8 @@ export async function mount(container, ctx = {}) {
         void runJoin(joinInput.value).then(ok => { if (ok) refreshSettingsView(); }).finally(() => { joinBtn.disabled = false; });
       });
 
-      if (emptyWsHint.textContent) wsStatus.before(emptyWsHint);
+      /* v5.42 (AUDIT-W2): подсказку монтируем в сам dialog (раньше wsStatus ещё не был
+         в дереве, и wsStatus.before(...) тихо ничего не делал). */
       const createWsBtn = el("button", { type: "button", class: "expenses-secondary", text: "⊕ Создать пространство", "data-testid": "exp-create-ws" });
       createWsBtn.addEventListener("click", () => {
         createWsBtn.disabled = true;
@@ -2542,7 +2582,13 @@ export async function mount(container, ctx = {}) {
             const id = await createWorkspace(handle);
             wsStatus.textContent = "Общее пространство создано. Передайте код партнёру.";
             notify(id ? "Пространство создано." : "Не удалось создать пространство.");
+            /* v5.42 (AUDIT-W2): сразу отражаем новое пространство в настройках и
+               поднимаем живую синхронизацию, не заставляя переоткрывать модуль. */
+            refreshSettingsView();
+            createWsBtn.hidden = true;
+            leaveBtn.hidden = false;
             paint();
+            await startLiveSync();
           } catch {
             notify("Не удалось создать пространство. Проверьте сеть.");
           } finally {
@@ -2618,6 +2664,27 @@ export async function mount(container, ctx = {}) {
         });
         customIconPicker.append(choice);
       }
+      const customList = el("div", { class: "expenses-custom-cat-list", "data-testid": "exp-custom-cat-list" });
+      const renderCustomList = () => {
+        customList.replaceChildren();
+        const own = categories().filter(cat => cat && /^custom_/.test(String(cat.id)));
+        if (!own.length) return;
+        for (const cat of own) {
+          const row = el("div", { class: "expenses-custom-cat-row" });
+          const remove = el("button", {
+            type: "button", class: "expenses-mini", text: "✕",
+            "aria-label": `Удалить категорию ${cat.name}`, title: "Удалить категорию",
+            "data-testid": `exp-custom-cat-remove-${cat.id}`
+          });
+          remove.addEventListener("click", () => {
+            void persistPrefs({ categories: categories().filter(item => item.id !== cat.id) });
+            renderCustomList();
+            notify("Своя категория удалена.");
+          });
+          row.append(el("span", { class: "expenses-custom-cat-name", text: cat.name }), remove);
+          customList.append(row);
+        }
+      };
       const customAdd = el("button", { type: "button", class: "expenses-secondary", text: "Добавить категорию", "data-testid": "exp-custom-cat-add" });
       customAdd.addEventListener("click", () => {
         const name = String(customName.value || "").trim().slice(0, 40);
@@ -2625,14 +2692,17 @@ export async function mount(container, ctx = {}) {
         const id = `custom_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4).toString(36)}`;
         void persistPrefs({ categories: [...categories(), { id, name, icon: customIcon }] });
         customName.value = "";
+        renderCustomList();
         notify("Своя категория добавлена на этом устройстве.");
       });
+      renderCustomList();
       const customCat = el("details", { class: "expenses-custom-cat" },
         el("summary", { text: "Своя категория" }),
         el("div", { class: "expenses-custom-cat-body" },
           customName,
           customIconPicker,
-          customAdd
+          customAdd,
+          customList
         )
       );
 
@@ -2644,6 +2714,7 @@ export async function mount(container, ctx = {}) {
         customCat,
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Код пространства" }), el("div", { class: "expenses-code-row" }, codeValue, copyBtn)),
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Присоединиться по коду" }), el("div", { class: "expenses-code-row" }, joinInput, joinBtn)),
+        emptyWsHint,
         wsStatus,
         createWsBtn,
         leaveBtn,
@@ -2654,6 +2725,11 @@ export async function mount(container, ctx = {}) {
   }
 
   /* ---------- Представления ---------- */
+  /* v5.42: узкий экран (360px) — сокращаем подзаголовок шапки. */
+  function narrowHeader() {
+    try { return Boolean(globalThis.matchMedia?.("(max-width: 360px)")?.matches); } catch { return false; }
+  }
+
   function headerBar() {
     const bar = el("header", { class: "expenses-top" });
     const back = el("button", { type: "button", class: "expenses-btn expenses-back ui-home-btn", "aria-label": "На главный экран MONOLITH", title: "На главный экран" });
@@ -2663,7 +2739,8 @@ export async function mount(container, ctx = {}) {
     const title = el("div", { class: "expenses-top-title" });
     title.append(
       el("strong", { text: "Расходы" }),
-      el("small", { text: state.prefs.workspaceId ? "Общее пространство пары" : "Локальный кошелёк" })
+      /* v5.42 (AUDIT-W2): на 360px длинный подзаголовок обрезался — короткая форма. */
+      el("small", { text: narrowHeader() ? "Общий кошелёк" : (state.prefs.workspaceId ? "Общее пространство пары" : "Локальный кошелёк") })
     );
     const themeBtn = el("button", { type: "button", class: "expenses-btn ui-icon-btn", "aria-label": "Сменить тему расходов", "data-testid": "exp-theme-cycle" });
     const themeIcon = createUiIcon(typeof ctx?.mode === "function" && ctx.mode() === "dark" ? "sun" : "moon", 20); if (themeIcon) themeBtn.append(themeIcon);
@@ -2703,16 +2780,26 @@ export async function mount(container, ctx = {}) {
     return bar;
   }
 
+  /* v5.42 (AUDIT-W2): поиск перерисовывает ТОЛЬКО список расходов.
+     Раньше каждый символ вызывал paint() и уничтожал <input> — фокус и каретка терялись. */
+  function refreshListOnly() {
+    let slot = null;
+    try { slot = root.querySelector("[data-exp-list-slot]"); } catch { slot = null; }
+    if (!slot || typeof slot.replaceWith !== "function") { rerender(); return; }
+    slot.replaceWith(listView());
+  }
+
   function filterBar() {
     const wrap = el("div", { class: "expenses-filters" });
     const search = el("div", { class: "expenses-search" });
     search.append(svgIcon("search", { size: 16 }));
     const searchInput = el("input", { type: "search", placeholder: "Поиск по комментарию или сумме", "aria-label": "Поиск расходов", value: state.query, "data-testid": "exp-search" });
-    searchInput.addEventListener("input", () => { state.query = searchInput.value; rerender(); });
+    searchInput.addEventListener("input", () => { state.query = searchInput.value; refreshListOnly(); });
     search.append(searchInput);
 
     const periods = el("div", { class: "expenses-chips", role: "radiogroup", "aria-label": "Период" });
-    attachChipScroller(periods, ".expenses-chip[aria-checked=\"true\"]");
+    const chipCleanup = attachChipScroller(periods, ".expenses-chip[aria-checked=\"true\"]");
+    if (typeof chipCleanup === "function") chipCleanups.push(chipCleanup);
     for (const item of PERIODS) {
       const btn = el("button", {
         type: "button", class: "expenses-chip", role: "radio", text: item.label,
@@ -2858,7 +2945,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function listView() {
-    const body = el("div", { class: "expenses-list" });
+    const body = el("div", { class: "expenses-list", "data-exp-list-slot": "" });
     const items = visibleExpenses();
     if (!state.prefs.workspaceId && items.length) body.append(workspaceQuickCard());
     if (!items.length) {
@@ -3174,6 +3261,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function paint() {
+    flushChipCleanups();
     const shell = el("div", { class: "expenses-shell" });
     let content;
     if (state.tab === "stats") content = statsView();
@@ -3214,6 +3302,7 @@ export async function mount(container, ctx = {}) {
       }
       if (toastTimer) clearTimeout(toastTimer);
       if (rerenderTimer) clearTimeout(rerenderTimer);
+      flushChipCleanups();
       /* Уход из модуля фиксирует отменяемое удаление; очередь остаётся страховкой. */
       if (state.pendingDelete) void commitPendingDelete();
       stopLiveSync();
@@ -3280,7 +3369,7 @@ export function readJoinSafetySnapshot({ storage = globalThis.localStorage, now 
 
 /* v5.3 (USR-18/LUX-14): одна строка чипов, затухание только к доступному скроллу, активный чип в центре. */
 function attachChipScroller(box, activeSel) {
-  if (!box) return;
+  if (!box) return () => {};
   const paint = () => {
     const max = Math.max(0, box.scrollWidth - box.clientWidth);
     box.dataset.scrollStart = String(box.scrollLeft > 4);
@@ -3292,10 +3381,20 @@ function attachChipScroller(box, activeSel) {
     paint();
   };
   box.addEventListener("scroll", paint, { passive: true });
-  box.addEventListener("click", () => requestAnimationFrame(center));
-  if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
+  const onClick = () => requestAnimationFrame(center);
+  box.addEventListener("click", onClick);
+  let ro = null;
+  if (typeof ResizeObserver === "function") { ro = new ResizeObserver(paint); ro.observe(box); }
   requestAnimationFrame(() => { center(); paint(); });
+  /* v5.42 (AUDIT-W2): возвращаем уборку — иначе каждый rerender оставлял живой
+     ResizeObserver и слушатель scroll на отцепленном узле. */
+  return () => {
+    try { box.removeEventListener("scroll", paint); } catch { /* узел отцеплен */ }
+    try { box.removeEventListener("click", onClick); } catch { /* узел отцеплен */ }
+    if (ro) { try { ro.disconnect(); } catch { /* уже отключён */ } }
+  };
 }
+
 
 
 

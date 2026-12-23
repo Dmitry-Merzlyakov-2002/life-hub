@@ -22,7 +22,7 @@ export const DEFAULT_NEWS_SPHERES = Object.freeze([
   { id: "economy", title: "Экономика", hint: "Курсы, банки, рынки" },
   { id: "serbia", title: "Сербия", hint: "Белград, законы, быт" },
   { id: "russia", title: "Россия", hint: "Политика, общество, экономика" },
-  { id: "health", title: "Медицина / Биотех", hint: "Здоровье, лекарства, биоtech" },
+  { id: "health", title: "Медицина / Биотех", hint: "Здоровье, лекарства, биотех" },
   { id: "culture", title: "Культура / Кино / Игры", hint: "Премьеры, релизы, выставки" },
   { id: "unexpected", title: "Неожиданное", hint: "Странное и удивительное" }
 ]);
@@ -76,7 +76,11 @@ export function expandedNewsText(summary, details) {
 export function isFreshNews(value, horizon = 48, now = Date.now()) {
   const raw = String(value || ""), compact = raw.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/);
   const time = Date.parse(compact ? `${compact[1]}-${compact[2]}-${compact[3]}T${compact[4]}:${compact[5]}:${compact[6]}Z` : raw);
-  return Number.isFinite(time) && time >= now - horizon * 3600000 && time <= now + 300000;
+  /* v5.42 (AUDIT-W2): дата без времени — это сутки, а не 5 минут: не выбрасываем
+     карточки, опубликованные «сегодня» в часовом поясе впереди UTC. */
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw.trim());
+  const skew = dateOnly ? 86400000 : 300000;
+  return Number.isFinite(time) && time >= now - horizon * 3600000 && time <= now + skew;
 }
 const clampText = (value, max) => decodeHtmlEntities(normalizeNewsText(value)).slice(0, max);
 const clampProse = (value, max) => trimToCompleteSentence(decodeHtmlEntities(normalizeNewsText(value)), max);
@@ -238,12 +242,20 @@ const NEWS_REFUSAL_PHRASES = Object.freeze([
   "i don't have access to real-time", "i do not have access to real-time",
   "unable to access real-time", "no relevant information", "as an ai"
 ]);
+/* v5.42 (AUDIT-W2): отказ — это явная фраза про отсечку знаний или недоступность
+   поиска, а не любое упоминание года: новость «итоги 2024 года» — не отказ. */
+/* v5.42 (AUDIT-W2): год в промпте не должен «замерзать» после нового года. */
+export function currentNewsYearRange(now = new Date()) {
+  const year = Number(now?.getUTCFullYear?.() || 0) || new Date().getUTCFullYear();
+  return `${year - 1}–${year}`;
+}
+const NEWS_REFUSAL_CUTOFF_RE = /\b(?:knowledge|training)\s+cut-?off\b|\bcut-?off\b[^.]{0,40}\b20\d{2}\b|\bmy\s+(?:last|latest)\s+(?:update|training)\b|\b(?:cannot|can't|can not|unable to)\s+(?:access|browse|retrieve|search)\b|\bпо состоянию на\s+20\d{2}\b|\bмои знания\b/;
 export function isRefusalText(value) {
+  if (/(?:новости|сводка|дайджест|итоги|события)\s+за\s+20(?:22|23|24)\b/i.test(String(value || ""))) return true;
   const text = String(value ?? "").toLowerCase().replace(/\s+/g, " ").trim();
   if (!text) return false;
   if (NEWS_REFUSAL_PHRASES.some(phrase => text.includes(phrase))) return true;
-  /* v5.15: для главных новостей 2022–2024 — заведомо устаревшая выдача. */
-  return /\b20(?:22|23|24)\b/.test(text);
+  return NEWS_REFUSAL_CUTOFF_RE.test(text);
 }
 
 export function normalizeNewsItem(raw) {
@@ -672,11 +684,13 @@ export function sphereOutletDomainQuery(sphereId) {
   const id = NEWS_SPHERE_IDS.includes(sphereId) ? sphereId : "world";
   return (NEWS_SPHERE_OUTLETS[id] || NEWS_SPHERE_OUTLETS.world).map(domain => `domain:${domain}`).join(" OR ");
 }
-/* v5.33: один GDELT-запрос на сферу: пул изданий, 15 записей, 48 часов, свежие сверху. */
-export function buildSphereOutletQuery(sphereId) {
+/* v5.33: один GDELT-запрос на сферу: пул изданий, 15 записей, 48 часов, свежие сверху.
+   v5.42 (AUDIT-W2): горизонт берём из настроек, но не шире недели. */
+export function buildSphereOutletQuery(sphereId, horizonHours = 0) {
   const query = "(" + sphereOutletDomainQuery(sphereId) + ")";
+  const timespan = Math.min(168, Number(horizonHours) || 48);
   return "https://api.gdeltproject.org/api/v2/doc/doc?query=" + query.replace(/ /g, "%20")
-    + `&mode=artlist&maxrecords=${NEWS_OUTLET_MAXRECORDS}&timespan=${NEWS_OUTLET_TIMESPAN}&sort=DateDesc&format=json`;
+    + `&mode=artlist&maxrecords=${NEWS_OUTLET_MAXRECORDS}&timespan=${timespan}h&sort=DateDesc&format=json`;
 }
 
 export const NEWS_HN_URL = "https://hn.algolia.com/api/v1/search_by_date?tags=story&numericFilters=points>40";
@@ -1107,6 +1121,9 @@ function writeJson(key, value) {
 let mounted = null;
 let digestAbort = null;
 let chatAbort = null;
+/* v5.42 (AUDIT-W2): точечный добор и перевод тоже умеют отменяться при уходе. */
+let extrasAbort = null;
+let translateAbort = null;
 let digestRunId = 0;
 
 export async function mount(container, ctx = {}) {
@@ -1166,6 +1183,10 @@ export async function mount(container, ctx = {}) {
   function saveItems(next) {
     state.items = next.slice(0, NEWS_MAX_ITEMS);
     if (!writeJson(NEWS_LS, state.items)) notify("Не удалось сохранить заметку.");
+    /* v5.42 (AUDIT-W2): Хаб узнаёт о новостной активности, как у заметок и расходов. */
+    try {
+      globalThis.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "news", action: "save", count: state.items.length } }));
+    } catch { /* активность не критична */ }
   }
 
   function statusLine() {
@@ -1270,7 +1291,7 @@ export async function mount(container, ctx = {}) {
   async function runTrackA(active, ai, elapsed, signal = null) {
     const cards = [];
     if (!prefs.autoTranslate || !ai || typeof ai.callGroundedText !== "function") return cards;
-    const system = ["Ты выпускающий редактор новостного дайджеста. Используй поиск Google и верни только строгий JSON-массив карточек. Никаких отказов, извинений и выдуманных ссылок; только свежие новости 2025–2026.", ...NEWS_EDITOR_RULES].join("\n");
+    const system = [`Ты выпускающий редактор новостного дайджеста. Используй поиск Google и верни только строгий JSON-массив карточек. Никаких отказов, извинений и выдуманных ссылок; только свежие новости ${currentNewsYearRange()}.`, ...NEWS_EDITOR_RULES].join("\n");
     for (const level of newsTrackAPlan(active.length)) {
       if (signal?.aborted) return cards;
       const pending = active.filter(id => !cards.some(card => card.sphereId === id));
@@ -1283,7 +1304,7 @@ export async function mount(container, ctx = {}) {
         try {
           const result = await ai.callGroundedText({
             system,
-            user: buildNewsCardsPrompt(ids) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов.`,
+            user: buildNewsCardsPrompt(ids) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${Math.max(72, Number(prefs.horizon) || 72)} часов.`,
             maxTokens: 3200,
             timeoutMs: 25000,
             provider: level.provider,
@@ -1393,6 +1414,10 @@ export async function mount(container, ctx = {}) {
     }, 1000);
     const ai = ctx.app?.aiTutor || ctx.hub?.ai;
     let incoming = [];
+    /* v5.42 (AUDIT-W2): свой контроллер — уход с экрана прекращает добор. */
+    const extrasController = signal ? null : new AbortController();
+    if (extrasController) { extrasAbort?.abort(); extrasAbort = extrasController; }
+    const activeSignal = signal || extrasController?.signal || null;
     const excludedShown = state.items.filter(item => item.sphereId === sphereId);
     try {
       if (ai && typeof ai.callGroundedText === "function") {
@@ -1406,6 +1431,7 @@ export async function mount(container, ctx = {}) {
               timeoutMs: 25000,
               provider: "gemini",
               model: level.model,
+              signal: activeSignal || undefined,
               search: true
             });
             const parsed = parseGroundedCards(result, [sphereId], "gemini-search", [...excludedShown, ...incoming]);
@@ -1413,7 +1439,7 @@ export async function mount(container, ctx = {}) {
           } catch { break; }
         }
         if (incoming.length < 2) {
-          const articles = await collectLiveArticles([sphereId], elapsed);
+          const articles = await collectLiveArticles([sphereId], elapsed, activeSignal);
           if (articles.length) {
             const allowedUrls = new Set(articles.map(article => article.url).filter(Boolean));
             const candidates = selectCurationCandidates(articles, [sphereId], NEWS_CANDIDATES_PER_SPHERE);
@@ -1451,6 +1477,7 @@ export async function mount(container, ctx = {}) {
       clearInterval(timer);
       state.extrasBusy = "";
       state.extrasSeconds = 0;
+      if (extrasController && extrasAbort === extrasController) extrasAbort = null;
       paint();
     }
   }
@@ -1487,7 +1514,7 @@ export async function mount(container, ctx = {}) {
         try {
           const result = await ai.callGroundedText({
             system,
-            user: buildNewsCardsPrompt(batch) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов. Ровно по одной карточке на каждую сферу из списка.`,
+            user: buildNewsCardsPrompt(batch) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${Math.max(72, Number(prefs.horizon) || 72)} часов. Ровно по одной карточке на каждую сферу из списка.`,
             maxTokens: 3200,
             timeoutMs: 25000,
             search: true,
@@ -1513,7 +1540,7 @@ export async function mount(container, ctx = {}) {
      специализированные API, при нехватке свежего — 1–2 rss2json только этой
      сферы, и только при полном нуле — Gemini Search по одной сфере. */
   function sphereOutletFeed(sphereId) {
-    return { kind: "gdelt", sphere: sphereId, url: buildSphereOutletQuery(sphereId) };
+    return { kind: "gdelt", sphere: sphereId, url: buildSphereOutletQuery(sphereId, prefs.horizon) };
   }
   function sphereSpecialtyFeeds(sphereId) {
     return NEWS_LIVE_FEEDS.filter(feed => feed.sphere === sphereId && (feed.kind === "hn" || feed.kind === "spaceflight" || feed.kind === "europepmc"));
@@ -1560,7 +1587,7 @@ export async function mount(container, ctx = {}) {
     try {
       const result = await ai.callGroundedText({
         system: ["Ты выпускающий редактор одной новостной сферы. Используй поиск Google и верни только строгий JSON-массив из одной свежей карточки.", ...NEWS_EDITOR_RULES].join("\n"),
-        user: buildNewsCardsPrompt([sphereId]) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${prefs.horizon} часов. Ровно одна карточка.`,
+        user: buildNewsCardsPrompt([sphereId]) + `\nСейчас ${new Date().toISOString()}. Только публикации за последние ${Math.max(72, Number(prefs.horizon) || 72)} часов. Ровно одна карточка.`,
         maxTokens: 1600,
         timeoutMs: 14000,
         provider: "gemini",
@@ -1757,6 +1784,10 @@ export async function mount(container, ctx = {}) {
     const timer = setInterval(() => {
       paintStatusText(newsLiveStatusText({ phase: "curating", model: "Перевод", seconds: (Date.now() - state.summaryStartedAt) / 1000 }));
     }, 1000);
+    /* v5.42 (AUDIT-W2): перевод отменяется вместе с экраном, а не «доживает». */
+    const translateController = new AbortController();
+    translateAbort?.abort();
+    translateAbort = translateController;
     let done = 0;
     try {
       for (const item of targets) {
@@ -1767,6 +1798,7 @@ export async function mount(container, ctx = {}) {
             profile: "news_translate",
             maxTokens: NEWS_TRANSLATE_MAX_TOKENS,
             timeoutMs: NEWS_CURATION_ATTEMPT_TIMEOUT_MS * 2,
+            signal: translateController.signal,
             validateData: value => {
               const card = {
                 title: normalizeNewsText(value?.title),
@@ -1790,6 +1822,7 @@ export async function mount(container, ctx = {}) {
       else notify("Перевод пока недоступен. Можно повторить позже.");
     } finally {
       clearInterval(timer);
+      if (translateAbort === translateController) translateAbort = null;
       state.summaryBusy = false;
       state.summaryStatus = null;
       state.statusText = done ? `Готово · перевод ${done} · ${Math.max(1, Math.round((Date.now() - state.summaryStartedAt) / 1000))} с` : "";
@@ -2049,7 +2082,11 @@ export async function mount(container, ctx = {}) {
           if (!raw) throw new Error("пустой ответ модели");
           answer.textContent = trimToCompleteSentence(raw, 4000);
         } catch (error) {
-          if (controller.signal.aborted && chatAbort !== controller) return;
+          if (controller.signal.aborted && chatAbort !== controller) {
+            /* v5.42 (AUDIT-W2): вопрос отменён новым — пузырь не должен висеть «Думаю…». */
+            if (answer.isConnected && answer.textContent === "Думаю…") answer.textContent = "Вопрос отменён — вы задали новый.";
+            return;
+          }
           const reason = error?.name === "AbortError" ? "ИИ не ответил за 25 секунд" : (error?.message || "нет сети или ключа");
           answer.textContent = "Не удалось получить ответ: " + reason.replace(/\.$/, "") + ". Проверьте интернет и ключ ИИ, затем повторите вопрос.";
         } finally {
@@ -2142,11 +2179,16 @@ export function unmount() {
   digestAbort = null;
   chatAbort?.abort();
   chatAbort = null;
+  extrasAbort?.abort();
+  extrasAbort = null;
+  translateAbort?.abort();
+  translateAbort = null;
   digestRunId += 1;
   if (!mounted) return;
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

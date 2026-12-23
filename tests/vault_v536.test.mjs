@@ -63,8 +63,8 @@ test("v5.36 VAULT: дата напоминания и приватные под�
     { id: "d3", title: "Дубль", expires: "2027-01-10" },
     { id: "d4", title: "Кривая дата", expires: "10.01.2027" }
   ]);
-  assert.deepEqual(hints, [{ expires: "2027-01-10" }]);
-  assert.deepEqual(Object.keys(hints[0]), ["expires"]);
+  assert.deepEqual(hints, [{ expires: "2027-01-10", count: 2 }]);
+  assert.deepEqual(Object.keys(hints[0]), ["expires", "count"]);
   assert.equal(JSON.stringify(hints).includes("Паспорт"), false);
   assert.equal(JSON.stringify(hints).includes("1234"), false);
   assert.equal(JSON.stringify(hints).includes("секрет"), false);
@@ -75,8 +75,8 @@ test("v5.36 VAULT: дата напоминания и приватные под�
     { title: "Дата", expires: "2027-05-01", remindMode: "date", remindDate: "2027-04-15" }
   ]);
   assert.deepEqual(custom, [
-    { expires: "2027-03-01", remindAt: "2027-02-22" },
-    { expires: "2027-05-01", remindAt: "2027-04-15" }
+    { expires: "2027-03-01", remindAt: "2027-02-22", count: 1 },
+    { expires: "2027-05-01", remindAt: "2027-04-15", count: 1 }
   ]);
   assert.equal(JSON.stringify(custom).includes("Секрет"), false);
   assert.equal(JSON.stringify(custom).includes("Дата"), false);

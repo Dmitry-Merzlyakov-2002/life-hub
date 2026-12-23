@@ -639,6 +639,25 @@ export function freezeMissedDays(habit, logsMap, todayISO, maxDays = 21) {
   return frozen;
 }
 
+/* v5.42 (AUDIT-W2): недельная цель «X раз в неделю» уже закрыта на этой ISO-неделе,
+   а сегодня ещё не отмечено — значит докучать ежедневно не нужно. */
+export function habitWeeklyTargetMet(habit, logsMap, dateISO) {
+  if (!habit || typeof habit !== "object") return false;
+  const schedule = scheduleOf(habit);
+  if (schedule.type !== "times_per_week") return false;
+  const iso = parseISO(dateISO) ? dateISO : habitDateISO();
+  const goal = habitGoal(habit);
+  if (logCountFor(logsMap, habit.id, iso) >= goal) return false;
+  const monday = addDaysISO(iso, -((isoWeekday(iso) || 1) - 1));
+  let doneDays = 0;
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = addDaysISO(monday, offset);
+    if (!day) continue;
+    if (logCountFor(logsMap, habit.id, day) >= goal) doneDays += 1;
+  }
+  return doneDays >= schedule.times;
+}
+
 /* Единый проход вперёд: текущая и лучшая серия с учётом заморозок.
    Сегодняшний день нейтрален (прощается), незапланированные дни пропускаются. */
 export function computeHabitStreaks(habit, logsMap, todayISO) {
@@ -646,6 +665,42 @@ export function computeHabitStreaks(habit, logsMap, todayISO) {
   if (!habit || typeof habit !== "object") return result;
   const today = parseISO(todayISO) ? todayISO : habitDateISO();
   const goal = habitGoal(habit);
+  /* v5.42 (AUDIT-W2): «X раз в неделю» считаем неделями Пн–Вс, а не днями —
+     иначе отдых между тренировками рвал серию. */
+  const weeklySchedule = scheduleOf(habit);
+  if (weeklySchedule.type === "times_per_week") {
+    const target = Math.max(1, Math.round(Number(weeklySchedule.times) || 1));
+    const currentMonday = addDaysISO(today, -((isoWeekday(today) || 1) - 1));
+    let runWeeks = 0;
+    /* Серия считается от последней завершённой недели: первая неудача закрывает
+       текущую серию, но более ранние недели всё ещё нужны для «лучшей». */
+    let currentClosed = false;
+    const weeks = Math.max(1, Math.floor(STREAK_WINDOW_DAYS / 7));
+    for (let back = 0; back < weeks; back += 1) {
+      const monday = addDaysISO(currentMonday, -7 * back);
+      if (!monday) break;
+      let doneDays = 0;
+      for (let offset = 0; offset < 7; offset += 1) {
+        const day = addDaysISO(monday, offset);
+        if (!day || day > today) continue;
+        if (logCountFor(logsMap, habit.id, day) >= goal) doneDays += 1;
+      }
+      if (doneDays >= target) {
+        runWeeks += 1;
+        if (runWeeks > result.best) result.best = runWeeks;
+      } else if (back === 0) {
+        continue; /* текущая неделя ещё идёт — серию не рвём */
+      } else if (!currentClosed) {
+        currentClosed = true;
+        result.current = runWeeks;
+        runWeeks = 0;
+      } else {
+        runWeeks = 0;
+      }
+    }
+    if (!currentClosed) result.current = runWeeks;
+    return result;
+  }
   const allowance = habitFreezeAllowance(habit);
   const manual = new Set(normalizeFrozenDates(habit.frozenDates));
   const usedByMonth = new Map();
@@ -693,6 +748,24 @@ export function calculateCompletionRate(habit, logsMap, days, todayISO) {
   const windowDays = Math.min(365, Math.max(1, Math.round(Number(days) || 7)));
   const today = parseISO(todayISO) ? todayISO : habitDateISO();
   const goal = habitGoal(habit);
+  /* v5.42 (AUDIT-W2): для «X раз в неделю» процент считаем по ISO-неделям. */
+  const weeklySchedule = scheduleOf(habit);
+  if (weeklySchedule.type === "times_per_week") {
+    const target = Math.max(1, Math.round(Number(weeklySchedule.times) || 1));
+    const byWeek = new Map();
+    for (let step = 0; step < windowDays; step += 1) {
+      const iso = addDaysISO(today, -step);
+      if (!iso) continue;
+      const monday = addDaysISO(iso, -((isoWeekday(iso) || 1) - 1));
+      const bucket = byWeek.get(monday) || { done: 0 };
+      if (logCountFor(logsMap, habit.id, iso) >= goal) bucket.done += 1;
+      byWeek.set(monday, bucket);
+    }
+    if (!byWeek.size) return 0;
+    let met = 0;
+    for (const bucket of byWeek.values()) if (bucket.done >= target) met += 1;
+    return Math.round((met / byWeek.size) * 100);
+  }
   let scheduled = 0;
   let done = 0;
   for (let step = 0; step < windowDays; step += 1) {
@@ -777,13 +850,25 @@ export function habitScheduleLabel(habit) {
 
 export function buildHabitLogsMap(records) {
   const map = {};
+  /* v5.42 (AUDIT-W2): старые записи с id «habit:date» и новые «habit_date» могли
+     прийти одновременно — выбираем детерминированно: свежий updatedAt, затем count. */
+  const winners = new Map();
   for (const record of Array.isArray(records) ? records : []) {
     if (!record || typeof record !== "object") continue;
     const habitId = String(record.habitId || "");
     const date = String(record.date || "");
     if (!habitId || !parseISO(date)) continue;
+    const count = Math.max(0, Math.round(Number(record.count) || 0));
+    const updatedAt = Number(record.updatedAt || 0) || 0;
+    const key = `${habitId}|${date}`;
+    const prev = winners.get(key);
+    if (prev) {
+      if (updatedAt < prev.updatedAt) continue;
+      if (updatedAt === prev.updatedAt && count <= prev.count) continue;
+    }
+    winners.set(key, { updatedAt, count });
     if (!map[habitId]) map[habitId] = {};
-    map[habitId][date] = Math.max(0, Math.round(Number(record.count) || 0));
+    map[habitId][date] = count;
   }
   return map;
 }
@@ -792,7 +877,8 @@ export function flattenHabitLogs(logsMap) {
   const records = [];
   for (const [habitId, days] of Object.entries(logsMap || {})) {
     for (const [date, count] of Object.entries(days || {})) {
-      if (Number(count) > 0) records.push({ id: `${habitId}:${date}`, habitId, date, count: Math.round(Number(count)) });
+      /* v5.42 (AUDIT-W2): единый разделитель «_» — иначе дубли «habit:date» и «habit_date». */
+      if (Number(count) > 0) records.push({ id: `${habitId}_${date}`, habitId, date, count: Math.round(Number(count)), updatedAt: Date.now(), deleted: false });
     }
   }
   return records;
@@ -828,7 +914,8 @@ export async function importHabitsBackup(payload) {
   const habits = (Array.isArray(data.habits) ? data.habits : []).map(normalizeHabit).filter(Boolean);
   const logs = (Array.isArray(data.logs) ? data.logs : [])
     .filter(record => record && typeof record === "object" && typeof record.habitId === "string" && parseISO(String(record.date || "")))
-    .map(record => ({ id: `${record.habitId}:${record.date}`, habitId: record.habitId, date: record.date, count: Math.max(0, Math.round(Number(record.count) || 0)) }))
+    /* v5.42: импорт пишет те же id «habit_date», что и flattenHabitLogs. */
+    .map(record => ({ id: `${record.habitId}_${record.date}`, habitId: record.habitId, date: record.date, count: Math.max(0, Math.round(Number(record.count) || 0)), updatedAt: Number(record.updatedAt || 0) || Date.now(), deleted: false }))
     .filter(record => record.count > 0);
   let written = 0;
   try {
@@ -1071,7 +1158,7 @@ export function normalizePlannerTime(value) {
 /* Сколько отметок писать в лог: выполнение доводит до цели, снятие возвращает к нулю. */
 /* v5.35: периодическая привычка, пропустившая последний плановый день, один раз
    «доезжает» на сегодня. daily и times_per_week сюда не попадают. */
-export function findPeriodicHabitCarryOverDate(habit, logsMap, todayIso, maxLookbackDays = 14) {
+export function findPeriodicHabitCarryOverDate(habit, logsMap, todayIso, maxLookbackDays = 14, floorIsoOverride = "") {
   if (!habit || typeof habit !== "object") return "";
   if (habit.archived || habit.deleted || !habit.syncToPlanner) return "";
   const schedule = scheduleOf(habit);
@@ -1079,7 +1166,11 @@ export function findPeriodicHabitCarryOverDate(habit, logsMap, todayIso, maxLook
   const today = String(todayIso || "");
   if (!parseISO(today)) return "";
   if (isHabitScheduledForDate(habit, today)) return "";
-  const startIso = habitStartDateIso(habit);
+  let startIso = habitStartDateIso(habit);
+  /* v5.42 (AUDIT-W2): у старых периодических привычек нет startDate — нижняя
+     граница из floors не даёт переносу потеряться. */
+  const startOverride = /^\d{4}-\d{2}-\d{2}$/.test(String(floorIsoOverride || "")) ? String(floorIsoOverride) : "";
+  if (startOverride && (!startIso || startOverride < startIso)) startIso = startOverride;
   if (!startIso || startIso >= today) return "";
   const lookback = Math.max(1, Math.trunc(Number(maxLookbackDays) || 14));
   const floorIso = addDaysISO(today, -lookback);
@@ -1110,20 +1201,24 @@ export function plannerLinkedHabits(habits, logsMap, dateISO, floors = null, opt
     if (habit.archived || habit.deleted) continue;
     if (!habit.syncToPlanner) continue;
     const scheduledToday = isHabitScheduledForDate(habit, dateISO);
-    let carriedOverFrom = "";
-    if (!scheduledToday) {
-      if (options?.carryOverToday !== true) continue;
-      carriedOverFrom = findPeriodicHabitCarryOverDate(habit, logsMap, dateISO);
-      if (!carriedOverFrom) continue;
-    }
     /* v5.33: привычка не появляется раньше даты создания, если на этот день нет
        настоящей отметки. Сама дата создания и более поздние дни — норма. */
     const floorIso = floors && typeof floors === "object" && Object.prototype.hasOwnProperty.call(floors, String(habit.id))
       ? String(floors[String(habit.id)] || "")
       : habitStartDateIso(habit);
+    let carriedOverFrom = "";
+    if (!scheduledToday) {
+      if (options?.carryOverToday !== true) continue;
+      /* v5.42 (AUDIT-W2): floorIso помогает старым периодическим привычкам без
+         явного startDate всё равно получить перенос. */
+      carriedOverFrom = findPeriodicHabitCarryOverDate(habit, logsMap, dateISO, 14, floorIso);
+      if (!carriedOverFrom) continue;
+    }
     if (floorIso && String(dateISO || "") < floorIso && habitLogCount(logsMap || {}, habit.id, dateISO) <= 0) continue;
     const goal = habitGoal(habit);
     const count = habitLogCount(logsMap || {}, habit.id, dateISO);
+    /* v5.42 (AUDIT-W2): «3/3 за неделю» уже набрано и сегодня пусто — в Планнер не тянем. */
+    if (count < goal && habitWeeklyTargetMet(habit, logsMap || {}, dateISO)) continue;
     const projection = {
       id: "habit:" + habit.id,
       habitId: habit.id,
@@ -1461,6 +1556,8 @@ function habitSmallWithFlame(text, showFlame = false, testId = "") {
 
 /* ---------- UI ---------- */
 let mounted = null;
+/* v5.42 (AUDIT-W2): уборка активного перетаскивания — снимается в unmount(). */
+let activeDragCleanup = null;
 
 /* v5.32: чистая перестановка активных привычек. Архив и удалённые не меняются. */
 export function reorderHabitsList(habits, draggedId, targetActiveIndex) {
@@ -1717,8 +1814,11 @@ export async function mount(container, ctx = {}) {
     if (!cloud) return;
     try {
       state.syncing = true;
+      /* v5.42 (AUDIT-W2): читаем ВСЕ записи из IndexedDB, включая tombstone-ы —
+         иначе удалённые привычки воскресали после pullCloud. */
+      const allHabits = (await store.all("habits")).map(normalizeHabit).filter(Boolean);
       const habitMap = {};
-      for (const habit of state.habits) habitMap[habit.id] = habit;
+      for (const habit of allHabits) habitMap[habit.id] = habit;
       const logRecords = (await store.all("logs")).map(normalizeHabitLogRecord).filter(Boolean);
       const logMap = {};
       for (const record of logRecords) logMap[record.id] = record;
@@ -2001,7 +2101,8 @@ export async function mount(container, ctx = {}) {
     const colorGrid = el("div", { class: "habits-color-grid", role: "radiogroup", "aria-label": "Цвет" });
     for (const entry of HABIT_COLORS) {
       const btn = el("button", { type: "button", class: "habits-color-btn", role: "radio", "aria-checked": String(entry.id === color), "aria-label": entry.id, "data-testid": "habit-color-" + entry.id });
-      const swatch = resolveHabitColor(entry.id, activeThemeId);
+      /* v5.42 (AUDIT-W2): цвет берём с учётом дня/ночи. */
+      const swatch = colorHex(entry.id);
       btn.style.background = swatch;
       btn.style.color = readableOn(swatch);
       btn.append(svgIcon("check", { size: 14 }));
@@ -2129,10 +2230,26 @@ export async function mount(container, ctx = {}) {
         void saveHabit({ ...draft, icon, name: String(nameInput.value || draft.name).trim() || draft.name, archived: !existing.archived })
           .then(() => { dialog.close(); notify(existing.archived ? "Привычка возвращена." : "Привычка в архиве."); });
       });
+      /* v5.42 (AUDIT-W2): никакого блокирующего окна подтверждения — двухшаговая кнопка. */
       const remove = el("button", { type: "button", class: "habits-secondary habits-danger", text: "Удалить", "data-testid": "habit-delete" });
+      let removeArmed = false;
+      let removeTimer = 0;
+      const disarmRemove = () => {
+        removeArmed = false;
+        if (removeTimer) clearTimeout(removeTimer);
+        removeTimer = 0;
+        if (remove.isConnected) remove.textContent = "Удалить";
+      };
+      remove.addEventListener("blur", disarmRemove);
       remove.addEventListener("click", () => {
-        const ask = globalThis.confirm;
-        if (typeof ask === "function" && !ask("Удалить привычку? Записи сохранятся в корзине 7 дней.")) return;
+        if (!removeArmed) {
+          removeArmed = true;
+          remove.textContent = "Точно удалить?";
+          if (removeTimer) clearTimeout(removeTimer);
+          removeTimer = setTimeout(disarmRemove, 5000);
+          return;
+        }
+        disarmRemove();
         void (async () => {
           let logs = [];
           try {
@@ -2284,16 +2401,24 @@ export async function mount(container, ctx = {}) {
         resetVisual();
         dragState = null;
         if (Number.isFinite(target)) void commitHabitOrder(habit.id, target);
-        setTimeout(() => { suppressClick = false; }, 60);
+        /* v5.42 (AUDIT-W2): снимаем перехватчик клика по таймауту — иначе
+           отпускание пальца съедало следующий тап по карточке. */
+        setTimeout(() => {
+          suppressClick = false;
+          card.removeEventListener("click", blockClick, true);
+        }, 60);
       }
       cleanup();
     };
     const cleanup = () => {
       if (timer) clearTimeout(timer);
       timer = 0;
+      if (dragFrame) cancelAnimationFrame(dragFrame);
+      dragFrame = 0;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onEnd);
       window.removeEventListener("pointercancel", onEnd);
+      if (activeDragCleanup === cleanup) activeDragCleanup = null;
     };
     card.addEventListener("pointerdown", event => {
       if (event.button !== undefined && event.button > 0) return;
@@ -2307,6 +2432,8 @@ export async function mount(container, ctx = {}) {
       window.addEventListener("pointermove", onMove, { passive: false });
       window.addEventListener("pointerup", onEnd);
       window.addEventListener("pointercancel", onEnd);
+      /* v5.42 (AUDIT-W2): уборка активного drag доступна unmount(). */
+      activeDragCleanup = cleanup;
     });
     card.addEventListener("contextmenu", event => { if (dragState || suppressClick) event.preventDefault(); });
   }
@@ -2350,7 +2477,7 @@ export async function mount(container, ctx = {}) {
     const doneToday = scheduledToday.filter(habit => isHabitDone(habit, state.logs, today)).length;
     const subtitle = streakTotal
       ? `Лучшая серия · ${streakTotal} дн.`
-      : scheduledToday.length ? `Сегодня ${doneToday} из ${scheduledToday.length}` : habitScheduleLabel(list[0] || {});
+      : scheduledToday.length ? `Сегодня ${doneToday} из ${scheduledToday.length}` : "На сегодня нет привычек";
     title.append(
       el("strong", { text: state.screen === "analytics" ? "Аналитика" : "Привычки" }),
       habitSmallWithFlame(subtitle, streakTotal > 0, "habit-header-flame")
@@ -2562,7 +2689,8 @@ export async function mount(container, ctx = {}) {
   function todayView() {
     const wrap = el("div", { class: "habits-today" });
     const today = todayISO();
-    const habits = activeHabits().filter(habit => isHabitScheduledForDate(habit, today));
+    /* v5.42 (AUDIT-W2): недельная цель уже закрыта — не показываем как долг дня. */
+    const habits = activeHabits().filter(habit => isHabitScheduledForDate(habit, today) && !habitWeeklyTargetMet(habit, state.logs, today));
     const done = habits.filter(habit => isHabitDone(habit, state.logs, today));
     const pending = habits.filter(habit => !isHabitDone(habit, state.logs, today));
     const percent = habits.length ? Math.round((done.length / habits.length) * 100) : 0;
@@ -2799,6 +2927,8 @@ export async function mount(container, ctx = {}) {
 
 export function unmount() {
   if (!mounted) return;
+  /* v5.42 (AUDIT-W2): без этого window-слушатели drag оставались после ухода с экрана. */
+  try { activeDragCleanup?.(); } catch { /* очистка не критична */ }
   try { mounted.cleanup?.(); } catch { /* очистка не критична */ }
   mounted.root.remove();
   mounted = null;
@@ -2821,6 +2951,7 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
 
 
 

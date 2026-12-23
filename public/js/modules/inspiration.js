@@ -38,12 +38,13 @@ export const INSPIRATION_TAGS = Object.freeze([
 export const INSPIRATION_TAG_IDS = Object.freeze(INSPIRATION_TAGS.map(tag => tag.id));
 
 export const INSPIRATION_SEEDS = Object.freeze([
-  { tag: "rammstein", text: "Дисциплина — это не наказание. Это способ не врать себе.", source: "Личное правило" },
-  { tag: "rammstein", text: "Громкость не заменяет точность. Работай тихо и точно.", source: "Личное правило" },
-  { tag: "rusty-lake", text: "Память хранит не события, а запахи и углы комнат.", source: "Наблюдение" },
-  { tag: "rusty-lake", text: "Странность — это деталь, которую ещё не назвали.", source: "Наблюдение" },
-  { tag: "zone", text: "Хороший день в Зоне — когда вернулся и ничего не принёс зря.", source: "Настроение" },
-  { tag: "zone", text: "Тишина здесь не пустая. Она просто не для тебя.", source: "Настроение" }
+  /* v5.42 (AUDIT-W2): id фиксированы — «Примеры» больше не плодят дубли. */
+  { id: "seed:rammstein:1", tag: "rammstein", text: "Дисциплина — это не наказание. Это способ не врать себе.", source: "Личное правило" },
+  { id: "seed:rammstein:2", tag: "rammstein", text: "Громкость не заменяет точность. Работай тихо и точно.", source: "Личное правило" },
+  { id: "seed:rusty-lake:3", tag: "rusty-lake", text: "Память хранит не события, а запахи и углы комнат.", source: "Наблюдение" },
+  { id: "seed:rusty-lake:4", tag: "rusty-lake", text: "Странность — это деталь, которую ещё не назвали.", source: "Наблюдение" },
+  { id: "seed:zone:5", tag: "zone", text: "Хороший день в Зоне — когда вернулся и ничего не принёс зря.", source: "Настроение" },
+  { id: "seed:zone:6", tag: "zone", text: "Тишина здесь не пустая. Она просто не для тебя.", source: "Настроение" }
 ]);
 
 export function inspirationTagTitle(id) {
@@ -108,13 +109,24 @@ export function quoteToInspirationCard(raw) {
   });
 }
 
+/* v5.42 (AUDIT-W2): «Сундук Хаба» приносит цитаты без id — сравниваем по
+   нормализованному тексту и автору, иначе одна и та же строка живёт дважды. */
+export function inspirationQuoteKey(text, author) {
+  const clean = value => String(value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  return `${clean(text)}|${clean(author)}`;
+}
+
 export function mergeInspirationStorage(board, quotes) {
   const cards = (Array.isArray(board) ? board : []).map(normalizeInspirationCard).filter(Boolean);
   const seen = new Set(cards.map(card => card.id));
+  const seenQuotes = new Set(cards.map(card => inspirationQuoteKey(card.text, card.source)));
   for (const raw of Array.isArray(quotes) ? quotes : []) {
     const card = quoteToInspirationCard(raw);
-    if (!card || seen.has(card.id)) continue;
+    if (!card) continue;
+    const quoteKey = inspirationQuoteKey(raw?.text ?? card.text, raw?.author ?? "");
+    if (seen.has(card.id) || seenQuotes.has(quoteKey)) continue;
     seen.add(card.id);
+    seenQuotes.add(quoteKey);
     cards.push(card);
   }
   return cards.slice(0, INSPIRATION_MAX);
@@ -193,6 +205,8 @@ export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
   const state = { tag: "", query: "", favoriteOnly: false, spotlight: null, view: "board", mood: "all", shown: 24, quotes: null, quotesLoading: false };
+  /* v5.42 (AUDIT-W2): уборка скроллера чипов между перерисовками и при выходе. */
+  let chipScrollerCleanup = null;
 
   const root = el("div", { class: "insp-root", "data-testid": "inspiration-root" });
   const head = el("header", { class: "insp-top" });
@@ -204,7 +218,13 @@ export async function mount(container, ctx = {}) {
   const body = el("div", { class: "insp-body" });
   root.append(head, body);
   container.replaceChildren(root);
-  mounted = { root };
+  mounted = {
+    root,
+    cleanup() {
+      try { chipScrollerCleanup?.(); } catch { /* уборка не критична */ }
+      chipScrollerCleanup = null;
+    }
+  };
 
   function save(next) {
     const ok = writeCards(next);
@@ -285,11 +305,13 @@ export async function mount(container, ctx = {}) {
     const quotesChip = el("button", { type: "button", class: "insp-chip", text: "Цитаты", "data-testid": "insp-quotes-open" });
     quotesChip.addEventListener("click", () => { state.view = "quotes"; paint(); });
     tagsRow.append(quotesChip);
-    attachChipScroller(tagsRow, ".insp-chip[aria-pressed=\"true\"]");
+    chipScrollerCleanup?.();
+    chipScrollerCleanup = attachChipScroller(tagsRow, ".insp-chip[aria-pressed=\"true\"]");
 
     const toolbar = el("div", { class: "insp-toolbar" });
     const search = el("input", { type: "search", class: "insp-search", placeholder: "Поиск по карточкам", "aria-label": "Поиск по карточкам", "data-testid": "insp-search", value: state.query });
-    search.addEventListener("input", () => { state.query = search.value; paint(); setTimeout(() => search.focus({ preventScroll: true }), 0); });
+    /* v5.42 (AUDIT-W2): перерисовываем только список — поле поиска не теряет фокус. */
+    search.addEventListener("input", () => { state.query = search.value; drawBoardList(); });
     const addBtn = el("button", { type: "button", class: "insp-primary", text: "+ Карточка", "data-testid": "insp-add" });
     addBtn.addEventListener("click", () => openCardDialog());
     toolbar.append(search, addBtn);
@@ -310,46 +332,54 @@ export async function mount(container, ctx = {}) {
     });
     filters.append(favBtn, randomBtn);
 
-    const visible = filterInspirationCards(cards, { tag: state.tag, query: state.query, favoriteOnly: state.favoriteOnly });
-    const groups = groupInspirationCards(visible);
     const list = el("div", { class: "insp-list", "data-testid": "insp-list" });
-    if (!groups.length) {
-      const empty = el("div", { class: "insp-empty" });
-      empty.append(el("p", { class: "insp-empty-text", text: cards.length ? "Ничего не найдено." : "Доска пуста. Добавьте первую карточку — или возьмите примеры." }));
-      if (!cards.length) {
-        const seedBtn = el("button", { type: "button", class: "insp-secondary", text: "Добавить примеры", "data-testid": "insp-seed" });
-        seedBtn.addEventListener("click", () => {
-          if (save([...seedInspirationCards(), ...readCards()])) { paint(); notify("Примеры добавлены."); }
-        });
-        empty.append(seedBtn);
+    const drawBoardList = () => {
+      const live = readCards();
+      const visible = filterInspirationCards(live, { tag: state.tag, query: state.query, favoriteOnly: state.favoriteOnly });
+      const groups = groupInspirationCards(visible);
+      list.replaceChildren();
+      if (!groups.length) {
+        const empty = el("div", { class: "insp-empty" });
+        empty.append(el("p", { class: "insp-empty-text", text: live.length ? "Ничего не найдено." : "Доска пуста. Добавьте первую карточку — или возьмите примеры." }));
+        if (!live.length) {
+          const seedBtn = el("button", { type: "button", class: "insp-secondary", text: "Добавить примеры", "data-testid": "insp-seed" });
+          seedBtn.addEventListener("click", () => {
+            const existingIds = new Set(readCards().map(card => card.id));
+            const fresh = seedInspirationCards().filter(card => !existingIds.has(card.id));
+            if (!fresh.length) { notify("Примеры уже добавлены."); return; }
+            if (save([...fresh, ...readCards()])) { paint(); notify("Примеры добавлены."); }
+          });
+          empty.append(seedBtn);
+        }
+        list.append(empty);
       }
-      list.append(empty);
-    }
-    for (const group of groups) {
-      const section = el("section", { class: "insp-group" });
-      section.append(el("h3", { class: "insp-group-title", text: group.title }));
-      for (const card of group.cards.slice().sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.createdAt - a.createdAt)) {
-        const item = el("article", { class: `insp-card insp-card-${card.tag}` });
-        item.append(el("p", { class: "insp-text", text: card.text }));
-        if (card.source) item.append(el("p", { class: "insp-source", text: card.source }));
-        const actions = el("div", { class: "insp-actions" });
-        const fav = el("button", { type: "button", class: "insp-mini", text: card.favorite ? "★" : "☆", "aria-label": card.favorite ? "Убрать из избранного" : "В избранное" });
-        fav.addEventListener("click", () => {
-          const next = readCards().map(entry => entry.id === card.id ? { ...entry, favorite: !entry.favorite } : entry);
-          if (save(next)) paint();
-        });
-        const edit = el("button", { type: "button", class: "insp-mini", text: "Изменить" });
-        edit.addEventListener("click", () => openCardDialog(card));
-        const remove = el("button", { type: "button", class: "insp-mini", text: "Удалить" });
-        remove.addEventListener("click", () => {
-          if (save(readCards().filter(entry => entry.id !== card.id))) { paint(); notify("Карточка удалена."); }
-        });
-        actions.append(fav, edit, remove);
-        item.append(actions);
-        section.append(item);
+      for (const group of groups) {
+        const section = el("section", { class: "insp-group" });
+        section.append(el("h3", { class: "insp-group-title", text: group.title }));
+        for (const card of group.cards.slice().sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.createdAt - a.createdAt)) {
+          const item = el("article", { class: `insp-card insp-card-${card.tag}` });
+          item.append(el("p", { class: "insp-text", text: card.text }));
+          if (card.source) item.append(el("p", { class: "insp-source", text: card.source }));
+          const actions = el("div", { class: "insp-actions" });
+          const fav = el("button", { type: "button", class: "insp-mini", text: card.favorite ? "★" : "☆", "aria-label": card.favorite ? "Убрать из избранного" : "В избранное" });
+          fav.addEventListener("click", () => {
+            const next = readCards().map(entry => entry.id === card.id ? { ...entry, favorite: !entry.favorite } : entry);
+            if (save(next)) paint();
+          });
+          const edit = el("button", { type: "button", class: "insp-mini", text: "Изменить" });
+          edit.addEventListener("click", () => openCardDialog(card));
+          const remove = el("button", { type: "button", class: "insp-mini", text: "Удалить" });
+          remove.addEventListener("click", () => {
+            if (save(readCards().filter(entry => entry.id !== card.id))) { paint(); notify("Карточка удалена."); }
+          });
+          actions.append(fav, edit, remove);
+          item.append(actions);
+          section.append(item);
+        }
+        list.append(section);
       }
-      list.append(section);
-    }
+    };
+    drawBoardList();
 
     body.replaceChildren(tagsRow, toolbar, filters);
     if (state.spotlight) {
@@ -420,6 +450,7 @@ catch { /* реестр бэкапа недоступен — вдохновен
 
 export function unmount() {
   if (!mounted) return;
+  try { mounted.cleanup?.(); } catch { /* уборка не критична */ }
   mounted.root.remove();
   mounted = null;
 }
@@ -427,7 +458,7 @@ export function unmount() {
 
 /* v5.3 (USR-18/LUX-14): одна строка тегов, затухание по доступному скроллу, активный чип в центре. */
 function attachChipScroller(box, activeSel) {
-  if (!box) return;
+  if (!box) return () => {};
   const paint = () => {
     const max = Math.max(0, box.scrollWidth - box.clientWidth);
     box.dataset.scrollStart = String(box.scrollLeft > 4);
@@ -438,9 +469,20 @@ function attachChipScroller(box, activeSel) {
     if (active && typeof active.scrollIntoView === "function") active.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
     paint();
   };
+  const onClick = () => requestAnimationFrame(center);
   box.addEventListener("scroll", paint, { passive: true });
-  box.addEventListener("click", () => requestAnimationFrame(center));
-  if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(paint); ro.observe(box); }
-  requestAnimationFrame(() => { center(); paint(); });
+  box.addEventListener("click", onClick);
+  let observer = null;
+  if (typeof ResizeObserver === "function") { observer = new ResizeObserver(paint); observer.observe(box); }
+  const frame = requestAnimationFrame(() => { center(); paint(); });
+  /* v5.42 (AUDIT-W2): возвращаем уборку — наблюдатель и слушатели не живут после экрана. */
+  return () => {
+    cancelAnimationFrame(frame);
+    box.removeEventListener("scroll", paint);
+    box.removeEventListener("click", onClick);
+    try { observer?.disconnect(); } catch { /* наблюдатель уже отключён */ }
+    observer = null;
+  };
 }
+
 

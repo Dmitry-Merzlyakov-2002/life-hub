@@ -88,7 +88,7 @@ export function extractNoteTags(text) {
 }
 
 export function countNoteCheckboxes(text) {
-  return (String(text ?? "").match(/^\s*[-*]\s\[(?: |x|X)\]\s/gm) || []).length;
+  return (String(text ?? "").match(/^\s*[-*]\s*\[([ xX])\]\s?/gm) || []).length;
 }
 
 export function toggleNoteCheckbox(text, index) {
@@ -96,10 +96,12 @@ export function toggleNoteCheckbox(text, index) {
   const lines = source.split("\n");
   let seen = -1;
   for (let i = 0; i < lines.length; i += 1) {
-    if (!/^\s*[-*]\s\[(?: |x|X)\]\s/.test(lines[i])) continue;
+    if (!/^\s*[-*]\s*\[([ xX])\]\s?/.test(lines[i])) continue;
     seen += 1;
     if (seen !== Number(index)) continue;
-    lines[i] = lines[i].replace(/^(\s*[-*]\s\[)( |x|X)(\]\s)/, (match, open, state, close) => `${open}${state.toLowerCase() === "x" ? " " : "x"}${close}`);
+    /* v5.42 (AUDIT-W2): единый регэксп с parseNoteChecklist —
+       «- [ ]Купить» без пробела тоже переключается с карточки. */
+    lines[i] = lines[i].replace(/^(\s*[-*]\s*\[)( |x|X)(\]\s?)/, (match, open, state, close) => `${open}${state.toLowerCase() === "x" ? " " : "x"}${close}`);
     return lines.join("\n");
   }
   return source;
@@ -152,8 +154,21 @@ export function serializeNoteChecklist(items) {
 export function replaceNoteChecklist(text, items) {
   const source = String(text ?? "");
   const lines = source.split("\n");
-  const first = lines.findIndex(line => /^\s*[-*]\s\[[ xX]\]\s/.test(line));
-  const kept = lines.filter(line => !/^\s*[-*]\s\[[ xX]\]\s/.test(line));
+  const isChecklistLine = line => /^\s*[-*]\s*\[([ xX])\]\s?/.test(line);
+  const cleanItems = (Array.isArray(items) ? items : []).filter(item => cleanNoteChecklistItemText(item?.text));
+  const positions = [];
+  lines.forEach((line, index) => { if (isChecklistLine(line)) positions.push(index); });
+  /* v5.42 (AUDIT-W2): если количество пунктов не изменилось — правим строки на их
+     исходных местах, чтобы прозаические абзацы между блоками чек-листа не съезжали. */
+  if (positions.length && positions.length === cleanItems.length) {
+    const inPlace = [...lines];
+    positions.forEach((at, i) => {
+      inPlace[at] = `- [${cleanItems[i]?.checked ? "x" : " "}] ${cleanNoteChecklistItemText(cleanItems[i].text)}`;
+    });
+    return inPlace.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+  }
+  const first = lines.findIndex(isChecklistLine);
+  const kept = lines.filter(line => !isChecklistLine(line));
   const block = serializeNoteChecklist(items);
   if (!block) return kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
   const at = first < 0 ? kept.length : Math.min(first, kept.length);
@@ -633,6 +648,14 @@ export async function mount(container, ctx = {}) {
     state.secretUnlocked = false;
     state.secretPassword = "";
     state.secretNotes = [];
+    /* v5.42 (AUDIT-W2): расшифрованный текст не должен оставаться на экране
+       после автоблокировки — закрываем и снимаем все открытые <dialog>. */
+    try {
+      for (const dlg of root.querySelectorAll("dialog")) {
+        try { dlg.close(); } catch { /* уже закрыт */ }
+        dlg.remove();
+      }
+    } catch { /* разметка недоступна */ }
     if (root.isConnected) paint();
   };
   const onVisibility = () => {
@@ -651,6 +674,8 @@ export async function mount(container, ctx = {}) {
     clearTimeout(autolockTimer);
     clearTimeout(searchTimer);
     document.removeEventListener("visibilitychange", onVisibility);
+    /* v5.42 (AUDIT-W2): уход из модуля гасит секретную папку. */
+    lockSecret();
   };
   const root = el("div", { class: "notes-root", "data-testid": "notes-root" });
   let prefs=normalizeModulePrefs("notes",readPreference("hub_notes_prefs_v1"));
@@ -710,7 +735,6 @@ export async function mount(container, ctx = {}) {
   function paint() {
     const notes = getNotes();
     const tags = [...new Set(notes.flatMap(note => note.tags || []))].sort();
-    const visible = visibleNotes(notes);
 
     const toolbar = el("div", { class: "notes-toolbar" });
     const search = el("input", {
@@ -766,7 +790,6 @@ export async function mount(container, ctx = {}) {
     secretRow.append(secretBtn, el("p", { class: "notes-hint", text: "Секретные заметки шифруются на устройстве и не уходят в облако." }));
 
     const list = buildList(notes);
-    void visible;
 
     body.replaceChildren(...(tags.length ? [toolbar, folderRow, chips, secretRow] : [toolbar, folderRow, secretRow]));
     const archiveHint = notesArchiveHint(notes.length);
@@ -836,6 +859,9 @@ export async function mount(container, ctx = {}) {
   }
 
   async function persistSecretNotes(next) {
+    /* v5.42 (AUDIT-W2): просроченный редактор не имеет права перезаписать хранилище
+       пустым паролем — иначе секреты стирались навсегда. */
+    if (!state.secretUnlocked || !state.secretPassword) return false;
     const container = await sealWithPassword(next, state.secretPassword);
     if (!writeSecretContainer(container)) { notify("Не удалось сохранить секретную заметку."); return false; }
     state.secretNotes = next;
@@ -985,7 +1011,9 @@ export async function mount(container, ctx = {}) {
       checklistItems.push({ checked: false, text: "" });
       renderChecklist();
       syncChecklistBody();
-      checklistEditor.querySelector(".notes-checklist-input:last-of-type")?.focus?.();
+      /* v5.42 (AUDIT-W2): фокус — в только что добавленный (последний) пункт. */
+      const inputs = checklistEditor.querySelectorAll(".notes-checklist-input");
+      inputs[inputs.length - 1]?.focus?.();
     });
 
     /* Папка выбирается прямо в редакторе; секретная папка сюда не попадает. */
@@ -1010,11 +1038,23 @@ export async function mount(container, ctx = {}) {
       const cleanChecklist = checklistItems
         .map(item => ({ checked: Boolean(item.checked), text: cleanNoteChecklistItemText(item.text) }))
         .filter(item => item.text);
+      /* v5.42 (AUDIT-W2): строки «- [ ] пункт», набранные прямо в тексте по подсказке
+         плейсхолдера, больше не теряются — переносим их в чек-лист без дублей. */
+      const typed = parseNoteChecklist(bodyInput.value);
+      const seenLines = new Set(cleanChecklist.map(item => item.text));
+      for (const item of typed) {
+        const text = cleanNoteChecklistItemText(item.text);
+        if (!text || seenLines.has(text)) continue;
+        seenLines.add(text);
+        cleanChecklist.push({ checked: Boolean(item.checked), text });
+      }
       const draft = normalizeNote({
         ...existing,
         title: titleInput.value,
         body: replaceNoteChecklist(bodyInput.value, cleanChecklist),
         folder: asSecret ? "secret" : normalizeFolderId(folderSelect.value),
+        /* v5.42: undefined заставляет normalizeNote пересчитать #теги при edit. */
+        tags: undefined,
         updatedAt: Date.now(),
         createdAt: existing?.createdAt || Date.now()
       });
@@ -1145,6 +1185,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

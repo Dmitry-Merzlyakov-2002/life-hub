@@ -98,12 +98,19 @@ export function buildVaultExpiryHints(docs) {
     }
     if (!isIsoDate(expires)) continue;
     if (legacyDefault) {
-      items.set(`${expires}|`, { expires });
+      /* v5.42 (AUDIT-W2): одинаковые сроки считаем, а не теряем. */
+      const key = `${expires}|`;
+      const prev = items.get(key);
+      if (prev) prev.count = (Number(prev.count) || 1) + 1;
+      else items.set(key, { expires, count: 1 });
       continue;
     }
     const remindAt = computeDocRemindDate(doc);
     const hint = isIsoDate(remindAt) ? { expires, remindAt: String(remindAt) } : { expires };
-    items.set(`${expires}|${hint.remindAt || ""}`, hint);
+    const key = `${expires}|${hint.remindAt || ""}`;
+    const prev = items.get(key);
+    if (prev) prev.count = (Number(prev.count) || 1) + 1;
+    else items.set(key, { ...hint, count: 1 });
   }
   return [...items.values()]
     .sort((left, right) => left.expires.localeCompare(right.expires)
@@ -140,20 +147,27 @@ export function evaluateVaultExpiryHints(hints, todayISO, defaultDays = VAULT_EX
     const expires = String(hint?.expires || "");
     if (!isIsoDate(expires)) continue;
     const remindAt = String(hint?.remindAt || "");
-    let due = false;
-    if (isIsoDate(remindAt)) {
-      due = today >= remindAt || today >= expires;
-    } else {
-      const left = daysUntilExpiry(expires, today);
-      due = left !== null && left <= limit;
+    const left = daysUntilExpiry(expires, today);
+    /* v5.42 (AUDIT-W2): просроченный документ показываем всегда, даже если
+       собственный график напоминания ещё не наступил. */
+    const expired = left !== null && left < 0;
+    let due = expired;
+    if (!due) {
+      if (isIsoDate(remindAt)) {
+        due = today >= remindAt || today >= expires;
+      } else {
+        due = left !== null && left <= limit;
+      }
     }
     if (!due) continue;
     dueHints.push(hint);
-    const left = daysUntilExpiry(expires, today);
-    if (left !== null && left < 0) expiredCount += 1;
+    const repeat = Math.max(1, Math.trunc(Number(hint?.count) || 1));
+    if (expired) expiredCount += repeat;
     if (left !== null && (soonestDays === null || left < soonestDays)) soonestDays = left;
   }
-  return { dueCount: dueHints.length, expiredCount, soonestDays, dueHints };
+  let dueCount = 0;
+  for (const hint of dueHints) dueCount += Math.max(1, Math.trunc(Number(hint?.count) || 1));
+  return { dueCount, expiredCount, soonestDays, dueHints };
 }
 
 /* Есть ли срок в ближайшие days дней или уже истёкший. */
@@ -201,6 +215,8 @@ export function buildDocReminderIcs(doc) {
 export function createCashierWakeLock(nav = globalThis.navigator) {
   let sentinel = null;
   let active = false;
+  /* v5.42 (AUDIT-W2): поколение запросов — поздний лок от закрытой кассы не удерживаем. */
+  let generation = 0;
   const listeners = new Set();
   const notify = () => {
     for (const listener of [...listeners]) {
@@ -211,8 +227,13 @@ export function createCashierWakeLock(nav = globalThis.navigator) {
   async function acquire() {
     if (active && sentinel) return true;
     if (!supported()) { active = false; notify(); return false; }
+    const token = generation;
     try {
       const lock = await nav.wakeLock.request("screen");
+      if (token !== generation) {
+        try { await lock?.release?.(); } catch { /* уже отпущен */ }
+        return false;
+      }
       sentinel = lock || null;
       active = Boolean(sentinel);
       try {
@@ -233,6 +254,7 @@ export function createCashierWakeLock(nav = globalThis.navigator) {
     }
   }
   async function release() {
+    generation += 1;
     const current = sentinel;
     sentinel = null;
     active = false;
@@ -331,6 +353,34 @@ export function encodeEan13Bits(code) {
   for (let i = 0; i < 6; i += 1) bits += EAN_R[Number(text[i + 7])];
   bits += "101";
   return bits.length === 95 ? bits : "";
+}
+
+/* ---------- EAN-8 ----------
+   v5.42 (AUDIT-W2): 67 модулей (3 + 4×7 + 5 + 4×7 + 3) — кассы читают такой код. */
+export function ean8Checksum(digits7) {
+  const text = String(digits7 ?? "").replace(/\D/g, "");
+  if (text.length !== 7) return -1;
+  let sum = 0;
+  for (let i = 0; i < 7; i += 1) sum += Number(text[i]) * (i % 2 === 0 ? 3 : 1);
+  return (10 - (sum % 10)) % 10;
+}
+
+export function isValidEan8(code) {
+  const text = String(code ?? "").replace(/\D/g, "");
+  if (text.length !== 8) return false;
+  return ean8Checksum(text.slice(0, 7)) === Number(text[7]);
+}
+
+/* Возвращает 67 модулей «0/1» или пустую строку, если код не EAN-8. */
+export function encodeEan8Bits(code) {
+  const text = String(code ?? "").replace(/\D/g, "");
+  if (text.length !== 8) return "";
+  let bits = "101";
+  for (let i = 0; i < 4; i += 1) bits += EAN_L[Number(text[i])];
+  bits += "01010";
+  for (let i = 4; i < 8; i += 1) bits += EAN_R[Number(text[i])];
+  bits += "101";
+  return bits.length === 67 ? bits : "";
 }
 
 /* ---------- Code 128 (набор B) ---------- */
@@ -833,7 +883,27 @@ export function clampCropRect(rect, imgW, imgH) {
 /* Штрихкод рисуем сами: никаких библиотек и никаких внешних запросов. */
 export function buildBarcodeSvg(code, format) {
   if (format === "qr") return buildQrSvg(code);
-  const bits = format === "ean13" ? encodeEan13Bits(code) : encodeCode128Bits(code);
+  /* v5.42 (AUDIT-W2): текстовый формат — просто подпись, без полос. */
+  if (format === "text") {
+    const textSvg = document.createElementNS(SVG_NS, "svg");
+    textSvg.setAttribute("class", "vault-barcode vault-barcode-text");
+    textSvg.setAttribute("role", "img");
+    textSvg.setAttribute("aria-label", `Код ${code}`);
+    textSvg.setAttribute("viewBox", "0 0 200 60");
+    const label = document.createElementNS(SVG_NS, "text");
+    label.setAttribute("x", "100"); label.setAttribute("y", "34");
+    label.setAttribute("text-anchor", "middle");
+    label.setAttribute("class", "vault-barcode-label");
+    label.textContent = String(code ?? "");
+    textSvg.append(label);
+    return textSvg;
+  }
+  /* v5.42 (AUDIT-W2): EAN-8 больше не падал в Code 128 и не требовал ИИ. */
+  const bits = format === "ean13"
+    ? encodeEan13Bits(code)
+    : format === "ean8"
+      ? encodeEan8Bits(code)
+      : encodeCode128Bits(code);
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", "vault-barcode");
   svg.setAttribute("role", "img");
@@ -1000,8 +1070,9 @@ export async function mount(container, ctx = {}) {
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
-  const idleSelect = el("select", { class: "vault-idle", "aria-label": "Автозакрытие сейфа", "data-testid": "vault-idle" });
-  for (const minutes of VAULT_IDLE_OPTIONS) idleSelect.append(el("option", { value: String(minutes), text: `Автозакрытие: ${minutes} мин` }));
+  /* v5.42 (AUDIT-W2): короткие подписи — селект больше не разъезжается с заголовком. */
+  const idleSelect = el("select", { class: "vault-idle", "aria-label": "Автозакрытие сейфа", title: "Автозакрытие сейфа", "data-testid": "vault-idle" });
+  for (const minutes of VAULT_IDLE_OPTIONS) idleSelect.append(el("option", { value: String(minutes), text: `${minutes} мин` }));
   idleSelect.value = String(readIdleMinutes());
   idleSelect.addEventListener("change", () => {
     try { localStorage.setItem(VAULT_IDLE_LS, String(normalizeIdleMinutes(idleSelect.value))); } catch { /* приватный режим */ }
@@ -1045,6 +1116,8 @@ export async function mount(container, ctx = {}) {
   }
 
   function paint() {
+    /* v5.42 (AUDIT-W2): автозакрытие относится только к секретным документам. */
+    idleSelect.hidden = state.tab !== "docs";
     const tabs = el("div", { class: "vault-tabs", role: "tablist", "aria-label": "Разделы сейфа" });
     for (const [id, label] of [["cards", "Скидочные карты"], ["docs", "Документы"]]) {
       const tab = el("button", { type: "button", class: "vault-tab", role: "tab", "aria-selected": String(state.tab === id), "data-testid": `vault-tab-${id}` });
@@ -1128,7 +1201,7 @@ export async function mount(container, ctx = {}) {
     return `•••• ${value.slice(-4) || "····"}`;
   }
 
-  function openCheckoutPass(card) {
+  async function openCheckoutPass(card) {
     const dialog = el("dialog", { class: "vault-dialog vault-checkout-pass", "aria-label": `Карта: ${card.title}`, "data-testid": "vault-checkout-pass" });
     const headRow = el("div", { class: "sheet-heading" });
     const close = el("button", { type: "button", text: "Закрыть" });
@@ -1153,11 +1226,27 @@ export async function mount(container, ctx = {}) {
       notify("Карта удалена.");
     });
     actions.append(edit, remove);
+    /* v5.42 (AUDIT-W2): фото карты в режиме показа — локально и с освобождением blob. */
+    let photoUrl = "";
+    if (card.photo) {
+      try {
+        const record = await getCardImage(card.id);
+        if (record?.bytes) {
+          photoUrl = makeUrl(record.bytes, record.mime || "image/jpeg");
+          pass.append(el("img", { class: "vault-pass-photo", src: photoUrl, alt: `Фото карты ${card.title}` }));
+        }
+      } catch { /* без фото карта всё равно работает */ }
+    }
     const wakeCaption = el("p", { class: "vault-cashier-caption", "data-testid": "vault-cashier-wake", text: "Экран не гаснет", hidden: true });
     dialog.append(headRow, pass, actions, wakeCaption);
     root.append(dialog);
+    openViewers.add(dialog);
     attachCashierWake(dialog, wakeCaption);
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => {
+      openViewers.delete(dialog);
+      if (photoUrl) revokeUrl(photoUrl);
+      dialog.remove();
+    });
     dialog.showModal();
   }
 
@@ -1192,7 +1281,7 @@ export async function mount(container, ctx = {}) {
         );
         if (card.expires) body.append(el("span", { class: "vault-wallet-expiry", text: `до ${card.expires}` }));
         item.append(brand, body, el("span", { class: "vault-wallet-chevron", text: "›", "aria-hidden": "true" }));
-        item.addEventListener("click", () => openCheckoutPass(card));
+        item.addEventListener("click", () => { void openCheckoutPass(card); });
         stack.append(item);
       });
       list.append(stack);
@@ -1307,9 +1396,9 @@ export async function mount(container, ctx = {}) {
       const apply = el("button", { type: "button", class: "vault-primary", text: "Применить", "data-testid": "vault-crop-apply" });
       controls.append(rotate, cancel, apply);
       dialog.append(headRow, stage, dims, controls);
-      const owned = [];
-      const remember = url => { if (url) owned.push(url); return url; };
-      let currentUrl = typeof source === "string" ? source : remember(URL.createObjectURL(source));
+      const owned = new Set();
+      const remember = url => { if (url) { owned.add(url); } return url; };
+      let currentUrl = typeof source === "string" ? source : remember(makeUrl(source, source?.type || "image/jpeg"));
       const crop = { x: 0.06, y: 0.06, w: 0.88, h: 0.88 };
       let drag = null;
       let rotation = 0;
@@ -1372,7 +1461,7 @@ export async function mount(container, ctx = {}) {
             context.rotate(Math.PI / 2);
             context.drawImage(image, -width / 2, -height / 2);
             const blob = await canvasBlob(canvas, "image/jpeg", 0.92);
-            currentUrl = remember(URL.createObjectURL(blob));
+            currentUrl = remember(makeUrl(blob, blob.type || "image/jpeg"));
             rotation = (rotation + 90) % 360;
             await reset();
             apply.dataset.rotation = String(rotation);
@@ -1407,12 +1496,15 @@ export async function mount(container, ctx = {}) {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
-        for (const url of owned) { try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ } }
+        /* v5.42 (AUDIT-W2): ссылки обрезки идут через общий реестр blob-ссылок. */
+        for (const item of [...owned]) { owned.delete(item); revokeUrl(item); }
+        openViewers.delete(dialog);
         dialog.remove();
         resolve({ cropped: Boolean(apply.dataset.applied) });
       };
       dialog.addEventListener("close", cleanup);
       root.append(dialog);
+      openViewers.add(dialog);
       dialog.showModal();
       image.addEventListener("load", renderBox, { once: true });
       image.src = currentUrl;
@@ -1497,7 +1589,8 @@ export async function mount(container, ctx = {}) {
       root.append(link);
       link.click();
       link.remove();
-      setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ } }, 0);
+      /* v5.42 (AUDIT-W2): 10 секунд — Safari не успевал забрать файл за 0 мс. */
+      setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* уже освобождён */ } }, 10000);
     });
     /* v4.6: фото и PDF. Шифруются на устройстве до записи в IndexedDB. */
     let keptFiles = [...(existing?.files || [])];
@@ -1797,7 +1890,9 @@ export async function mount(container, ctx = {}) {
       const localBarcode = await detectLocalBarcode(file);
       if (localBarcode) {
         applyRecognition({}, localBarcode);
+        /* v5.42 (AUDIT-W2): код уже прочитан на устройстве — фото никуда не отправляем. */
         setStatus("Штрихкод распознан на устройстве — номер и формат закреплены");
+        return;
       }
       try {
         const base64 = await fileBase64(file);
@@ -1878,6 +1973,14 @@ export async function mount(container, ctx = {}) {
     const url = makeUrl(bytes, meta.mime);
     let currentUrl = url;
     let editedBlob = null;
+    /* v5.42 (AUDIT-W2): все blob-ссылки просмотрщика (поворот, обрезка, скачивание)
+       освобождаются при закрытии — раньше они жили до ухода из модуля. */
+    const viewerUrls = new Set([url]);
+    const makeViewerUrl = (data, mime) => {
+      const next = makeUrl(data, mime);
+      viewerUrls.add(next);
+      return next;
+    };
     const dialog = el("dialog", { class: "vault-dialog vault-viewer", "aria-label": `Просмотр: ${meta.name}`, "data-testid": "vault-viewer" });
     const headRow = el("div", { class: "sheet-heading vault-viewer-head" });
     const close = el("button", { type: "button", text: "Закрыть", "data-testid": "vault-viewer-close" });
@@ -1904,7 +2007,8 @@ export async function mount(container, ctx = {}) {
     const setEdited = (blob, mime = "image/jpeg") => {
       void (async () => {
         editedBlob = blob;
-        currentUrl = makeUrl(new Uint8Array(await blob.arrayBuffer()), mime);
+        currentUrl = makeViewerUrl(new Uint8Array(await blob.arrayBuffer()), mime);
+        saveEdits.hidden = false;
         if (image) image.src = currentUrl;
         zoom = 1; applyZoom();
       })();
@@ -1987,48 +2091,56 @@ export async function mount(container, ctx = {}) {
       void (async () => {
         let href = currentUrl;
         if (editedBlob) {
-          try { href = makeUrl(new Uint8Array(await editedBlob.arrayBuffer()), editedBlob.type || meta.mime); }
+          try { href = makeViewerUrl(new Uint8Array(await editedBlob.arrayBuffer()), editedBlob.type || meta.mime); }
           catch { href = currentUrl; }
         }
         const link = el("a", { href, download: meta.name || "документ" });
         root.append(link); link.click(); link.remove();
+        /* v5.42 (AUDIT-W2): ссылка на скачивание живёт не вечно. */
+        setTimeout(() => { if (href !== currentUrl) { viewerUrls.delete(href); revokeUrl(href); } }, 10000);
       })();
     });
-    tools.append(download);
+    /* v5.42 (AUDIT-W2): правки (поворот/обрезка) можно не только скачать, но и сохранить. */
+    const saveEdits = el("button", { type: "button", class: "vault-mini", text: "Сохранить правки", "data-testid": "vault-viewer-save", hidden: true });
+    saveEdits.addEventListener("click", () => {
+      void (async () => {
+        if (!editedBlob || !doc) { notify("Нечего сохранять."); return; }
+        try {
+          const bytesNext = new Uint8Array(await editedBlob.arrayBuffer());
+          const metaNext = await storeEncryptedFile(bytesNext, { name: meta.name, mime: editedBlob.type || meta.mime });
+          const nextDocs = state.docs.map(entry => (entry && entry.id === doc.id
+            ? { ...entry, files: (Array.isArray(entry.files) ? entry.files : []).map(item => (item && item.id === meta.id ? metaNext : item)) }
+            : entry));
+          const saved = await persistDocs(nextDocs);
+          if (!saved) {
+            try { await deleteEncryptedFile(metaNext.id); } catch { /* уже удалён */ }
+            notify("Не удалось сохранить правки.");
+            return;
+          }
+          try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ }
+          editedBlob = null;
+          saveEdits.hidden = true;
+          notify("Правки сохранены.");
+        } catch (failure) {
+          notify(String(failure?.message || "Не удалось сохранить правки."));
+        }
+      })();
+    });
+    tools.append(download, saveEdits);
     dialog.append(headRow, tools, stage);
     root.append(dialog);
     openViewers.add(dialog);
-    dialog.addEventListener("close", () => { openViewers.delete(dialog); revokeUrl(url); dialog.remove(); });
+    dialog.addEventListener("close", () => {
+      openViewers.delete(dialog);
+      for (const item of [...viewerUrls]) { viewerUrls.delete(item); revokeUrl(item); }
+      dialog.remove();
+    });
     dialog.showModal();
     applyZoom();
   }
 
-  /* Режим кассы: белая подложка, крупный штрихкод и (если есть) фото карты. */
-  async function openCashier(card) {
-    const dialog = el("dialog", { class: "vault-dialog vault-cashier", "aria-label": `Касса: ${card.title}`, "data-testid": "vault-cashier-dialog" });
-    const headRow = el("div", { class: "sheet-heading" });
-    const close = el("button", { type: "button", text: "Закрыть" });
-    close.addEventListener("click", () => dialog.close());
-    headRow.append(el("h2", { text: card.title }), close);
-    const code = el("div", { class: "vault-barcode-cashier" }, buildBarcodeSvg(card.code, card.format));
-    dialog.append(headRow, code, el("p", { class: "vault-mono vault-cashier-code", text: card.code }));
-    let url = "";
-    if (card.photo) {
-      const record = await getCardImage(card.id);
-      if (record?.bytes) {
-        url = makeUrl(record.bytes, record.mime || "image/jpeg");
-        dialog.append(el("img", { class: "vault-cashier-photo", src: url, alt: `Фото карты ${card.title}` }));
-      }
-    }
-    const wakeCaption = el("p", { class: "vault-cashier-caption", "data-testid": "vault-cashier-wake", text: "Экран не гаснет", hidden: true });
-    dialog.append(wakeCaption);
-    root.append(dialog);
-    openViewers.add(dialog);
-    attachCashierWake(dialog, wakeCaption);
-    dialog.addEventListener("close", () => { openViewers.delete(dialog); if (url) revokeUrl(url); dialog.remove(); });
-    dialog.showModal();
-  }
-
+  /* v5.42 (AUDIT-W2): удалён мёртвый дубль режима кассы — единственный показ карты
+     это openCheckoutPass, он же держит vault-cashier-wake и Wake Lock. */
   paint();
 
   return () => unmount();
@@ -2198,6 +2310,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

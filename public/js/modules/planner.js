@@ -174,7 +174,10 @@ export function normalizePlannerTask(raw) {
     createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now(),
     updatedAt: Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : Date.now(),
     deleted: Boolean(raw.deleted),
-    deletedAt: Number.isFinite(Number(raw.deletedAt)) ? Number(raw.deletedAt) : 0
+    deletedAt: Number.isFinite(Number(raw.deletedAt)) ? Number(raw.deletedAt) : 0,
+    /* v5.42 (AUDIT-W2): валидная originalDate переживает перезагрузку и правку,
+       иначе бейдж «Перенесено» пропадает после reload. */
+    originalDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.originalDate || "")) ? String(raw.originalDate) : ""
   };
 }
 
@@ -651,6 +654,10 @@ export async function addQuickPlannerTask(input = {}) {
 /* ---------- UI ---------- */
 
 let mounted = null;
+/* v5.42 (AUDIT-W2): ссылки на диалог и уборку тоста живут на уровне модуля,
+   чтобы unmount() мог их закрыть и снять. */
+let dialogRefs = null;
+let uiCleanup = null;
 let dayChangeCleanup = null;
 /* v5.10: снятие слушателя видимости при любом способе размонтирования. */
 let visibilityCleanup = null;
@@ -697,8 +704,11 @@ function bubbleVoice(ctx, t, { from = 170, to = 960, duration = 0.048, type = "s
 /* v5.24: «водяной шарик» — три слоя вместо одного щелчка:
    sine+triangle 170→960 Гц / 48 мс, шумовой bandpass 2.8 кГц / 12 мс,
    и три капли 1100–1900 Гц на 28/58/92 мс. */
-export function playWaterPopSound(target) {
-  const settings = readPopContext();
+export function playWaterPopSound(target, options = {}) {
+  /* v5.42 (AUDIT-W2): вызывающая сторона может передать prefs.completionSound —
+     отдельный грубый осциллятор в toggleDone больше не нужен. */
+  const extra = options && typeof options === "object" ? options : {};
+  const settings = { ...readPopContext(), ...extra };
   const gainScale = plannerPopGain(settings);
   const canVibrate = typeof globalThis.navigator?.vibrate === "function" && plannerPopVibrate({ ...settings, gain: gainScale });
   if (gainScale <= 0 || !canVibrate) visualPulse(target);
@@ -730,7 +740,8 @@ export function playWaterPopSound(target) {
       });
     }
   } catch { /* звук не критичен */ }
-  if (gainScale > 0) { try { globalThis.navigator?.vibrate?.(15); } catch { /* вибрация не критична */ } }
+  /* v5.42: вибрация подчиняется plannerPopVibrate (тихий режим, сон, тактильность). */
+  if (canVibrate) { try { globalThis.navigator?.vibrate?.(15); } catch { /* вибрация не критична */ } }
 }
 function popSound(target) { return playWaterPopSound(target); }
 
@@ -821,7 +832,6 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
     if (outcome && typeof outcome === "object" && outcome.preventPop) return;
     button.classList.add("is-popping");
     try { popSound(button); } catch { /* звук необязателен */ }
-    try { globalThis.navigator?.vibrate?.(18); } catch { /* вибрация недоступна */ }
     if (!prefersReducedMotion()) burst(button);
   };
   if (enabled) {
@@ -844,7 +854,7 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
       const tick = now => {
         if (!hold) return;
         const elapsed = Math.max(0, Number(now) - startTs);
-        const progress = Math.min(1, elapsed / 3000);
+        const progress = Math.min(1, elapsed / HOLD_POP_MS);
         arc.setAttribute("stroke-dashoffset", String(100 - progress * 100));
         if (progress < 1) raf = requestAnimationFrame(tick);
       };
@@ -943,7 +953,6 @@ function startMagneticField(field) {
     next.items.forEach(item => {
       item.el.style.left = (item.x - item.r) + "px";
       item.el.style.top = (item.y - item.r) + "px";
-      item.x = item.x; item.y = item.y;
     });
     items.forEach((item, i) => { item.x = next.items[i].x; item.y = next.items[i].y; item.vx = next.items[i].vx; item.vy = next.items[i].vy; });
     raf = requestAnimationFrame(paint);
@@ -999,13 +1008,15 @@ export async function mount(container, ctx = {}) {
       return source ? { source, moved, from: entry.from } : null;
     }).filter(Boolean).filter(entry => !dismissedRollover.has(entry.source.id));
   };
-  const applyRollover = (entries, { silent = false } = {}) => {
+  const applyRollover = async (entries, { silent = false } = {}) => {
     if (!Array.isArray(entries) || !entries.length) return false;
     const byId = new Map(entries.map(entry => [entry.source.id, entry.moved]));
     tasks = tasks.map(item => byId.get(item?.id) || item);
+    /* v5.42 (AUDIT-W2): пишем последовательно — параллельные записи затирали
+       PLANNER_MIRROR_LS и теряли часть перенесённых дел. */
     for (const entry of entries) {
       const moved = byId.get(entry.source.id);
-      if (moved) void writePlannerTask(moved);
+      if (moved) await writePlannerTask(moved);
       dismissedRollover.delete(entry.source.id);
     }
     try {
@@ -1143,7 +1154,8 @@ export async function mount(container, ctx = {}) {
     void button.offsetWidth;
     button.classList.add("is-stepping");
     setTimeout(() => button.classList.remove("is-stepping"), 260);
-    try { globalThis.navigator?.vibrate?.(8); } catch { /* вибрация недоступна */ }
+    /* v5.42 (AUDIT-W2): тактильный шаг уважает тихий режим и сон. */
+    if (plannerPopVibrate(readPopContext())) { try { globalThis.navigator?.vibrate?.(8); } catch { /* вибрация недоступна */ } }
   }
 
   async function stepHabitProjection(projection, { announce = false } = {}) {
@@ -1348,6 +1360,9 @@ export async function mount(container, ctx = {}) {
       onTap: () => openModule("roadmap"),
       onPop: () => {
         completeRoadmapTask(task);
+        /* v5.42 (AUDIT-W2): кэш Roadmap сбрасываем сразу — иначе лопнувшая
+           призма воскресает на следующей перерисовке. */
+        quietRoadmap = null;
         setTimeout(() => { try { rerender(); } catch { /* экран уже закрыт */ } }, prefersReducedMotion() ? 40 : POP_MS);
       }
     });
@@ -1401,10 +1416,10 @@ export async function mount(container, ctx = {}) {
     const next = { ...task, done: !task.done, doneAt: task.done ? 0 : Date.now(), updatedAt: Date.now() };
     void save(next);
     if (next.done) {
-      if(prefs.completionSound) {
-        try { const Audio=globalThis.AudioContext || globalThis.webkitAudioContext;
-          if(Audio){const audio=new Audio(), tone=audio.createOscillator(), gain=audio.createGain();tone.frequency.value=660;gain.gain.setValueAtTime(0.06,audio.currentTime);gain.gain.exponentialRampToValueAtTime(0.001,audio.currentTime+0.15);tone.connect(gain);gain.connect(audio.destination);tone.start();tone.stop(audio.currentTime+0.16);tone.onended=()=>{void audio.close();};}
-        } catch { /* optional sound */ }
+      /* v5.42 (AUDIT-W2): единственный звук завершения — водяной поп,
+         дублирующий сырой осциллятор 660 Гц убран. */
+      if (prefs.completionSound) {
+        try { playWaterPopSound(null, { completionSound: true }); } catch { /* optional sound */ }
       }
       try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "planner" } })); } catch { /* шина */ }
       /* v5.10 (ECO-03): закрытая «Покупка» предлагает записать расход — Undo остаётся рядом. */
@@ -1492,6 +1507,8 @@ export async function mount(container, ctx = {}) {
     tasks = [...tasks.filter((item) => item.id !== task.id), next];
     rerender();
     void writePlannerTask(next);
+    /* v5.42 (AUDIT-W2): удаление должно улетать в облако сразу. */
+    try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
     /* v5.20: «Отменить дело» можно вернуть в течение 5 секунд. */
     if (undo) showUndoToast("Дело отменено · в корзине 7 дн.", () => {
       if (trashed?.trashId) removeTrashItem(trashed.trashId);
@@ -1504,7 +1521,7 @@ export async function mount(container, ctx = {}) {
     const back = iconButton("home", "На главный экран MONOLITH", "ui-home-btn");
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
     const title = el("div", { class: "planner-top-title" });
-    title.append(el("strong", { text: "Планнер" }), el("small", { text: "Тихое планирование дня" }));
+    title.append(el("strong", { text: "Планнер" }), el("small", { text: "План дня" }));
     const themeBtn = iconButton(typeof ctx?.mode === "function" && ctx.mode() === "dark" ? "sun" : "moon", "Сменить тему Планнера");
     themeBtn.addEventListener("click", () => { if (typeof ctx.cycleTheme === "function") ctx.cycleTheme(); });
     const add = iconButton("plus", "Новое дело");
@@ -1533,8 +1550,7 @@ export async function mount(container, ctx = {}) {
       class: "planner-sphere" + (big ? " is-main" : "") + (task.done ? " is-done" : ""),
       "data-task-id": task.id,
       "data-shape": "circle",
-      "data-cat": PLANNER_CAT[task.tag] || "personal",
-      "aria-label": (task.done ? "Вернуть дело: " : "Выполнить: ") + task.title
+      "data-cat": PLANNER_CAT[task.tag] || "personal"
     });
     if (!PLANNER_CAT[task.tag]) button.style.setProperty("--pl-c", plannerPastelFor(task.id || task.title));
     button.dataset.magnetic = "true";
@@ -1604,8 +1620,14 @@ export async function mount(container, ctx = {}) {
     }
     for (const projection of linked) field.append(habitBubble(projection));
     for (const prism of prisms) field.append(prism);
-    startMagneticField(field);
     wrap.append(field);
+    /* v5.42 (AUDIT-W2): физику запускаем только когда поле реально в DOM —
+       иначе замеры clientWidth и радиусы сфер были нулевыми. */
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        try { if (field.isConnected) startMagneticField(field); } catch { /* физика не критична */ }
+      });
+    }
     const quiet = quietRows(cursorISO);
     if (quiet) wrap.append(quiet);
     return wrap;
@@ -1654,7 +1676,10 @@ export async function mount(container, ctx = {}) {
       ["Завтра", getPlannerTasksForDate(tasks, plannerAddDays(todayIso, 1)).filter((task) => !task.done)],
       ["Скоро", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && task.date && task.date > plannerAddDays(todayIso, 1)))],
       ["Без даты", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && !task.date))],
-      ["Выполненные", sortPlannerTasks(tasks.filter((task) => !task.deleted && task.done)).slice(0, 40)]
+      ["Выполненные", sortPlannerTasks(tasks.filter((task) => !task.deleted && task.done)).slice(0, 40)],
+      /* v5.42 (AUDIT-W2): тихая группа «Прошедшие» — просроченные незакрытые дела
+         остаются доступными, даже если перенос их не тронул. */
+      ["Прошедшие", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && task.date && task.date < todayIso)).slice(0, 40)]
     ];
     for (const [label, items] of groups) {
       if (!items.length && label !== "Сегодня") continue;
@@ -1665,7 +1690,8 @@ export async function mount(container, ctx = {}) {
       wrap.append(section);
     }
     /* v5.10 (ECO-01): компактная секция «Привычки на сегодня» — только если есть привязанные привычки. */
-    const habitsToday = habitsFor(todayIso);
+    /* v5.42 (AUDIT-W2): настройка «показывать привычки» соблюдается и в списке. */
+    const habitsToday = prefs.showHabits ? habitsFor(todayIso) : [];
     if (habitsToday.length) {
       const habitSection = el("section", { class: "planner-group planner-habits-today", "data-testid": "planner-habits-today" });
       habitSection.append(el("h3", { class: "planner-group-title", text: "Привычки на сегодня · " + habitsToday.length }));
@@ -1744,7 +1770,7 @@ export async function mount(container, ctx = {}) {
     return { dialog, form };
   }
 
-  let dialogRefs = null;
+
   function ensureDialog() {
     if (dialogRefs) return dialogRefs;
     const { dialog, form } = dialogShell();
@@ -1841,9 +1867,10 @@ export async function mount(container, ctx = {}) {
     document.body.append(dlg);
     const finish = choice => {
       const plan = resolvePlannerMainConflict(tasks, draft, choice);
-      for (const item of plan.saves) void save(item);
       dlg.close();
       try { formDialog?.close(); } catch { /* форма уже закрыта */ }
+      /* v5.42 (AUDIT-W2): последовательные записи без гонки за зеркало. */
+      void (async () => { for (const item of plan.saves) await save(item); })();
     };
     keepOld.addEventListener("click", () => finish("keep-old"));
     makeNew.addEventListener("click", () => finish("make-new"));
@@ -1872,6 +1899,9 @@ export async function mount(container, ctx = {}) {
   }
 
   function paint() {
+    /* v5.42 (AUDIT-W2): гасим физику до пересборки вида — иначе rAF-цикл на 60 fps
+       продолжал жить на вкладках «Список» и «Календарь». */
+    if (typeof magneticCleanup === "function") { magneticCleanup(); magneticCleanup = null; }
     root.replaceChildren(header(), viewSwitch());
     if (view === "spheres") root.append(spheresView());
     else if (view === "list") root.append(listView());
@@ -1879,6 +1909,10 @@ export async function mount(container, ctx = {}) {
   }
 
   mounted = root;
+  uiCleanup = () => {
+    try { if (undoTimer) clearTimeout(undoTimer); } catch { /* таймер уже снят */ }
+    try { clearToast(); } catch { /* тост уже убран */ }
+  };
   dropStaleExpensesPrefill();
   /* v5.10: вернулись из Привычек — перечитываем живые данные без перезапуска модуля. */
   const onVisible = () => {
@@ -1886,6 +1920,11 @@ export async function mount(container, ctx = {}) {
     habitCache.clear();
     habitAt.clear();
     subsLabelCache.clear();
+    /* v5.42 (AUDIT-W2): после возврата на вкладку кэш Roadmap недействителен. */
+    quietRoadmap = null;
+    /* Пока вкладка была скрыта, мог наступить новый день — обрабатываем как daychange. */
+    const actualToday = plannerTodayISO();
+    if (actualToday !== todayIso) { onDayChange({ detail: { today: actualToday } }); return; }
     rolloverNow();
     rerender();
   };
@@ -1903,11 +1942,13 @@ export async function mount(container, ctx = {}) {
     quietRoadmap = null;
     if (wasViewingToday) {
       selectedISO = next;
-      if (wasCursorToday) cursorISO = next;
       calYear = Number(next.slice(0, 4));
       calMonth = Number(next.slice(5, 7));
-      rolloverNow(next);
     }
+    /* v5.42 (AUDIT-W2): перенос дня и курсор не зависят от выбранного дня в
+       календаре — иначе сферы замирали на «вчера» после выбора другой даты. */
+    if (wasCursorToday) cursorISO = next;
+    rolloverNow(next);
     rerender();
   };
   if (typeof window !== "undefined") window.addEventListener("hub:daychange", onDayChange);
@@ -1939,11 +1980,23 @@ try { registerBackupProvider("planner", exportPlannerBackup, importPlannerBackup
 
 export function unmount() {
   if (typeof magneticCleanup === "function") magneticCleanup();
+  /* v5.42 (AUDIT-W2): открытый диалог не должен переживать уход из модуля. */
+  try {
+    const dlg = dialogRefs?.dialog;
+    if (dlg) {
+      try { dlg.close(); } catch { /* уже закрыт */ }
+      dlg.remove();
+    }
+  } catch { /* разметка недоступна */ }
+  dialogRefs = null;
+  try { uiCleanup?.(); } catch { /* уборка не критична */ }
+  uiCleanup = null;
   if (typeof visibilityCleanup === "function") { visibilityCleanup(); visibilityCleanup = null; }
   if (typeof dayChangeCleanup === "function") { dayChangeCleanup(); dayChangeCleanup = null; }
   if (mounted) mounted.remove();
   mounted = null;
 }
+
 
 
 
