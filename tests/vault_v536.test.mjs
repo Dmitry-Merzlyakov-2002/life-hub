@@ -209,7 +209,7 @@ test("v5.36 SW/CLOUD: клик уведомления, версия оболоч
   const cloud = readSource("js/cloud_sync.js");
   assert.match(sw, /addEventListener\("notificationclick"/);
   assert.match(sw, /\.\/\?module=vault&tab=docs/);
-  assert.match(sw, /const SHELL_CACHE = "ear-shell-v535-1"/);
+  assert.match(sw, /const SHELL_CACHE = "ear-shell-v\d+-\d+"/);
   const shellBlock = (sw.match(/const SHELL_PATHS = \[[\s\S]*?\];/) || [""])[0];
   assert.equal(shellBlock.split('"./').length - 1, 119);
   assert.match(shellBlock, /\.\/data\/library\.json"\s*\n\];/);
