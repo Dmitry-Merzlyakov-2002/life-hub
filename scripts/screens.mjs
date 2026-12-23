@@ -173,8 +173,16 @@ async function main() {
         document.querySelectorAll("dialog[open]").forEach(d => { try { d.close(); } catch {} });
         const hub = window.earApp?.hub;
         if (${JSON.stringify(screen)} === "hub") {
+          /* v5.41: сначала честно закрываем открытый модуль — иначе light_hub.png снимал модуль. */
+          try { await hub?.closeModule?.(); } catch {}
           if (hub?.open) hub.open();
           else document.getElementById("btn-open-hub")?.click();
+          for (let i = 0; i < 20; i += 1) {
+            const root = document.getElementById("hub-root");
+            const view = document.getElementById("hub-module-view");
+            if (root && !root.hidden && view && view.hidden) break;
+            await new Promise(r => setTimeout(r, 50));
+          }
         } else if (${JSON.stringify(screen)} === "reader_en") {
           if (hub?.close) hub.close();
           window.earApp?.navigate?.("library");
@@ -206,7 +214,6 @@ async function main() {
     }
   }
 
-  fs.writeFileSync(path.join(OUT_DIR, "report.json"), JSON.stringify(report, null, 2), "utf8");
   try { await cdp.send("Browser.close", {}, 3000); } catch {}
   cdp.close();
   if (proc.exitCode === null) {
@@ -219,9 +226,33 @@ async function main() {
   await sleep(150);
   try { fs.rmSync(userDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 }); } catch {}
 
+  /* v5.41: одинаковые кадры — почти всегда баг сценария съёмки. Считаем SHA-256 и MD5. */
+  const crypto = await import("node:crypto");
+  const hashes = new Map();
+  let duplicatePairs = 0;
+  for (const entry of report) {
+    try {
+      const bytes = fs.readFileSync(path.join(OUT_DIR, path.basename(entry.file)));
+      entry.sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+      entry.md5 = crypto.createHash("md5").update(bytes).digest("hex");
+      const twin = hashes.get(entry.sha256);
+      if (twin) { entry.duplicateOf = twin; duplicatePairs += 1; }
+      else hashes.set(entry.sha256, `${entry.mode}_${entry.screen}`);
+    } catch { /* файл не прочитан — пропускаем сверку */ }
+  }
+  fs.writeFileSync(path.join(OUT_DIR, "report.json"), JSON.stringify(report, null, 2), "utf8");
+
   const totalErr = report.reduce((s, r) => s + r.errors.length, 0);
   const totalOvf = report.filter(r => r.overflowX > 1).length;
   console.log(`\nDONE: ${report.length} screenshots in tmp/screens/ | console errors: ${totalErr} | overflow screens: ${totalOvf}`);
+  if (duplicatePairs) {
+    for (const entry of report.filter(item => item.duplicateOf)) {
+      console.log(`[ERROR] ${entry.mode}_${entry.screen}.png совпадает с ${entry.duplicateOf}.png (sha256 ${String(entry.sha256).slice(0, 12)}…)`);
+    }
+    console.log(`[ERROR] идентичных кадров: ${duplicatePairs} — проверьте сценарий съёмки.`);
+  } else {
+    console.log("[OK] все кадры уникальны (SHA-256 сверен).");
+  }
   if (totalErr) {
     console.log("Errors sample:", consoleErrors.slice(0, 5));
   }

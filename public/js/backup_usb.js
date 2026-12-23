@@ -13,7 +13,7 @@ import { localDayKey } from "./time.js";
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.40";
+export const APP_VERSION = "5.41";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -404,9 +404,19 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
     notesPrefs: normalizeModulePrefs("notes",readJsonLS("hub_notes_prefs_v1",{})),
     moduleThemes: readJsonLS("hub_module_themes_v1", {}),
     moduleModes: readJsonLS("hub_module_modes_v1", {}),
-    dailyQuote: readJsonLS("hub_daily_quote_pref", "open"),
+    /* v5.41: "daily" — режим по умолчанию (раз в день); "open" включался ошибочно. */
+    dailyQuote: readJsonLS("hub_daily_quote_pref", "daily"),
     fullscreenQuote: flag("hub_fullscreen_quote_v1"),
     pulseHidden: flag("hub_pulse_hidden_v1"),
+    /* v5.41: переключатели «Пульса», режим дат Привычек, журнал фокуса и избранное Атмосферы. */
+    pulseOpen: flag("hub_pulse_open_v1"),
+    pulseMoney: flag("hub_pulse_money_v1"),
+    pulseMode: flag("hub_pulse_mode_v1"),
+    pulseMath: flag("hub_pulse_math_v1"),
+    habitsDateMode: readJsonLS("hub_habits_datemode_v1", null),
+    focusLog: readJsonLS("hub_focus_log_v1", null),
+    focusAutoplay: readJsonLS("hub_focus_autoplay_v1", null),
+    ambientFavs: readJsonLS("hub_ambient_favs_v1", null),
     usb: readUsbBackupState(),
     ambience: {
       customMixes: readJsonLS("hub_ambient_custom_mixes_v1", []),
@@ -425,6 +435,20 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
       if (secret) manifest.encrypted.push(id);
     } catch { /* провайдер не должен ломать общий экспорт */ }
   }
+  /* v5.41: фото скидочных карт — обычные байты на устройстве, теперь попадают в архив. */
+  try {
+    const vfCards = await import("./vault_files.js");
+    const images = await vfCards.exportCardImagesForBackup?.() || [];
+    if (images.length) {
+      const index = { kind: "card_images", files: [] };
+      for (const item of images) {
+        const name = `card_images/${String(item.id).replace(/[^A-Za-z0-9_-]/g, "")}.img`;
+        push(name, item.bytes, "card_image");
+        index.files.push({ id: item.id, name, mime: item.mime, bytes: item.bytes.length });
+      }
+      push("card_images/index.json", JSON.stringify(index, null, 2), "card_images_index");
+    }
+  } catch { /* фото карт не обязательны для бэкапа */ }
   /* v4.6 (P1-1): зашифрованные файлы Сейфа — СЫРОЙ шифротекст vault_files/<id>.enc.
      Без Пароля №2 они бесполезны, а в сеть (Firebase, ИИ) не уходят никогда. */
   try {
@@ -455,22 +479,3 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

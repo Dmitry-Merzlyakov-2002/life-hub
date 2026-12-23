@@ -1,4 +1,3 @@
-
 /* v4.8 MONOLITH: единый набор тонких монохромных SVG-иконок.
    Инварианты:
    - только контурные иконки 24×24, fill="none", stroke="currentColor", stroke-width 1.75;
@@ -71,7 +70,7 @@ export const UI_ICON_PATHS = Object.freeze({
 
   /* --- системная навигация --- */
   home: HOME_PATHS,
-  settings: [GEAR_OUTLINE],
+  /* v5.41: settings и chest больше не дублируются — канона живёт в UI_SHARED_SHAPES. */
   sun: ["M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z", "M12 3v2M12 19v2M3 12h2M19 12h2", "M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"],
   moon: ["M15.5 4.5a7.5 7.5 0 1 0 4 12.5A8.5 8.5 0 0 1 15.5 4.5z"],
   leaf_ambience: ["M5 19c0-8 5-13 14-13 0 9-5 14-13 14", "M5 19c3.5-4.5 7-7 11-9"],
@@ -100,7 +99,6 @@ export const UI_ICON_PATHS = Object.freeze({
   cloud: ["M7 18a4 4 0 0 1 .6-7.9A5 5 0 0 1 17 10.3 3.4 3.4 0 0 1 17.6 18z"],
   filter: ["M4 6h16", "M7 12h10", "M10 18h4"],
   dice: ["M5 5h14v14H5z", "M9 9h.01", "M15 9h.01", "M12 12h.01", "M9 15h.01", "M15 15h.01"],
-  chest: ["M4 11V9a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2", "M4 11h16v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z", "M4 14.5h16", "M10.8 13.2h2.4v3h-2.4z"],
   star: ["M12 4l2.5 5.2 5.5.8-4 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4-3.9 5.5-.8z"],
 
   /* --- 7 папок Заметок --- */
@@ -141,7 +139,8 @@ export const UI_ICON_PATHS = Object.freeze({
 
 const FALLBACK_ICON = ["M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"];
 
-export const UI_ICON_NAMES = Object.freeze(Object.keys(UI_ICON_PATHS));
+/* v5.41: общие фигуры (settings, home, chest) остаются доступными по имени. */
+export const UI_ICON_NAMES = Object.freeze([...new Set([...Object.keys(UI_ICON_PATHS), ...Object.keys(UI_SHARED_SHAPES)])]);
 
 export const UI_MODULE_ICON_IDS = Object.freeze([
   "book_en", "roadmap", "expenses", "habits", "book_ru", "translator",
@@ -161,7 +160,8 @@ export const UI_AMBIENCE_ICON_IDS = Object.freeze([
 ]);
 
 export function hasUiIcon(name) {
-  return Object.hasOwn(UI_ICON_PATHS, String(name));
+  const key = String(name);
+  return Object.hasOwn(UI_ICON_PATHS, key) || Object.hasOwn(UI_SHARED_SHAPES, key);
 }
 
 export function uiIconPaths(name) {
@@ -258,9 +258,3 @@ export function createUiIcon(name, size = 20) {
   }
   return svg;
 }
-
-
-
-
-
-

@@ -20,6 +20,9 @@ import {
   THEMES, FONT_STYLES, FONT_FAMILIES, APP_ICONS, fontPicker, icon, setIcon, mountStaticIcons, mountDecor, installEmojiIcons,
   miniPlayerVisible, extractDominantColors, applyAmbient, streakFromHistory, FALLBACK_AMBIENT
 } from "./icons.js";
+/* v5.41: единый выбор селекта (Android Back), честная версия в футере и номер сборки. */
+import { closeAnySelect } from "./ui_select.js";
+import { APP_VERSION } from "./backup_usb.js";
 
 /* v1.6: 9 шрифтов, сетка 3×3. Новые id дублируются в localStorage, если normalizeSettings (storage.js) их не знает. */
 const EXT_FONT_LS = "ear_font_ext_v1";
@@ -333,6 +336,7 @@ async function start() {
   let nightTimer = null;
   let seeking = false;
   let pageInactive = false;
+  let autoDlgSeq = 0;
   let currentCover = "";
   let ambientRequest = 0;
 
@@ -342,14 +346,27 @@ async function start() {
     request: () => navigator.wakeLock?.request("screen")
   });
   const overlayHistory = new OverlayHistory({
-    getLayers: () => [
-      ...(!$("night-peek").hidden ? ["night-peek"] : []),
-      ...[...document.querySelectorAll("dialog[open]")].map(dialog => dialog.id).filter(Boolean),
-      ...(document.getElementById("ambience-sheet") && !document.getElementById("ambience-sheet").hidden ? ["ambience-sheet"] : []),
-      ...(document.getElementById("daily-quote-layer") && !document.getElementById("daily-quote-layer").hidden ? ["daily-quote-layer"] : [])
-    ],
+    /* v5.41: у каждой открытой модалки должен быть стабильный id, иначе она выпадала из слоёв
+       и «Назад» на Android уводил из приложения вместо закрытия окна. */
+    getLayers: () => {
+      const dialogs = [...document.querySelectorAll("dialog[open]")].map(dialog => {
+        if (!dialog.id) dialog.id = "ear-dlg-" + (++autoDlgSeq);
+        return dialog.id;
+      }).filter(Boolean);
+      const syncPopover = document.getElementById("hub-sync-popover");
+      return [
+        ...(!$("night-peek").hidden ? ["night-peek"] : []),
+        ...(syncPopover && !syncPopover.hidden ? ["hub-sync-popover"] : []),
+        ...dialogs,
+        ...(document.querySelector(".ui-select-backdrop") ? ["ui-select"] : []),
+        ...(document.getElementById("ambience-sheet") && !document.getElementById("ambience-sheet").hidden ? ["ambience-sheet"] : []),
+        ...(document.getElementById("daily-quote-layer") && !document.getElementById("daily-quote-layer").hidden ? ["daily-quote-layer"] : [])
+      ];
+    },
     closeLayer: id => {
       if (id === "night-peek") closeNight();
+      else if (id === "hub-sync-popover") { const popover = document.getElementById("hub-sync-popover"); if (popover) popover.hidden = true; }
+      else if (id === "ui-select") closeAnySelect();
       else if (id === "ambience-sheet") document.querySelector("#ambience-sheet .ambience-close")?.click();
       else if (id === "daily-quote-layer") { try { hubApi?.closeDailyQuote?.(); } catch { /* цитата уже закрыта */ } }
       else $(id)?.close();
@@ -672,7 +689,7 @@ async function start() {
     box.append(
       buttons,
       translation,
-      make("p", "Полный двойной словарь подключим в Блоке 4.", "muted small")
+      make("p", "Показаны сохранённые слова и переводы из словаря.", "muted small")
     );
     showWordSheet(box);
   }
@@ -759,17 +776,24 @@ async function start() {
     });
     host.replaceChildren(...items);
   }
+  /* v5.41: единственный владелец app badge — здесь; Хаб только присылает число через ear:badgehint. */
+  let vaultBadgeCount = 0;
+  const quietModeOn = () => { try { return localStorage.getItem("hub_quiet_mode_v1") === "1"; } catch { return false; } };
   async function updateBadge() {
     try {
       const nav = globalThis.navigator;
       if (!nav) return;
-      if (!settings.appBadgeEnabled) { if (typeof nav.clearAppBadge === "function") await nav.clearAppBadge(); return; }
-      if (typeof nav.setAppBadge !== "function") return;
-      const count = Number(await window.earApp?.srs?.getDueCount?.("Все")) || 0;
-      if (count > 0) await nav.setAppBadge(Math.min(count, 99999));
+      const srsDue = settings.appBadgeEnabled ? (Math.max(0, Number(await window.earApp?.srs?.getDueCount?.("Все")) || 0)) : 0;
+      const vaultDue = quietModeOn() ? 0 : Math.max(0, Number(vaultBadgeCount) || 0);
+      const total = srsDue + vaultDue;
+      if (total > 0 && typeof nav.setAppBadge === "function") await nav.setAppBadge(Math.min(total, 99999));
       else if (typeof nav.clearAppBadge === "function") await nav.clearAppBadge();
     } catch { /* The badge is optional. */ }
   }
+  document.addEventListener("ear:badgehint", event => {
+    vaultBadgeCount = Math.max(0, Number(event?.detail?.count) || 0);
+    void updateBadge();
+  });
   document.addEventListener("ear:srsready", () => updateBadge());
   document.addEventListener("ear:srschange", () => updateBadge());
   function applySettings() {
@@ -805,9 +829,11 @@ async function start() {
     const activeBg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
     document.documentElement.style.colorScheme = activeMode;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", activeBg || (activeMode === "dark" ? "#0b0c0f" : "#f6f4ef"));
-    if (decorTheme !== settings.theme) {
-      decorTheme = settings.theme;
-      for (const id of ["view-library", "view-srs", "view-profile"]) mountDecor($(id), settings.theme);
+    /* v5.41: декор рисуем в фактически активной теме — с учётом единой темы Хаба. */
+    const effectiveTheme = look?.theme || settings.theme;
+    if (decorTheme !== effectiveTheme) {
+      decorTheme = effectiveTheme;
+      for (const id of ["view-library", "view-srs", "view-profile"]) mountDecor($(id), effectiveTheme);
     }
 
     $("setting-theme").value = settings.theme;
@@ -1636,6 +1662,11 @@ async function start() {
     const f = Array.isArray(FONT_FAMILIES) ? FONT_FAMILIES.find(x => (x?.id ?? x) === settings.fontFamily) : null;
     return f?.name || f?.label || settings.fontFamily;
   }
+  /* v5.41: Safari < 16.4 не поддерживает lookbehind — делим превью по границам предложений вручную. */
+  function splitPreviewSentences(text) {
+    const marked = String(text || "").replace(/([.!?\u201d"])\s+/gu, "$1\u0001");
+    return marked.split(/\u0001+/u).filter(Boolean);
+  }
   function paintFontPreview() {
     if (!fontPreview) return;
     const { cap, body } = fontPreview;
@@ -1643,7 +1674,7 @@ async function start() {
     const text = previewText();
     if (text !== fontPreview.text) {
       fontPreview.text = text;
-      const parts = text.split(/(?<=[.!?\u201d"])\s+/), first = parts.shift(), rest = parts.join(" ");
+      const parts = splitPreviewSentences(text), first = parts.shift(), rest = parts.join(" ");
       body.replaceChildren(...[first, rest].filter(Boolean).map(t => { const p = make("p"); p.textContent = t; return p; }));
     }
   }
@@ -1681,14 +1712,14 @@ function mountFontPreview() {
     fontPreview = { box, cap, body, text: "" }; paintFontPreview();
     document.addEventListener("ear:chapterchange", () => paintFontPreview());
   }
-  const PRESET_LS = "ear_preset_prev_v1", LIGHT_THEMES = ["editorial-light", "rusty-parchment"];
+  const PRESET_LS = "ear_preset_prev_v1";
   const readPreset = () => { try { const v = JSON.parse(localStorage.getItem(PRESET_LS) || "null"); return v && typeof v === "object" ? v : null; } catch { return null; } };
   const writePreset = v => { try { if (v) localStorage.setItem(PRESET_LS, JSON.stringify(v)); else localStorage.removeItem(PRESET_LS); } catch { /* хранилище недоступно */ } };
   const SCENARIOS = [["walk", "Прогулка", "headphones"], ["sleep", "Перед сном", "moon"], ["study", "Учёба", "reader"]];
   const scenarioRows = new Set();
   function snapshotPrefs() {
     const s = settings, l = api.learning?.options || {}, a = api.aiTutor?.options || {};
-    return { settings: { readingMode: s.readingMode, smartResume: s.smartResume, seekStepSec: s.seekStepSec, oledDimmer: s.oledDimmer, rate: s.rate, theme: s.theme },
+    return { settings: { readingMode: s.readingMode, smartResume: s.smartResume, seekStepSec: s.seekStepSec, oledDimmer: s.oledDimmer, rate: s.rate, theme: s.theme, readingSurface: s.readingSurface },
       learning: { blurTextMode: l.blurTextMode, highlightSrsWords: l.highlightSrsWords }, ai: { nightHide: a.nightHide }, sleep: audio.sleep?.mode ?? "off" };
   }
   const defined = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== undefined));
@@ -1725,7 +1756,7 @@ function mountFontPreview() {
       if (existing?.prev) await restorePrefs(prev);
       let patch, learn, ai, sleep, text;
       if (id === "walk") { patch = { readingMode: "listen", smartResume: true, seekStepSec: 10 }; learn = { blurTextMode: false }; sleep = "off"; text = "Сценарий «Прогулка»: слушаем, текст не размыт."; }
-      else if (id === "sleep") { patch = { readingMode: "listen", oledDimmer: 60 }; if (LIGHT_THEMES.includes(settings.theme)) patch.theme = "rammstein"; ai = { nightHide: true }; sleep = 30; text = audio.loaded ? "Сценарий «Перед сном»: таймер 30 мин, тёмный экран. Ночной экран — кнопка в строке «Сценарий»." : "Сценарий «Перед сном» (таймер сна включится после загрузки аудио)"; }
+      else if (id === "sleep") { patch = { readingMode: "listen", oledDimmer: 60 }; /* v5.41: светлую тему меняем по факту data-mode, а не по старому списку id. */ if (document.documentElement.dataset.mode === "light") { patch.theme = "rammstein"; patch.readingSurface = "night"; } ai = { nightHide: true }; sleep = 30; text = audio.loaded ? "Сценарий «Перед сном»: таймер 30 мин, тёмный экран. Ночной экран — кнопка в строке «Сценарий»." : "Сценарий «Перед сном» (таймер сна включится после загрузки аудио)"; }
       else { patch = { readingMode: "sync", rate: 1 }; learn = { blurTextMode: false, highlightSrsWords: true }; ai = { nightHide: false }; sleep = "off"; text = "Сценарий «Учёба»: текст вместе со звуком, слова SRS подсвечены."; }
       writePreset({ active: id, prev });
       await api.updateSettings(patch);
@@ -1945,7 +1976,10 @@ function mountFontPreview() {
   }
 
   const api = {
-    version: "5.9", appVersion: "5.9",
+    /* v5.41: версия приходит из единственного источника — больше не расходится с релизом. */
+    version: APP_VERSION, appVersion: APP_VERSION,
+    /* v5.41: офлайн-менеджер виден снаружи (индикатор обновления, точка на шестерне Хаба). */
+    get offline() { return offlineApi; },
     destroy: disconnectObservers,
     storage,
     audio,
@@ -2055,7 +2089,11 @@ function mountFontPreview() {
       lastBookKnown: Boolean(settings.lastBookId && library.find(settings.lastBookId)),
       progressCount
     });
-    if (startView === "hub") {
+    /* v5.41 (P0): ярлык Android уже открыл модуль или быстрый ввод — не перебиваем его стартовым экраном. */
+    const launchHandled = Boolean(hubApi?.moduleId) || Boolean(hubApi?.isOpen?.());
+    if (launchHandled) {
+      document.getElementById("btn-open-hub")?.setAttribute("aria-expanded", "true");
+    } else if (startView === "hub") {
       /* v4.8: холодный старт сразу в Хабе — главный экран приложения. */
       document.getElementById("btn-open-hub")?.setAttribute("aria-expanded", "true");
       hubApi?.open?.();
@@ -2073,8 +2111,3 @@ start().catch(error => {
 
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
-
-
-
-
-

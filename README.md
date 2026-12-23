@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.41
+
+360 Audit Wave 1: Trash, Quick Capture, Android Back, Sync, USB Backup, Offline & Diagnostics
+
 ## MONOLITH v5.40
 
 Forest-style Focus Ritual in Atmosphere: Monolith Crystallization SVG, 25/5 & 50/10 & Custom timers, synthesized bell & study auto-start

@@ -20,7 +20,8 @@ export const FONT_STACKS = Object.freeze({ system: '-apple-system, BlinkMacSyste
 export function applyTypography(value, root = globalThis.document?.documentElement) {
   const p = normalizeTypography(value);
   if (!root) return p;
-  root.dataset.font = p.fontFamily; root.dataset.fontScale = p.fontScale;
+  /* v5.41: data-uiFont не пересекается с ридерским data-font — шрифт книги больше не сбивается. */
+  root.dataset.uiFont = p.fontFamily; root.dataset.fontScale = p.fontScale;
   root.style.setProperty("--app-font", FONT_STACKS[p.fontFamily]);
   root.style.setProperty("--app-font-scale", String({sm:0.94,md:1,lg:1.08}[p.fontScale]));
   return p;
@@ -41,15 +42,19 @@ export function applyModulePrefs(module, value, root) {
   return p;
 }
 const node = (tag,text) => {const e=document.createElement(tag);if(text)e.textContent=text;return e;};
+/* v5.41: подписи для скринридера — по-русски, а не сырым id модуля. */
+const MODULE_TITLES_RU = Object.freeze({ news: "Новости", planner: "Планнер", notes: "Заметки" });
 export function settingsButton(module, onClick) {
   const b=node("button");b.type="button";b.className="module-settings-button";
   const gear=createUiIcon("settings",20);if(gear)b.append(gear);
-  b.setAttribute("aria-label",`Настройки ${module}`);b.dataset.testid=`${module}-settings`;b.addEventListener("click",onClick);return b;
+  b.setAttribute("aria-label",`Настройки · ${MODULE_TITLES_RU[module] || module}`);b.dataset.testid=`${module}-settings`;b.addEventListener("click",onClick);return b;
 }
 export function openModuleSettings(module, { root, onChange = () => {}, onTranslate, onClear } = {}) {
   let prefs=normalizeModulePrefs(module,readPreference(PREF_KEYS[module]));
-  const d=node("dialog");d.className="module-settings-sheet";d.dataset.testid=`${module}-settings-sheet`;d.setAttribute("aria-label",`Настройки ${module}`);
-  const head=node("header"), title=node("h2",`Настройки · ${{news:"Новости",planner:"Планнер",notes:"Заметки"}[module]}`), close=node("button","Закрыть");close.type="button";close.addEventListener("click",()=>d.close());head.append(title,close);
+  const d=node("dialog");d.className="module-settings-sheet";d.id=`${module}-settings-dialog`;d.dataset.testid=`${module}-settings-sheet`;d.setAttribute("aria-label",`Настройки · ${MODULE_TITLES_RU[module] || module}`);
+  /* v5.41: клик по подложке закрывает лист настроек модуля. */
+  d.addEventListener("click",event=>{if(event.target!==d)return;let r=null;try{r=d.getBoundingClientRect();}catch{r=null;}if(r&&event.clientX>=r.left&&event.clientX<=r.right&&event.clientY>=r.top&&event.clientY<=r.bottom)return;try{d.close();}catch{/* уже закрыт */}});
+  const head=node("header"), title=node("h2",`Настройки · ${MODULE_TITLES_RU[module] || module}`), close=node("button","Закрыть");close.type="button";close.addEventListener("click",()=>d.close());head.append(title,close);
   const body=node("div");body.className="module-settings-body";
   const save=()=>{prefs=normalizeModulePrefs(module,{...prefs,updatedAt:Date.now()});try{localStorage.setItem(PREF_KEYS[module],JSON.stringify(prefs));}catch{/* storage unavailable */}applyModulePrefs(module,prefs,root);onChange(prefs);};
   const field=(label,key,options)=>{
@@ -73,4 +78,3 @@ export function openModuleSettings(module, { root, onChange = () => {}, onTransl
   }else{field("Шрифт редактора","fontFamily",[["hub","Как в Хабе"],["sans","Sans"],["serif","Serif"],["mono","Mono"]]);field("Размер текста в заметках","fontScale",scales);}
   d.append(head,body);d.addEventListener("close",()=>d.remove(),{once:true});document.body.append(d);d.showModal();return d;
 }
-

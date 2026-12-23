@@ -1,7 +1,6 @@
-
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v540-1";
+export const SHELL_CACHE = "ear-shell-v541-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v7b-1";
@@ -234,6 +233,41 @@ export async function collectPlan(readJSON, scope) {
   return { urls: [...urls].sort(), errors, books, formsURL };
 }
 
+/* v5.41: подтверждение обновления — стилизованный <dialog>, а не блокирующий window.confirm. */
+function askUpdateConfirm(playing = false, timeoutMs = 12000) {
+  return new Promise(resolve => {
+    if (typeof document === "undefined") { resolve(false); return; }
+    let done = false, timer = 0;
+    const dlg = document.createElement("dialog");
+    dlg.id = "offline-update-dialog";
+    dlg.className = "offline-update-dialog maintenance-confirm";
+    dlg.setAttribute("aria-label", "Обновить приложение");
+    dlg.append(node("h3", "Обновить приложение?"));
+    dlg.append(node("p", "Страница перезагрузится, воспроизведение остановится. Прогресс и закладки сохранятся."));
+    if (playing) dlg.append(node("p", "Сейчас идёт воспроизведение — спокойнее завершить занятие и закрыть другие вкладки приложения."));
+    const yes = node("button", "Обновить сейчас", "maintenance-btn"); yes.type = "button";
+    const no = node("button", "Позже", "maintenance-btn maintenance-btn-secondary"); no.type = "button";
+    const bar = node("div", undefined, "maintenance-actions");
+    bar.append(yes, no);
+    dlg.append(bar);
+    const finish = value => {
+      if (done) return;
+      done = true;
+      if (timer) { clearTimeout(timer); timer = 0; }
+      try { dlg.close(); } catch { /* уже закрыт */ }
+      dlg.remove();
+      resolve(value);
+    };
+    yes.addEventListener("click", () => finish(true));
+    no.addEventListener("click", () => finish(false));
+    dlg.addEventListener("cancel", event => { event.preventDefault(); finish(false); });
+    dlg.addEventListener("close", () => finish(false));
+    document.body.append(dlg);
+    try { dlg.showModal(); } catch { finish(false); return; }
+    timer = setTimeout(() => finish(false), Math.max(1000, Number(timeoutMs) || 12000));
+  });
+}
+
 export function createOfflineManager(app) {
   const scope = new URL("./", document.baseURI).href;
   const supported = Boolean(globalThis.isSecureContext && navigator.serviceWorker && globalThis.caches);
@@ -398,8 +432,13 @@ export function createOfflineManager(app) {
       /* 3) Сеть подтверждена: пересобираем текущую оболочку поверх существующей и только потом удаляем чужие ear-shell-*. */
       try {
         const cache = await caches.open(SHELL_CACHE);
-        const requests = SHELL_PATHS.filter(path => path !== "./data/library.json").map(path => new Request(scopedURL(path, scope), { cache: "reload" }));
-        await cache.addAll(requests);
+        const pairs = SHELL_PATHS.filter(path => path !== "./data/library.json")
+          .map(path => ({ path, request: new Request(scopedURL(path, scope), { cache: "reload" }) }));
+        /* v5.41: один упавший файл больше не отменяет весь сброс — собираем по элементу. */
+        const results = await Promise.allSettled(pairs.map(item => cache.add(item.request)));
+        const criticalPaths = new Set(["./", "./index.html", "./js/app.js"]);
+        const criticalFailed = results.some((item, index) => item.status === "rejected" && criticalPaths.has(pairs[index].path));
+        if (criticalFailed) throw new Error("Не удалось обновить ключевые файлы оболочки");
         const libURL = scopedURL("./data/library.json", scope);
         try {
           const lib = await fetch(new Request(libURL, { cache: "reload" }));
@@ -505,8 +544,10 @@ export function createOfflineManager(app) {
     },
     async applyUpdate() {
       await ready;
-      if (!registration?.waiting) { app.notify("Ожидающего обновления нет."); return; }
-      if (!window.confirm("Обновить приложение? Воспроизведение остановится, страница перезагрузится. Завершите занятия и закройте другие вкладки этого приложения.")) return;
+      if (!registration?.waiting) { app.notify("Ожидающего обновления нет."); return { started: false }; }
+      /* v5.41: вместо системного confirm — свой диалог; «Позже» сразу возвращает кнопку в строй. */
+      const confirmed = await askUpdateConfirm(Boolean(app?.audio?.playing));
+      if (!confirmed) return { started: false };
       if (downloading) { controller.abort(); await downloading.catch(() => {}); }
       app.srs?.stopAudio?.();
       globalThis.speechSynthesis?.cancel();
@@ -517,7 +558,7 @@ export function createOfflineManager(app) {
         await app.storage.saveProgress(book.book_id, { chapter_index: Math.max(0, app.reader.chapterAt(time)), current_time_ms: time });
       }
       const worker = registration.waiting;
-      if (!worker) { app.notify("Версия уже обновилась в другой вкладке. Перезапустите приложение."); return; }
+      if (!worker) { app.notify("Версия уже обновилась в другой вкладке. Перезапустите приложение."); return { started: false }; }
       updateRequested = true;
       try { worker.postMessage({ type: "SKIP_WAITING" }); }
       catch (error) { updateRequested = false; throw error; }
@@ -525,6 +566,7 @@ export function createOfflineManager(app) {
         updateRequested = false;
         app.notify("Обновление не завершилось. Закройте другие вкладки и повторите.");
       }, 12000);
+      return { started: true };
     }
   };
   return api;
@@ -619,7 +661,7 @@ function mountOffline(app, api) {
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.40";
+export const APP_RELEASE = "5.41";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
@@ -634,11 +676,13 @@ function mountPackTools(app) {
   }
   const progress = node("progress"); progress.max = 1; progress.value = 0; progress.hidden = true; progress.setAttribute("aria-label", "Загрузка учебных пакетов");
   const status = node("p", "", "srs-muted"); status.setAttribute("aria-live", "polite");
+  /* v5.41: статистика кэша живёт отдельной строкой и больше не затирает статус загрузки. */
+  const cacheStats = node("p", "", "pack-cache-stats srs-muted");
   const go = node("button", "Скачать учебные пакеты офлайн", "maintenance-btn"); go.type = "button";
   const stop = node("button", "Отменить", "maintenance-btn maintenance-btn-secondary"); stop.type = "button"; stop.hidden = true;
   const clear = node("button", "Очистить пакеты", "maintenance-btn maintenance-btn-secondary"); clear.type = "button";
   let ctl = null;
-  const stats = async () => { const n = await countPacksCache(); status.textContent = n ? `В офлайн-кэше пакетов: ${n} файлов.` : "Пакеты ещё не скачаны: разделы подгружают нужное сами при первом обращении."; };
+  const stats = async () => { const n = await countPacksCache(); cacheStats.textContent = n ? `В офлайн-кэше пакетов: ${n} файлов.` : "Пакеты ещё не скачаны: разделы подгружают нужное сами при первом обращении."; };
   go.addEventListener("click", async () => {
     if (ctl) return;
     if (typeof caches === "undefined") { status.textContent = "Офлайн-хранилище недоступно в этом браузере."; return; }
@@ -658,7 +702,7 @@ function mountPackTools(app) {
   stop.addEventListener("click", () => ctl?.abort());
   clear.addEventListener("click", async () => { try { await caches.delete(PACKS_CACHE); } catch { /* ok */ } void stats(); app.notify("Кэш учебных пакетов очищен."); });
   const row = node("div", undefined, "maintenance-tools"); row.append(go, stop, clear);
-  section.append(list, progress, status, row); host.append(section); void stats();
+  section.append(list, progress, status, cacheStats, row); host.append(section); void stats();
 }
 function placeMaintenanceLast(section) {
   /* v5.3 (PIN-01): группа «Обслуживание и версия» всегда последняя в сетке настроек, перед футером. */
@@ -682,7 +726,11 @@ export function buildMaintenancePanel(app, api, options = {}) {
   const updateBanner = node("aside", undefined, "settings-update-notice");
   updateBanner.hidden = !api.waiting;
   const install = node("button", "Установить обновление", "maintenance-btn"); install.type = "button";
-  install.addEventListener("click", () => { install.disabled = true; Promise.resolve(api.applyUpdate()).catch(error => { install.disabled = false; app?.notify?.(error.message); }); });
+  install.addEventListener("click", () => {
+    install.disabled = true;
+    Promise.resolve(api.applyUpdate()).then(result => { if (!result?.started) install.disabled = false; })
+      .catch(error => { install.disabled = false; app?.notify?.(error.message); });
+  });
   updateBanner.append(node("p", "Доступна новая версия →"), install);
   section.append(updateBanner);
 
@@ -737,24 +785,3 @@ export function installOffline(app) {
 function boot(app) { try { installOffline(app); } catch (error) { app.notify("Офлайн-модуль: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

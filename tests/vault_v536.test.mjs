@@ -195,7 +195,7 @@ test("v5.36 HUB: тихая полоса, отложить на 3 дня, бей
   assert.match(hub, /localStorage\.getItem\(VAULT_EXPIRY_HINTS_LS\)/);
   assert.match(hub, /hub-vault-banner/);
   assert.match(hub, /Отложить \(3 дн\.\)/);
-  assert.match(hub, /navigator\.setAppBadge/);
+  assert.match(hub, /ear:badgehint/);
   assert.match(hub, /navigator\.clearAppBadge/);
   assert.match(hub, /MONOLITH · Сейф/);
   assert.match(hub, /monolith-vault-expiry/);

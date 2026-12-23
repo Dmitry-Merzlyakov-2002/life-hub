@@ -1,4 +1,3 @@
-
 import { ZipArchive, safeZipPath } from "./zip.js";
 import { bookFingerprint } from "./sync_merge.js";
 
@@ -1285,7 +1284,3 @@ export function installVisualViewportSupport(doc = globalThis.document, win = gl
   paint();
   return () => { vv?.removeEventListener?.("resize", paint); vv?.removeEventListener?.("scroll", paint); doc.removeEventListener("focusin", onFocus); };
 }
-
-
-
-

@@ -229,4 +229,3 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
   document.addEventListener("visibilitychange", () => { if (!document.hidden) playback.checkSleep(); });
   if (typeof window !== "undefined") window.addEventListener?.("pageshow", () => playback.checkSleep());
 }
-

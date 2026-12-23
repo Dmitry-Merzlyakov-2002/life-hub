@@ -44,7 +44,7 @@ export class ZipArchive {
     const count = view.getUint16(end + 10, true), countDisk = view.getUint16(end + 8, true);
     const centralSize = view.getUint32(end + 12, true), centralOffset = view.getUint32(end + 16, true);
     if (disk || centralDisk || countDisk !== count) throw new Error("Многотомные ZIP не поддерживаются.");
-    if (count === 65535 || centralSize === 0xFFFFFFFF || centralOffset === 0xFFFFFFFF) throw new Error("ZIP64 не поддерживается. Создайте обычный ZIP без .m4b.");
+    if (count === 65535 || centralSize === 0xFFFFFFFF || centralOffset === 0xFFFFFFFF) throw new Error("ZIP64 не поддерживается. Пересоберите архив обычным ZIP; .m4b кладите внутрь ZIP рядом с meta.json, а не наоборот.");
     if (!count || count > LIMITS.entries || centralSize > LIMITS.centralBytes || centralOffset + centralSize !== tailOffset + end) throw new Error("Повреждён или слишком большой центральный каталог ZIP.");
     const bytes = await read(file, centralOffset, centralSize);
     const central = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

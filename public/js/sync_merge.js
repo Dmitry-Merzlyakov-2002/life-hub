@@ -26,7 +26,9 @@ export const SYNC_LABELS = Object.freeze({
 
 const PRIVATE_LOCAL_KEYS = Object.freeze([
   "hub_vault_docs_v1", "hub_vault_cards_v1", "hub_vault_expiry_hints_v1",
-  "hub_notes_secret_v1", "ear_ai_keys_v1", "hub_cards_db", "hub_vault_db"
+  "hub_notes_secret_v1", "ear_ai_keys_v1", "hub_cards_db", "hub_vault_db",
+  /* v5.41: приватный хвост, который раньше переживал «Выйти и очистить». */
+  "hub_cloud_owner_uid_v1", "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1", "hub_vault_idle_min_v1"
 ]);
 
 const SAFE_LOCAL_KEYS = Object.freeze([
@@ -41,7 +43,13 @@ const SAFE_LOCAL_KEYS = Object.freeze([
   "hub_inspiration_board_v1", "hub_habits_datemode_v1",
   "hub_pronunciation_progress_v1", "hub_pronunciation_prefs_v1",
   "hub_ru_reader_prefs_v1", "hub_ru_shelf_v1", "hub_ru_progress_v1",
-  "hub_ru_bookmarks_v1", "hub_ru_quotes_v1"
+  "hub_ru_bookmarks_v1", "hub_ru_quotes_v1",
+  /* v5.41: данные, которые раньше оставались после полной очистки локального кэша. */
+  "hub_trash_bin_v1", "hub_notes_tombstones_v1", "hub_expenses_subs_tombstones_v1",
+  "hub_expenses_prefs_v1", "hub_expenses_queue_v1", "hub_expenses_zombies_v1",
+  "hub_expenses_left_ws_v1", "hub_expenses_left_uid_v1", "hub_notes_v1",
+  "hub_news_digest_v1", "hub_inspiration_v1", "ear_progress_sync_snap_v1",
+  "hub_focus_log_v1", "hub_focus_autoplay_v1", "hub_ambient_favs_v1"
 ]);
 
 const safeStorage = env => {
@@ -59,9 +67,29 @@ const writeLS = (storage, key, value) => {
 };
 const plain = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const list = value => Array.isArray(value) ? value : [];
+/* v5.41: время записи ищем по всем ключам-кандидатам — раньше строка "prior" в updatedAt
+   обнуляла время и живая запись считалась старее надгробия. ISO-даты (YYYY-MM-DD) тоже понимаем. */
+const TIME_CANDIDATE_KEYS = Object.freeze(["updatedAt", "deletedAt", "updated_at", "doneAt", "completedAt", "createdAt"]);
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const timeOf = value => {
-  const n = Number(value?.updatedAt || value?.deletedAt || value?.updated_at || value?.doneAt || value?.completedAt || value?.createdAt || 0);
-  return Number.isFinite(n) && n > 0 ? n : 0;
+  if (!plain(value)) return 0;
+  for (const key of TIME_CANDIDATE_KEYS) {
+    const raw = value[key];
+    if (raw == null || raw === "") continue;
+    if (typeof raw === "string") {
+      const text = raw.trim();
+      if (ISO_DAY_RE.test(text)) {
+        const iso = Date.parse(text + "T12:00:00Z");
+        if (Number.isFinite(iso) && iso > 0) return iso;
+      }
+      const ms = Date.parse(text);
+      if (Number.isFinite(ms) && ms > 0) return ms;
+      continue;
+    }
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return 0;
 };
 const tonumber = value => {
   const n = Number(value);
@@ -299,7 +327,8 @@ export function mergeById(localList, remoteList, { section = "", now = Date.now(
     const current = map.get(key);
     if (!current) { map.set(key, item); continue; }
     const newer = timeOf(item) > timeOf(current) ? item : current;
-    map.set(key, { ...newer, ...(section === "notes" && current.folder === "secret" ? {} : {}) });
+    /* v5.41: лишний no-op spread убран — победа уже решена по времени. */
+    map.set(key, newer);
   }
   return [...map.values()].filter(item => !expiredTombstone(item, now));
 }
@@ -404,7 +433,8 @@ function mergeMath(local, remote, now) {
 
 /* v5.13 (I-01): только реально хранимые настройки Хаба — без мёртвых полей. */
 const HUB_PREFS_FIELDS = Object.freeze([
-  "typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration"
+  "typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration",
+  "focusLog", "focusAutoplay", "ambientFavs"
 ]);
 
 function mergeHubPrefs(local, remote) {
@@ -441,13 +471,28 @@ function mergeNotes(local, remote, now) {
   const r = plain(remote) ? remote : {};
   const cleanNotes = items => list(items).filter(note => note && note.folder !== "secret");
   const tombstones = mergeById(l.tombstones, r.tombstones, { section: "notes", now });
-  const deletedIds = new Set(list(tombstones)
-    .filter(tomb => tomb && tomb.id && tonumber(tomb.deletedAt) > 0)
-    .map(tomb => String(tomb.id)));
+  /* v5.41: надгробие убивает запись только если она старше удаления — восстановленная из корзины живёт. */
+  const deletedAtById = new Map();
+  for (const tomb of list(tombstones)) {
+    const id = String(tomb?.id || "");
+    const deletedAt = tonumber(tomb?.deletedAt);
+    if (id && deletedAt > 0) deletedAtById.set(id, Math.max(deletedAt, deletedAtById.get(id) || 0));
+  }
+  const isTombstoned = item => {
+    const deletedAt = deletedAtById.get(String(item?.id || "")) || 0;
+    return deletedAt > 0 && timeOf(item) <= deletedAt;
+  };
   const notes = mergeById(cleanNotes(l.notes), cleanNotes(r.notes), { section: "notes", now })
-    .filter(note => note && note.folder !== "secret" && !deletedIds.has(String(note.id)));
+    .filter(note => note && note.folder !== "secret" && !isTombstoned(note));
+  /* v5.41: надгробия без живой цели больше не нужны — не тащим их в облако вечно. */
+  const keptTombstones = list(tombstones).filter(tomb => {
+    const id = String(tomb?.id || "");
+    const deletedAt = tonumber(tomb?.deletedAt);
+    if (!id || deletedAt <= 0) return true;
+    return !notes.some(note => String(note?.id || "") === id);
+  });
   const folders = [...new Set([...list(l.folders), ...list(r.folders)])].filter(id => id !== "secret");
-  return { ...(timeOf(r) > timeOf(l) ? r : l), notes, folders, tombstones, updatedAt: Math.max(timeOf(l), timeOf(r), now) };
+  return { ...(timeOf(r) > timeOf(l) ? r : l), notes, folders, tombstones: keptTombstones, updatedAt: Math.max(timeOf(l), timeOf(r), now) };
 }
 
 /* Детерминированное слияние секции: локальное и облачное объединяются по id/updatedAt,
@@ -463,11 +508,28 @@ export function mergeSyncPayload(section, localPayload, remotePayload, now = Dat
   else if (section === "habits") merged = mergeHabits(localPayload, remotePayload, now);
   else if (section === "expenses_subs") {
     const tombstones = mergeById(localPayload.tombstones, remotePayload.tombstones, { section, now });
-    const deletedIds = new Set(list(tombstones).map(tomb => String(tomb?.id || "")).filter(Boolean));
+    /* v5.41: подписка, восстановленная из корзины (новее надгробия), остаётся живой. */
+    const deletedAtById = new Map();
+    for (const tomb of list(tombstones)) {
+      const id = String(tomb?.id || "");
+      const deletedAt = tonumber(tomb?.deletedAt);
+      if (id && deletedAt > 0) deletedAtById.set(id, Math.max(deletedAt, deletedAtById.get(id) || 0));
+    }
+    const subscriptions = mergeById(localPayload.subscriptions, remotePayload.subscriptions, { section, now })
+      .filter(sub => {
+        const deletedAt = deletedAtById.get(String(sub?.id || "")) || 0;
+        return !(deletedAt > 0 && timeOf(sub) <= deletedAt);
+      });
+    const keptTombstones = list(tombstones).filter(tomb => {
+      const id = String(tomb?.id || "");
+      const deletedAt = tonumber(tomb?.deletedAt);
+      if (!id || deletedAt <= 0) return true;
+      return !subscriptions.some(sub => String(sub?.id || "") === id);
+    });
     merged = {
       ...localPayload, ...remotePayload,
-      subscriptions: mergeById(localPayload.subscriptions, remotePayload.subscriptions, { section, now }).filter(sub => !deletedIds.has(String(sub.id))),
-      tombstones,
+      subscriptions,
+      tombstones: keptTombstones,
       updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
     };
   }
@@ -839,8 +901,18 @@ export async function clearSyncedLocalData({ includePrivate = false, storage = n
   }
   try { store?.removeItem?.("hub_cloud_queue_v1"); } catch { /* очередь уже пуста */ }
   if (includePrivate) for (const key of PRIVATE_LOCAL_KEYS) { try { store?.removeItem?.(key); } catch { /* защищено */ } }
+  /* v5.41: ключи прогресса Перселя/математики живут вне белого списка — снимаем по префиксу. */
+  try {
+    const doomed = [];
+    for (let i = 0; i < Number(store?.length || 0); i += 1) {
+      const key = String(store?.key?.(i) || "");
+      if (key.startsWith("perelman.")) doomed.push(key);
+    }
+    for (const key of doomed) store?.removeItem?.(key);
+  } catch { /* хранилище недоступно */ }
   const databases = ["hub_planner_db", "hub_notes_db", "hub_habits_db", "hub_expenses_db", "ear_pwa_db"];
-  if (includePrivate) databases.push("hub_vault_db", "hub_cards_db");
+  /* v5.41: приватные базы — только вместе с приватными ключами. */
+  if (includePrivate) databases.push("hub_vault_db", "hub_cards_db", "ear_ai_cache_db", "hub_ru_reader_db", "hub_pron_audio_v1");
   if (typeof indexedDB !== "undefined" && typeof indexedDB.deleteDatabase === "function") {
     for (const name of databases) {
       await new Promise(resolve => {
@@ -861,5 +933,3 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
-
-

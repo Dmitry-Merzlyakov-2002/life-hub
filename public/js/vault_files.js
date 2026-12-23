@@ -63,25 +63,39 @@ function createStore(dbName, storeName) {
   function open() {
     if (!hasIdb()) return Promise.resolve(null);
     if (dbPromise) return dbPromise;
-    dbPromise = new Promise(resolve => {
+    /* v5.41: неудачное/просроченное открытие больше не кэшируется навсегда — иначе Сейф «умирал» до перезагрузки. */
+    let expired = false;
+    const attempt = new Promise(resolve => {
+      const settle = value => { if (!expired) { expired = true; resolve(value); } };
       try {
         const req = indexedDB.open(dbName, 1);
         req.onupgradeneeded = () => {
           if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName, { keyPath: "id" });
         };
-        const timer = setTimeout(() => resolve(null), 5000);
+        const timer = setTimeout(() => {
+          expired = true;
+          try { req.result?.close?.(); } catch { /* открытие ещё не завершилось */ }
+          resolve(null);
+        }, 5000);
         req.onsuccess = () => {
           clearTimeout(timer);
+          if (expired) { try { req.result?.close?.(); } catch { /* уже закрыта */ } return; }
+          expired = true;
           const db = req.result;
           /* v5.13 (I-11): чужая вкладка обновила схему — закрываем свою копию. */
-          try { db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } dbPromise = null; }; } catch { /* старый браузер */ }
+          try {
+            db.onversionchange = () => { try { db.close(); } catch { /* уже закрыта */ } dbPromise = null; };
+            db.onclose = () => { dbPromise = null; };
+          } catch { /* старый браузер */ }
           resolve(db);
         };
-        req.onerror = () => { clearTimeout(timer); resolve(null); };
-        req.onblocked = () => { clearTimeout(timer); resolve(null); };
-      } catch { resolve(null); }
+        req.onerror = () => { clearTimeout(timer); dbPromise = null; settle(null); };
+        req.onblocked = () => { clearTimeout(timer); dbPromise = null; settle(null); };
+      } catch { dbPromise = null; settle(null); }
     });
-    return dbPromise;
+    dbPromise = attempt;
+    attempt.catch(() => { if (dbPromise === attempt) dbPromise = null; });
+    return attempt;
   }
   async function run(mode, fn) {
     const db = await open();
@@ -228,6 +242,34 @@ export async function deleteCardImage(id) {
   try { await cardsStore.remove(String(id)); return true; } catch { return false; }
 }
 
+/* v5.41: фото скидочных карт едут в USB-бэкап (card_images/*.img) — раньше терялись. */
+export async function exportCardImagesForBackup() {
+  const out = [];
+  try {
+    for (const id of await cardsStore.keys()) {
+      const record = await cardsStore.get(id);
+      if (!record?.bytes) continue;
+      const bytes = record.bytes instanceof Uint8Array ? record.bytes : new Uint8Array(record.bytes);
+      if (!bytes.length) continue;
+      out.push({ id: String(id), mime: String(record.mime || "image/jpeg"), bytes });
+    }
+  } catch { return []; }
+  return out;
+}
+
+export async function importCardImagesFromBackup(items) {
+  let restored = 0;
+  for (const item of Array.isArray(items) ? items : []) {
+    const id = String(item?.id || "");
+    if (!id) continue;
+    try {
+      await putCardImage(id, item.bytes, item.mime || "image/jpeg");
+      restored += 1;
+    } catch { /* одно повреждённое фото не ломает восстановление */ }
+  }
+  return restored;
+}
+
 /* ---------- Сжатие фото через canvas (браузер) ---------- */
 export function fitSize(width, height, maxSide = 1600) {
   const w = Math.max(1, Number(width) || 1), h = Math.max(1, Number(height) || 1);
@@ -252,5 +294,3 @@ export async function compressImageFile(file, { maxSide = 1600, quality = 0.82 }
   } catch { return file; }
   finally { try { bitmap?.close?.(); } catch { /* не критично */ } }
 }
-
-

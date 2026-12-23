@@ -1,4 +1,3 @@
-
 /* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
@@ -44,7 +43,9 @@ export const FORBIDDEN_KEYS = Object.freeze([
   /* v5.36: отложенное напоминание и дата локального уведомления — тоже только на устройстве. */
   "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1",
   /* v5.37: корзина и защита локального хранилища не синхронизируются. */
-  "hub_trash_bin_v1", "hub_storage_persist_v1"
+  "hub_trash_bin_v1", "hub_storage_persist_v1",
+  /* v5.41: явные имена локальных БД Сейфа и карт — точная сверка по ключу, не по префиксу. */
+  "hub_vault_docs_v1", "hub_vault_cards_v1", "hub_cards_db"
 ]);
 
 /* v5.9: секции и ключи, которые облако не принимает ни при каких условиях. */
@@ -192,8 +193,10 @@ export function savePersistedQueue(queue, storage = defaultStorage()) {
 
 /* v4.7: единый тихий статус синхронизации для шапки Хаба.
    Объединяет облачную очередь (hub_cloud_queue_v1) и офлайн-очередь Расходов. Чистая функция. */
-export function unifiedSyncStatus({ signed = false, cloudPending = 0, expensesPending = 0, paused = false } = {}) {
+export function unifiedSyncStatus({ signed = false, cloudPending = 0, expensesPending = 0, paused = false, mismatch = false } = {}) {
   const count = Math.max(0, Number(cloudPending) || 0) + Math.max(0, Number(expensesPending) || 0);
+  /* v5.41: чужой аккаунт на устройстве — это ошибка, а не «Синхронизировано». */
+  if (mismatch && signed) return { state: "error", count, text: "● Другой аккаунт" };
   if (paused && signed) return { state: "paused", count, text: "● На паузе" };
   if (count > 0) return { state: "waiting", count, text: `● ${count} ждут сети` };
   if (signed) return { state: "saved", count: 0, text: "● Сохранено" };
@@ -500,7 +503,13 @@ export function createCloudSync(app) {
       const result = await auth.getRedirectResult();
       if (result?.user) {
         user = result.user;
-        setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Сверяем облако…" });
+        /* v5.41: redirect-вход проверяет владельца так же строго, как popup — иначе чужие данные затирались. */
+        if (ownerUid && ownerUid !== user.uid) {
+          accountMismatch = true;
+          setState({ status: "account-mismatch", uid: user.uid, email: user.email || "", message: "На устройстве данные другого аккаунта" });
+        } else {
+          setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Сверяем облако…" });
+        }
       }
     } catch { /* отменённый redirect не считается ошибкой приложения */ }
   }
@@ -547,7 +556,8 @@ export function createCloudSync(app) {
     } else if (lastWarning) {
       lastWarning = "";
     }
-    await db.doc(syncDocPath(user.uid, section)).set(preflight.payload, { merge: true });
+    /* v5.41: payload готов целиком — merge:true оставлял в документе чужие/устаревшие поля. */
+    await db.doc(syncDocPath(user.uid, section)).set(preflight.payload);
     return { ok: true, section, warning: preflight.warning, message: preflight.message || "" };
   }
 
@@ -621,6 +631,8 @@ export function createCloudSync(app) {
         return { ok: false, reason: "partial", failed: failed.map(item => item[0]), blocked: blocked.map(item => item[0]), pending: queue.size };
       }
       setState({ status: "signed", message: lastWarning || "Синхронизировано" });
+      /* v5.41: отметка последней удачной синхронизации нужна диагностике данных. */
+      try { localStorage.setItem("hub_last_cloud_sync_ts", String(Date.now())); } catch { /* приватный режим */ }
       return { ok: true, sections: batch.map(item => item[0]), pending: 0 };
     } finally {
       flushing = false;
@@ -701,9 +713,3 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
-
-
-
-
-
-

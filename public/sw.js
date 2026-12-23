@@ -1,7 +1,6 @@
-
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v540-1";
+const SHELL_CACHE = "ear-shell-v541-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -402,6 +401,23 @@ function isMathPath(url) {
   return url.pathname.startsWith(new URL("./apps/math/", scope).pathname);
 }
 
+/* v5.41: промах Range-кэша — отдаём сеть сразу и догружаем ПОЛНЫЙ файл в фоне. */
+function rangeCacheTarget(url) {
+  if (url.pathname.startsWith(new URL("./audio/ambience/", scope).pathname)) return AMBIENCE_CACHE;
+  if (url.pathname.startsWith(new URL("./audio/ambient/", scope).pathname)) return AMBIENT_CACHE;
+  if (packFiles.has(url.pathname) || packPrefixes.some(prefix => url.pathname.startsWith(prefix))) return PACKS_CACHE;
+  return "";
+}
+
+async function warmRangeCache(url, cacheName) {
+  try {
+    const response = await fetch(url.href, { cache: "no-store" });
+    if (!response || !response.ok || response.status !== 200) return;
+    const cache = await caches.open(cacheName);
+    await cache.put(url.href, response.clone());
+  } catch { /* файл догрузится при следующем обращении */ }
+}
+
 async function cachedRangeResponse(request, header) {
   for (const name of RANGE_CACHE_NAMES) {
     let hit = null;
@@ -434,7 +450,14 @@ self.addEventListener("fetch", event => {
   const rangeHeader = request.headers.get("Range");
   if (rangeHeader) {
     if (!isRangeablePath(url)) return;
-    event.respondWith((async () => (await cachedRangeResponse(request, rangeHeader)) || fetch(request))().catch(() => Response.error()));
+    event.respondWith((async () => {
+      const hit = await cachedRangeResponse(request, rangeHeader);
+      if (hit) return hit;
+      /* v5.41: аудио и пакеты догружаются целиком, даже если запрос был Range-ом. */
+      const target = rangeCacheTarget(url);
+      if (target) event.waitUntil(warmRangeCache(url, target));
+      return fetch(request);
+    })().catch(() => Response.error()));
     return;
   }
   /* v5.6 (P0-01): ./apps/math/* проверяется ДО navigate — иначе iframe-загрузка получала 503 офлайн. */
@@ -494,26 +517,3 @@ self.addEventListener("notificationclick", event => {
     await self.clients.openWindow(target);
   })());
 });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

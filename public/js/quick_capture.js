@@ -1,4 +1,3 @@
-
 /* v5.34: Quick Capture — «Быстрый ввод за 5 секунд».
    Один текстовый разбор для трёх модулей: Расходы, Планнер, Заметки.
    Никаких side-effects на импорте: файл можно безопасно импортировать в Node (тесты).
@@ -172,8 +171,12 @@ const TIME_GUARD_WORDS = new Set([
   "апреля", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"
 ]);
 
+/* Слова-маркеры даты и времени: после них число читается как «пять», а не как «пять часов». */
+const DATE_CUE_WORDS = new Set(["день", "дня", "дней", "неделю", "утра", "вечера", "ночи"]);
+
 function expandShorthand(text) {
-  return String(text || "").replace(/(\d+(?:[.,]\d+)?)\s*[кk](?![а-яёa-z])/giu, (match, value) => {
+  /* v5.41: «к» — тысячное сокращение только вплотную к числу; «в 5 к врачу» — это предлог. */
+  return String(text || "").replace(/(\d+(?:[.,]\d+)?)[кk](?![а-яёa-z])/giu, (match, value) => {
     const num = Number(String(value).replace(",", "."));
     if (!Number.isFinite(num)) return match;
     const scaled = Math.round(num * 1000 * 100) / 100;
@@ -252,7 +255,8 @@ export function normalizeSpokenNumbers(text) {
     const nextIndex = j;
     const following = (tokens[nextIndex + 1] || "").toLowerCase().replace(/[^\p{L}]/gu, "");
     const previous = [...out].reverse().join("").toLowerCase().replace(/[^\p{L}]/gu, "");
-    const guardNext = TIME_GUARD_WORDS.has(following);
+    /* v5.41: перед датой/временем числительное произносят словами — «завтра в пять вечера», «через два дня». */
+    const guardNext = TIME_GUARD_WORDS.has(following) && !DATE_CUE_WORDS.has(following);
     const guardTime = guardNext && /(?:^|[^\p{L}])в$/u.test(previous);
     const value = groupValue(seq.map(item => item.word));
     if (value == null || guardNext || guardTime) {
@@ -310,7 +314,7 @@ function numberCandidates(text) {
     if (trap) { /* дата DD.MM уже распознана */ }
     else if (/^\s*[:\u2236]/u.test(after) || /[:\u2236]\s*$/u.test(before)) trap = "time";
     else if (UNIT_TRAP_RE.test(after) || TIME_TAIL_RE.test(after)) trap = "unit";
-    else if (TIME_PREV_RE.test(before) && value <= 24 && !currencyAdjacent && !nextWord) trap = "time";
+    else if (TIME_PREV_RE.test(before) && value <= 24 && Number.isInteger(value) && !currencyAdjacent) trap = "time";
     else if (INDEX_PREV_RE.test(before)) trap = "index";
     else if (/^\s*[./]\d{1,2}(?![0-9])/u.test(after)) trap = "date";
     else if (MONTHS[nextWord]) trap = "date";
@@ -653,11 +657,17 @@ function extractTags(text) {
   return tags;
 }
 
+/* v5.41: Safari < 16.4 не поддерживает lookbehind — режем границы предложений вручную. */
+function splitSentenceParts(text) {
+  const marked = String(text || "").replace(/([.!?;])\s+/gu, "$1\u0001");
+  return marked.split(/[\u0001\n]+/u).filter(part => part !== "");
+}
+
 function noteTitleAndBody(text) {
   const withoutTags = String(text || "").replace(/#[\p{L}\p{N}_-]{1,32}/gu, " ");
   const clean = collapse(withoutTags);
   if (!clean) return { title: "Заметка", body: "" };
-  const first = clean.split(/(?<=[.!?;])\s+|\n/u)[0] || clean;
+  const first = splitSentenceParts(clean)[0] || clean;
   const title = first.length > 80 ? first.slice(0, 80).trim() : first;
   const body = clean.slice(first.length).trim();
   return { title: title || "Заметка", body };
@@ -709,11 +719,6 @@ function hasTaskTimeCue(text) {
   return false;
 }
 
-function hasExplicitExpenseSignal(text) {
-  const candidates = numberCandidates(mergeThousands(text));
-  return candidates.some(item => !item.trap && (item.currencyAdjacent || !hasTaskTimeCue(text)));
-}
-
 export function detectCaptureMode(rawText, options = {}) {
   const forced = String(options.forcedMode || "");
   if (forced === "expense" || forced === "task" || forced === "note") return forced;
@@ -726,8 +731,8 @@ export function detectCaptureMode(rawText, options = {}) {
   if (free.length) {
     const withCurrency = free.some(item => item.currencyAdjacent);
     if (withCurrency) return "expense";
-    const timeCue = hasTaskTimeCue(text);
-    if (!timeCue) return "expense";
+    /* v5.41: «завтра в 10 врач» — дело: маркер времени без валюты больше не даёт расход. */
+    if (hasTaskTimeCue(text)) return "task";
     const verb = ACTION_RE.test(text.toLowerCase());
     if (verb) return "task";
     return "expense";
@@ -1010,6 +1015,12 @@ export function mountQuickCapture(host, deps = {}) {
         }
       });
       chips.append(amountInput);
+      /* v5.41: валюту можно сменить и при ручном вводе суммы — раньше выбора не было. */
+      chips.append(chip(CURRENCY_LABELS[exp.currency] || exp.currency || "RSD", () => {
+        const index = CURRENCY_CODES.indexOf(exp.currency);
+        state.overrides.currency = CURRENCY_CODES[(index + 1) % CURRENCY_CODES.length];
+        render();
+      }, "hub-quick-currency"));
     }
     chips.append(chip(exp.catName || "Категория", () => {
       const options = currentOptions();
@@ -1043,7 +1054,8 @@ export function mountQuickCapture(host, deps = {}) {
       const today = localISODate(now);
       const tomorrow = localISODate(shiftDays(now, 1));
       const plus2 = localISODate(shiftDays(now, 2));
-      const order = [task.date, today, tomorrow, plus2];
+      /* v5.41: без дублей — «сегодня» больше не залипает на одном значении. */
+      const order = [...new Set([today, tomorrow, plus2, task.date])];
       const index = order.indexOf(task.date);
       state.overrides.date = order[(index + 1) % order.length];
       render();
@@ -1239,6 +1251,14 @@ export function mountQuickCapture(host, deps = {}) {
   const onInput = () => {
     state.text = input.value;
     state.overrides = {};
+    /* v5.41: ручная сумма не должна становиться «призраком» после правки текста. */
+    if (!String(input.value || "").trim()) {
+      state.amountDraft = "";
+    } else if (state.amountDraft) {
+      const cents = parseAmountInput(state.amountDraft);
+      if (cents) state.overrides.amountCents = cents;
+      else state.amountDraft = "";
+    }
     const parsed = currentParsed();
     state.mode = parsed ? parsed.mode : "";
     render();
@@ -1288,5 +1308,3 @@ export function mountQuickCapture(host, deps = {}) {
     }
   };
 }
-
-

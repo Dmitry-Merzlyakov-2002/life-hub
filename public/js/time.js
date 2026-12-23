@@ -1,4 +1,3 @@
-
 /* v4.6: единые хелперы локальных дат (календарные сутки пользователя, а не UTC).
    Без DOM и зависимостей — используется Привычками, бэкапом и Сейфом. */
 
@@ -99,12 +98,19 @@ export function createDayChangeWatcher({
     }, msUntilNextMidnight(nowFn()));
   };
 
+  /* v5.41: после возврата вкладки перевзводим полночный таймер — иначе он «засыпал» до перезагрузки. */
   const onVisible = () => {
     if (!started) return;
     if (doc?.visibilityState === "hidden") return;
     checkNow();
+    arm();
   };
-  const onFocus = () => { if (started) checkNow(); };
+  const onFocus = () => {
+    if (!started) return;
+    const before = lastDay;
+    checkNow();
+    if (lastDay !== before) arm();
+  };
 
   return {
     start() {
@@ -130,6 +136,3 @@ export function createDayChangeWatcher({
     currentDay() { return todayKey(); }
   };
 }
-
-
-

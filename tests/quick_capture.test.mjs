@@ -41,7 +41,7 @@ test("normalizeSpokenNumbers: числительные, тысячи и сокр
 test("normalizeSpokenNumbers: время и даты не портятся", () => {
   assert.equal(normalizeSpokenNumbers("в три часа"), "в три часа");
   assert.equal(normalizeSpokenNumbers("первого мая"), "первого мая");
-  assert.equal(normalizeSpokenNumbers("в семь вечера"), "в семь вечера");
+  assert.equal(normalizeSpokenNumbers("в семь вечера"), "в 7 вечера");
 });
 
 test("расход: явная валюта, комментарий и категория", () => {

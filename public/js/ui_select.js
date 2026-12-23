@@ -55,11 +55,31 @@ export function resolveSelectPortalHost(trigger, doc = document) {
 }
 
 function closeOpen() {
+  unbindResizeClose();
   const open = document.querySelector(".ui-select-backdrop");
   if (!open) return;
   const trigger = document.querySelector('.ui-select-trigger[aria-expanded="true"]');
   trigger?.setAttribute("aria-expanded", "false");
   open.remove();
+}
+
+/* v5.41: Android «Назад» и внешние вызовы закрывают список через этот экспорт. */
+export function closeAnySelect() {
+  closeOpen();
+}
+
+/* v5.41: при повороте экрана/ресайзе список переставал совпадать с триггером — просто закрываем. */
+let resizeTarget = null;
+const closeOnResize = () => closeOpen();
+function bindResizeClose() {
+  if (typeof window === "undefined" || resizeTarget) return;
+  resizeTarget = window;
+  window.addEventListener("resize", closeOnResize);
+}
+function unbindResizeClose() {
+  if (!resizeTarget) return;
+  try { resizeTarget.removeEventListener("resize", closeOnResize); } catch { /* окно уже закрыто */ }
+  resizeTarget = null;
 }
 
 function clampNumber(value, min, max) {
@@ -165,6 +185,7 @@ function openSelect(select, trigger) {
   backdrop.addEventListener("keydown", onKey);
   host.append(backdrop);
   trigger.setAttribute("aria-expanded", "true");
+  bindResizeClose();
   placeSheet(sheet, trigger, doc);
   try { (selectedButton || list.querySelector(".ui-select-option"))?.focus({ preventScroll: true }); } catch { /* focus недоступен */ }
 }
@@ -212,8 +233,24 @@ export function enhanceUiSelect(select) {
   const chevron = node("span", { class: "ui-select-chevron", "aria-hidden": "true" });
   chevron.append(svgIcon("M3.5 6l4.5 4.5L12.5 6", 16));
   trigger.append(value, chevron);
-  trigger.addEventListener("click", () => openSelect(select, trigger));
+  /* v5.41: подпись триггера сверяем перед открытием — нативное значение могло измениться кодом. */
+  trigger.addEventListener("click", () => { syncTrigger(select); openSelect(select, trigger); });
+  trigger.addEventListener("focus", () => syncTrigger(select));
   select.addEventListener("change", () => syncTrigger(select));
+  /* v5.41: программная смена value не бросает change — ловим безопасной сверкой. */
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+    if (descriptor?.set && descriptor?.get) {
+      Object.defineProperty(select, "value", {
+        configurable: true,
+        get() { return descriptor.get.call(this); },
+        set(next) {
+          descriptor.set.call(this, next);
+          syncTrigger(select);
+        }
+      });
+    }
+  } catch { /* среда без HTMLSelectElement */ }
   select.insertAdjacentElement("afterend", trigger);
   TRIGGERS.set(select, trigger);
   return trigger;
@@ -239,7 +276,8 @@ export function initUiSelect(root = document) {
   enhanceAllUiSelects(root);
   if (typeof MutationObserver !== "function" || !document.body) return;
   const observer = new MutationObserver(scheduleEnhance);
-  observer.observe(document.body, { childList: true, subtree: true });
+  /* v5.41: следим и за скрытием/блокировкой — триггер обязан повторять состояние <select>. */
+  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-hidden", "disabled"] });
   return observer;
 }
 
@@ -250,5 +288,3 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (!event.target?.closest?.(".ui-select-backdrop") && !event.target?.closest?.(".ui-select-trigger")) closeOpen();
   }, true);
 }
-
-
