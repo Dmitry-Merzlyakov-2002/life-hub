@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.2 Life Hub: «🎙️ Произношение» — тренажёр в стиле BoldVoice.
    Миниатюры артикуляции и контур интонации — чистый SVG, только theme-токены. */
 
@@ -859,7 +860,8 @@
 }
 .pron-view-tab {
   min-width: 0;
-  min-height: 34px;
+  /* v5.45 (TASK 7): переключатель ракурсов — 44px, текст не мельче 11px. */
+  min-height: 44px;
   padding: 5px 2px;
   border: 0;
   border-radius: 8px;
@@ -932,7 +934,7 @@
 .pron-map-badge-label { fill: var(--muted); font: 600 8px/1 var(--font-ui, sans-serif); }
 .pron-map-badge-value { fill: var(--text); font: 700 8.5px/1 var(--font-ui, sans-serif); }
 @media (max-width: 360px) {
-  .pron-view-tab { font-size: 10px; min-height: 32px; }
+  .pron-view-tab { font-size: 11px; min-height: 44px; }
   .pron-view-card { padding-inline: 5px; }
 }
 
@@ -976,3 +978,5 @@
   border-color: color-mix(in srgb, #8a6412 70%, var(--border));
   color: #8a6412;
 }
+
+

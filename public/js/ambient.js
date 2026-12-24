@@ -1,4 +1,5 @@
 
+
 /* v5.25 MONOLITH — Binaural Studio.
    Zero-XSS: этот модуль не трогает DOM. Микшер строит ambient_fx.js только через createElement.
    Звук: 56 каналов в 7 категориях. Восемь бинауральных каналов — чистые стерео-синусы Web Audio
@@ -318,9 +319,12 @@ function makeNoiseBuffer(ctx, kind = "white") {
   /* v5.23: synth-only шум всегда строится в 48 кГц; Web Audio мягко ресемплирует при необходимости. */
   const rate = kind === "pink" || kind === "brown" ? 48000 : ctx.sampleRate;
   const length = Math.max(1, Math.floor(rate * 2));
-  const buffer = ctx.createBuffer(2, length, rate);
-  for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-    const data = buffer.getChannelData(channel);
+  const channels = 2;
+  /* v5.45 (TASK 5.1): сначала считаем сырые каналы, потом запекаем шов —
+     brown/pink мягко ограничиваем tanh, иначе пики уходят за ±1 и клиппуют на стыке. */
+  const frames = [];
+  for (let channel = 0; channel < channels; channel += 1) {
+    const data = new Float32Array(length);
     let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
     let last = 0;
     for (let index = 0; index < length; index += 1) {
@@ -329,12 +333,29 @@ function makeNoiseBuffer(ctx, kind = "white") {
         b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759;
         b2 = 0.96900 * b2 + white * 0.1538520; b3 = 0.86650 * b3 + white * 0.3104856;
         b4 = 0.55000 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.0168980;
-        data[index] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        data[index] = Math.tanh((b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11) * 0.9;
         b6 = white * 0.115926;
       } else if (kind === "brown") {
         last = (last + white * 0.02) / 1.02;
-        data[index] = last * 3.5;
+        data[index] = Math.tanh(last * 3.5) * 0.9;
       } else data[index] = white * 0.8;
+    }
+    frames.push(data);
+  }
+  /* v5.45 (TASK 5.1): шов 50 мс — equal-power кроссфейд хвост→голова (как в sound.js noiseData),
+     поэтому 2-секундный loop зацикливается без периодического щелчка. */
+  const seam = Math.min(Math.floor(rate * 0.05), Math.floor(length / 8), 4096);
+  const outLength = Math.max(1, length - seam);
+  const buffer = ctx.createBuffer(channels, outLength, rate);
+  for (let channel = 0; channel < channels; channel += 1) {
+    const src = frames[channel];
+    const dst = buffer.getChannelData(channel);
+    dst.set(src.subarray(0, outLength));
+    for (let index = 0; index < seam; index += 1) {
+      const t = index / seam;
+      const fadeIn = Math.sin(t * Math.PI / 2);
+      const fadeOut = Math.cos(t * Math.PI / 2);
+      dst[index] = src[index] * fadeIn + src[length - seam + index] * fadeOut;
     }
   }
   return buffer;
@@ -512,11 +533,14 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     osc.connect(amp);
     if (panner) { panner.pan.value = rnd(-0.9, 0.9); amp.connect(panner); panner.connect(layer.proc); }
     else amp.connect(layer.proc);
+    /* v5.45 (TASK 5.2): частота пульсаций фиксируется один раз на вызов, иначе
+       pulse / rnd(25,35) немонотонен и setValueAtTime уходил в прошлое → щелчки. */
+    const rate = rnd(25, 35);
     for (let phrase = 0; phrase < phrases; phrase += 1) {
       const start = at + phrase * rnd(0.17, 0.24);
       const pulses = Math.floor(rnd(3, 6));
       for (let pulse = 0; pulse < pulses; pulse += 1) {
-        const p = start + pulse / rnd(25, 35);
+        const p = start + pulse / rate;
         try {
           amp.gain.setValueAtTime(0.0001, p);
           amp.gain.linearRampToValueAtTime(0.035, p + 0.004);
@@ -1049,7 +1073,14 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
         if (index >= 0) nodes.splice(index, 1);
         if (current === entry) current = null;
       };
-      timer = win?.setTimeout?.(() => play(ctx.currentTime), period * 1000) || null;
+      /* v5.45 (TASK 5.5): следующий проход планируем от точных часов Web Audio (at + period)
+         и просыпаемся за 250 мс до него, чтобы троттлинг таймеров в фоне не рвал луп. */
+      const nextAt = at + period;
+      const lead = Math.max(0, nextAt - ctx.currentTime - 0.25);
+      timer = win?.setTimeout?.(() => {
+        if (!ctx || layer.stopped) return;
+        play(Math.max(nextAt, ctx.currentTime + 0.02));
+      }, lead * 1000) || null;
     };
     layer.deck = { nodes, get timer() { return timer; }, set timer(value) { timer = value; } };
     /* объект-геттер выше не хранит timer в nodes; ведём отдельный указатель */
@@ -1078,7 +1109,11 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     const out = c.createGain();
     const procGain = c.createGain();
     const deckGain = c.createGain();
-    out.gain.value = clamp01(gain);
+    /* v5.45 (TASK 5.3): стартуем с нуля и даём 120 мс атаки — раньше out.gain.value
+       сразу был равен gain, а noiseNode/osc стартовали на полном уровне → щелчок. */
+    const target = clamp01(gain);
+    const startAt = c.currentTime;
+    try { out.gain.setValueAtTime(0.0001, startAt); } catch { out.gain.value = 0.0001; }
     procGain.gain.value = 1;
     deckGain.gain.value = 1;
     procGain.connect(out); deckGain.connect(out); out.connect(master);
@@ -1086,6 +1121,7 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     layers.set(id, layer);
     addBase(layer, id);
     scheduleEvents(layer, id);
+    try { out.gain.linearRampToValueAtTime(target, startAt + 0.12); } catch { out.gain.value = target; }
     void tryLoop(layer, id);
     state();
     return true;
@@ -1097,15 +1133,30 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     layer.stopped = true;
     layers.delete(id);
     if (layer.timer) { try { win?.clearTimeout?.(layer.timer); } catch { /* уже снят */ } }
-    stopDeck(layer);
     try {
       const now = ctx.currentTime;
-      layer.group.gain.cancelScheduledValues?.(now);
-      layer.group.gain.setValueAtTime(Math.max(0.0001, layer.group.gain.value), now);
+      const fadeStart = value => { const from = Math.max(0.0001, Number(value) || 0.0001); return from; };
+      /* v5.45 (TASK 5.4): cancelAndHoldAtTime, затем честная 0.35 с огибающая вниз.
+         Раньше stopDeck(layer) рубил файловую деку на полной амплитуде до фейда → поп. */
+      if (typeof layer.group.gain.cancelAndHoldAtTime === "function") layer.group.gain.cancelAndHoldAtTime(now);
+      else layer.group.gain.cancelScheduledValues?.(now);
+      layer.group.gain.setValueAtTime(fadeStart(layer.group.gain.value), now);
       layer.group.gain.linearRampToValueAtTime(0, now + 0.35);
+      for (const entry of layer.deck?.nodes || []) {
+        const g = entry?.gain?.gain;
+        if (!g) continue;
+        try {
+          if (typeof g.cancelAndHoldAtTime === "function") g.cancelAndHoldAtTime(now);
+          else g.cancelScheduledValues?.(now);
+          g.setValueAtTime(fadeStart(g.value), now);
+          g.linearRampToValueAtTime(0, now + 0.35);
+        } catch { /* огибающая деки best-effort */ }
+      }
     } catch { /* огибающая best-effort */ }
     const nodes = layer.nodes.slice();
     win?.setTimeout?.(() => {
+      /* v5.45 (TASK 5.4): дека останавливается только после того, как отзвучал фейд. */
+      stopDeck(layer);
       for (const node of nodes) { try { node.stop?.(); } catch { /* уже остановлен */ } try { node.disconnect?.(); } catch { /* уже отключён */ } }
       try { layer.group.disconnect(); layer.procGain.disconnect(); layer.deckGain.disconnect(); } catch { /* уже отключены */ }
     }, 500);
@@ -1215,6 +1266,8 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
 
   return { sync, startLayer, stopLayer, setLayerGain, setVolume, setDuckMultiplier, fadeMaster, cancelFade, pause, resume, clear, level, reloadLoop, destroy, getContext: () => ctx, get active() { return [...layers.keys()]; } };
 }
+
+
 
 
 

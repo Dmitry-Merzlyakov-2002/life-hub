@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.2 MONOLITH: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
@@ -39,10 +40,14 @@ export const PRON_PREFS_LS = "hub_pronunciation_prefs_v1";
 export const PRON_PROGRESS_LS = "hub_pronunciation_progress_v1";
 export const PRON_BACKUP_ID = "pronunciation";
 export const PRON_BACKUP_TYPE = "hub_pronunciation_backup";
+/* v5.45 (TASK 7): честная метка GA. Студийные эталоны (Kokoro bf_emma / bm_george)
+   записаны британскими голосами, поэтому выбор General American меняет только цель
+   аудиоразбора, а не звучание эталонного клипа — это и написано в интерфейсе. */
 export const PRON_ACCENTS = Object.freeze([
   { id: "rp", label: "British RP" },
-  { id: "ga", label: "General American" }
+  { id: "ga", label: "General American · разбор" }
 ]);
+export const PRON_ACCENT_NOTE = "Эталонные клипы записаны британскими голосами (RP). General American задаёт цель для аудиоразбора, но не меняет звучание эталона.";
 export const PRON_MODES = Object.freeze([
   { id: "diag", label: "Диагностика" },
   { id: "sound", label: "Звуки" },
@@ -1930,7 +1935,7 @@ export async function mount(container, ctx = {}) {
       accentChips.append(btn);
     }
     accentRow.append(accentChips);
-    body.append(accentRow);
+    body.append(accentRow, el("p", { class: "pron-muted", "data-testid": "pron-accent-note", text: PRON_ACCENT_NOTE }));
 
     const azureKey = el("input", { type: "password", class: "pron-input", "data-testid": "pron-azure-key", placeholder: "Azure Speech Key (необязательно)", "aria-label": "Azure Speech Key" });
     azureKey.value = prefs.azureKey;
@@ -2303,6 +2308,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

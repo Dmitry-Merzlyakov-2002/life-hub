@@ -1,5 +1,6 @@
 
 
+
 /* v4.5 MONOLITH: глобальный микшер «Atmosphere» + реактивные визуальные эффекты.
    Zero-XSS: только createElement / createElementNS / textContent, без небезопасной вставки HTML.
    Микшер доступен из Хаба, ридера EN/RU и Заметок: любой элемент с атрибутом
@@ -59,6 +60,15 @@ export function themeDisplayName(slug) {
   const key = String(slug || "").trim();
   if (!key) return "MONOLITH";
   return THEME_LABELS[key] || key;
+}
+
+/* v5.45 (TASK 4): единственный источник живого slug темы. Никогда не отдаёт
+   undefined — при пустом dataset.theme падаем на «rammstein», как дефолт приложения. */
+export function themeSlug(doc = globalThis.document) {
+  try {
+    const slug = String(doc?.documentElement?.dataset?.theme || "").trim();
+    return slug || "rammstein";
+  } catch { return "rammstein"; }
 }
 
 /* ===== v5.40: чистый фокус-движок, кристалл Монолита и учебный автозапуск ===== */
@@ -1132,11 +1142,15 @@ function buildSheet() {
   focusPane.hidden = true;
   const musicPane = node("section", { class: "ambience-pane", "data-pane": "music", "data-testid": "ambience-pane-music" });
   musicPane.hidden = true;
-  let themeSlug = "";
-  try { themeSlug = document.documentElement.dataset.theme || ""; } catch { /* тема недоступна */ }
-  const musicTrack = node("p", { class: "ambience-music-track", "data-testid": "ambience-music-track", text: "Тема · " + themeDisplayName(themeSlug) });
-  const syncMusicTrack = () => { musicTrack.textContent = "Тема · " + themeDisplayName(document.documentElement.dataset.theme || themeSlug()); };
-  if (typeof MutationObserver === "function") new MutationObserver(syncMusicTrack).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  /* v5.45 (TASK 4): подпись трека всегда читает живую тему — при открытии листа,
+     при переключении на «Музыку темы», по MutationObserver и по ear:settingschange.
+     Раньше локальная переменная themeSlug перекрывала функцию и метка застревала. */
+  const musicTrack = node("p", { class: "ambience-music-track", "data-testid": "ambience-music-track", text: "Тема · " + themeDisplayName(themeSlug()) });
+  const syncMusicTrack = () => {
+    try { musicTrack.textContent = "Тема · " + themeDisplayName(themeSlug()); } catch { /* тема недоступна */ }
+  };
+  if (typeof MutationObserver === "function") new MutationObserver(syncMusicTrack).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode"] });
+  try { document.addEventListener("ear:settingschange", syncMusicTrack); } catch { /* слушатель необязателен */ }
   musicPane.append(musicTrack, music.node, duck);
   const setPane = pane => {
     const nextPane = pane === "focus" || pane === "music" ? pane : "atmosphere";
@@ -1154,6 +1168,7 @@ function buildSheet() {
     musicTab.setAttribute("aria-selected", String(isMusic));
     state.focusTab = nextPane;
     if (isFocus) paintFocus();
+    if (isMusic) syncMusicTrack();
     try { music.sync(); } catch { /* движок ещё не готов */ }
   };
   atmosphereTab.addEventListener("click", () => setPane("atmosphere"));
@@ -1860,6 +1875,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
+
 
 
 

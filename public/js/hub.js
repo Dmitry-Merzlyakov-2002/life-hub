@@ -1,3 +1,4 @@
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -1788,7 +1789,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.44" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.45" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -2362,7 +2363,10 @@ export function installHub(app, options = {}) {
     const openAtm = el("button", { type: "button", class: "hub-set-wide", "data-ambience-open": "", "data-testid": "hub-open-atmosphere" });
     openAtm.append(el("span", { class: "hub-set-wide-text", text: "Открыть Atmosphere" }), chevron());
     openAtm.addEventListener("click", () => { settingsDialog?.close(); });
-    const soundHost = el("div", { class: "hub-set-sound-host" }); soundCard.append(music.node, soundHost, openAtm); adopt("sound-settings", soundHost); for (const elNode of soundHost.querySelectorAll("h2,h3,h4,label,.setting-row,.sound-row")) { const tx = (elNode.textContent || "").trim(); if (/^(Звук и атмосфера|Фоновая музыка темы|Громкость фона)$/.test(tx) || elNode.querySelector("#sound-ambient,#sound-ambient-vol,#ambient-enabled,#ambient-volume")) { elNode.classList.add("hub-dup-music"); const nx = elNode.nextElementSibling; if (/^Громкость фона$/.test(tx) && nx && (nx.tagName === "INPUT" || nx.querySelector?.("input[type=range]"))) nx.classList.add("hub-dup-music"); } }
+    const soundHost = el("div", { class: "hub-set-sound-host" }); soundCard.append(music.node, soundHost, openAtm); adopt("sound-settings", soundHost);
+    /* v5.45 (TASK 1): дубли «Музыки темы» больше не ищем хрупким сравнением текста.
+       profile.js помечает заголовок и две ambient-строки data-hub-dup, а hub.css
+       (с :has() по id инпутов как страховкой) их скрывает — стабильно при любом рендере. */
 
     /* 3. Облако и бэкапы */
     const cloudCard = card("Память, офлайн и бэкапы", "hub-set-cloud"); cloudCard.dataset.section = "hub-sec-memory";
@@ -2944,3 +2948,5 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+

@@ -1,5 +1,6 @@
 
 
+
 /* v4.5 Life Hub: микшер «Atmosphere» и реактивное полотно эффектов. */
 
 .ambience-sheet {
@@ -447,21 +448,19 @@ body.ambience-open { overflow: hidden; }
 
 
 /* ===== v5.24: 48 каналов, 6 категорий, два верхних режима и компактные карточки ===== */
+/* v5.45 (TASK 4): здесь осталась только хром-часть. Раскладку (grid на три равные
+   колонки во всю ширину) задаёт единственный авторитетный блок в конце файла —
+   раньше legacy display:flex + justify-content:flex-start оставлял пустой хвост справа. */
 .ambience-top-tabs {
-  display: flex;
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  gap: 3px;
+  box-sizing: border-box;
   padding: 3px;
   margin: 0 0 10px;
   border: 1px solid var(--border);
   border-radius: 13px;
   background: color-mix(in srgb, var(--surface) 82%, var(--bg));
-  overflow-x: auto;
   overscroll-behavior-inline: contain;
 }
 .ambience-top-tab {
-  flex: 0 0 auto;
   min-width: 0;
   min-height: 38px;
   padding: 7px 12px;
@@ -581,6 +580,9 @@ body.ambience-open { overflow: hidden; }
   scrollbar-width: none;
   padding: 0 2px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  /* v5.45 (TASK 4): правый край ленты мягко растворяется, иконка не обрезается в упор. */
+  -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
 }
 .ambience-sheet .ambience-category-tabs .ambience-category-tab {
   position: relative;
@@ -612,7 +614,10 @@ body.ambience-open { overflow: hidden; }
 .ambience-sheet .ambience-category-tabs .ambience-category-tab::after {
   content: "";
   position: absolute;
-  top: 3px;
+  /* v5.45 (TASK 4): индикатор всегда снизу — раньше top:3px сталкивался с точкой
+     .has-active::before (top:5px; right:6px) и они визуально сливались. */
+  top: auto;
+  bottom: 2px;
   left: 32%;
   right: 32%;
   height: 2px;
@@ -844,18 +849,24 @@ body.ambience-open { overflow: hidden; }
 .ambience-channel-grid .ambience-card { position: relative; }
 .ambience-sheet .ambience-card-fav {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  display: grid;
-  place-items: center;
-  /* v5.44 (AUDIT-W4): 36px — карточка и сетка 3 колонки не меняются (absolute). */
-  width: 36px;
+  /* v5.45 (TASK 4): звезда живёт в углу карточки, без круглой подложки —
+     она больше не наезжает на медальон канала и не спорит с ним цветом. */
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  /* v5.44 (AUDIT-W4): 36px по высоте — карточка и сетка 3 колонки не меняются.
+     v5.45 (TASK 4): ширина уже 30px, чтобы на 360px звезда гарантированно не
+     пересекалась с медальоном канала даже по рамке хит-зоны (замер: было 4.3px). */
+  width: 30px;
+  min-width: 30px;
   height: 36px;
   min-height: 36px;
-  padding: 0;
+  padding: 4px 3px 0 0;
   border: 0;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 72%, transparent);
+  border-radius: 10px;
+  background: transparent;
   color: color-mix(in srgb, var(--muted) 80%, transparent);
 }
 .ambience-sheet .ambience-card-fav[aria-pressed="true"] { color: var(--accent); }
@@ -1252,10 +1263,12 @@ body.ambience-open { overflow: hidden; }
 
 
 
-/* v5.44 (AUDIT-W4-ATM-POLISH): full-width top tabs, clean fav star corner, bottom active bar. */
-.ambience-sheet .ambience-top-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 4px; }
-.ambience-sheet .ambience-top-tabs .ambience-top-tab { width: 100%; min-width: 0; justify-content: center; text-align: center; padding-inline: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ambience-sheet .ambience-channel-grid .ambience-card-fav { top: 0; right: 0; display: flex; align-items: flex-start; justify-content: flex-end; padding: 5px 5px 0 0; background: transparent; }
+/* v5.44 (AUDIT-W4-ATM-POLISH): full-width top tabs, clean fav star corner, bottom active bar.
+   v5.45 (TASK 4): единственный авторитетный раскладчик верхних вкладок — три равные
+   колонки во всю ширину листа, без пустого хвоста и без зависимости от порядка правил. */
+.ambience-sheet .ambience-top-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; width: 100%; gap: 4px; box-sizing: border-box; overflow: hidden; }
+.ambience-sheet .ambience-top-tabs .ambience-top-tab { width: 100%; min-width: 0; justify-content: center; align-items: center; text-align: center; padding-inline: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ambience-sheet .ambience-channel-grid .ambience-card-fav svg { width: 14px; height: 14px; }
 .ambience-sheet .ambience-channel-grid .ambience-layer-btn, .ambience-sheet .ambience-channel-grid .ambience-card.is-active .ambience-layer-btn { width: 44px; height: 44px; margin-top: 6px; }
-.ambience-sheet .ambience-category-tabs .ambience-category-tab::after { top: auto; bottom: 2px; }
+
+

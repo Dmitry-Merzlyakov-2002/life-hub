@@ -1,3 +1,4 @@
+
 # English Audio Reader (`earApp`) · MONOLITH v5.32
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
@@ -187,6 +188,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.45
+
+Root-Cause Polish, Zero-Crackle Audio Engine, Clean Settings & Audit P1/P2 Closure
+
 ## MONOLITH v5.44
 
 360 Audit Wave 4: Planner scroll, Expenses layout, 12-palette contrast, Inter typography & 44px touch ergonomics
@@ -294,6 +299,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 

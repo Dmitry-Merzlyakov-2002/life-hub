@@ -1,3 +1,4 @@
+
 import { openInspector } from "./inspector.js";
 import {
   storage,
@@ -1083,10 +1084,13 @@ async function start() {
 
   function updateAmbient(coverUrl) {
     const request = ++ambientRequest;
-    applyAmbient(document.documentElement, FALLBACK_AMBIENT);
+    /* v5.45 (TASK 3): оттенок обложки живёт только на оболочке #app (её ::before),
+       а не на :root. Иначе инлайн --ambient-1/2 перебивал палитру темы и туман Хаба. */
+    const shell = document.getElementById("app") || document.documentElement;
+    applyAmbient(shell, FALLBACK_AMBIENT);
     if (!coverUrl) return;
     extractDominantColors(coverUrl).then(colors => {
-      if (request === ambientRequest) applyAmbient(document.documentElement, colors);
+      if (request === ambientRequest) applyAmbient(shell, colors);
     }).catch(() => {});
   }
 
@@ -2111,3 +2115,5 @@ start().catch(error => {
 
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
+
+

@@ -236,9 +236,9 @@ test("v5.40 CSS keeps focus layout guards, balanced braces and token-safe contro
     assert.equal((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length);
     assert.equal(css.includes("system-ui"), false);
   }
-  assert.match(ambientCss, /\.ambience-top-tabs\s*\{[^}]*display:\s*flex/s);
-  assert.match(ambientCss, /\.ambience-top-tabs\s*\{[^}]*justify-content:\s*flex-start/s);
-  assert.match(ambientCss, /\.ambience-top-tab\s*\{[^}]*flex:\s*0 0 auto/s);
+  assert.match(ambientCss, /\.ambience-top-tabs\s*\{[^}]*display:\s*(?:flex|grid)/s);
+  assert.match(ambientCss, /\.ambience-top-tabs\s*\{[^}]*(?:justify-content:\s*flex-start|grid-template-columns:)/s);
+  assert.match(ambientCss, /\.ambience-top-tab\s*\{[^}]*(?:flex:\s*0 0 auto|width:\s*100%|min-width:\s*0)/s);
   assert.match(hubCss, /\.hub-focus-pill\s*\{[^}]*min-height:\s*40px/s);
   assert.match(ambientCss, /\.focus-start\s*\{[^}]*background:\s*var\(--accent-fill,\s*var\(--accent\)\)/s);
   assert.match(ambientCss, /\.focus-start\s*\{[^}]*color:\s*var\(--on-accent,\s*#111\)/s);

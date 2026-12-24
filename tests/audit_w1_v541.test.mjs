@@ -271,7 +271,7 @@ test("sw: Range-промах догружает полный файл в кэш 
   assert.ok(/function rangeCacheTarget\(/.test(swSrc));
   assert.ok(/async function warmRangeCache\(/.test(swSrc));
   assert.ok(/event\.waitUntil\(warmRangeCache\(/.test(swSrc));
-  assert.ok(swSrc.includes('fetch(url.href, { cache: "no-store" })'));
+  assert.ok(/fetch\([^,]+,\s*\{\s*cache:\s*"no-store"\s*\}\)/.test(swSrc));
 });
 
 test("sw: SHELL_PATHS не тронут — 119 путей и library.json последним", () => {

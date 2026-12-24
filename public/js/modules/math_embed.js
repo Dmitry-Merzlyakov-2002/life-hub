@@ -1,4 +1,5 @@
 
+
 /* v4.0 MONOLITH: «∑ Живая математика».
    Модуль — тонкая обёртка: компактная полоса сверху и полноэкранный iframe с офлайн-книгой.
    Никаких CSS/JS-конфликтов с ридером: всё живёт внутри своего контейнера. */
@@ -90,7 +91,14 @@ export function buildMathThemeCss(vars = {}) {
     "html, body { background: var(--paper, var(--bg, #121214)); color: var(--ink, var(--text, #f2f2f3)); }",
     "body { accent-color: var(--accent, #d8b45a); }",
     "a { color: var(--accent, #d8b45a); }",
-    "::selection { background: var(--accent-fill, var(--accent, #d8b45a)); color: var(--on-accent, #111); }"
+    "::selection { background: var(--accent-fill, var(--accent, #d8b45a)); color: var(--on-accent, #111); }",
+    /* v5.45 (TASK 7): нативные контролы iframe больше не «белые в темноте»:
+       color-scheme следует режиму Хаба, а поля берут бумажную поверхность темы. */
+    ':root[data-mode="dark"] { color-scheme: dark; }',
+    ':root[data-mode="light"] { color-scheme: light; }',
+    "input, select, textarea, button { color: var(--ink, var(--text, #f2f2f3)); background-color: var(--paper-2); border-color: var(--line, var(--border)); }",
+    "input::placeholder, textarea::placeholder { color: var(--ink-soft, var(--muted)); opacity: 1; }",
+    "input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent, #d8b45a); outline-offset: 2px; }"
   ].filter(Boolean).join("\n");
 }
 
@@ -431,6 +439,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

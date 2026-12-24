@@ -1,4 +1,15 @@
-# CURRENT_SPEC — earApp v5.44
+# CURRENT_SPEC — earApp v5.45
+## v5.45 — Root-Cause Polish, Zero-Crackle Audio Engine, Clean Settings & Audit P1/P2 Closure
+
+- Версии: `APP_VERSION=APP_RELEASE=5.45`, `SHELL_CACHE=ear-shell-v545-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+- Хаба: единственный туман на `.hub-root` управляется `--glow-intensity`/`--glow-size` и палитрой темы; оттенок обложки живёт только на `#app::before`.
+- Настройки: складки без «карточки в карточке», вложенные `<details>` — плоская поверхность с волосяной рамкой; дубли «Музыки темы» скрыты по `data-hub-dup` и `:has()`.
+- Звук: `makeNoiseBuffer` с tanh-лимитером и 50 мс equal-power швом, атака 120 мс на старте слоя, затухание 350 мс на стопе с отложенным `stopDeck`, lookahead-планирование колоды; `warmRangeCache` дедуплицирует параллельные догрузки (`warmingRanges`).
+- Atmosphere: три равные колонки верхних вкладок, звезда избранного в углу карточки без наложения на медальон на 360 px, живая подпись «Тема · …» через `themeSlug()` + `MutationObserver`/`ear:settingschange`.
+- Тач-эргономика: `44×44` для быстрого удаления в Расходах (включая карточную строку), полос и клеток Привычек, переключателей ракурсов Произношения (текст не мельче 11 px); чип FX в Расходах — 36 px.
+- ИИ-репетитор: `plain` протянут `callText → manualRun → runTiered → callLink → buildRequest`; сводка импорта считает `ielts_drills`; в Произношении честная метка General American.
+- Математика: `color-scheme` и цвета нативных контролов iframe берут бумажную поверхность темы.
+
 ## v5.44 — 360 Audit Wave 4: Planner scroll, Expenses layout, 12-palette contrast, Inter typography & 44px touch ergonomics
 
 - Версии: `APP_VERSION=APP_RELEASE=5.44`, `SHELL_CACHE=ear-shell-v544-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
@@ -629,3 +640,5 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+

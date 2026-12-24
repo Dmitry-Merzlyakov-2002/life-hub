@@ -1,3 +1,4 @@
+
 // Block 9B: Memory Cabinet, daily dossier, ranks, ice cubes and honest listening tracker.
 // All dynamic text is inserted with textContent; SVG art comes from art.js (createElementNS only).
 import { relicSvg, iceCubeSvg, tvSvg, setTvText, RELIC_IDS, ARTIFACT_IDS } from "./art.js";
@@ -5,7 +6,7 @@ import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js
 import { icon } from "./icons.js";
 import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "5.44";
+export const APP_VERSION = "5.45";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";
@@ -782,6 +783,17 @@ Object.assign(ProfileController.prototype, {
     const check = (id, label, key) => { const l = h("label", "check"), i = h("input"); i.type = "checkbox"; i.id = id; i.addEventListener("change", () => this.setSound({ [key]: i.checked })); l.append(i, doc.createTextNode(label)); section.append(l); return i; };
     const range = (id, label, key) => { const l = h("label", "comfort-range"), i = h("input"); i.type = "range"; i.min = "0"; i.max = "1"; i.step = "0.01"; i.id = id; i.addEventListener("input", () => this.setSound({ [key]: Number(i.value) })); l.append(h("span", "", label), i); section.append(l); return i; };
     this.soundInputs = { ui: check("setting-sound-ui", "Звуки интерфейса", "uiEnabled"), uiVolume: range("setting-sound-ui-volume", "Громкость звуков", "uiVolume"), ambient: check("setting-sound-ambient", "Фоновая музыка темы", "ambientEnabled"), ambientVolume: range("setting-sound-ambient-volume", "Громкость фона", "ambientVolume"), duck: check("setting-sound-duck", "Приостанавливать фон при чтении книги", "duckDuringBook"), haptics: check("setting-sound-haptics", "Тактильный отклик (вибрация)", "hapticsEnabled") };
+    /* v5.45 (TASK 1): размечаем дубли «Музыки темы» прямо у источника, по стабильным id.
+       В Настройках Хаба «Музыка темы» уже есть свой контрол, поэтому заголовок секции
+       и две строки ambient-музыки не должны дублироваться. CSS Хаба читает эти метки
+       и дополнительно страхуется :has() — вне зависимости от порядка рендера. */
+    try {
+      const markDup = (input, kind) => { const label = input?.closest?.("label"); if (label) label.dataset.hubDup = kind; };
+      const soundHeading = section.querySelector("h3");
+      if (soundHeading) soundHeading.dataset.hubDup = "heading";
+      markDup(this.soundInputs.ambient, "music");
+      markDup(this.soundInputs.ambientVolume, "music");
+    } catch { /* разметка необязательна */ }
     section.append(h("p", "muted small", "Погода для чтения"), this.weatherChips("setting-sound-weather"));
     const shelfLabel = h("label", "check"), shelfInput = h("input"); shelfInput.type = "checkbox"; shelfInput.id = "setting-shelf-effects"; shelfInput.checked = this.store.value.shelfEffects; shelfInput.addEventListener("change", () => this.setShelfEffects(shelfInput.checked)); shelfLabel.append(shelfInput, doc.createTextNode("Эффекты атмосферы на Полке")); section.append(shelfLabel); this.shelfInput = shelfInput;
     section.append(h("p", "muted small", "Звуки синтезируются на устройстве, файлов нет. Во время аудиокниги и озвучки слов они молчат."));
@@ -1202,6 +1214,8 @@ export async function installProfile(app, options = {}) {
 function boot(app) { installProfile(app).catch(error => app.notify?.("Кабинет памяти: " + error.message)); }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
+
 
 
 

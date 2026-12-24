@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -25,15 +26,9 @@ body.hub-open { overflow: hidden; }
   z-index: 60;
   display: block;
   color: var(--text);
+  /* v5.45 (TASK 3): здесь остаётся только базовый цвет. Единственное определение
+     тумана Хаба живёт в конце файла и управляется --glow-intensity/--glow-size. */
   background: var(--bg);
-  background-image:
-    radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
-    radial-gradient(110% 55% at 50% 112%,
-      color-mix(in srgb, var(--accent-2, var(--accent)) 8%, transparent) 0%,
-      color-mix(in srgb, var(--accent-2, var(--accent)) 5.5%, transparent) 22%,
-      color-mix(in srgb, var(--accent-2, var(--accent)) 3%, transparent) 42%,
-      color-mix(in srgb, var(--accent-2, var(--accent)) 1.2%, transparent) 62%,
-      transparent 80%);
   padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1687,10 +1682,28 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   .hub-head-actions { gap: 1px; }
 }
 
-/* v5.44 (AUDIT-W4-POLISH2): Hub fog driven by --glow-intensity/--glow-size, flat fold children, no duplicate music controls. */
-.hub-root { background-image: radial-gradient(calc(95% * var(--glow-size, 115) / 100) calc(52% * var(--glow-size, 115) / 100) at 16% -6%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(34% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(88% * var(--glow-size, 115) / 100) calc(46% * var(--glow-size, 115) / 100) at 86% 6%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(26% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(50% * var(--glow-size, 115) / 100) at 50% 106%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(28% * var(--glow-intensity, 85) / 100), transparent), transparent 76%); }
-:root[data-mode=light] .hub-root { background-image: radial-gradient(calc(95% * var(--glow-size, 115) / 100) calc(54% * var(--glow-size, 115) / 100) at 16% -4%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(42% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(90% * var(--glow-size, 115) / 100) calc(48% * var(--glow-size, 115) / 100) at 88% 8%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(32% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(52% * var(--glow-size, 115) / 100) at 50% 105%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(34% * var(--glow-intensity, 85) / 100), transparent), transparent 76%); }
-:root[data-glow=off] .hub-root, :root[data-fx=off] .hub-root { background-image: none; }
-.hub-set-fold > #offline-panel, .hub-set-fold > #settings-packs, .hub-set-fold > #settings-dict-tools, .hub-set-fold > .card, .hub-set-fold > .offline-panel, .hub-set-fold > .settings-packs, .hub-set-fold > .settings-dict-tools { margin: 10px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.hub-set-fold > #offline-panel + #settings-packs { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+/* v5.45 (TASK 3): единственный авторитетный туман Хаба. Яркость и площадь целиком
+   привязаны к --glow-intensity (0..100) и --glow-size (50..150); на светлых палитрах
+   доля выше, чтобы туман читался, а не сливался с бумагой. */
+.hub-root { background-image: radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(52% * var(--glow-size, 115) / 100) at 16% -6%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(46% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(88% * var(--glow-size, 115) / 100) calc(46% * var(--glow-size, 115) / 100) at 86% 6%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(38% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(50% * var(--glow-size, 115) / 100) at 50% 106%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(40% * var(--glow-intensity, 85) / 100), transparent), transparent 76%); }
+:root[data-mode="light"] .hub-root { background-image: radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(54% * var(--glow-size, 115) / 100) at 16% -4%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(52% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(90% * var(--glow-size, 115) / 100) calc(48% * var(--glow-size, 115) / 100) at 88% 8%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(44% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(52% * var(--glow-size, 115) / 100) at 50% 105%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(46% * var(--glow-intensity, 85) / 100), transparent), transparent 76%); }
+:root[data-glow="off"] .hub-root, :root[data-fx="off"] .hub-root, :root[data-glow="off"] .hub-sheet, :root[data-fx="off"] .hub-sheet { background-image: none; }
+
+/* v5.45 (TASK 2): внутри складки настроек нет «карточки в карточке». Правило бьёт
+   .offline-panel из srs.css и .settings-dict-tools по специфичности и не зависит от
+   порядка файлов; .offline-panel { background: var(--card-bg) } в srs.css не тронут. */
+.hub-settings-dialog .hub-set-fold :is(#offline-panel, .offline-panel, #settings-packs, .settings-packs, #settings-dict-tools, .settings-dict-tools, .settings-card, .card) { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.hub-settings-dialog .hub-set-fold > :is(#offline-panel, #settings-packs, #settings-dict-tools) { margin-top: 10px; }
+.hub-settings-dialog .hub-set-fold > #offline-panel + #settings-packs { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+/* Вложенные <details> («Дополнительно», «Диагностика») — спокойная плоская поверхность
+   с волосяной рамкой вместо тяжёлой модальной карточки. */
+.hub-settings-dialog .hub-set-fold :is(#offline-panel, #settings-packs, #settings-dict-tools) .settings-advanced { margin: 10px 0 0; border: 1px solid color-mix(in srgb, var(--border) 72%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--surface) 62%, transparent); box-shadow: none; overflow: hidden; }
+
+/* v5.45 (TASK 1): дубли «Музыки темы» гасим по стабильным меткам из profile.js,
+   а :has() по id инпутов страхует от любого порядка рендера. */
+.hub-set-sound-host [data-hub-dup="heading"], .hub-set-sound-host [data-hub-dup="music"] { display: none !important; }
+.hub-set-sound-host label:has(#setting-sound-ambient), .hub-set-sound-host label:has(#setting-sound-ambient-volume) { display: none !important; }
+.hub-set-sound-host .sound-settings > h3:first-child { display: none !important; }
 .hub-set-sound-host .hub-dup-music { display: none !important; }
+
+

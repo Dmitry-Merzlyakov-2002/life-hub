@@ -1,4 +1,5 @@
 
+
 /* Release v1.3 (расширение v1.2) — выход в актив, Connected Speech 0.80×, культурные сноски, Colab-импорт.
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
@@ -1399,7 +1400,7 @@ export class ProviderChain {
       let override = link.provider === "gemini" ? (this.noThinkingModels.has(link.model) ? "none" : (this.thinkingOverride.get(link.model) || null)) : null;
       let probing = false, truncRetried = false;
       for (let attempt = 0; ; attempt++) {
-        const { url, init } = buildRequest(link, system, user, { thinking: mode, thinkingOverride: override, maxOutputTokens: opts.maxOutputTokens, temperature: opts.temperature });
+        const { url, init } = buildRequest(link, system, user, { thinking: mode, thinkingOverride: override, maxOutputTokens: opts.maxOutputTokens, temperature: opts.temperature, plain: opts.plain });
         const response = await this.fetchImpl(url, { ...init, signal: controller.signal });
         /* Модель запоминается как «без thinking» только после того, как повтор без thinkingConfig не вернул HTTP 400. */
         if (probing) {
@@ -1438,7 +1439,7 @@ export class ProviderChain {
     return this.runTiered({ ...options, profile: tierProfileFor(options.profile) });
   }
 
-  async runTiered({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "reasoning", onStatus = null } = {}) {
+  async runTiered({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "reasoning", onStatus = null, plain = false } = {}) {
     const keys = this.getKeys();
     const view = keysView(keys);
     const models = this.getModels() || {};
@@ -1487,7 +1488,7 @@ export class ProviderChain {
       try {
         const raw = await this.callLink(link, system, user, signal, {
           timeoutMs: attemptTimeoutMs, thinking: newsThinking, maxOutputTokens, temperature,
-          profile: linkProfile
+          profile: linkProfile, plain
         });
         const text = stripThinkingOutput(raw);
         if (!text || isAiRefusalText(text)) throw new AiError("Модель вернула пустой или отказной ответ.", 0, link.id);
@@ -3531,15 +3532,16 @@ export function installAiTutor(app) {
     imp.addEventListener("click", () => file.click());
     file.addEventListener("change", async () => {
       const files = [...(file.files || [])]; file.value = ""; if (!files.length) return;
-      const sum = { blocks: 0, phrases: 0, recaps: 0, skipped: 0, missing: 0 };
+      /* v5.45 (TASK 7): ielts_drills импортируется с v2.4, но в сводке не считался — теперь в отчёте. */
+      const sum = { blocks: 0, phrases: 0, recaps: 0, ielts_drills: 0, skipped: 0, missing: 0 };
       try {
         for (const f of files) {
           if (f.size > MAX_IMPORT_BYTES) { app.notify(`Файл ${f.name} больше 25 МБ.`); continue; }
           const r = await cache.importNotes(JSON.parse(await f.text()), { resolveChunks, defaultLevel: store.options.level });
-          for (const k of ["blocks", "phrases", "recaps", "skipped"]) sum[k] += r[k] || 0;
+          for (const k of ["blocks", "phrases", "recaps", "ielts_drills", "skipped"]) sum[k] += r[k] || 0;
           sum.missing += r.missingChapters?.length || 0;
         }
-        app.notify(`Импортировано блоков: ${sum.blocks}, фраз: ${sum.phrases}, пересказов: ${sum.recaps}` + (sum.skipped ? `, пропущено: ${sum.skipped}` : "") + (sum.missing ? `; глав без текста: ${sum.missing} (откройте нужную книгу)` : ""));
+        app.notify(`Импортировано блоков: ${sum.blocks}, фраз: ${sum.phrases}, пересказов: ${sum.recaps}` + (sum.ielts_drills ? `, IELTS-тренировок: ${sum.ielts_drills}` : "") + (sum.skipped ? `, пропущено: ${sum.skipped}` : "") + (sum.missing ? `; глав без текста: ${sum.missing} (откройте нужную книгу)` : ""));
         await loadChapterCache();
       } catch (e) { app.notify("Импорт не удался: " + e.message); }
     });
@@ -4055,13 +4057,13 @@ export function installAiTutor(app) {
     hasKeys: () => hasAnyKey(keys), attachDictation,
     ieltsCache: { listDrills: () => cache.listDrills(), putDrills: items => cache.putDrills(items), deleteDrill: key => cache.deleteDrill(key), clearDrills: () => cache.clearDrills() },
     /* v2.4: публичный JSON-шлюз (каскад провайдеров, cooldown, счётчик, согласие, пауза фона). */
-    async callText({system,user,timeoutMs,signal,maxTokens,profile="reasoning",validate=null,onStatus=null} = {}) {
+    async callText({system,user,timeoutMs,signal,maxTokens,profile="reasoning",validate=null,onStatus=null,plain=false} = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.",0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.",0);
       if (!online()) throw new AiError("Нет сети.",0);
       /* v5.19: профиль доходит до каскада как есть — у новостей свои модели. */
       const tierProfile = tierProfileFor(profile);
-      const out=await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:tierProfile,tierProfile,validate,tiered:true,onStatus});
+      const out=await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:tierProfile,tierProfile,validate,tiered:true,onStatus,plain});
       return {text:out.result,provider:out.provider,model:out.model};
     },
     async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, validateData = null, onStatus = null } = {}) {
@@ -4330,6 +4332,8 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
+
 
 
 

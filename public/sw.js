@@ -1,6 +1,7 @@
+
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v544-1";
+const SHELL_CACHE = "ear-shell-v545-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -409,13 +410,25 @@ function rangeCacheTarget(url) {
   return "";
 }
 
+/* v5.45 (TASK 7): один и тот же файл не догружается повторно. Плеер шлёт несколько
+   Range-запросов подряд на старте, и без дедупликации это были параллельные полные
+   скачивания одного и того же аудио. Set живёт в пределах одного воркера. */
+const warmingRanges = new Set();
+const WARMING_LIMIT = 8;
+
 async function warmRangeCache(url, cacheName) {
+  const key = url.href;
+  if (warmingRanges.has(key)) return;
+  warmingRanges.add(key);
+  if (warmingRanges.size > WARMING_LIMIT) warmingRanges.delete(warmingRanges.values().next().value);
   try {
-    const response = await fetch(url.href, { cache: "no-store" });
+    const response = await fetch(key, { cache: "no-store" });
     if (!response || !response.ok || response.status !== 200) return;
     const cache = await caches.open(cacheName);
-    await cache.put(url.href, response.clone());
-  } catch { /* файл догрузится при следующем обращении */ }
+    await cache.put(key, response.clone());
+  } catch { /* файл догрузится при следующем обращении */ } finally {
+    warmingRanges.delete(key);
+  }
 }
 
 async function cachedRangeResponse(request, header) {
@@ -517,3 +530,5 @@ self.addEventListener("notificationclick", event => {
     await self.clients.openWindow(target);
   })());
 });
+
+
