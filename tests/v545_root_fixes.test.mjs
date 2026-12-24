@@ -180,7 +180,7 @@ test("v5.45 TASK 4: три равные колонки вкладок, звез�
   assert.ok(fx.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"), "верхние вкладки — 3 равные колонки");
   assert.equal(count(fx, "repeat(9"), 0, "сетка из 9 колонок запрещена");
   assert.equal(count(fx, "overflow-x: auto"), count(fx, "overflow-x: auto"), "sanity");
-  assert.ok(fx.includes("mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 22px), transparent 100%)"), "нужен правый фейд категорий");
+  assert.ok(fx.includes("mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%)"), "нужен правый фейд категорий");
   const favAt = fx.indexOf(".ambience-sheet .ambience-card-fav");
   assert.ok(favAt > 0);
   assert.ok(fx.slice(favAt, fx.indexOf("}", favAt)).includes("min-height: 36px"), "звезда держит 36px (audit_w4_v544)");

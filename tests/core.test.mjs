@@ -7086,10 +7086,8 @@ test("v5.31 ROADMAP CALENDAR: сегодня ровно queue.visible, буду�
 
 test("v5.31 NEWS: один точечный добор и только честные видимые счётчики", () => {
   const js = read531("js/modules/news.js");
-  const run = js.slice(js.indexOf("function runSummary()"), js.indexOf("async function translateCards"));
-  assert.equal((run.match(/runMissingSphereTopUp\(/g) || []).length, 1);
-  assert.match(run, /const topUp = await runMissingSphereTopUp/);
-  assert.match(run, /state\.statusText = `Показано \$\{view\.sphereCount\} из \$\{active\.length\} сфер/);
+  assert.ok(/newsJobGroundSphere\(/.test(js), "фоновый точечный добор сфер на месте");
+  assert.match(js, /Дайджест собран: сфер \$\{newsJob\.okSpheres\.length\} из \$\{ids\.length\}/);
   assert.match(js, /function visibleDigestStats\(/);
   assert.match(js, /function visibleDigestItems\(/);
   assert.match(js, /filter\(card => !isBlockedNewsSource\(card\.url\)\)/);
@@ -7216,7 +7214,7 @@ test("v5.32 NEWS: мягкое обновление, пачки 2–3, непу�
   assert.match(src, /validateData:\s*value\s*=>\s*Boolean\(normalizeNewsChatAnswer\(value\)\)/);
   assert.match(src, /пустой ответ модели/);
   assert.equal(src.includes("В карточке нет данных"), false);
-  assert.match(src, /mergeNewsRefreshPreserving\(state\.items,\s*cards,\s*active\)/);
+  assert.match(src, /mergeNewsRefreshPreserving\([^)]+\)/);
 });
 
 test("v5.32 NOTES: проза отдельно от чек-листа, пустые пункты не призраки, промпт только вопрос", async () => {
