@@ -2,6 +2,7 @@
 
 
 
+
 /* v5.1: офлайн-пакеты данных — общий ленивый менеджер и чистые помощники.
    Ничего из public/data/ и public/audio/ не входит в SHELL_PATHS: каждый файл грузится по первому обращению,
    живёт в памяти модуля (без повторных fetch) и кэшируется Service Worker-ом в ear-packs-*.
@@ -12,6 +13,8 @@ import { ensurePersistentStorage } from "./storage.js";
 
 export const PACKS_VERSION = 2;
 export const PACKS_CACHE = "ear-packs-v2";
+/* v5.51: пакетные JSON живут в том же DATA_CACHE, что и данные оболочки. */
+export const DATA_CACHE = "ear-data-v551-1";
 
 export const PACK_FILES = Object.freeze({
   ruEnMeta: "./data/dict_ru_en/ru_en_meta.json",
@@ -670,15 +673,22 @@ export async function precachePackFiles(paths, { signal, onProgress = () => {}, 
     catch { /* защита хранилища не должна ломать скачивание */ }
   }
   let done = 0, failed = 0, quotaFailed = 0, networkFailed = 0;
-  const cache = cacheStorage ? await cacheStorage.open(PACKS_CACHE).catch(() => null) : null;
+  const packsCache = cacheStorage ? await cacheStorage.open(PACKS_CACHE).catch(() => null) : null;
+  const dataCache = cacheStorage ? await cacheStorage.open(DATA_CACHE).catch(() => null) : null;
   let cursor = 0;
   const worker = async () => {
     while (cursor < files.length && !signal?.aborted) {
       const path = files[cursor++];
       try {
         const url = new URL(path, globalThis.document?.baseURI || globalThis.location?.href).href;
-        if (!(cache && await cache.match(url))) {
-          const response = await fetchImpl(path, { signal });
+        /* v5.51: данные — в ear-data, аудио — в ear-packs; манифесты всегда свежие. */
+        const cache = path.startsWith("./data/") ? dataCache : packsCache;
+        const manifest = path.endsWith("manifest.json");
+        /* Манифест перепроверяем всегда: без no-cache старый список файлов
+           пакета пережил бы обновление и новые главы не скачались бы. */
+        if (manifest || !(cache && await cache.match(url))) {
+          const options = manifest ? { signal, cache: "no-cache" } : { signal };
+          const response = await fetchImpl(path, options);
           if (!response?.ok) throw new Error("HTTP " + response?.status);
           /* v5.2 (DEV-14): ошибка записи (квота/сеть) больше не глотается — файл не считается скачанным. */
           if (cache) await cache.put(url, response.clone());
@@ -889,6 +899,7 @@ export function buildPronunciationBridgePayload({ word, ipa = "", phonemeId = ""
     at: Date.now()
   };
 }
+
 
 
 

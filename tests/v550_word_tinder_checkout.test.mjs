@@ -1,4 +1,5 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, statSync, readdirSync } from "node:fs";
@@ -47,19 +48,19 @@ const loadMerge = async () => {
 const freqPath = new URL("../public/data/freq_consensus.json", import.meta.url);
 const readFreq = () => JSON.parse(readFileSync(freqPath, "utf8"));
 
-test("v5.50 FREQ: freq_consensus.json существует, валиден и компактен", () => {
+test("v5.51 FREQ: freq_consensus.json существует, валиден и компактен", () => {
   const size = statSync(freqPath).size;
   assert.ok(size > 0, "файл не пустой");
-  assert.ok(size <= 400 * 1024, `freq_consensus.json должен быть <= 400 КБ, сейчас ${size}`);
+  assert.ok(size <= 420 * 1024, `freq_consensus.json должен быть <= 420 КБ, сейчас ${size}`);
   const data = readFreq();
-  assert.equal(data.version, 1);
+  assert.equal(data.version, 2);
   assert.ok(Array.isArray(data.sources) && data.sources.length >= 3, "минимум 3 корпуса");
   assert.equal(data.top500.length, 500);
   assert.equal(data.top1000.length, 1000);
   assert.equal(new Set(data.top500).size, 500, "top500 без дублей");
   assert.equal(new Set(data.top1000).size, 1000, "top1000 без дублей");
   const lemmas = Object.keys(data.words);
-  assert.ok(lemmas.length >= 10000, `нужно >= 10000 лемм, сейчас ${lemmas.length}`);
+  assert.ok(lemmas.length >= 14000, `нужно >= 14000 лемм, сейчас ${lemmas.length}`);
   for (const lemma of lemmas.slice(0, 4000)) {
     assert.match(lemma, /^[a-z][a-z'-]{0,39}$/, `лемма «${lemma}» должна быть строчной латиницей`);
     const tuple = data.words[lemma];
@@ -70,7 +71,7 @@ test("v5.50 FREQ: freq_consensus.json существует, валиден и к
   for (const lemma of data.top500) assert.ok(data.words[lemma], `top500 «${lemma}» есть в words`);
 });
 
-test("v5.50 EXTRACT: знакомое, словоизменение и точный контекст", async () => {
+test("v5.51 EXTRACT: знакомое, словоизменение и точный контекст", async () => {
   const srs = await loadSrs();
   const freq = readFreq();
   const text = "The team mitigated the risk after the audit. It is ubiquitous in modern offices.";
@@ -101,7 +102,7 @@ test("v5.50 EXTRACT: знакомое, словоизменение и точн�
   assert.equal(parts.filter(part => part.hit).map(part => part.text.toLowerCase()).join(""), "audit");
 });
 
-test("v5.50 EXTRACT: консенсус NGSL/AWL/среднечастотное выше редкого", async () => {
+test("v5.51 EXTRACT: консенсус NGSL/AWL/среднечастотное выше редкого", async () => {
   const srs = await loadSrs();
   const freq = readFreq();
   const significant = freq.words.significant;
@@ -127,7 +128,7 @@ test("v5.50 EXTRACT: консенсус NGSL/AWL/среднечастотное 
   assert.match(srs.consensusBadge(strong), /AWL/, "бейдж показывает AWL");
 });
 
-test("v5.50 CALIBRATION: applyFrequencyCalibration добавляет 500 и не удаляет ручное", async () => {
+test("v5.51 CALIBRATION: applyFrequencyCalibration добавляет 500 и не удаляет ручное", async () => {
   const storage = await loadStorage();
   const store = memoryStorage();
   storage.addKnownLemmas(["mitigate", "exacerbate"], store);
@@ -145,7 +146,7 @@ test("v5.50 CALIBRATION: applyFrequencyCalibration добавляет 500 и н�
   assert.ok(!storage.readKnownWords(store).lemmas.includes("mitigate"), "ручное удаление работает");
 });
 
-test("v5.50 QUEUE: pickTopUnknownForStudy берёт 10 самых полезных, очередь помнит контекст", async () => {
+test("v5.51 QUEUE: pickTopUnknownForStudy берёт 10 самых полезных, очередь помнит контекст", async () => {
   const storage = await loadStorage();
   const store = memoryStorage();
   const incoming = [];
@@ -181,7 +182,7 @@ test("v5.50 QUEUE: pickTopUnknownForStudy берёт 10 самых полезн�
   assert.equal(storage.readUnknownQueue(store).items.length, cleaned.items.length, "очередь сохранена в хранилище");
 });
 
-test("v5.50 SRS BRIDGE: очередь убирает переведённые слова, карточка получает EN–EN, EN–RU и контекст", async () => {
+test("v5.51 SRS BRIDGE: очередь убирает переведённые слова, карточка получает EN–EN, EN–RU и контекст", async () => {
   const srs = readSource("js/srs.js");
   const storage = await loadStorage();
   const store = memoryStorage();
@@ -204,7 +205,7 @@ test("v5.50 SRS BRIDGE: очередь убирает переведённые �
   assert.deepEqual(after.items.map(item => item.lemma), ["ubiquitous"], "осталось только непереведённое слово");
 });
 
-test("v5.50 SYNC: vocab_triage объединяет знакомое по union и чистит очередь", async () => {
+test("v5.51 SYNC: vocab_triage объединяет знакомое по union и чистит очередь", async () => {
   const merge = await loadMerge();
   const cloud = readSource("js/cloud_sync.js");
   assert.match(cloud, /"vocab_triage"/);
@@ -253,7 +254,7 @@ test("v5.50 CHECKOUT: мобильный диалог «На кассе» пер
   assert.match(js, /Экран не гаснет/, "текст подписи сохранён");
 });
 
-test("v5.50 SHELL: 119 путей, library.json последним, без новых JS/CSS", () => {
+test("v5.51 SHELL: 119 путей, library.json последним, без новых JS/CSS", () => {
   const sw = readSource("sw.js");
   const offline = readSource("js/offline.js");
   for (const source of [sw, offline]) {
@@ -270,7 +271,7 @@ test("v5.50 SHELL: 119 путей, library.json последним, без но�
   for (const name of ["srs.css", "modules/vault.css"]) assert.ok(cssFiles.has(name), `${name} на месте`);
 });
 
-test("v5.50 GUARDS: Zero-XSS, CSS-баланс, accent-fill, lookbehind и версии 5.50", () => {
+test("v5.51 GUARDS: Zero-XSS, CSS-баланс, accent-fill, lookbehind и версии 5.51", () => {
   const files = [
     "js/srs.js", "js/storage.js", "js/packs.js", "js/cloud_sync.js", "js/sync_merge.js", "js/hub.js",
     "js/profile.js", "js/offline.js", "js/backup_usb.js", "js/guide.js", "js/modules/vault.js", "sw.js"
@@ -287,21 +288,22 @@ test("v5.50 GUARDS: Zero-XSS, CSS-баланс, accent-fill, lookbehind и ве�
     assert.doesNotMatch(css, /(?:button|btn|tab|-tab|chip|pill)[^{}{\n]*\{[^{}]*background(?:-color)?:\s*var\(--accent\)\s*;/i, `${path}: accent-fill`);
     assert.doesNotMatch(css, /accent-contrast/, `${path}: без accent-contrast`);
   }
-  assert.match(readSource("js/profile.js"), /APP_VERSION = "5\.50"/);
-  assert.match(readSource("js/offline.js"), /APP_RELEASE = "5\.50"/);
-  assert.match(readSource("js/offline.js"), /SHELL_CACHE = "ear-shell-v550-1"/);
-  assert.match(readSource("sw.js"), /SHELL_CACHE = "ear-shell-v550-1"/);
-  assert.match(readSource("js/backup_usb.js"), /APP_VERSION = "5\.50"/);
-  assert.match(readSource("js/hub.js"), /MONOLITH v5\.50/);
+  assert.match(readSource("js/profile.js"), /APP_VERSION = "5\.51"/);
+  assert.match(readSource("js/offline.js"), /APP_RELEASE = "5\.51"/);
+  assert.match(readSource("js/offline.js"), /SHELL_CACHE = "ear-shell-v551-1"/);
+  assert.match(readSource("sw.js"), /SHELL_CACHE = "ear-shell-v551-1"/);
+  assert.match(readSource("js/backup_usb.js"), /APP_VERSION = "5\.51"/);
+  assert.match(readSource("js/hub.js"), /MONOLITH v5\.51/);
   const guide = readSource("js/guide.js");
-  for (const needle of ["v5.9", "v5.49", "v5.50", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
+  for (const needle of ["v5.9", "v5.49", "v5.51", "v5.51", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
   const spec = readText("CURRENT_SPEC.md");
-  assert.match(spec, /^# CURRENT_SPEC — earApp v5\.50/m);
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v550-1"));
-  assert.ok(spec.includes("APP_RELEASE=5.50"));
+  assert.match(spec, /^# CURRENT_SPEC — earApp v5\.51/m);
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v551-1"));
+  assert.ok(spec.includes("APP_RELEASE=5.51"));
   assert.ok(spec.includes("(119 путей)"));
   const workflow = readText(".github/workflows/pages.yml");
-  assert.ok(workflow.includes("ear-shell-v550-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.50"'));
-  assert.ok(workflow.includes("MONOLITH v5.50"));
+  assert.ok(workflow.includes("ear-shell-v551-1"));
+  assert.ok(workflow.includes('APP_VERSION = "5.51"'));
+  assert.ok(workflow.includes("MONOLITH v5.51"));
 });
+

@@ -1,4 +1,5 @@
 
+
 /* Локальное шифрование MONOLITH: AES-256-GCM + PBKDF2-HMAC-SHA256.
    Только нативный WebCrypto: работает в браузере и в Node 20+ для тестов.
    Пароли нигде не хранятся — в контейнере лежат лишь соль, итерации и canary. */
@@ -145,7 +146,12 @@ const E2E_PLAINTEXT_FIELDS = Object.freeze([
   "customKey", "keys", "apiKey"
 ]);
 const E2E_ENVELOPE_FIELDS = Object.freeze(["sealed", "v", "cipher", "iterations", "salt", "iv", "ct", "updatedAt", "headerId"]);
-const E2E_CHUNK_FIELDS = Object.freeze(["sealed", "cipher", "fileId", "idx", "total", "iv", "ct", "updatedAt"]);
+const E2E_CHUNK_FIELDS = Object.freeze(["sealed", "cipher", "fileId", "idx", "total", "iv", "ct", "updatedAt", "gen"]);
+/* v5.51: поколение кусков — короткий безопасный токен, не имя и не метаданные файла. */
+export function sanitizeE2eGen(value) {
+  const text = String(value ?? "").trim();
+  return /^[A-Za-z0-9]{8,16}$/.test(text) ? text : "";
+}
 
 function e2eBase64(value, minLength) {
   if (typeof value !== "string") return "";
@@ -201,7 +207,10 @@ export function validateSealedBlobChunk(raw) {
     if (!E2E_CHUNK_FIELDS.includes(key)) return null;
     if (E2E_PLAINTEXT_FIELDS.includes(key)) return null;
   }
-  return {
+  const hasGen = Object.prototype.hasOwnProperty.call(raw, "gen");
+  const gen = hasGen ? sanitizeE2eGen(raw.gen) : "";
+  if (hasGen && !gen) return null;
+  const clean = {
     sealed: true,
     cipher: E2E_CIPHER,
     fileId,
@@ -211,6 +220,8 @@ export function validateSealedBlobChunk(raw) {
     ct,
     updatedAt: Number(raw.updatedAt) > 0 ? Number(raw.updatedAt) : 0
   };
+  if (gen) clean.gen = gen;
+  return clean;
 }
 
 /* Шифротекст → массив base64-кусков не длиннее 600 КБ сырых байт. */
@@ -247,11 +258,12 @@ export function joinEncryptedBytesFromChunks(chunks, expectedBytes = 0) {
   return out;
 }
 
-export function e2eBlobDocId(fileId, idx) {
+export function e2eBlobDocId(fileId, idx, gen = "") {
   const safe = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
   const index = Math.trunc(Number(idx));
   if (!safe || !(index >= 0)) return "";
-  return `${E2E_BLOB_PREFIX}${safe}_${index}`;
+  const cleanGen = sanitizeE2eGen(gen);
+  return cleanGen ? `${E2E_BLOB_PREFIX}${safe}_${cleanGen}_${index}` : `${E2E_BLOB_PREFIX}${safe}_${index}`;
 }
 
 /* Печать конверта паролем: ключ PBKDF2 выводится заново, наружу уходит только шифротекст. */
@@ -364,6 +376,7 @@ export async function openSealed(container, password) {
     return null;
   }
 }
+
 
 
 

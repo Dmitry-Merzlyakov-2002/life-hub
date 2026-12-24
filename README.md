@@ -1,4 +1,5 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.50
+
+# English Audio Reader (`earApp`) · MONOLITH v5.51
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -97,6 +98,17 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v33-1`, 66 путей, без миграций БД.
 
 
+
+## MONOLITH v5.51 — 360° Audit Stabilization Wave 1
+- Версии: `APP_VERSION=APP_RELEASE=5.51`, `SHELL_CACHE=ear-shell-v551-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, CSS и секретные модули не изменялись.
+- Частотный консенсус пересобран из чистых источников: `public/data/freq_consensus.json` (`<= 420 КБ`, 15 008 базовых лемм, схема v2, только уникальные ранги `1..N`) без NSFW, имён, брендов и мусора; все AWL и ключевые C1-слова на месте.
+- «Разобрать текст»: свайп не перехватывает кнопки, шаги доступны одним тапом, `promote()` защищён от повторного запуска, а академическая лексика не прячется при отсутствии частотного ранга.
+- Модули общаются событиями: обновлённые ключи ИИ сразу снимают старые auth-паузы, облачный новостной дайджест перерисовывает открытую ленту, мёртвые события и экспорты удалены.
+- Офлайн-кэш: JSON данных и манифесты пакетов обновляются через stale-while-revalidate, аудио остаётся cache-first; пакетные данные пишутся в `ear-data-v551-1`.
+- iPad: холодный старт входа догревает Firebase и честно просит нажать «Войти» ещё раз; Safari `auth/popup-blocked` объясняется спокойно.
+- E2E: куски файлов получают безопасное поколение `gen`, новые doc ID `e2e_vblob_<fileId>_<gen>_<idx>` совместимы со старыми; неудачная загрузка файла Сейфа показывает «Сохранено локально · не загружено в облако» и кнопку «Повторить загрузку».
+- USB-бэкап: добавлены `vocab_triage`, `runglish` и `news` с настройками, без секретов, Сейфа и ключей ИИ.
+- Подробности — в `CURRENT_SPEC.md`, раздел «v5.51».
 
 ## MONOLITH v5.50 — «Разобрать текст» и мобильная карточка «На кассе»
 - Версии: `APP_VERSION=APP_RELEASE=5.50`, `SHELL_CACHE=ear-shell-v550-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет, данные, аудио, шрифты и иконки не изменялись.
@@ -359,5 +371,6 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 

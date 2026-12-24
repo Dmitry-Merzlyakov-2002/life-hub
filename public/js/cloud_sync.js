@@ -1,4 +1,5 @@
 
+
 /* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
@@ -17,7 +18,7 @@ import { recordDiagEvent } from "./storage.js";
 import {
   E2E_CIPHER, E2E_DOC_IDS, E2E_BLOB_PREFIX, E2E_CHUNK_RAW_BYTES,
   validateSealedE2eEnvelope, validateSealedBlobChunk,
-  splitEncryptedBytesToChunks, joinEncryptedBytesFromChunks, e2eBlobDocId,
+  splitEncryptedBytesToChunks, joinEncryptedBytesFromChunks, e2eBlobDocId, sanitizeE2eGen,
   bytesToBase64, base64ToBytes
 } from "./crypto_local.js";
 
@@ -457,11 +458,6 @@ export function createCloudSync(app) {
   }
 
   function dispatchApplied(payload) {
-    try {
-      if (typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") {
-        globalThis.dispatchEvent(new CustomEvent("monolith:sync-applied", { detail: payload }));
-      }
-    } catch { /* событие не критично */ }
     /* v5.49 (addendum): облачный дайджест лёг в локальное хранилище —
        открытый модуль Новостей перерисует ленту без повторной траты токенов. */
     try {
@@ -562,7 +558,10 @@ export function createCloudSync(app) {
      перед signInWithPopup() теряет активацию, и окно входа не открывается. */
   function signIn() {
     if (auth && globalThis.firebase?.auth) return attemptPopup(auth);
-    return init().then(() => attemptPopup(auth));
+    /* v5.51: холодный старт iPad. Жест уже потрачен на клик, поэтому popup
+       после await Safari заблокирует. Догреваем SDK и честно просим нажать ещё раз. */
+    void init().catch(() => { /* следующий клик повторит прогрев */ });
+    return Promise.resolve({ ok: false, retry: true, message: "Модуль входа готов — нажмите «Войти в Google» ещё раз" });
   }
 
   function freshProvider() {
@@ -882,6 +881,19 @@ export function createCloudSync(app) {
     } catch { return null; }
   }
 
+  /* v5.51: поколение кусков. Новые куски сначала пишутся целиком под новым
+     поколением, и только потом старое убирается best-effort. */
+  const e2eBlobGens = new Map();
+  function newE2eGen() {
+    try {
+      const bytes = new Uint8Array(6);
+      globalThis.crypto.getRandomValues(bytes);
+      return Array.from(bytes, byte => byte.toString(36).padStart(2, "0")).join("").slice(0, 12);
+    } catch {
+      return Math.random().toString(36).slice(2, 14).padEnd(12, "0");
+    }
+  }
+
   async function pushE2eBlob(fileId, encryptedRecord) {
     if (!e2eReady()) return { ok: false, reason: "signedout" };
     const safeId = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
@@ -896,52 +908,62 @@ export function createCloudSync(app) {
     const total = chunks.length;
     if (total > 64) return { ok: false, reason: "too-large" };
     const now = Date.now();
+    const gen = newE2eGen();
     const prepared = [];
     for (let idx = 0; idx < total; idx += 1) {
       const clean = validateSealedBlobChunk({
-        sealed: true, cipher: E2E_CIPHER, fileId: safeId, idx, total, iv, ct: chunks[idx], updatedAt: now
+        sealed: true, cipher: E2E_CIPHER, fileId: safeId, idx, total, iv, ct: chunks[idx], updatedAt: now, gen
       });
       /* Ни один кусок не уходит в сеть непроверенным. */
       if (!clean) return { ok: false, reason: "invalid-chunk" };
       prepared.push(clean);
     }
+    const written = [];
     try {
       for (let idx = 0; idx < prepared.length; idx += 1) {
-        await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx))).set(prepared[idx]);
+        await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx, gen))).set(prepared[idx]);
+        written.push(idx);
       }
-      /* Хвост от прошлой, более крупной версии файла удаляем: иначе на другом
-         устройстве соберётся мусор из старых кусков. */
-      let stale = total;
-      const keep = Math.min(96, total + 16);
-      while (stale < keep) {
-        let exists = false;
-        try { const snap = await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, stale))).get(); exists = Boolean(snap?.exists); } catch { exists = false; }
-        if (!exists) break;
-        try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, stale))).delete(); } catch { /* уже удалён */ }
-        stale += 1;
-      }
-      try { recordDiagEvent("cloud", "e2e_blob_push", String(total)); } catch { /* журнал не критичен */ }
-      return { ok: true, total };
     } catch (error) {
+      /* Половина нового поколения не должна остаться в облаке. */
+      for (const idx of written) {
+        try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx, gen))).delete(); } catch { /* уже удалён */ }
+      }
       return { ok: false, reason: "push-failed", code: String(error?.code || "").slice(0, 40) };
     }
+    /* Все куски нового поколения на месте — старое убираем best-effort. */
+    try {
+      const previousGen = e2eBlobGens.get(safeId) || "";
+      const keep = Math.min(96, total + 16);
+      for (let idx = 0; idx < keep; idx += 1) {
+        if (previousGen) {
+          try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx, previousGen))).delete(); } catch { /* уже удалён */ }
+        }
+        try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx))).delete(); } catch { /* уже удалён */ }
+      }
+      e2eBlobGens.set(safeId, gen);
+    } catch { /* уборка не должна отменять успешную запись */ }
+    try { recordDiagEvent("cloud", "e2e_blob_push", String(total)); } catch { /* журнал не критичен */ }
+    return { ok: true, chunks: total, gen, total };
   }
 
-  async function pullE2eBlob(fileId, chunkCount) {
+  async function pullE2eBlob(fileId, chunkCount, gen = "") {
     if (!e2eReady()) return null;
     const safeId = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
     const total = Math.trunc(Number(chunkCount));
-    if (!safeId || !(total >= 1) || total > 64) return null;
+    const cleanGen = sanitizeE2eGen(gen);
+    if (!safeId || !(total >= 1) || total > 64 || (gen && !cleanGen)) return null;
     const ivs = new Set();
     const parts = [];
     for (let idx = 0; idx < total; idx += 1) {
       let clean = null;
       try {
-        const snap = await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx))).get();
+        const snap = await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx, cleanGen))).get();
         if (!snap || !snap.exists) return null;
         clean = validateSealedBlobChunk(snap.data());
       } catch { return null; }
       if (!clean || clean.fileId !== safeId || clean.idx !== idx || clean.total !== total) return null;
+      if (cleanGen && clean.gen !== cleanGen) return null;
       ivs.add(clean.iv);
       parts.push(clean.ct);
     }
@@ -952,14 +974,15 @@ export function createCloudSync(app) {
     return { iv: [...ivs][0], ct: bytesToBase64(joined) };
   }
 
-  async function deleteE2eBlob(fileId, chunkCount) {
+  async function deleteE2eBlob(fileId, chunkCount, gen = "") {
     if (!e2eReady()) return { ok: false, reason: "signedout" };
     const safeId = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
     const total = Math.trunc(Number(chunkCount));
-    if (!safeId || !(total >= 0) || total > 64) return { ok: false, reason: "bad-request" };
+    const cleanGen = sanitizeE2eGen(gen);
+    if (!safeId || !(total >= 0) || total > 64 || (gen && !cleanGen)) return { ok: false, reason: "bad-request" };
     let removed = 0;
     for (let idx = 0; idx < total; idx += 1) {
-      try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx))).delete(); removed += 1; } catch { /* уже удалён */ }
+      try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx, cleanGen))).delete(); removed += 1; } catch { /* уже удалён */ }
     }
     try { recordDiagEvent("cloud", "e2e_blob_delete", String(removed)); } catch { /* журнал не критичен */ }
     return { ok: true, removed };
@@ -992,5 +1015,6 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
+
 
 

@@ -1,3 +1,4 @@
+
 /* Release v1.3 (расширение v1.2) — выход в актив, Connected Speech 0.80×, культурные сноски, Colab-импорт.
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
@@ -2640,6 +2641,36 @@ export function installAiTutor(app) {
   const cache = new AiCache(new IdbBackend());
   let keys = loadKeys();
   const chain = new ProviderChain({ getKeys: () => keys, getModels: () => store.options.models, getThinking: () => store.options.geminiThinking, onAttempt: () => paintStatus() });
+  /* v5.51: ключи обновились из Сейфа или настроек — снимаем старые auth-паузы
+     у провайдеров, где появился новый ключ, и сразу обновляем статус. */
+  function dropAuthCooldownsForNewProviders(previous, next) {
+    try {
+      const before = keysView(previous), after = keysView(next);
+      const providers = [["gemini", "geminiKeys"], ["groq", "groqKeys"], ["openrouter", "openrouterKeys"], ["cohere", "cohereKeys"], ["huggingface", "huggingfaceKeys"]];
+      let changed = false;
+      for (const [provider, field] of providers) {
+        const fresh = Array.isArray(after[field]) ? after[field] : [];
+        const old = Array.isArray(before[field]) ? before[field] : [];
+        if (fresh.length <= old.length) continue;
+        for (const key of fresh) chain.authSkips.delete(chain.authSkipKey(provider, keyHash(key)));
+        for (const [cooldownKey] of [...chain.cooldown]) {
+          if (String(cooldownKey).startsWith(`${provider}:`) && chain.cooldownKinds.get(cooldownKey) === "auth") chain.cooldown.delete(cooldownKey);
+        }
+        changed = true;
+      }
+      if (changed) chain.persistCooldowns();
+    } catch { /* обновление ключей не должно ломать репетитора */ }
+  }
+  function onAiKeysUpdated() {
+    try {
+      const previous = keys;
+      keys = loadKeys();
+      dropAuthCooldownsForNewProviders(previous, keys);
+      refreshSettings();
+      paintStatus();
+    } catch { /* панель обновится при следующем действии */ }
+  }
+  try { window.addEventListener("ear:ai-keys-updated", onAiKeysUpdated); } catch { /* среда без window */ }
   const reader = app.reader;
   const state = { notes: new Map(), blocks: [], chapter: null, bookId: "", pending: new Set(), lastWord: null, generation: 0, userPaused: false, cachedIdx: new Set(), lastBlock: 0, chapterModel: "", chapterLite: false };
   const content = document.getElementById("reader-content");
@@ -4413,3 +4444,4 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+

@@ -1,6 +1,7 @@
 
 
 
+
 import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
@@ -153,17 +154,23 @@ function chooseLemma(variants, freqData, cefrMap, awlSet) {
 
 /* Полезность: максимум у частотных слов, подтверждённых несколькими корпусами и
    списками (NGSL/AWL/NAWL), плюс бонус за повтор в тексте. Редкое — в хвосте. */
-export function utilityScore({ rank = 0, corpusCount = 0, flags = 0, occurrences = 1 } = {}) {
+export function utilityScore({ rank = 0, corpusCount = 0, flags = 0, occurrences = 1, cefr = "", awl = false, lemma = "" } = {}) {
   const safeRank = Math.max(0, Math.trunc(Number(rank) || 0));
   const corpus = Math.max(0, Math.trunc(Number(corpusCount) || 0));
   const bits = Math.max(0, Math.trunc(Number(flags) || 0));
   const occ = Math.max(1, Math.trunc(Number(occurrences) || 1));
+  /* v5.51: академическое слово или C1 без частотного ранга не должно падать в «Редкое».
+     Даём ему честный средний диапазон, чтобы разбор не прятал полезную лексику. */
+  const level = String(cefr || "").toUpperCase();
+  const strong = Boolean(awl) || AWL_WORDS.has(lexText(lemma)) || /^(B2|C1|C2)$/.test(level);
+  const cefrRank = CEFR_RANK_FALLBACK[level] || 0;
+  const effectiveRank = safeRank || (strong ? (cefrRank || 3000) : 0);
   let score;
-  if (!safeRank) score = 12;
-  else if (safeRank <= 500) score = 42;
-  else if (safeRank <= 2000) score = 62;
-  else if (safeRank <= 6000) score = 68;
-  else if (safeRank <= TRIAGE_RARE_RANK) score = 38;
+  if (!effectiveRank) score = 12;
+  else if (effectiveRank <= 500) score = 42;
+  else if (effectiveRank <= 2000) score = 62;
+  else if (effectiveRank <= 6000) score = 68;
+  else if (effectiveRank <= TRIAGE_RARE_RANK) score = 38;
   else score = 14;
   if (corpus >= 2) score += 10;
   if (corpus >= 3) score += 6;
@@ -263,7 +270,7 @@ export function extractUnknownWordsFromText(text, {
       corpusCount: entry.corpusCount,
       flags: entry.flags,
       cefr: entry.cefr,
-      score: utilityScore(entry)
+      score: utilityScore({ ...entry, awl: awl.has(entry.lemma) })
     });
   }
   return out.sort((a, b) => (b.score - a.score) || ((a.rank || Number.MAX_SAFE_INTEGER) - (b.rank || Number.MAX_SAFE_INTEGER)) || a.lemma.localeCompare(b.lemma));
@@ -1382,9 +1389,21 @@ export function mountSRS(container,app,service){
     function renderSteps() {
       steps.replaceChildren();
       STEP_LABELS.forEach(([num, label], i) => {
-        const pill = node("span", `${num} · ${label}`, "srs-triage-step");
-        if (i + 1 === state.step) pill.classList.add("is-active");
+        const pill = node("button", `${num} · ${label}`, "srs-triage-step");
+        pill.type = "button";
+        pill.style.minHeight = "44px";
+        const canJump = i + 1 === 1 || i + 1 === 3 || (i + 1 === 2 && state.candidates.length > 0);
+        pill.disabled = !canJump;
+        if (i + 1 === state.step) { pill.classList.add("is-active"); pill.setAttribute("aria-current", "step"); }
         if (i + 1 < state.step) pill.classList.add("is-done");
+        pill.addEventListener("click", () => {
+          if (!canJump) return;
+          state.step = i + 1;
+          renderSteps();
+          if (state.step === 1) renderStep1();
+          else if (state.step === 2) renderStep2();
+          else renderStep3();
+        });
         steps.append(pill);
       });
       if (state.step > 1) {
@@ -1574,6 +1593,7 @@ export function mountSRS(container,app,service){
       );
       let startX = 0, dx = 0, dragging = false;
       card.addEventListener("pointerdown", event => {
+        if (event.target?.closest?.("button, a, input, textarea, select, label")) return;
         if (event.button !== undefined && event.button !== 0) return;
         dragging = true; startX = event.clientX; dx = 0;
         card.classList.add("is-dragging");
@@ -1712,34 +1732,38 @@ export function mountSRS(container,app,service){
 
     async function promote(picked, limit) {
       if (state.busy) return;
-      const chosen = pickTopUnknownForStudy(picked, limit);
-      if (!chosen.length) return;
       state.busy = true;
-      renderStep3();
       const added = [];
-      for (const item of chosen) {
-        let info = null;
-        try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
-        const ru = String(info?.bestTranslation || "").trim();
-        const en = String(info?.enDef || info?.enCore?.d || "").trim();
-        const record = {
-          lemma: item.lemma,
-          surface: item.surface || item.lemma,
-          ipa: String(info?.ipa || ""),
-          pos: String(info?.pos || info?.enCore?.p || ""),
-          en_def: en.slice(0, 240),
-          en: en.slice(0, 240),
-          ru: ru.slice(0, 240),
-          translation: ru.slice(0, 240),
-          example: item.sentence || "",
-          context: item.sentence || "",
-          tags: ["Из текста"],
-          status: "active",
-          zipf: item.zipf || null
-        };
-        try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+      try {
+        const chosen = pickTopUnknownForStudy(picked, limit);
+        if (chosen.length) {
+          renderStep3();
+          for (const item of chosen) {
+            let info = null;
+            try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
+            const ru = String(info?.bestTranslation || "").trim();
+            const en = String(info?.enDef || info?.enCore?.d || "").trim();
+            const record = {
+              lemma: item.lemma,
+              surface: item.surface || item.lemma,
+              ipa: String(info?.ipa || ""),
+              pos: String(info?.pos || info?.enCore?.p || ""),
+              en_def: en.slice(0, 240),
+              en: en.slice(0, 240),
+              ru: ru.slice(0, 240),
+              translation: ru.slice(0, 240),
+              example: item.sentence || "",
+              context: item.sentence || "",
+              tags: ["Из текста"],
+              status: "active",
+              zipf: item.zipf || null
+            };
+            try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+          }
+        }
+      } finally {
+        state.busy = false;
       }
-      state.busy = false;
       if (added.length) {
         removeUnknownQueueLemmas(added);
         for (const lemma of added) state.selected.delete(lemma);
@@ -2765,6 +2789,7 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 
 
 

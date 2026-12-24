@@ -46,7 +46,7 @@ test("v5.45→v5.46: версия релиза синхронна в коде, �
   const version = releaseVersion();
   const shell = releaseShellCache(version);
   const needle = version.replace(".", "\.");
-  assert.ok(["5.45", "5.46", "5.47", "5.48", "5.49", "5.50"].includes(version), "ожидалась версия 5.45–5.50, получена " + version);
+  assert.ok(["5.45", "5.46", "5.47", "5.48", "5.49", "5.51"].includes(version), "ожидалась версия 5.45–5.50, получена " + version);
   assert.match(js("profile.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
   assert.match(js("backup_usb.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
   assert.match(js("offline.js"), new RegExp('export const APP_RELEASE = "' + needle + '";'));

@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
@@ -1302,7 +1303,7 @@ export async function mount(container, ctx = {}) {
     if (!cloud || typeof cloud.pullE2eBlob !== "function" || !vaultSigned(cloud)) return true;
     try { if (await hasEncryptedBlobRecord(meta.id)) return true; } catch { /* ниже пробуем облако */ }
     try {
-      const record = await cloud.pullE2eBlob(meta.id, chunks);
+      const record = await cloud.pullE2eBlob(meta.id, chunks, meta.cloudGen || "");
       if (!record) return false;
       return await writeEncryptedBlobRecord(meta.id, record);
     } catch { return false; }
@@ -1313,10 +1314,38 @@ export async function mount(container, ctx = {}) {
     if (!cloud || typeof cloud.pushE2eBlob !== "function" || !vaultSigned(cloud)) return 0;
     try {
       const record = await readEncryptedBlobRecord(meta.id);
-      if (!record) return 0;
+      if (!record) { meta.cloudPending = true; return 0; }
       const result = await cloud.pushE2eBlob(meta.id, record);
-      return result?.ok ? Math.trunc(Number(result.total)) || 0 : 0;
-    } catch { return 0; }
+      const chunks = result?.ok ? Math.trunc(Number(result.total ?? result.chunks)) || 0 : 0;
+      if (!chunks) { meta.cloudPending = true; return 0; }
+      /* v5.51: успешная загрузка снимает локальный флаг и запоминает поколение. */
+      meta.cloudPending = false;
+      meta.cloudChunks = chunks;
+      meta.cloudGen = String(result.gen || "");
+      return chunks;
+    } catch {
+      meta.cloudPending = true;
+      return 0;
+    }
+  }
+
+  /* v5.51: тихая повторная загрузка при следующем открытии сейфа, если сеть есть. */
+  async function retryPendingDocFiles() {
+    try { if (globalThis.navigator?.onLine === false) return 0; } catch { /* среда без navigator */ }
+    const cloud = vaultCloud();
+    if (!cloud || typeof cloud.pushE2eBlob !== "function" || !vaultSigned(cloud)) return 0;
+    let uploaded = 0;
+    for (const doc of state.docs) {
+      for (const meta of doc.files || []) {
+        if (!meta?.cloudPending) continue;
+        const chunks = await uploadDocFile(meta);
+        if (chunks) { meta.cloudChunks = chunks; uploaded += 1; }
+      }
+    }
+    if (uploaded) {
+      try { await persistDocs(state.docs); } catch { /* повторим в следующий раз */ }
+    }
+    return uploaded;
   }
 
   /* ================= v5.49 (addendum): ключи ИИ через Пароль №2 ================= */
@@ -1529,6 +1558,25 @@ export async function mount(container, ctx = {}) {
           const open = el("button", { type: "button", class: "vault-file-chip", text: `${meta.kind === "pdf" ? "PDF" : "Фото"} · ${meta.name}`, "aria-label": `Открыть ${meta.name}` });
           open.addEventListener("click", () => { void openViewer(meta, doc); });
           fileList.append(open);
+          if (meta.cloudPending) {
+            const pending = el("div", { class: "vault-cloud-pending", "data-testid": "vault-cloud-pending" });
+            pending.append(el("span", { class: "vault-cloud-pending-text", text: "Сохранено локально · не загружено в облако" }));
+            const retry = el("button", { type: "button", class: "vault-mini vault-retry-upload", text: "Повторить загрузку", "aria-label": `Повторить загрузку ${meta.name}` });
+            retry.style.minHeight = "44px";
+            retry.addEventListener("click", () => {
+              retry.disabled = true;
+              void (async () => {
+                const chunks = await uploadDocFile(meta);
+                if (!chunks) { notify("Пока не удалось загрузить файл. Повторим при следующем открытии сейфа."); retry.disabled = false; return; }
+                meta.cloudChunks = chunks;
+                try { await persistDocs(state.docs); } catch { /* локальная копия уже на месте */ }
+                paint();
+                notify("Файл загружен в облако.");
+              })();
+            });
+            pending.append(retry);
+            fileList.append(pending);
+          }
         }
         card.append(fileList);
       }
@@ -1545,7 +1593,7 @@ export async function mount(container, ctx = {}) {
             const online = cloud && typeof cloud.deleteE2eBlob === "function" && vaultSigned(cloud);
             for (const file of doc.files || []) {
               try { await deleteEncryptedFile(file.id); } catch { /* файл уже удалён */ }
-              if (online) { try { await cloud.deleteE2eBlob(file.id, Math.trunc(Number(file.cloudChunks)) || 0); } catch { /* недоступно */ } }
+              if (online) { try { await cloud.deleteE2eBlob(file.id, Math.trunc(Number(file.cloudChunks)) || 0, file.cloudGen || ""); } catch { /* недоступно */ } }
             }
             paint(); notify("Документ удалён.");
           }
@@ -1774,6 +1822,8 @@ export async function mount(container, ctx = {}) {
           writeVaultExpiryHints(state.docs);
           /* v5.49: тянем облачную копию тем же Паролем №2 и сливаем по updatedAt. */
           await syncDocsFromCloud(password);
+          /* v5.51: если прошлая загрузка файла не дошла до облака — пробуем снова. */
+          await retryPendingDocFiles();
           /* v5.49 (addendum): ключи ИИ — тем же Паролём №2, без второго вопроса. */
           await syncAiKeysFromCloud(password);
           dialog.close(); paint(); notify("Сейф открыт.");
@@ -2181,7 +2231,7 @@ export async function mount(container, ctx = {}) {
               try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ }
               const cloud = vaultCloud();
               if (cloud && typeof cloud.deleteE2eBlob === "function" && vaultSigned(cloud)) {
-                try { await cloud.deleteE2eBlob(meta.id, Math.trunc(Number(meta.cloudChunks)) || 0); } catch { /* недоступно */ }
+                try { await cloud.deleteE2eBlob(meta.id, Math.trunc(Number(meta.cloudChunks)) || 0, meta.cloudGen || ""); } catch { /* недоступно */ }
               }
             }
             dialog.close(); paint(); notify("Документ сохранён.");
@@ -2767,6 +2817,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

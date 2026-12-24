@@ -1,4 +1,5 @@
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «🌍 Новости · 10 сфер».
    Спокойный дайджест: десять сфер, ручные заметки и разбор ответа ИИ.
@@ -582,26 +583,10 @@ export const NEWS_CASCADE_LEVELS = Object.freeze([
   Object.freeze({ provider: "gemini", model: "gemini-2.5-flash-lite", batchSize: 1, label: "Flash-Lite", short: "Flash-Lite" })
 ]);
 export const NEWS_CASCADE_BATCHES = Object.freeze([10, 5, 2, 2, 2, 1]);
-export function newsCascadePlan(total = 10) {
-  const count = Math.max(1, Math.floor(Number(total) || 10));
-  return NEWS_CASCADE_LEVELS.map(level => ({ ...level, total: count, batches: Math.ceil(count / level.batchSize) }));
-}
 /* Одна живая строка статуса. Примеры:
    «Gemini 2.5 Pro · все 10 сфер · 4 с»
    «Лимит Pro, переходим на Flash · блок 1/2 (5 сфер) · 9 с»
    «Flash-Lite · сфера 3/10 · 14 с» */
-export function newsStatusText({
-  model = "", short = "", all = false, total = 10, seconds = 0,
-  limitFrom = "", nextModel = "", batchIndex = 1, batchCount = 1, batchSize = 0, sphereIndex = 0
-} = {}) {
-  const label = String(model || short || "ИИ");
-  const sec = `${Math.max(0, Math.floor(Number(seconds) || 0))} с`;
-  if (limitFrom && nextModel) return `Лимит ${limitFrom}, переходим на ${nextModel} · блок ${batchIndex}/${batchCount} (${batchSize} сфер) · ${sec}`;
-  if (sphereIndex > 0 && batchSize === 1) return `${label} · сфера ${sphereIndex}/${total} · ${sec}`;
-  if (all) return `${label} · все ${total} сфер · ${sec}`;
-  return `${label} · блок ${batchIndex}/${batchCount} (${batchSize} сфер) · ${sec}`;
-}
-
 /* v5.15: Track A — только Gemini с google_search, модели от дешёвой к сильной.
    Размеры блоков идут 10 → 5 → 2; каждый блок меньше при следующей модели. */
 export const NEWS_TRACK_A_MODELS = Object.freeze([
@@ -705,17 +690,6 @@ export function buildGdeltUrl(query) {
 }
 export function buildRss2JsonUrl(feedUrl) {
   return `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(String(feedUrl || ""))}`;
-}
-export function buildWikimediaFeaturedUrl(lang = "en", now = new Date()) {
-  const year = now.getUTCFullYear();
-  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(now.getUTCDate()).padStart(2, "0");
-  return `https://${lang === "ru" ? "ru" : "en"}.wikipedia.org/api/rest_v1/feed/featured/${year}/${month}/${day}`;
-}
-export function buildWikimediaOnthisDayUrl(now = new Date()) {
-  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(now.getUTCDate()).padStart(2, "0");
-  return `https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/${month}/${day}`;
 }
 
 /* v5.16: по каждой из 10 сфер есть несколько CORS-источников. Все RSS идут
@@ -934,32 +908,6 @@ export function directLiveCards(articles, perSphere = 2) {
   }
   return out;
 }
-
-export function buildLiveCurationPrompt(articles, sphereIds = null, options = {}) {
-  const allowed = Array.isArray(sphereIds) && sphereIds.length ? new Set(sphereIds) : null;
-  const excludedTitles = new Set((Array.isArray(options.excluded) ? options.excluded : []).map(item => newsTitleKey(item?.title)).filter(Boolean));
-  const excludedUrls = new Set((Array.isArray(options.excluded) ? options.excluded : []).map(item => item?.url).filter(Boolean));
-  const perSphere = options.perSphere === 2 ? 2 : 1;
-  const rows = (Array.isArray(articles) ? articles : [])
-    .filter(article => article && (!allowed || allowed.has(article.sphere)))
-    .filter(article => !excludedUrls.has(article.url) && !excludedTitles.has(newsTitleKey(article.title)))
-    .slice(0, 40)
-    .map((article, index) => ({
-      i: index, sphere: article.sphere, title: article.title, source: article.source,
-      publishedAt: article.publishedAt || "", url: article.url, summary: article.summary || ""
-    }));
-  return [
-    "Ниже — реальные статьи из открытых лент. Не используй память и не придумывай новости.",
-    `Отбери ${perSphere === 2 ? "ровно 2 разных" : "ровно 1 лучший"} материала на каждую сферу, переведи на русский и сделай редакционную карточку.`,
-    "URL копируй ТОЧНО из поля url, не меняй и не сокращай.",
-    "Верни только JSON-массив: {\"sphere\",\"title\",\"summary\",\"details\",\"source\",\"url\",\"publishedAt\",\"origin\":\"live-feed\"}.",
-    "summary — 1–2 законченных предложения, примерно 120–190 символов, с точкой в конце; details — 3–5 предложений. Без отказов и без выдуманных фактов.",
-    "Не повторяй уже показанные заголовки и URL.",
-    ...NEWS_EDITOR_RULES,
-    JSON.stringify(rows)
-  ].join("\n");
-}
-
 
 /* v5.19: быстрый отбор — не больше двух самых свежих кандидатов на сферу,
    блоки по 5 сфер, короткие строки вместо целых статей. */
@@ -1241,8 +1189,6 @@ export const newsJob = {
   currentLabel: "", okSpheres: [], missedSpheres: [], mode: "refresh",
   startedAt: 0, listeners: new Set(), notify: null
 };
-
-export function isNewsJobRunning() { return newsJob.running === true; }
 
 export function newsJobStatus() {
   return {
@@ -1623,7 +1569,24 @@ export async function mount(container, ctx = {}) {
   const body = el("div", { class: "news-body" });
   root.append(head, body);
   container.replaceChildren(root);
-  mounted = { root, jobDetach: null };
+  mounted = { root, jobDetach: null, onCloudDigest: null };
+  /* v5.51: облачный дайджест пришёл — перечитываем локальные ключи и перерисовываем. */
+  function onCloudDigest() {
+    try {
+      const stored = readJson(NEWS_LS, []);
+      state.items = (Array.isArray(stored) ? stored : []).map(normalizeNewsItem).filter(Boolean);
+      prefs = normalizeModulePrefs("news", readPreference(NEWS_PREFS_LS));
+      applyModulePrefs("news", prefs, root);
+      const sphereStore = readJson(NEWS_PREFS_LS, null);
+      const list = Array.isArray(sphereStore?.spheres) ? sphereStore.spheres.filter(id => NEWS_SPHERE_IDS.includes(id)) : [];
+      state.spheres = list.length ? list : [...prefs.activeSpheres];
+      paint();
+    } catch { /* облачный дайджест не должен ломать экран */ }
+  }
+  try {
+    window.addEventListener("hub:news-synced", onCloudDigest);
+    mounted.onCloudDigest = onCloudDigest;
+  } catch { /* среда без window */ }
   /* v5.48: экран подписывается на фоновое задание, а не владеет им. */
   ensureNewsJobHooks();
   mounted.jobDetach = subscribeNewsJob(status => {
@@ -2575,16 +2538,35 @@ export async function mount(container, ctx = {}) {
 export const NEWS_BACKUP_TYPE = "hub_news_backup";
 
 export function exportNewsBackup() {
+  /* v5.51: вместе с карточками сохраняем настройки лент — без них бэкап неполон. */
   const items = (readJson(NEWS_LS, []) || []).map(normalizeNewsItem).filter(Boolean);
-  return { type: NEWS_BACKUP_TYPE, version: 4.4, exportedAt: new Date().toISOString(), items };
+  return {
+    type: NEWS_BACKUP_TYPE,
+    version: 5.51,
+    exportedAt: new Date().toISOString(),
+    items,
+    prefs: readJson(NEWS_PREFS_LS, {})
+  };
 }
 
 export async function importNewsBackup(payload) {
   const list = Array.isArray(payload?.items) ? payload.items.map(normalizeNewsItem).filter(Boolean) : [];
   if (!list.length) return { imported: 0 };
   const local = (readJson(NEWS_LS, []) || []).map(normalizeNewsItem).filter(Boolean);
-  const merged = [...list, ...local.filter(item => !list.some(entry => entry.id === item.id))];
-  writeJson(NEWS_LS, merged.slice(0, 800));
+  const seen = new Set();
+  const merged = [];
+  for (const item of [...list, ...local]) {
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    merged.push(item);
+    if (merged.length >= 40) break;
+  }
+  writeJson(NEWS_LS, merged);
+  const incomingPrefs = payload?.prefs && typeof payload.prefs === "object" ? payload.prefs : null;
+  if (incomingPrefs) {
+    const current = readJson(NEWS_PREFS_LS, {});
+    writeJson(NEWS_PREFS_LS, { ...(current && typeof current === "object" ? current : {}), ...incomingPrefs });
+  }
   return { imported: list.length };
 }
 
@@ -2594,6 +2576,10 @@ catch { /* реестр бэкапа недоступен — новости п�
 export function unmount() {
   /* v5.48: уход с экрана только отцепляет вид. Фоновый сбор продолжает
      собирать и сохранять карточки — отменяют его лишь «Стоп» и pagehide. */
+  if (mounted?.onCloudDigest) {
+    try { window.removeEventListener("hub:news-synced", mounted.onCloudDigest); } catch { /* среда без window */ }
+    mounted.onCloudDigest = null;
+  }
   if (mounted?.jobDetach) {
     try { mounted.jobDetach(); } catch { /* отписка не критична */ }
     mounted.jobDetach = null;
@@ -2612,17 +2598,29 @@ export function unmount() {
   mounted = null;
 }
 
+/* Совместимые экспорты для контрактов v5.14 / v5.33 / v5.48 */
+export function newsCascadePlan(total = 10) {
+  const count = Math.max(1, Math.floor(Number(total) || 10));
+  return NEWS_CASCADE_LEVELS.map(level => ({ ...level, total: count, batches: Math.ceil(count / level.batchSize) }));
+}
 
+export function newsStatusText({
+  model = "", short = "", all = false, total = 10, seconds = 0,
+  limitFrom = "", nextModel = "", batchIndex = 1, batchCount = 1, batchSize = 0, sphereIndex = 0
+} = {}) {
+  const label = String(model || short || "ИИ");
+  const sec = `${Math.max(0, Math.floor(Number(seconds) || 0))} с`;
+  if (limitFrom && nextModel) return `Лимит ${limitFrom}, переходим на ${nextModel} · блок ${batchIndex}/${batchCount} (${batchSize} сфер) · ${sec}`;
+  if (sphereIndex > 0 && batchSize === 1) return `${label} · сфера ${sphereIndex}/${total} · ${sec}`;
+  if (all) return `${label} · все ${total} сфер · ${sec}`;
+  return `${label} · блок ${batchIndex}/${batchCount} (${batchSize} сфер) · ${sec}`;
+}
 
+export function buildWikimediaFeaturedUrl(lang = "en", now = new Date()) {
+  const year = now.getUTCFullYear();
+  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(now.getUTCDate()).padStart(2, "0");
+  return `https://${lang === "ru" ? "ru" : "en"}.wikipedia.org/api/rest_v1/feed/featured/${year}/${month}/${day}`;
+}
 
-
-
-
-
-
-
-
-
-
-
-
+export function isNewsJobRunning() { return newsJob.running === true; }

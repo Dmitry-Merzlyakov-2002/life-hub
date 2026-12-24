@@ -1,4 +1,5 @@
 
+
 import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js";
 /* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
@@ -10,11 +11,13 @@ import { LAST_BACKUP_LS } from "./sync_merge.js";
 /* v5.6: реестр секций нужен Хабу через этот модуль — реэкспорт без второго импорта. */
 export { getBackupProviders };
 import { localDayKey } from "./time.js";
+/* v5.51: чистые локальные слияния для новых несекретных секций USB-бэкапа. */
+import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, upsertUnknownQueueItems, cleanLemma } from "./storage.js";
 
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.50";
+export const APP_VERSION = "5.51";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -230,7 +233,8 @@ export function createZipBlob(entries, { now = new Date() } = {}) {
    модуля, поэтому «Экспортировать» из Хаба сохранял 2–3 секции вместо всех. */
 export const BACKUP_SECTIONS = Object.freeze([
   "reader_en", "roadmap", "expenses", "habits", "ru_reader", "translator",
-  "pronunciation", "notes", "notes_secret", "vault_docs", "vault_cards", "news", "inspiration", "math", "planner"
+  "pronunciation", "notes", "notes_secret", "vault_docs", "vault_cards", "news",
+  "vocab_triage", "runglish", "inspiration", "math", "planner"
 ]);
 export const BACKUP_BUILTIN_SECTIONS = Object.freeze(["reader_en", "roadmap"]);
 
@@ -279,6 +283,135 @@ export function writeJsonLS(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { return false; }
 }
+
+/* ================= v5.51: несекретные секции USB-бэкапа =================
+   Только локальные учебные данные. Секреты (Сейф, заметки-сейф, ключи ИИ)
+   сюда не попадают по построению: читаются ровно перечисленные ключи. */
+
+export const VOCAB_TRIAGE_BACKUP_TYPE = "hub_vocab_triage_backup";
+/* vocab_triage: hub_known_words_v1 объединяется по union, а hub_unknown_queue_v1 —
+   по lemma с исключением уже знакомых слов. Секреты сюда не попадают. */
+export function exportVocabTriageBackup() {
+  return {
+    type: VOCAB_TRIAGE_BACKUP_TYPE,
+    version: 5.51,
+    exportedAt: new Date().toISOString(),
+    known: readKnownWords(),
+    queue: readUnknownQueue()
+  };
+}
+
+export function importVocabTriageBackup(payload = {}) {
+  const localKnown = readKnownWords();
+  const incomingKnown = payload?.known && typeof payload.known === "object" ? payload.known : {};
+  const seen = new Set();
+  const lemmas = [];
+  for (const item of [...(Array.isArray(localKnown.lemmas) ? localKnown.lemmas : []), ...(Array.isArray(incomingKnown.lemmas) ? incomingKnown.lemmas : [])]) {
+    const lemma = cleanLemma(item);
+    if (!lemma || seen.has(lemma)) continue;
+    seen.add(lemma);
+    lemmas.push(lemma);
+  }
+  const known = writeKnownWords({
+    lemmas,
+    calibratedCount: Math.max(Number(localKnown.calibratedCount) || 0, Number(incomingKnown.calibratedCount) || 0),
+    updatedAt: Date.now()
+  });
+  const knownSet = new Set(known.lemmas);
+  /* Локальная очередь не теряется: убираем только то, что уже стало знакомым. */
+  const localQueue = readUnknownQueue();
+  writeUnknownQueue({ items: localQueue.items.filter(item => !knownSet.has(item.lemma)), updatedAt: localQueue.updatedAt });
+  const incomingQueue = payload?.queue && typeof payload.queue === "object" ? payload.queue : {};
+  const fresh = (Array.isArray(incomingQueue.items) ? incomingQueue.items : [])
+    .filter(item => item && typeof item === "object")
+    .map(item => ({ ...item, lemma: cleanLemma(item.lemma) }))
+    .filter(item => item.lemma && !knownSet.has(item.lemma));
+  upsertUnknownQueueItems(fresh);
+  return { known: known.lemmas.length, queued: readUnknownQueue().items.length };
+}
+
+export const RUNGLISH_BACKUP_TYPE = "hub_runglish_backup";
+function runglishEntries(value) {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === "object") {
+    if (Array.isArray(value.entries)) return value.entries;
+    if (Array.isArray(value.items)) return value.items;
+  }
+  return [];
+}
+function runglishKey(entry) {
+  if (!entry || typeof entry !== "object") return "";
+  const id = String(entry.id || "").trim();
+  if (id) return `id:${id}`;
+  const stamp = String(entry.timestamp ?? entry.at ?? entry.createdAt ?? "").trim();
+  if (stamp) return `t:${stamp}`;
+  try { return `j:${JSON.stringify(entry)}`; } catch { return ""; }
+}
+export function exportRunglishBackup() {
+  const raw = readJsonLS("hub_runglish_log_v1", []);
+  return { type: RUNGLISH_BACKUP_TYPE, version: 5.51, exportedAt: new Date().toISOString(), entries: runglishEntries(raw) };
+}
+export function importRunglishBackup(payload = {}) {
+  const raw = readJsonLS("hub_runglish_log_v1", []);
+  const localEntries = runglishEntries(raw);
+  const seen = new Set();
+  const merged = [];
+  for (const entry of [...localEntries, ...runglishEntries(payload)]) {
+    const key = runglishKey(entry);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(entry);
+  }
+  const next = Array.isArray(raw) || !raw ? merged : { ...raw, entries: merged, updatedAt: Date.now() };
+  writeJsonLS("hub_runglish_log_v1", next);
+  return { imported: Math.max(0, merged.length - localEntries.length), total: merged.length };
+}
+
+export const NEWS_CORE_BACKUP_TYPE = "hub_news_core_backup";
+function newsCardKey(item) {
+  if (!item || typeof item !== "object") return "";
+  const id = String(item.id || "").trim();
+  if (id) return `id:${id}`;
+  const url = String(item.url || "").trim();
+  const title = String(item.title || "").trim();
+  return url || title ? `u:${url}|t:${title}` : "";
+}
+export function exportNewsCoreBackup() {
+  return {
+    type: NEWS_CORE_BACKUP_TYPE,
+    version: 5.51,
+    exportedAt: new Date().toISOString(),
+    digest: readJsonLS("hub_news_digest_v1", []),
+    prefs: readJsonLS("hub_news_prefs_v1", {})
+  };
+}
+export function importNewsCoreBackup(payload = {}) {
+  const local = readJsonLS("hub_news_digest_v1", []);
+  const localItems = Array.isArray(local) ? local : [];
+  const incoming = Array.isArray(payload?.digest) ? payload.digest : (Array.isArray(payload?.items) ? payload.items : []);
+  const seen = new Set();
+  const merged = [];
+  for (const item of [...localItems, ...incoming]) {
+    const key = newsCardKey(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+    if (merged.length >= 40) break;
+  }
+  writeJsonLS("hub_news_digest_v1", merged);
+  const localPrefs = readJsonLS("hub_news_prefs_v1", {});
+  const incomingPrefs = payload?.prefs && typeof payload.prefs === "object" ? payload.prefs : {};
+  if (Object.keys(incomingPrefs).length) writeJsonLS("hub_news_prefs_v1", { ...(localPrefs && typeof localPrefs === "object" ? localPrefs : {}), ...incomingPrefs });
+  return { cards: merged.length };
+}
+
+/* Регистрация идемпотентна: повторная загрузка модуля не плодит секции.
+   Секреты сюда не попадают — только три явных несекретных набора. */
+try {
+  registerBackupProvider("vocab_triage", exportVocabTriageBackup, importVocabTriageBackup);
+  registerBackupProvider("runglish", exportRunglishBackup, importRunglishBackup);
+  registerBackupProvider("news", exportNewsCoreBackup, importNewsCoreBackup);
+} catch { /* реестр недоступен — остальной бэкап работает */ }
 
 export function readUsbBackupState() {
   let lastAt = 0, intervalDays = USB_DEFAULT_INTERVAL, snoozeUntil = 0;
@@ -480,5 +613,6 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
 
 

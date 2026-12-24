@@ -1,7 +1,8 @@
 
+
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v550-1";
+const SHELL_CACHE = "ear-shell-v551-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -12,7 +13,7 @@ const PACKS_VERSION = 2;
 const PACKS_CACHE = "ear-packs-v2";
 const PACK_PREFIXES = ["./data/dict_ru_en/", "./data/ielts/", "./data/ielts_pro/", "./data/dual_coding/", "./audio/pronunciation/", "./audio/ielts_listening/"];
 const PACK_FILES = ["./data/quotes_verified.json"];
-const DATA_CACHE = "ear-data-v7b-1";
+const DATA_CACHE = "ear-data-v551-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
 /* v5.2: без этих файлов оболочка не поднимется — остальное (иконки, манифесты тем) необязательно. */
 /* v5.3 (DEV-34): обязательны ВСЕ shell-.js/.css, index и манифест: сбой любого отменяет установку. */
@@ -495,14 +496,22 @@ self.addEventListener("fetch", event => {
     event.respondWith(cacheFirst(request, AMBIENT_CACHE).catch(() => Response.error()));
     return;
   }
-  if (packFiles.has(url.pathname) || packPrefixes.some(prefix => url.pathname.startsWith(prefix))) {
-    /* v5.2: лёгкие манифесты пакетов — stale-while-revalidate, тяжёлые файлы — cache-first */
-    const light = /(?:^|\/)(?:manifest|index|pack)[^/]*\.json$/i.test(url.pathname);
-    event.respondWith((light ? staleWhileRevalidate(request, PACKS_CACHE) : cacheFirst(request, PACKS_CACHE)).catch(() => Response.error()));
+  if (url.pathname.startsWith(dataPrefix)) {
+    /* v5.51: весь ./data/ живёт в DATA_CACHE: JSON (включая freq_consensus и данные
+       пакетов) обновляется через stale-while-revalidate, а библиотека остаётся
+       мгновенной cache-first. Так precachePackFiles и выдача читают один кэш. */
+    if (/\/data\/.*\.json$/i.test(url.pathname) && url.href !== scoped("./data/library.json")) {
+      event.respondWith(staleWhileRevalidate(request, DATA_CACHE).catch(() => Response.error()));
+    } else {
+      event.respondWith(cacheFirst(request, DATA_CACHE, url.href === scoped("./data/library.json")).catch(() => Response.error()));
+    }
     return;
   }
-  if (url.pathname.startsWith(dataPrefix)) {
-    event.respondWith(cacheFirst(request, DATA_CACHE, url.href === scoped("./data/library.json")).catch(() => Response.error()));
+  if (packFiles.has(url.pathname) || packPrefixes.some(prefix => url.pathname.startsWith(prefix))) {
+    /* v5.2: лёгкие манифесты пакетов — stale-while-revalidate, тяжёлые файлы —
+       cache-first. v5.51: манифесты аудиопакетов тоже обновляются в фоне. */
+    const light = /(?:^|\/)(?:manifest|index|pack)[^/]*\.json$/i.test(url.pathname);
+    event.respondWith((light ? staleWhileRevalidate(request, PACKS_CACHE) : cacheFirst(request, PACKS_CACHE)).catch(() => Response.error()));
     return;
   }
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE).catch(() => Response.error()));
@@ -530,5 +539,6 @@ self.addEventListener("notificationclick", event => {
     await self.clients.openWindow(target);
   })());
 });
+
 
 
