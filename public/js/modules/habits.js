@@ -1,6 +1,3 @@
-
-
-
 /* v4.1 MONOLITH: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
    Принципы:
    - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
@@ -1283,6 +1280,63 @@ export async function setHabitCountForDate(habit, dateISO, nextCount) {
     try { globalThis.dispatchEvent?.(new CustomEvent("hub:activity", { detail: { type: "habits" } })); } catch { /* шина */ }
   }
   return true;
+}
+
+/* v5.46: быстрый ввод «отметь воду». Читаем базу привычек, при недоступности —
+   локальный кэш hub_habits_cache_*, чтобы превью работало и без IndexedDB. */
+function readHabitCacheStore(store) {
+  try {
+    const raw = globalThis.localStorage?.getItem(`hub_habits_cache_${store}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+export async function listActiveHabitsForQuickCapture(todayIso = habitDateISO()) {
+  const dateISO = parseISO(String(todayIso || "")) ? String(todayIso) : habitDateISO();
+  let habits = [];
+  let logs = [];
+  try {
+    const db = await openDb();
+    const [rows, logRows] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    habits = Array.isArray(rows) ? rows : [];
+    logs = Array.isArray(logRows) ? logRows : [];
+  } catch { /* переходим к кэшу */ }
+  if (!habits.length) habits = readHabitCacheStore("habits");
+  if (!logs.length) logs = readHabitCacheStore("logs");
+  const map = buildHabitLogsMap(activeHabitLogs(logs));
+  const out = [];
+  for (const habit of habits.map(normalizeHabit).filter(Boolean)) {
+    if (!habit || habit.archived || habit.deleted) continue;
+    const count = habitLogCount(map, habit.id, dateISO);
+    out.push({
+      id: habit.id,
+      name: String(habit.name || ""),
+      count,
+      goal: habitGoal(habit),
+      done: count >= habitGoal(habit),
+      scheduled: isHabitScheduledForDate(habit, dateISO)
+    });
+  }
+  /* Сначала запланированные на сегодня — их чаще всего и отмечают. */
+  out.sort((a, b) => (a.scheduled === b.scheduled ? 0 : a.scheduled ? -1 : 1));
+  return out;
+}
+
+/* Один шаг прогресса из быстрого ввода: без будущих дат и без превышения цели. */
+export async function stepHabitProgress(habit, dateISO = habitDateISO(), delta = 1) {
+  const date = String(dateISO || "");
+  if (!parseISO(date) || isFutureHabitDate(date, habitDateISO())) return { ok: false, error: "будущую дату отмечать нельзя" };
+  const habitId = String(habit?.id || habit?.habitId || "");
+  if (!habitId) return { ok: false, error: "привычка не найдена" };
+  const goal = Math.max(1, habitGoal(habit));
+  const current = Math.max(0, Number(habit?.count) || 0);
+  const step = Math.trunc(Number(delta) || 1);
+  const next = Math.max(0, Math.min(goal, current + step));
+  if (next === current) return { ok: true, count: current, goal, unchanged: true };
+  const written = await setHabitCountForDate(habit, date, next);
+  if (!written) return { ok: false, error: "не удалось сохранить" };
+  return { ok: true, count: next, goal };
 }
 
 /* Старый контракт сохранён: done=true пишет цель, done=false сбрасывает в ноль. */
@@ -2951,18 +3005,3 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

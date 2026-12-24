@@ -21,10 +21,10 @@ export const CURRENCY_ALIASES = {
   EUR: ["eur", "евро", "euro", "евра", "евр"],
   RUB: ["rub", "руб", "рубль", "рубля", "рублей", "₽"],
   USD: ["usd", "доллар", "доллара", "долларов", "бакс", "бакса", "баксов", "$"],
-  GEL: ["gel", "лари", "лар"]
+  GEL: ["gel", "лари", "лар", "₾"]
 };
 
-const CURRENCY_SYMBOLS = { "€": "EUR", "$": "USD", "₽": "RUB" };
+const CURRENCY_SYMBOLS = { "€": "EUR", "$": "USD", "₽": "RUB", "₾": "GEL" };
 
 export const CASH_WORDS = ["нал", "наличные", "наличкой", "наличными", "налом", "кэш", "кеш", "cash"];
 export const CARD_WORDS = ["карта", "картой", "карточкой", "безнал", "безналом", "card"];
@@ -95,7 +95,7 @@ const UNIT_RE = "г|гр|грамм[\\p{L}]*|кг|килограмм[\\p{L}]*|м
 /* Слова, которые превращают число в единицу измерения/время, а не в сумму. */
 const UNIT_TRAP_RE = new RegExp("^\\s*(?:" + UNIT_RE + ")(?![\\p{L}])", "u");
 const TIME_TAIL_RE = /^\s*(?:утра|вечера|дня|ночи|час[\p{L}]*)(?![\p{L}])/u;
-const TIME_PREV_RE = /(?:^|\s)(?:в|во|около|к|после)\s*$/u;
+const TIME_PREV_RE = /(?:^|\s)(?:в|во|около|к|после|at|around|by)\s*$/u;
 const INDEX_PREV_RE = /(?:^|\s)(?:глава|главе|урок|урока|том|томе|часть|части|страница|странице|квартал|этаж|подъезд|вариант|номер)\s*$/u;
 const MEDIA_AFTER = new Set(["книга", "книги", "книгу", "фильм", "фильма", "фильме", "сериал", "сериала", "альбом", "альбома", "трек", "песня", "песни"]);
 
@@ -299,8 +299,8 @@ function numberCandidates(text) {
     const after = text.slice(end, end + 16).toLowerCase();
     const nextWord = (after.match(/^\s*([\p{L}%]+)/u) || [])[1] || "";
     const prevWord = (before.match(/([\p{L}]+)\s*$/u) || [])[1] || "";
-    const gluedAfter = /^\s*[€$₽]/u.test(after);
-    const gluedBefore = /[€$₽]\s*$/u.test(before);
+    const gluedAfter = /^\s*[€$₽₾]/u.test(after);
+    const gluedBefore = /[€$₽₾]\s*$/u.test(before);
     const currencyAdjacent = Boolean(
       gluedAfter || gluedBefore ||
       currencyFromWord(nextWord) || currencyFromWord(prevWord)
@@ -313,6 +313,8 @@ function numberCandidates(text) {
     }
     if (trap) { /* дата DD.MM уже распознана */ }
     else if (/^\s*[:\u2236]/u.test(after) || /[:\u2236]\s*$/u.test(before)) trap = "time";
+    /* v5.46: «tomorrow 10am dentist» — это время, а не сумма. */
+    else if (/^\s*(?:am|pm)(?![\p{L}])/iu.test(after)) trap = "time";
     else if (UNIT_TRAP_RE.test(after) || TIME_TAIL_RE.test(after)) trap = "unit";
     else if (TIME_PREV_RE.test(before) && value <= 24 && Number.isInteger(value) && !currencyAdjacent) trap = "time";
     else if (INDEX_PREV_RE.test(before)) trap = "index";
@@ -333,11 +335,11 @@ function pickAmount(candidates) {
 
 function detectCurrency(text, candidate) {
   if (candidate) {
-    if (/^\s*[€$₽]/u.test(candidate.after)) {
+    if (/^\s*[€$₽₾]/u.test(candidate.after)) {
       const symbol = candidate.after.trim().charAt(0);
       if (CURRENCY_SYMBOLS[symbol]) return CURRENCY_SYMBOLS[symbol];
     }
-    if (/[€$₽]\s*$/u.test(candidate.before)) {
+    if (/[€$₽₾]\s*$/u.test(candidate.before)) {
       const symbol = candidate.before.trim().slice(-1);
       if (CURRENCY_SYMBOLS[symbol]) return CURRENCY_SYMBOLS[symbol];
     }
@@ -347,7 +349,7 @@ function detectCurrency(text, candidate) {
   const low = String(text || "").toLowerCase();
   for (const [code, list] of Object.entries(CURRENCY_ALIASES)) {
     for (const word of list) {
-      if (word.length === 1 && /[€$₽]/u.test(word)) {
+      if (word.length === 1 && /[€$₽₾]/u.test(word)) {
         if (low.includes(word)) return code;
         continue;
       }
@@ -392,6 +394,9 @@ function relativeExpenseDate(text, now) {
   if (/(?:^|\s)позавчера(?![а-яё])/iu.test(text)) return localISODate(shiftDays(now, -2));
   if (/(?:^|\s)вчера(?![а-яё])/iu.test(text)) return localISODate(shiftDays(now, -1));
   if (/(?:^|\s)сегодня(?![а-яё])/iu.test(text)) return localISODate(now);
+  /* v5.46: английский ввод — «450 rsd taxi yesterday». */
+  if (/(?:^|\s)yesterday(?![\p{L}])/iu.test(text)) return localISODate(shiftDays(now, -1));
+  if (/(?:^|\s)today(?![\p{L}])/iu.test(text)) return localISODate(now);
   return "";
 }
 
@@ -410,14 +415,14 @@ const CUSTOM_SYNONYMS = [
 ];
 
 const BASE_CATEGORY_KEYWORDS = {
-  food: ["продукт", "еда", "кофе", "чай", "хлеб", "молоко", "сыр", "мясо", "куриц", "рыба", "овощ", "фрукт", "яблок", "банан", "картош", "макарон", "рис", "гречк", "сахар", "соль", "масло", "йогурт", "творог", "яйц", "лидл", "lidl", "меркатор", "maxi", "idea", "идея", "aroma", "univerexport", "дис", "магазин", "супермаркет", "пекарн", "пицц", "суши", "ресторан", "обед", "ужин", "завтрак", "вода", "сок", "шоколад", "печень", "слад", "морожен", "колбас", "сосиск", "соус", "специи", "мука", "овсян", "каш", "батон", "булк", "кефир", "сметан", "сливк", "орех", "изюм", "мед"],
-  local_transport: ["такси", "taxi", "автобус", "трамвай", "троллейбус", "метро", "маршрутк", "проезд", "парковк", "самокат", "каршеринг", "bolt", "car:go", "электричк", "билет"],
-  transport_intl: ["самолет", "авиабилет", "аэропорт", "вокзал", "авиакомпан", "ryanair", "wizz", "airserbia", "чемодан", "поезд", "гостиниц", "хостел", "отел", "страховк"],
-  housing: ["аренда", "квартплат", "коммунал", "электричеств", "жкх", "ипотек", "жилье", "ремонт", "счет", "счёт"],
-  connectivity: ["интернет", "мобильн", "связь", "телефон", "тариф", "пополн", "sim", "a1", "mts", "telekom", "yettel", "wifi", "подписк"],
-  medical: ["аптека", "лекарств", "таблетк", "врач", "доктор", "клиник", "больниц", "анализ", "медиц", "витамин", "рецепт", "стоматолог", "зуб"],
-  furniture: ["мебель", "диван", "стол", "стул", "кроват", "шкаф", "полк", "матрас", "икеа", "ikea", "ламп", "ковер", "тумб"],
-  visas: ["виза", "визы", "визов", "паспорт", "консульств", "посольств", "документ", "внж", "разрешение", "сбор"],
+  food: ["coffee", "lunch", "dinner", "breakfast", "groceries", "grocery", "food", "restaurant", "cafe", "pizza", "sushi", "bread", "milk", "cheese", "meat", "chicken", "fish", "vegetables", "fruit", "apple", "banana", "sugar", "yogurt", "juice", "chocolate", "snack", "bakery", "supermarket", "market", "продукт", "еда", "кофе", "чай", "хлеб", "молоко", "сыр", "мясо", "куриц", "рыба", "овощ", "фрукт", "яблок", "банан", "картош", "макарон", "рис", "гречк", "сахар", "соль", "масло", "йогурт", "творог", "яйц", "лидл", "lidl", "меркатор", "maxi", "idea", "идея", "aroma", "univerexport", "дис", "магазин", "супермаркет", "пекарн", "пицц", "суши", "ресторан", "обед", "ужин", "завтрак", "вода", "сок", "шоколад", "печень", "слад", "морожен", "колбас", "сосиск", "соус", "специи", "мука", "овсян", "каш", "батон", "булк", "кефир", "сметан", "сливк", "орех", "изюм", "мед"],
+  local_transport: ["taxi", "bus", "uber", "train", "metro", "parking", "scooter", "такси", "автобус", "трамвай", "троллейбус", "метро", "маршрутк", "проезд", "парковк", "самокат", "каршеринг", "bolt", "car:go", "электричк", "билет"],
+  transport_intl: ["flight", "ticket", "airport", "airline", "hotel", "hostel", "luggage", "booking", "самолет", "авиабилет", "аэропорт", "вокзал", "авиакомпан", "ryanair", "wizz", "airserbia", "чемодан", "поезд", "гостиниц", "хостел", "отел", "страховк"],
+  housing: ["rent", "apartment", "utilities", "electricity", "mortgage", "аренда", "квартплат", "коммунал", "электричеств", "жкх", "ипотек", "жилье", "ремонт", "счет", "счёт"],
+  connectivity: ["internet", "sim", "phone", "mobile", "wifi", "tariff", "интернет", "мобильн", "связь", "телефон", "тариф", "пополн", "sim", "a1", "mts", "telekom", "yettel", "wifi", "подписк"],
+  medical: ["pharmacy", "doctor", "meds", "medicine", "clinic", "hospital", "dentist", "pills", "vitamins", "аптека", "лекарств", "таблетк", "врач", "доктор", "клиник", "больниц", "анализ", "медиц", "витамин", "рецепт", "стоматолог", "зуб"],
+  furniture: ["ikea", "furniture", "sofa", "table", "chair", "bed", "wardrobe", "mattress", "lamp", "carpet", "мебель", "диван", "стол", "стул", "кроват", "шкаф", "полк", "матрас", "икеа", "ikea", "ламп", "ковер", "тумб"],
+  visas: ["visa", "passport", "embassy", "consulate", "documents", "residence", "виза", "визы", "визов", "паспорт", "консульств", "посольств", "документ", "внж", "разрешение", "сбор"],
   other: []
 };
 
@@ -471,6 +476,7 @@ function cleanExpenseComment(text, amountRaw) {
   value = value.replace(CASH_RE, " ");
   value = value.replace(CARD_RE, " ");
   value = value.replace(/(?:^|[^\p{L}])(?:сегодня|вчера|позавчера)(?![\p{L}])/giu, " ");
+  value = value.replace(/(?:^|[^\p{L}])(?:yesterday|today|last\s+night)(?![\p{L}])/giu, " ");
   value = value.replace(/(?:^|\s)\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?(?![0-9])/gu, " ");
   value = value.replace(new RegExp("(?:^|\\s)\\d{1,2}\\s+(?:" + MONTH_RE + ")(?![\\p{L}])", "gu"), " ");
   if (amountRaw) value = value.replace(String(amountRaw), " ");
@@ -513,7 +519,9 @@ const ACTION_VERBS = [
   "проверить", "проверь", "забрать", "забери", "починить", "почини", "заказать", "закажи",
   "встретить", "встреть", "подготовить", "подготовь", "прочитать", "прочитай", "убрать",
   "убери", "помыть", "помой", "постирать", "постирай", "сдать", "сдай", "узнать", "узнай",
-  "найти", "найди", "повторить", "повтори", "дописать", "допиши", "созвониться", "встретиться"
+  "найти", "найди", "повторить", "повтори", "дописать", "допиши", "созвониться", "встретиться",
+  /* v5.46: английские глаголы — «buy milk», «call mom», «see doctor». */
+  "buy", "call", "book", "pay", "visit", "send", "check", "fix", "clean", "pick", "meet", "renew", "order", "return", "see", "write", "read", "finish"
 ];
 
 const ACTION_RE = wordsRe(ACTION_VERBS.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
@@ -525,18 +533,35 @@ const WEEKDAYS = [
   { re: /(?:^|\s)(?:в\s+)?(?:четверг[\p{L}]*|чт)(?![\p{L}])/iu, day: 4 },
   { re: /(?:^|\s)(?:в\s+)?(?:пятниц[\p{L}]*|пт)(?![\p{L}])/iu, day: 5 },
   { re: /(?:^|\s)(?:в\s+)?(?:суббот[\p{L}]*|сб)(?![\p{L}])/iu, day: 6 },
-  { re: /(?:^|\s)(?:в\s+)?(?:воскресень[\p{L}]*|вс)(?![\p{L}])/iu, day: 0 }
+  { re: /(?:^|\s)(?:в\s+)?(?:воскресень[\p{L}]*|вс)(?![\p{L}])/iu, day: 0 },
+  /* v5.46: английские дни недели — «next monday dentist». */
+  { re: /(?:^|\s)(?:next\s+)?(?:monday|mon)(?![\p{L}])/iu, day: 1 },
+  { re: /(?:^|\s)(?:next\s+)?(?:tuesday|tue)(?![\p{L}])/iu, day: 2 },
+  { re: /(?:^|\s)(?:next\s+)?(?:wednesday|wed)(?![\p{L}])/iu, day: 3 },
+  { re: /(?:^|\s)(?:next\s+)?(?:thursday|thu)(?![\p{L}])/iu, day: 4 },
+  { re: /(?:^|\s)(?:next\s+)?(?:friday|fri)(?![\p{L}])/iu, day: 5 },
+  { re: /(?:^|\s)(?:next\s+)?(?:saturday|sat)(?![\p{L}])/iu, day: 6 },
+  { re: /(?:^|\s)(?:next\s+)?(?:sunday|sun)(?![\p{L}])/iu, day: 0 }
 ];
 
 const TAG_KEYWORDS = {
-  "Работа": ["работ", "проект", "созвон", "встреч", "офис", "клиент", "митинг", "отчет", "отчёт", "дедлайн", "коллег", "начальник", "собеседован", "презентац", "смена"],
-  "Учёба": ["учёб", "учеб", "ielts", "экзамен", "урок", "курс", "лекци", "домашк", "английск", "слова", "конспект", "задани", "тест", "повторить", "повтори"],
-  "Дом": ["дом", "уборк", "помыть", "постирать", "посуд", "пылесос", "ремонт", "готовк", "приготов", "мусор", "полить", "кот", "собак"],
-  "Покупки": ["купить", "покупк", "магазин", "продукт", "заказать", "заказ", "аптек"]
+  "Работа": ["работ", "проект", "созвон", "встреч", "офис", "клиент", "митинг", "отчет", "отчёт", "дедлайн", "коллег", "начальник", "собеседован", "презентац", "смена", "work", "job", "office", "client", "meeting", "deadline", "boss", "shift"],
+  "Учёба": ["учёб", "учеб", "ielts", "экзамен", "урок", "курс", "лекци", "домашк", "английск", "слова", "конспект", "задани", "тест", "повторить", "повтори", "study", "exam", "lesson", "course", "homework", "lecture", "test", "practice"],
+  "Дом": ["дом", "уборк", "помыть", "постирать", "посуд", "пылесос", "ремонт", "готовк", "приготов", "мусор", "полить", "кот", "собак", "clean", "laundry", "dishes", "vacuum", "repair", "cook", "trash", "water"],
+  "Покупки": ["купить", "покупк", "магазин", "продукт", "заказать", "заказ", "аптек", "buy", "shop", "shopping", "groceries", "market", "store", "order", "pharmacy"]
 };
+
+/* v5.46: явные хештеги английского ввода важнее догадок по словам. */
+const TAG_HASHTAGS = Object.freeze({ work: "Работа", job: "Работа", study: "Учёба", school: "Учёба", home: "Дом", house: "Дом", buy: "Покупки", shopping: "Покупки", groceries: "Покупки", personal: "Личное" });
 
 function tagForTask(text) {
   const low = String(text || "").toLowerCase();
+  const hashRe = /#([\p{L}\p{N}_-]{1,32})/gu;
+  let hashMatch;
+  while ((hashMatch = hashRe.exec(low)) !== null) {
+    const mapped = TAG_HASHTAGS[hashMatch[1]];
+    if (mapped) return mapped;
+  }
   for (const tag of PLANNER_TAG_LIST) {
     const keywords = TAG_KEYWORDS[tag];
     if (!keywords) continue;
@@ -562,6 +587,16 @@ function taskDate(text, now) {
   if (/(?:^|\s)сегодня(?![\p{L}])/iu.test(text)) return localISODate(now);
   const throughWeek = text.match(/через\s+неделю/iu);
   if (throughWeek) return localISODate(shiftDays(now, 7));
+  /* v5.46: «in 2 days», «in 3 weeks», «next week». */
+  const inDays = text.match(/(?:^|\s)in\s+(\d+)\s*(day|days|week|weeks)(?![\p{L}])/iu);
+  if (inDays) {
+    const count = Number(inDays[1]) || 0;
+    const weeks = /^week/iu.test(inDays[2]);
+    return localISODate(shiftDays(now, weeks ? count * 7 : count));
+  }
+  if (/(?:^|\s)next\s+week(?![\p{L}])/iu.test(text)) return localISODate(shiftDays(now, 7));
+  if (/(?:^|\s)tomorrow(?![\p{L}])/iu.test(text)) return localISODate(shiftDays(now, 1));
+  if (/(?:^|\s)today(?![\p{L}])/iu.test(text)) return localISODate(now);
   const through = text.match(/через\s+(\d+)\s*(день|дня|дней|недел[\p{L}]*)/iu);
   if (through) {
     const count = Number(through[1]);
@@ -578,7 +613,17 @@ function taskDate(text, now) {
 
 export function extractQuickTime(text) {
   const source = String(text || "");
-  const colon = source.match(/(?:^|\s)(\d{1,2}):(\d{2})(?=\s|$)/u);
+  /* v5.46: «10am», «9:30 pm» — английский формат времени. */
+  const meridiem = source.match(/(?:^|\s)(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?![\p{L}])/iu);
+  if (meridiem) {
+    let hour = Number(meridiem[1]);
+    const minute = Number(meridiem[2] || 0);
+    const tail = String(meridiem[3]).toLowerCase();
+    if (tail === "pm" && hour < 12) hour += 12;
+    if (tail === "am" && hour === 12) hour = 0;
+    if (hour <= 23 && minute <= 59) return `${pad2(hour)}:${pad2(minute)}`;
+  }
+  const colon = source.match(/(?:^|\s)(\d{1,2}):(\d{2})(?=\s|$|\s*(?:am|pm))/u);
   if (colon) {
     const hour = Number(colon[1]);
     const minute = Number(colon[2]);
@@ -590,7 +635,7 @@ export function extractQuickTime(text) {
     const minute = Number(dotted[2]);
     if (hour <= 23 && minute <= 59) return `${pad2(hour)}:${pad2(minute)}`;
   }
-  const worded = source.match(/(?:^|\s)в\s+(\d{1,2})(?:\s*(?:часов|часа|час))?(?:\s*(утра|вечера|дня|ночи))?(?=\s|$)/u);
+  const worded = source.match(/(?:^|\s)(?:в|at)\s+(\d{1,2})(?:\s*(?:часов|часа|час))?(?:\s*(утра|вечера|дня|ночи))?(?=\s|$)/iu);
   if (worded) {
     let hour = Number(worded[1]);
     const tail = worded[2] || "";
@@ -606,6 +651,14 @@ function stripTaskTokens(text) {
   value = value.replace(/(?:^|[^\p{L}])(?:главное|важно)(?![\p{L}])/giu, " ");
   value = value.replace(/[!]+/g, " ");
   value = value.replace(/(?:^|[^\p{L}])(?:послезавтра|завтра|сегодня)(?![\p{L}])/giu, " ");
+  /* v5.46: английские служебные слова не попадают в заголовок дела. */
+  value = value.replace(/(?:^|[^\p{L}])(?:today|tomorrow|tonight|yesterday)(?![\p{L}])/giu, " ");
+  value = value.replace(/(?:^|[^\p{L}])(?:main|important|urgent)(?![\p{L}])/giu, " ");
+  value = value.replace(/(?:^|\s)in\s+\d+\s*(?:day|days|week|weeks)(?![\p{L}])/giu, " ");
+  value = value.replace(/(?:^|\s)next\s+(?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)(?![\p{L}])/giu, " ");
+  value = value.replace(/(?:^|\s)\d{1,2}(?::\d{2})?\s*(?:am|pm)(?![\p{L}])/giu, " ");
+  value = value.replace(/(?:^|\s)at\s+\d{1,2}(?::\d{2})?(?![0-9])/giu, " ");
+  value = value.replace(/#[\p{L}\p{N}_-]{1,32}/gu, " ");
   value = value.replace(/через\s+неделю/giu, " ");
   value = value.replace(/через\s+\d+\s*(?:день|дня|дней|недел[\p{L}]*)/giu, " ");
   for (const item of WEEKDAYS) value = value.replace(item.re, " ");
@@ -621,7 +674,7 @@ export function parseQuickTask(rawText, options = {}) {
   const text = String(rawText || "");
   const now = options.now instanceof Date ? options.now : new Date();
   const title = capitalize(stripTaskTokens(text)) || "Дело";
-  const isMain = /!|(?:^|[^\p{L}])(?:главное|важно)(?![\p{L}])/iu.test(text);
+  const isMain = /!|(?:^|[^\p{L}])(?:главное|важно|main|important|urgent)(?![\p{L}])/iu.test(text);
   return {
     title,
     date: taskDate(text, now),
@@ -634,11 +687,11 @@ export function parseQuickTask(rawText, options = {}) {
 /* ---------------- заметки ---------------- */
 
 const FOLDER_KEYWORDS = [
-  { folder: "series", re: /(?:^|[^\p{L}])(?:сериал[\p{L}]*|аниме)(?![\p{L}])/iu },
-  { folder: "movies", re: /(?:^|[^\p{L}])(?:фильм[\p{L}]*|кино|посмотреть)(?![\p{L}])/iu },
-  { folder: "books", re: /(?:^|[^\p{L}])(?:книг[\p{L}]*|почитать|роман|автор)(?![\p{L}])/iu },
-  { folder: "music", re: /(?:^|[^\p{L}])(?:музык[\p{L}]*|трек|песн[\p{L}]*|альбом|послушать)(?![\p{L}])/iu },
-  { folder: "wild_ideas", re: /(?:^|[^\p{L}])(?:идея|идеи|мысль|бредов[\p{L}]*)(?![\p{L}])/iu }
+  { folder: "series", re: /(?:^|[^\p{L}])(?:сериал[\p{L}]*|аниме|series|tv\s+show)(?![\p{L}])/iu },
+  { folder: "movies", re: /(?:^|[^\p{L}])(?:фильм[\p{L}]*|кино|посмотреть|movie|movies|film|films)(?![\p{L}])/iu },
+  { folder: "books", re: /(?:^|[^\p{L}])(?:книг[\p{L}]*|почитать|роман|автор|book|books|novel|author)(?![\p{L}])/iu },
+  { folder: "music", re: /(?:^|[^\p{L}])(?:музык[\p{L}]*|трек|песн[\p{L}]*|альбом|послушать|music|song|album|track)(?![\p{L}])/iu },
+  { folder: "wild_ideas", re: /(?:^|[^\p{L}])(?:идея|идеи|мысль|бредов[\p{L}]*|idea|ideas|thought)(?![\p{L}])/iu }
 ];
 
 function noteFolder(text) {
@@ -691,7 +744,11 @@ export function parseQuickNote(rawText, options = {}) {
 /* ---------------- определение режима ---------------- */
 
 const MODE_PREFIXES = [
+  { mode: "word", re: /^(?:слово|перевод|word|define|translate)(?![\p{L}])[\s:,-]+/iu },
+  { mode: "habit", re: /^(?:отметь|отметить|привычка|привычку|сделал[аи]?|выполнил[аи]?|выпил[аи]?|habit|done|check)(?![\p{L}])[\s:,-]*/iu },
   { mode: "note", re: /^(?:бредовая\s+идея|посмотреть\s+фильм|заметка|запиши|мысль|идея|книга|почитать|фильм|кино|сериал|музыка|трек|песня|альбом|послушать)(?![\p{L}])[\s:,-]*/iu },
+  /* v5.46: английские префиксы заметок требуют двоеточия — «book a flight» остаётся делом. */
+  { mode: "note", re: /^(?:note|idea|movie|film|book|quote)\s*:\s*/iu },
   { mode: "expense", re: /^(?:расход[ыа]?|трата|потратил[аи]?|заплатил[аи]?|купил[аи]?\s+за|чек)(?![\p{L}])[\s:,-]*/iu },
   { mode: "task", re: /^(?:в\s+планнер|дело|задача|напомни(?:ть)?|надо|нужно|план|сделать)(?![\p{L}])[\s:,-]*/iu }
 ];
@@ -709,6 +766,12 @@ function matchPrefix(text) {
 }
 
 function hasTaskTimeCue(text) {
+  /* v5.46: английские маркеры времени превращают фразу в дело, а не в расход. */
+  if (/(?:^|\s)(?:today|tomorrow|tonight|yesterday)(?![\p{L}])/iu.test(text)) return true;
+  if (/(?:^|\s)in\s+\d+\s*(?:day|days|week|weeks)(?![\p{L}])/iu.test(text)) return true;
+  if (/(?:^|\s)next\s+(?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)(?![\p{L}])/iu.test(text)) return true;
+  if (/(?:^|\s)\d{1,2}(?::\d{2})?\s*(?:am|pm)(?![\p{L}])/iu.test(text)) return true;
+  if (/(?:^|\s)at\s+\d{1,2}(?::\d{2})?(?![0-9])/u.test(text)) return true;
   if (/(?:^|\s)в\s+\d{1,2}(?:[:.]\d{1,2})?/u.test(text)) return true;
   if (/(?:^|\s)\d{1,2}:\d{2}(?=\s|$)/u.test(text)) return true;
   if (/(?:^|\s)(?:сегодня|завтра|послезавтра)(?![\p{L}])/iu.test(text)) return true;
@@ -721,7 +784,7 @@ function hasTaskTimeCue(text) {
 
 export function detectCaptureMode(rawText, options = {}) {
   const forced = String(options.forcedMode || "");
-  if (forced === "expense" || forced === "task" || forced === "note") return forced;
+  if (forced === "expense" || forced === "task" || forced === "note" || forced === "habit" || forced === "word") return forced;
   const text = String(rawText || "").trim();
   if (!text) return "note";
   const prefix = options.prefixInfo || matchPrefix(text);
@@ -751,7 +814,77 @@ function confidenceFor(mode, text) {
     return candidates.some(item => !item.trap && item.currencyAdjacent) ? 0.85 : 0.6;
   }
   if (mode === "task") return hasTaskTimeCue(text) ? 0.75 : 0.55;
+  if (mode === "habit" || mode === "word") return 0.9;
   return /#[\p{L}\p{N}_-]{1,32}/u.test(text) ? 0.7 : 0.45;
+}
+
+/* ---------------- v5.46: режим «Привычка» ---------------- */
+
+export const HABIT_TRIGGERS = [
+  "отметь", "отметить", "отмечаю", "привычка", "привычку", "привычки",
+  "сделал", "сделала", "сделали", "выполнил", "выполнила", "выпил", "выпила",
+  "habit", "done", "check"
+];
+
+const HABIT_TRIGGER_RE = new RegExp("^(?:" + HABIT_TRIGGERS.join("|") + ")(?![\\p{L}])[\\s:,-]*", "iu");
+
+export function queryFromHabitText(rawText) {
+  let value = String(rawText ?? "").trim();
+  for (let guard = 0; guard < 4; guard += 1) {
+    const match = value.match(HABIT_TRIGGER_RE);
+    if (!match || !match[0]) break;
+    value = value.slice(match[0].length);
+  }
+  return collapse(value).replace(/^[«"']+|[»"']+$/gu, "").trim();
+}
+
+export function parseQuickHabit(rawText) {
+  const query = queryFromHabitText(rawText);
+  return { query, hasQuery: Boolean(query), label: "Привычка" };
+}
+
+const RU_ENDINGS_RE = /(?:ами|ями|ого|его|ому|ему|ыми|ими|ах|ях|ов|ев|ой|ей|ый|ий|ая|яя|ое|ее|ые|ие|ам|ям|ом|ем|а|я|о|е|ы|и|у|ю|ь)$/u;
+
+function stemOf(value) {
+  const word = String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (word.length <= 3) return word;
+  const stem = word.replace(RU_ENDINGS_RE, "");
+  return stem.length >= 3 ? stem : word;
+}
+
+/* Мягкое сопоставление: «воду» находит «Вода». */
+export function matchHabitQuery(query, habits = []) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return null;
+  const qStem = stemOf(q);
+  let best = null;
+  let bestScore = 0;
+  for (const habit of Array.isArray(habits) ? habits : []) {
+    if (!habit || !habit.name) continue;
+    const name = String(habit.name).toLowerCase();
+    const nStem = stemOf(name);
+    let score = 0;
+    if (name === q) score = 100;
+    else if (name.startsWith(q) || q.startsWith(name)) score = 80 + Math.min(name.length, q.length);
+    else if (name.includes(q) || q.includes(name)) score = 60 + Math.min(name.length, q.length);
+    else if (qStem && nStem && (nStem.startsWith(qStem) || qStem.startsWith(nStem))) score = 40 + Math.min(nStem.length, qStem.length);
+    if (score > bestScore) {
+      bestScore = score;
+      best = habit;
+    }
+  }
+  return best;
+}
+
+/* ---------------- v5.46: режим «Слово» ---------------- */
+
+const WORD_PREFIX_RE = /^(?:слово|перевод|word|define|translate)(?![\p{L}])[\s:,-]+/iu;
+
+export function parseQuickWord(rawText) {
+  const source = String(rawText ?? "").trim().replace(WORD_PREFIX_RE, "");
+  const cleaned = source.replace(/[«»"'`]/g, " ").replace(/\s+/g, " ").trim();
+  const first = cleaned.split(/[\s,;.!?]+/u).filter(Boolean)[0] || "";
+  return { query: first, text: cleaned, hasQuery: Boolean(first), label: "Слово" };
 }
 
 export function parseQuickInput(rawText, options = {}) {
@@ -763,13 +896,18 @@ export function parseQuickInput(rawText, options = {}) {
   const expense = parseQuickExpense(workText, options);
   const task = parseQuickTask(workText, options);
   const note = parseQuickNote(workText, { ...options, rawText: normalized });
+  /* v5.46: новые режимы разбираются тем же проходом. */
+  const habit = parseQuickHabit(prefix.mode === "habit" ? normalized : workText);
+  const word = parseQuickWord(prefix.mode === "word" ? normalized : workText);
   return {
     mode,
     raw,
     confidence: Math.max(0, Math.min(1, Number(confidenceFor(mode, normalized).toFixed(2)))),
     expense,
     task,
-    note
+    note,
+    habit,
+    word
   };
 }
 
@@ -779,7 +917,7 @@ export function detectCaptureModeText(rawText, options = {}) {
 
 /* ---------------- launch actions (Android shortcuts / manifest) ---------------- */
 
-const QUICK_MODES = new Set(["expense", "task", "note"]);
+const QUICK_MODES = new Set(["expense", "task", "note", "habit", "word"]);
 const MODULE_IDS = new Set(CAPTURE_MODULE_IDS);
 
 function readParam(params, key) {
@@ -892,7 +1030,18 @@ export function mountQuickCapture(host, deps = {}) {
     overrides: {},
     amountDraft: "",
     open: false,
-    saving: false
+    saving: false,
+    /* v5.46: кэш привычек и словаря, чтобы превью не мигало при каждом вводе. */
+    habitCache: null,
+    habitReady: false,
+    habitGen: 0,
+    habitPick: "",
+    wordQuery: "",
+    wordData: null,
+    wordReady: false,
+    wordGen: 0,
+    wordSaving: false,
+    wordSaved: false
   };
 
   const input = el("input", {
@@ -930,7 +1079,7 @@ export function mountQuickCapture(host, deps = {}) {
 
   function effectiveMode(parsed) {
     if (!parsed) return state.mode || "note";
-    return state.forcedMode || (state.mode === "expense" || state.mode === "task" || state.mode === "note" ? state.mode : parsed.mode);
+    return state.forcedMode || (QUICK_MODES.has(state.mode) ? state.mode : parsed.mode);
   }
 
   function expenseView(parsed) {
@@ -959,7 +1108,7 @@ export function mountQuickCapture(host, deps = {}) {
   }
 
   function modeButtons() {
-    const modes = [["expense", "Расход"], ["task", "Дело"], ["note", "Заметка"]];
+    const modes = [["expense", "Расход"], ["task", "Дело"], ["note", "Заметка"], ["habit", "Привычка"], ["word", "Слово"]];
     const wrap = el("div", { class: "hub-quick-modes", role: "tablist", "aria-label": "Тип записи" });
     const active = state.forcedMode || (state.parsed ? state.parsed.mode : "note");
     for (const [mode, label] of modes) {
@@ -1096,6 +1245,153 @@ export function mountQuickCapture(host, deps = {}) {
     return parts;
   }
 
+  /* ---------- v5.46: привычки и слова ---------- */
+
+  function habitList() {
+    if (state.habitCache) return state.habitCache;
+    state.habitCache = [];
+    const loader = deps.listHabits;
+    if (typeof loader !== "function") {
+      state.habitReady = true;
+      return state.habitCache;
+    }
+    const gen = (state.habitGen || 0) + 1;
+    state.habitGen = gen;
+    Promise.resolve()
+      .then(() => loader(localISODate(new Date())))
+      .then(list => {
+        if (state.habitGen !== gen || !host.isConnected) return;
+        state.habitCache = Array.isArray(list) ? list : [];
+        state.habitReady = true;
+        render();
+      })
+      .catch(() => {
+        if (state.habitGen !== gen) return;
+        state.habitCache = [];
+        state.habitReady = true;
+        render();
+      });
+    return state.habitCache;
+  }
+
+  function habitView(parsed) {
+    const list = habitList();
+    const picked = state.habitPick ? list.find(item => String(item.id) === String(state.habitPick)) : null;
+    const query = parsed && parsed.habit ? parsed.habit.query : "";
+    const match = picked || matchHabitQuery(query, list);
+    return { list, match, ready: Boolean(state.habitReady), query };
+  }
+
+  function renderHabit(parsed) {
+    const view = habitView(parsed);
+    if (!view.ready) return [el("p", { class: "hub-quick-hint", text: "Загружаю привычки…" })];
+    if (!view.match) return [el("p", { class: "hub-quick-hint", text: "Подходящая привычка не найдена" })];
+    const habit = view.match;
+    const count = Number(habit.count) || 0;
+    const goal = Math.max(1, Number(habit.goal) || 1);
+    const next = Math.min(goal, count + 1);
+    const chips = el("div", { class: "hub-quick-chips", role: "group", "aria-label": "Привычка" });
+    chips.append(chip(`${habit.name} · ${count}/${goal} → ${next}/${goal}`, () => {
+      const index = view.list.findIndex(item => String(item.id) === String(habit.id));
+      const nextHabit = view.list[(index + 1) % view.list.length];
+      if (nextHabit) state.habitPick = String(nextHabit.id);
+      render();
+    }, "hub-quick-habit"));
+    if (!habit.scheduled) chips.append(el("span", { class: "hub-quick-tag-chip", text: "вне расписания" }));
+    const parts = [chips];
+    parts.push(el("p", { class: "hub-quick-comment", text: habit.name }));
+    return parts;
+  }
+
+  function wordView(parsed) {
+    const query = parsed && parsed.word ? String(parsed.word.query || "") : "";
+    if (!query) return { query, ready: true, data: null };
+    if (state.wordQuery === query) return { query, ready: Boolean(state.wordReady), data: state.wordData || null };
+    state.wordQuery = query;
+    state.wordData = null;
+    state.wordReady = false;
+    const loader = deps.lookupWord;
+    if (typeof loader !== "function") {
+      state.wordReady = true;
+      return { query, ready: true, data: null };
+    }
+    const gen = (state.wordGen || 0) + 1;
+    state.wordGen = gen;
+    Promise.resolve()
+      .then(() => loader(query))
+      .then(result => {
+        if (state.wordGen !== gen || !host.isConnected) return;
+        state.wordData = result || null;
+        state.wordReady = true;
+        render();
+      })
+      .catch(() => {
+        if (state.wordGen !== gen) return;
+        state.wordData = null;
+        state.wordReady = true;
+        render();
+      });
+    return { query, ready: false, data: null };
+  }
+
+  function renderWord(parsed) {
+    const view = wordView(parsed);
+    if (!view.query) return [el("p", { class: "hub-quick-hint", text: "Например: «слово mitigate»" })];
+    if (!view.ready) return [el("p", { class: "hub-quick-hint", text: "Ищу в словаре…" })];
+    const data = view.data;
+    if (!data) return [el("p", { class: "hub-quick-hint", text: "Слово не найдено в офлайн-словаре" })];
+    const parts = [];
+    const head = el("div", { class: "hub-quick-chips", role: "group", "aria-label": "Слово" });
+    head.append(el("span", { class: "hub-quick-tag-chip", text: String(data.lemma || view.query) }));
+    if (data.ipa) head.append(el("span", { class: "hub-quick-tag-chip", text: String(data.ipa) }));
+    parts.push(head);
+    const translation = data.bestTranslation || data.ruTranslation || data.translation || "";
+    if (translation) parts.push(el("p", { class: "hub-quick-comment", text: String(translation) }));
+    if (data.enDef) parts.push(el("p", { class: "hub-quick-body", text: String(data.enDef) }));
+    const actions = el("div", { class: "hub-quick-chips" });
+    const saveLabel = state.wordSaved ? "★ В словаре" : "★ В словарь (SRS)";
+    const srsBtn = el("button", {
+      type: "button",
+      class: "hub-quick-chip" + (state.wordSaved ? " is-active" : ""),
+      "data-testid": "hub-quick-word-srs",
+      text: saveLabel,
+      on: {
+        click: () => {
+          void (async () => {
+            if (state.wordSaving || state.wordSaved) return;
+            state.wordSaving = true;
+            try {
+              if (typeof deps.saveWordCard === "function") await deps.saveWordCard({ lemma: data.lemma || view.query, word: data.lemma || view.query, translation, tags: ["quick_capture"] });
+              state.wordSaved = true;
+              notify("Слово добавлено в словарь");
+            } catch (error) {
+              notify("Не удалось добавить: " + (error?.message || "попробуйте позже"));
+            } finally {
+              state.wordSaving = false;
+              render();
+            }
+          })();
+        }
+      }
+    });
+    actions.append(srsBtn);
+    actions.append(el("button", {
+      type: "button",
+      class: "hub-quick-chip",
+      "data-testid": "hub-quick-word-open",
+      text: "Открыть в Переводчике →",
+      on: {
+        click: () => {
+          const query = String(data.lemma || view.query);
+          if (typeof deps.openTranslator === "function") { deps.openTranslator(query); return; }
+          try { window.location.hash = "#translator?q=" + encodeURIComponent(query); } catch { /* переход не критичен */ }
+        }
+      }
+    }));
+    parts.push(actions);
+    return parts;
+  }
+
   function renderHint() {
     return el("p", { class: "hub-quick-hint", text: UI_EXAMPLES });
   }
@@ -1123,6 +1419,8 @@ export function mountQuickCapture(host, deps = {}) {
       children.push(modeButtons());
       if (mode === "expense") children.push(...renderExpense(state.parsed));
       else if (mode === "task") children.push(...renderTask(state.parsed));
+      else if (mode === "habit") children.push(...renderHabit(state.parsed));
+      else if (mode === "word") children.push(...renderWord(state.parsed));
       else children.push(...renderNote(state.parsed));
     }
     children.push(renderActions());
@@ -1136,6 +1434,11 @@ export function mountQuickCapture(host, deps = {}) {
     state.overrides = {};
     state.amountDraft = "";
     state.open = false;
+    state.habitPick = "";
+    state.wordQuery = "";
+    state.wordData = null;
+    state.wordReady = false;
+    state.wordSaved = false;
     input.value = "";
     if (blur) input.blur();
     render();
@@ -1180,6 +1483,30 @@ export function mountQuickCapture(host, deps = {}) {
         const result = await addQuickPlannerTask({ title: task.title, date: task.date, time: task.time, tag: task.tag, isMain: task.isMain });
         if (result && result.ok === false) { notify("Дело не добавлено: " + (result.error || "попробуйте ещё раз")); return; }
         notify(`Дело добавлено на ${relativeWord(task.date, new Date())}`);
+      } else if (mode === "habit") {
+        const view = habitView(parsed);
+        if (!view.match) { notify("Подходящая привычка не найдена"); return; }
+        const habit = view.match;
+        if (typeof deps.stepHabit !== "function") { notify("Привычки недоступны"); return; }
+        const result = await deps.stepHabit(habit, 1);
+        if (result && result.ok === false) { notify("Привычка не отмечена: " + (result.error || "попробуйте ещё раз")); return; }
+        const count = Math.min(Math.max(1, Number(habit.goal) || 1), (Number(habit.count) || 0) + 1);
+        notify(`${habit.name} · ${count}/${Math.max(1, Number(habit.goal) || 1)}`);
+        state.habitCache = null;
+        state.habitReady = false;
+      } else if (mode === "word") {
+        const word = parsed.word || { query: "" };
+        const data = state.wordData || null;
+        if (!word.query) { notify("Введите слово"); return; }
+        if (typeof deps.saveWordCard === "function") {
+          try {
+            await deps.saveWordCard({ lemma: (data && data.lemma) || word.query, word: (data && data.lemma) || word.query, translation: (data && (data.bestTranslation || data.ruTranslation)) || "", tags: ["quick_capture"] });
+            notify("Слово добавлено в словарь");
+          } catch (error) {
+            notify("Не удалось добавить: " + (error?.message || "попробуйте позже"));
+            return;
+          }
+        }
       } else {
         const note = noteView(parsed);
         const { addQuickNote } = await import("./modules/notes.js");

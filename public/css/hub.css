@@ -1,8 +1,3 @@
-
-
-
-
-
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -1319,11 +1314,10 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 }
 .hub-quick-mode {
   flex: 0 0 auto;
-  /* v5.44 (AUDIT-W4): 40px и перенос по словам — на 360px чипы не липнут в строку. */
-  min-height: 40px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  padding: 0 12px;
+  /* v5.46: пять режимов — 44px тач-цель в горизонтальной прокрутке на 360px. */
+  min-height: 44px;
+  white-space: nowrap;
+  padding: 0 14px;
   border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
   border-radius: 999px;
   background: transparent;
@@ -1706,4 +1700,29 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .hub-set-sound-host .sound-settings > h3:first-child { display: none !important; }
 .hub-set-sound-host .hub-dup-music { display: none !important; }
 
-
+/* v5.46: тихие кнопки техлога и окно копирования. */
+.hub-diagnostics-techlog {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.hub-techlog-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.hub-techlog-text {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 240px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 12px;
+  background: var(--input-bg, transparent);
+  color: inherit;
+  font-family: var(--font-mono, var(--font-ui));
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+}

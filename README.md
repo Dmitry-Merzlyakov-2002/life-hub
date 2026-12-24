@@ -1,4 +1,3 @@
-
 # English Audio Reader (`earApp`) · MONOLITH v5.32
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
@@ -188,6 +187,17 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.46
+
+24h Silent Black-Box Diagnostics, Quick Capture 2.0 (EN + Habits + Word Lookup), Offline Bank SMS Parser & AI Receipt Photo in Expenses, and Docs Refresh
+
+13 модулей, 12 палитр, оболочка из 119 путей и очищенная папка `dual_coding/`. Новое в v5.46:
+
+- Чёрный ящик на 24 часа: кольцевой журнал в `storage.js` (`hub_diag_ring_v1`, 250 записей, TTL 24 ч) с редакцией ключей, почт и длинных чисел; отчёт копируется из «Диагностики данных и бэкапа» или пятью тихими тапами по версии в подвале. Тексты заметок, суммы расходов и содержимое Сейфа в журнал не попадают.
+- Быстрый ввод 2.0: английские расходы и дела («15 eur coffee», «$12.50 lunch cash», «tomorrow 10am dentist»), режимы «Привычка» («отметь воду» → прогресс `0/2 → 1/2`) и «Слово» («слово mitigate» → лемма, транскрипция, перевод, `★ В словарь (SRS)`).
+- Расходы: «📋 Из SMS / текста» и «📷 Фото чека» только заполняют существующую форму «+ Новый расход»; схема Firestore и `couple-expenses.html` не менялись, баланс из SMS никогда не становится суммой.
+- Оболочка: ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` строго последним, `SHELL_CACHE=ear-shell-v546-1`, `APP_VERSION=5.46`. Новых JS/CSS файлов в `public/` нет.
+
 ## MONOLITH v5.45
 
 Root-Cause Polish, Zero-Crackle Audio Engine, Clean Settings & Audit P1/P2 Closure
@@ -299,15 +309,3 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
-
-
-
-
-
-
-
-
-
-
-
-

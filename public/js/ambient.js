@@ -1,5 +1,4 @@
-
-
+import { recordDiagEvent } from "./storage.js";
 /* v5.25 MONOLITH — Binaural Studio.
    Zero-XSS: этот модуль не трогает DOM. Микшер строит ambient_fx.js только через createElement.
    Звук: 56 каналов в 7 категориях. Восемь бинауральных каналов — чистые стерео-синусы Web Audio
@@ -1124,6 +1123,8 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     try { out.gain.linearRampToValueAtTime(target, startAt + 0.12); } catch { out.gain.value = target; }
     void tryLoop(layer, id);
     state();
+    /* v5.46: старт канала — одна запись о переходе, без частоты слайдеров. */
+    try { recordDiagEvent("audio", "amb", `start ${layers.size}`); } catch { /* журнал не критичен */ }
     return true;
   }
 
@@ -1132,6 +1133,7 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
     if (!layer) return false;
     layer.stopped = true;
     layers.delete(id);
+    try { recordDiagEvent("audio", "amb", `stop ${layers.size}`); } catch { /* журнал не критичен */ }
     if (layer.timer) { try { win?.clearTimeout?.(layer.timer); } catch { /* уже снят */ } }
     try {
       const now = ctx.currentTime;
@@ -1266,8 +1268,3 @@ export function createAmbientStudio({ win = globalThis, fetchImpl = null, onStat
 
   return { sync, startLayer, stopLayer, setLayerGain, setVolume, setDuckMultiplier, fadeMaster, cancelFade, pause, resume, clear, level, reloadLoop, destroy, getContext: () => ctx, get active() { return [...layers.keys()]; } };
 }
-
-
-
-
-

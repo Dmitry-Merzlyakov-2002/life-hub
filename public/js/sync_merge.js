@@ -28,7 +28,9 @@ const PRIVATE_LOCAL_KEYS = Object.freeze([
   "hub_vault_docs_v1", "hub_vault_cards_v1", "hub_vault_expiry_hints_v1",
   "hub_notes_secret_v1", "ear_ai_keys_v1", "hub_cards_db", "hub_vault_db",
   /* v5.41: приватный хвост, который раньше переживал «Выйти и очистить». */
-  "hub_cloud_owner_uid_v1", "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1", "hub_vault_idle_min_v1"
+  "hub_cloud_owner_uid_v1", "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1", "hub_vault_idle_min_v1",
+  /* v5.46: техлог 24 ч не попадает ни в USB-бэкап, ни в «Выйти и очистить». */
+  "hub_diag_ring_v1"
 ]);
 
 const SAFE_LOCAL_KEYS = Object.freeze([

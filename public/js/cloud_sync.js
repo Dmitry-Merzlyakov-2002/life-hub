@@ -45,7 +45,9 @@ export const FORBIDDEN_KEYS = Object.freeze([
   /* v5.37: корзина и защита локального хранилища не синхронизируются. */
   "hub_trash_bin_v1", "hub_storage_persist_v1",
   /* v5.41: явные имена локальных БД Сейфа и карт — точная сверка по ключу, не по префиксу. */
-  "hub_vault_docs_v1", "hub_vault_cards_v1", "hub_cards_db"
+  "hub_vault_docs_v1", "hub_vault_cards_v1", "hub_cards_db",
+  /* v5.46: техлог «чёрного ящика» — только на устройстве, в облако не уходит никогда. */
+  "hub_diag_ring_v1"
 ]);
 
 /* v5.9: секции и ключи, которые облако не принимает ни при каких условиях. */

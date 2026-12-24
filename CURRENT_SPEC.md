@@ -1,4 +1,13 @@
-# CURRENT_SPEC — earApp v5.45
+# CURRENT_SPEC — earApp v5.46
+## v5.46 — 24h Silent Black-Box Diagnostics, Quick Capture 2.0, Offline Bank SMS Parser & AI Receipt Photo
+
+- Версии: `APP_VERSION=APP_RELEASE=5.46`, `SHELL_CACHE=ear-shell-v546-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись; новых JS/CSS файлов в `public/` нет.
+- Чёрный ящик: `storage.js` экспортирует `DIAG_LOG_LS="hub_diag_ring_v1"`, `DIAG_TTL_MS=24ч`, `DIAG_MAX_ENTRIES=250`, `sanitizeDiagDetail`, `recordDiagEvent`, `readDiagLog`, `clearDiagLog`, `formatDiagReport`, `installGlobalDiagHooks`; кольцевая запись с квотой 60 с, редакция `AIza…`/`gsk_…`/`sk-…`/`hf_…`/`Bearer …`/почт/длинных чисел. Ключ `hub_diag_ring_v1` добавлен в `FORBIDDEN_KEYS` (`cloud_sync.js`) и `PRIVATE_LOCAL_KEYS` (`sync_merge.js`): журнал никогда не уходит в облако и не попадает в бэкап.
+- Инструментирование: `app.js` (boot, nav, theme), `hub.js` (hub:module, cloud:sync, sw:update), `sound.js`/`ambient.js` (только переходы audio:music/audio:amb), `ai_tutor.js` (ai:call — провайдер/модель/статус/латентность/plain, без текста). Пять тапов за 2500 мс по `hub-legal-version` или `.ear-app-footer-line` копируют отчёт; в «Диагностике данных и бэкапа» есть тихие кнопки «Скопировать техлог (24ч)» и «Очистить техлог».
+- Quick Capture 2.0: английские валюты и методы в любом порядке, английские категории и даты, анти-ложные срабатывания для времени («tomorrow 10am dentist», «at 5 to doctor» — дела, не расходы); режимы «Привычка» (`listActiveHabitsForQuickCapture`, `stepHabitProgress`, мягкое сопоставление «воду» → «Вода», чип `Вода · 0/2 → 1/2`) и «Слово» (`app.dictionary.lookupWord` офлайн, `★ В словарь (SRS)`, «Открыть в Переводчикe →»). Панель режимов — пять 44px пилюль в горизонтальной прокрутке на 360 px.
+- Расходы: чистые `parseBankExpenseText` (оба разделителя `1.450,00`/`1,450.00`, RSD/RUB/EUR/USD/GEL и `дин`/`₽`/`€`/`$`/`₾`, маски карт и хвосты «Баланс/Stanje» отбрасываются, даты `YYYY-MM-DD`/`DD.MM.YYYY`/`DD/MM/YYYY`, категория через `matchImportCategory`) и `parseReceiptAiResponse`; `recognizeReceiptFromImage` сжимает фото на canvas до 1280 px JPEG 0.78, не сохраняет его и вызывает `callImageJson` (`Gemini inlineData`, `ensureConsent`, пул ключей, кулдауны, счётчики). Оба инструмента только заполняют форму «+ Новый расход»: схема `workspaces/{wid}/expenses/{id}` не менялась, `serverTimestamp()` и физическое удаление на месте.
+- Безопасность: 0 `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`eval(`/`new Function`/`document.write` вне комментариев; ни одного lookbehind-регекса в `quick_capture.js` и новых парсерах (Safari < 16.4).
+
 ## v5.45 — Root-Cause Polish, Zero-Crackle Audio Engine, Clean Settings & Audit P1/P2 Closure
 
 - Версии: `APP_VERSION=APP_RELEASE=5.45`, `SHELL_CACHE=ear-shell-v545-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
@@ -211,7 +220,7 @@
 - See `docs/RELEASE_v5_18.md` for exact verification limits and forensic findings.
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v540-1` (119 путей, `library.json` последним), `APP_RELEASE=5.40`, `APP_VERSION=5.40`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v546-1` (119 путей, `library.json` последним), `APP_RELEASE=5.46`, `APP_VERSION=5.46`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v7b-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v7b-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -640,5 +649,3 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
-
-

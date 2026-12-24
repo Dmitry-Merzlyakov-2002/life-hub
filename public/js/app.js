@@ -1,4 +1,3 @@
-
 import { openInspector } from "./inspector.js";
 import {
   storage,
@@ -12,7 +11,7 @@ import {
   chooseProgressRecord
 } from "./storage.js";
 import { AudioEngine } from "./audio.js";
-import { installVisualViewportSupport } from "./storage.js";
+import { installVisualViewportSupport, recordDiagEvent, installGlobalDiagHooks } from "./storage.js";
 import { Library } from "./library.js";
 import { Reader, formatChapterLabel, chapterBarLabel } from "./reader.js";
 import { installHub } from "./hub.js";
@@ -642,6 +641,8 @@ async function start() {
       library.refresh().catch(error => notify(error.message));
     }
     if (view === "profile") renderProfile().catch(error => notify(error.message));
+    /* v5.46: тихий техлог — только переходы экранов, без содержимого. */
+    if (previousView !== view) { try { recordDiagEvent("nav", view); } catch { /* журнал не критичен */ } }
     emit("ear:navigate", { view });
   }
 
@@ -2116,4 +2117,22 @@ start().catch(error => {
 /* v5.3 (USR-25): подстройка нижней области диалогов под клавиатуру iOS/iPad. */
 try { installVisualViewportSupport(); } catch { /* среда без DOM */ }
 
-
+/* v5.46: «чёрный ящик» на 24 часа. Хуки ставятся один раз и никогда не мешают
+   штатной обработке ошибок; в журнал попадают только технические переходы. */
+try {
+  installGlobalDiagHooks({ version: APP_VERSION });
+  const diagStandalone = (() => {
+    try { return Boolean(navigator.standalone) || Boolean(window.matchMedia?.("(display-mode: standalone)")?.matches); } catch { return false; }
+  })();
+  const diagSize = `${Math.round(window.innerWidth || 0)}x${Math.round(window.innerHeight || 0)}`;
+  recordDiagEvent("boot", "app", `v${APP_VERSION} ${diagSize} ${navigator.onLine === false ? "offline" : "online"} ${diagStandalone ? "standalone" : "browser"}`);
+  let diagTheme = document.documentElement.dataset.theme || "";
+  document.addEventListener("ear:settingschange", () => {
+    try {
+      const next = document.documentElement.dataset.theme || "";
+      if (!next || next === diagTheme) return;
+      diagTheme = next;
+      recordDiagEvent("theme", "hub", next);
+    } catch { /* журнал не критичен */ }
+  });
+} catch { /* среда без DOM */ }

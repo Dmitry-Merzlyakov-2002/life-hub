@@ -1,11 +1,9 @@
-
-
 /* Release v1.3 (расширение v1.2) — выход в актив, Connected Speech 0.80×, культурные сноски, Colab-импорт.
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
 
 import { openInspector } from "./inspector.js";
-import { resolvePath, fetchJSON } from "./storage.js";
+import { resolvePath, fetchJSON, recordDiagEvent } from "./storage.js";
 import { findPhraseAudioSlice, pcm16ToWav } from "./audio.js";
 import { playback } from "./playback_controller.js";
 export { findPhraseAudioSlice };
@@ -4063,7 +4061,16 @@ export function installAiTutor(app) {
       if (!online()) throw new AiError("Нет сети.",0);
       /* v5.19: профиль доходит до каскада как есть — у новостей свои модели. */
       const tierProfile = tierProfileFor(profile);
-      const out=await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:tierProfile,tierProfile,validate,tiered:true,onStatus,plain});
+      /* v5.46: техлог фиксирует только провайдера, модель, задержку и флаг формата. */
+      const diagT0 = Date.now();
+      let out;
+      try {
+        out = await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:tierProfile,tierProfile,validate,tiered:true,onStatus,plain});
+      } catch (error) {
+        try { recordDiagEvent("ai", "call", `fail ${Date.now() - diagT0}ms text${plain ? " plain" : ""}`); } catch { /* журнал не критичен */ }
+        throw error;
+      }
+      try { recordDiagEvent("ai", "call", `${out.provider}/${out.model} ok ${Date.now() - diagT0}ms text${plain ? " plain" : ""}`); } catch { /* журнал не критичен */ }
       return {text:out.result,provider:out.provider,model:out.model};
     },
     async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, validateData = null, onStatus = null } = {}) {
@@ -4072,7 +4079,10 @@ export function installAiTutor(app) {
       if (!online()) throw new AiError("Нет сети.", 0);
       const t0 = Date.now();
       const tierProfile = tierProfileFor(profile);
-      const res = await manualRun({
+      /* v5.46: JSON-вызов тоже попадает в техлог — без текста запроса и ответа. */
+      let res;
+      try {
+      res = await manualRun({
         system, user, signal, timeoutMs, maxOutputTokens: maxTokens, temperature, thinking, tiered: true,
         tierProfile, onStatus, profile: tierProfile,
         validate: text => {
@@ -4087,6 +4097,11 @@ export function installAiTutor(app) {
           return data;
         }
       });
+      } catch (error) {
+        try { recordDiagEvent("ai", "call", `fail ${Date.now() - t0}ms json`); } catch { /* журнал не критичен */ }
+        throw error;
+      }
+      try { recordDiagEvent("ai", "call", `${res.provider}/${res.model} ok ${Date.now() - t0}ms json`); } catch { /* журнал не критичен */ }
       return { data: res.result, provider: res.provider, model: res.model, ms: Date.now() - t0 };
     },
     /* v4.4 (P0-4): честный разбор произношения по РЕАЛЬНОМУ аудио.
@@ -4159,6 +4174,67 @@ export function installAiTutor(app) {
       bumpUsage("errors");
       audioStatus({ phase: "fail", reason: "Gemini не принял аудио" });
       throw lastError || new AiError("Разбор аудио не удался.", 0);
+    },
+    /* v5.46: фото (чек) → строгий JSON. Принимает картинки только Gemini,
+       поэтому пул ключей, паузы 429, счётчики и согласие — те же, что у аудио. */
+    async callImageJson({ system, user, mimeType = "image/jpeg", base64 = "", timeoutMs = 45000, signal = null } = {}) {
+      if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
+      const image = String(base64 || "").replace(/^data:[^;]+;base64,/, "").trim();
+      if (!image) throw new AiError("Нет изображения для распознавания.", 0);
+      if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
+      if (!online()) throw new AiError("Нет сети.", 0);
+      /* Отправка фото наружу — только после того же явного согласия, что и текст. */
+      if (!await ensureConsent()) throw new AiError("Без согласия на отправку данных распознавание фото невозможно.", 0);
+      const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
+      if (!links.length) throw new AiError("Распознавание фото возможно только через Gemini.", 0);
+      const imageT0 = Date.now();
+      let lastError = null;
+      for (const link of links.slice(0, 3)) {
+        if (chain.isCoolingKey(link.cooldownKey)) { lastError = new AiError("Ключ Gemini на паузе после лимита (429).", 429, link.id); continue; }
+        const ctl = new AbortController();
+        const limit = Math.max(5000, Number(timeoutMs) || 45000);
+        const timer = setTimeout(() => ctl.abort(), limit);
+        const relay = () => ctl.abort();
+        try {
+          if (signal) {
+            if (signal.aborted) throw new AiError("Запрос отменён.", 0);
+            signal.addEventListener("abort", relay, { once: true });
+          }
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`;
+          const res = await fetch(url, {
+            method: "POST",
+            signal: ctl.signal,
+            headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: system }] },
+              contents: [{ role: "user", parts: [{ text: user }, { inlineData: { mimeType: String(mimeType || "image/jpeg"), data: image } }] }],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 800 },
+              safetySettings: GEMINI_SAFETY.map(item => ({ ...item }))
+            })
+          });
+          if (!res.ok) {
+            lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id);
+            bumpProviderUsage("gemini", "errors");
+            if (res.status === 429) chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute");
+            continue;
+          }
+          const data = await res.json();
+          const parsed = JSON.parse(extractJsonText(extractText(link, data)));
+          bumpUsage("requests"); bumpProviderUsage("gemini");
+          try { recordDiagEvent("ai", "image", `gemini/${link.model} ok ${Date.now() - imageT0}ms`); } catch { /* журнал не критичен */ }
+          return { data: parsed, provider: "gemini", model: link.model };
+        } catch (error) {
+          const aborted = error?.name === "AbortError";
+          lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
+          if (aborted) break;
+        } finally {
+          clearTimeout(timer);
+          if (signal) signal.removeEventListener("abort", relay);
+        }
+      }
+      bumpUsage("errors");
+      try { recordDiagEvent("ai", "image", `fail ${Date.now() - imageT0}ms`); } catch { /* журнал не критичен */ }
+      throw lastError || new AiError("Распознавание фото не удалось.", 0);
     },
     /* v4.4 (P1-4): настоящий веб-поиск Google для сводки новостей.
        v5.14: один вызов = один уровень каскада (provider/model). Внутри уровня
@@ -4332,18 +4408,3 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

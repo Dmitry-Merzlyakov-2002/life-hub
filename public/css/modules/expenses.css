@@ -1,5 +1,3 @@
-
-
 /* v4.1 Life Hub: модуль «💳 Расходы». Живёт на токенах активной темы —
    финансовая типографика, крупные суммы, тактильные строки, SVG-пончик без Chart.js. */
 
@@ -948,6 +946,53 @@
   cursor: pointer;
 }
 
-
-
-
+/* v5.46: строка «Из SMS / текста» и «Фото чека» — только предзаполнение формы. */
+.expenses-prefill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.expenses-prefill-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+.expenses-prefill-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.expenses-prefill-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 12px;
+  background: var(--input-bg, transparent);
+  color: inherit;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  resize: vertical;
+}
+.expenses-prefill-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  opacity: 0.78;
+}
+.expenses-prefill-hint[hidden],
+.expenses-prefill-tools[hidden],
+.expenses-prefill-textarea[hidden] {
+  display: none;
+}

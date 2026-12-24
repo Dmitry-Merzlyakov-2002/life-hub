@@ -1,4 +1,3 @@
-
 // Block 9B: Memory Cabinet, daily dossier, ranks, ice cubes and honest listening tracker.
 // All dynamic text is inserted with textContent; SVG art comes from art.js (createElementNS only).
 import { relicSvg, iceCubeSvg, tvSvg, setTvText, RELIC_IDS, ARTIFACT_IDS } from "./art.js";
@@ -6,7 +5,7 @@ import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js
 import { icon } from "./icons.js";
 import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "5.45";
+export const APP_VERSION = "5.46";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";
@@ -1214,24 +1213,3 @@ export async function installProfile(app, options = {}) {
 function boot(app) { installProfile(app).catch(error => app.notify?.("Кабинет памяти: " + error.message)); }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

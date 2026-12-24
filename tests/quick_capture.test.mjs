@@ -11,6 +11,9 @@ import {
   parseLaunchAction,
   parseQuickNote,
   matchExpenseCategory,
+  matchHabitQuery,
+  queryFromHabitText,
+  parseQuickWord,
   NOTE_FOLDERS
 } from "../public/js/quick_capture.js";
 
@@ -258,4 +261,57 @@ test("ui_icons: монохромная mic-иконка только через 
   assert.ok(icons.includes("createElementNS"));
   assert.ok(!icons.includes("innerHTML"));
   assert.ok(icons.includes("UI_DEFAULT_STROKE"));
+});
+
+/* ---------- v5.46: английский ввод, привычки и слова ---------- */
+
+test("v5.46: английский расход — валюта, метод и категория", () => {
+  const eur = parse("15 eur coffee");
+  assert.equal(eur.mode, "expense");
+  assert.equal(eur.expense.amountCents, 1500);
+  assert.equal(eur.expense.currency, "EUR");
+  assert.equal(eur.expense.catId, "food");
+
+  const cash = parse("$12.50 lunch cash");
+  assert.equal(cash.expense.amountCents, 1250);
+  assert.equal(cash.expense.currency, "USD");
+  assert.equal(cash.expense.method, "cash");
+
+  const taxi = parse("450 rsd taxi yesterday");
+  assert.equal(taxi.expense.catId, "local_transport");
+  assert.equal(taxi.expense.date, "2026-12-22");
+
+  const glued = parse("20€ groceries");
+  assert.equal(glued.expense.amountCents, 2000);
+  assert.equal(glued.expense.currency, "EUR");
+  assert.equal(glued.expense.catId, "food");
+});
+
+test("v5.46: английское время не превращается в расход", () => {
+  for (const text of ["tomorrow 10am dentist", "at 5 to doctor", "in 2 days tax report"]) {
+    const parsed = parse(text);
+    assert.notEqual(parsed.mode, "expense", `«${text}» не должен быть расходом`);
+    assert.equal(parsed.mode, "task", `«${text}» должен быть делом`);
+  }
+});
+
+test("v5.46: английское дело — дата, время и тег", () => {
+  const parsed = parse("tomorrow 10am dentist");
+  assert.equal(parsed.task.date, "2026-12-24");
+  assert.equal(parsed.task.time, "10:00");
+  assert.equal(parse("next monday call #work").task.tag, "Работа");
+  assert.equal(parse("buy milk").task.tag, "Покупки");
+});
+
+test("v5.46: английские заметки, привычки и слова", () => {
+  assert.equal(parse("movie: Dune").note.folder, "movies");
+  assert.equal(parse("book: Dune").note.folder, "books");
+  assert.notEqual(parse("note: hello").note.folder, "secret");
+  assert.equal(parse("отметь воду").mode, "habit");
+  assert.equal(parse("слово mitigate").mode, "word");
+  assert.equal(parseQuickWord("word mitigate").query, "mitigate");
+  assert.equal(queryFromHabitText("отметь воду"), "воду");
+  const habits = [{ id: "h1", name: "Вода", count: 0, goal: 2 }];
+  assert.equal(matchHabitQuery("воду", habits).id, "h1");
+  assert.equal(matchHabitQuery("кофе", habits), null);
 });

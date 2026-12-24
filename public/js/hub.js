@@ -1,4 +1,3 @@
-
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -14,7 +13,8 @@ import {
   getModuleMode, setModuleMode, toggleModuleMode, normalizeModuleModes, THEME_DEFAULT_MODE,
   syncBus, ensurePersistentStorage, isIosLike, isStandaloneDisplay, shouldShowHomeScreenBanner,
   readStorageStatus, resolveModuleLook, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT,
-  readTrashItems, removeTrashItem, clearTrash, filterTrashItems, trashDaysRemaining
+  readTrashItems, removeTrashItem, clearTrash, filterTrashItems, trashDaysRemaining,
+  recordDiagEvent, readDiagLog, clearDiagLog, formatDiagReport
 } from "./storage.js";
 import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
 import { collectLocalSection, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
@@ -24,7 +24,7 @@ import {
   shouldRemindUsbBackup, usbBannerPlacement, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
   BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
   loadAllBackupProviders, getBackupProvider, getBackupProviders, backupEntryName, BACKUP_SECTIONS, importResultCount,
-  checkBackupCompat, USB_LAST_TS_LS, buildDataDiagnostics, dataDiagnosticsSummary
+  checkBackupCompat, USB_LAST_TS_LS, buildDataDiagnostics, dataDiagnosticsSummary, APP_VERSION
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 import { createUiIcon, createHubIcon, createUiArrowSvg } from "./ui_icons.js";
@@ -1115,10 +1115,13 @@ export function installHub(app, options = {}) {
     if (!moduleId) return;
     if (activeLifecycleModule && activeLifecycleModule !== moduleId) leaveModuleLifecycle(activeLifecycleModule);
     activeLifecycleModule = moduleId;
+    /* v5.46: только имя модуля — без содержимого данных. */
+    try { recordDiagEvent("hub", "module", "enter " + String(moduleId).slice(0, 40)); } catch { /* журнал не критичен */ }
     dispatchModuleLifecycle("hub:module-enter", moduleId);
   }
   function leaveModuleLifecycle(moduleId = activeLifecycleModule) {
     if (!moduleId) return;
+    try { recordDiagEvent("hub", "module", "leave " + String(moduleId).slice(0, 40)); } catch { /* журнал не критичен */ }
     dispatchModuleLifecycle("hub:module-leave", moduleId);
     if (!activeLifecycleModule || activeLifecycleModule === moduleId) activeLifecycleModule = "";
   }
@@ -1237,6 +1240,11 @@ export function installHub(app, options = {}) {
     try { cloudPending = cloud.pendingCount(); } catch { cloudPending = 0; }
     const info = unifiedSyncStatus({ signed: Boolean(cloud.uid), cloudPending, expensesPending, paused: Boolean(cloud.isPaused?.()), mismatch: Boolean(cloud.accountMismatch) });
     if (!syncDot.isConnected) return;
+    /* v5.46: переходы состояния синка — без имён, сумм и текстов. */
+    if (info.state !== lastDiagSyncState) {
+      lastDiagSyncState = info.state;
+      try { recordDiagEvent("cloud", "sync", `${info.state} ${Number(info.count) || 0}`); } catch { /* журнал не критичен */ }
+    }
     syncInfo = info;
     syncDot.dataset.state = info.state;
     const count = syncDot.querySelector(".hub-sync-count");
@@ -1248,6 +1256,7 @@ export function installHub(app, options = {}) {
     syncDot.title = syncDotLabel(info);
     paintSyncPopover();
   }
+  let lastDiagSyncState = "";
   let accountConflictDialog = null;
   let signOutDialog = null;
 
@@ -1789,7 +1798,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.45" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.46" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -2197,6 +2206,80 @@ export function installHub(app, options = {}) {
     paint();
   }
 
+  /* ---------- v5.46: 24-часовой техлог (чёрный ящик) ---------- */
+
+  function diagReportText() {
+    const events = readDiagLog();
+    return { events, text: formatDiagReport({ version: APP_VERSION, shellCache: globalThis.__earShellCache || "", events }) };
+  }
+
+  function openDiagLogCopyDialog(text) {
+    const existing = document.getElementById("hub-techlog-dialog");
+    if (existing) existing.remove();
+    const dialog = el("dialog", { class: "hub-sheet hub-techlog-dialog", id: "hub-techlog-dialog", "aria-label": "Техлог 24 часа", "data-testid": "hub-techlog-dialog" });
+    const head = el("div", { class: "sheet-heading sheet-head" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    head.append(el("h2", { text: "Техлог 24 часа" }), close);
+    const area = el("textarea", { class: "hub-techlog-text", readonly: true, rows: 12, "aria-label": "Техлог", "data-testid": "hub-techlog-text" });
+    area.value = String(text || "");
+    dialog.append(head, area);
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+    return dialog;
+  }
+
+  async function copyDiagReport() {
+    const { events, text } = diagReportText();
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); copied = true; }
+    } catch { copied = false; }
+    if (copied) {
+      notify(`Техлог за 24ч скопирован (${events.length} событий)`);
+      return true;
+    }
+    notify(`Техлог за 24ч: ${events.length} событий`);
+    openDiagLogCopyDialog(text);
+    return false;
+  }
+
+  /* Пять быстрых тапов по версии в подвале — тихий доступ к техлогу. */
+  const DIAG_TAP_WINDOW_MS = 2500;
+  let diagTapCount = 0;
+  let diagTapStart = 0;
+  let diagTapTarget = null;
+  function handleDiagTap(event) {
+    const node = event.target instanceof Element
+      ? event.target.closest('[data-testid="hub-legal-version"], .ear-app-footer-line')
+      : null;
+    if (!node) return;
+    const now = Date.now();
+    if (node !== diagTapTarget || !diagTapStart || now - diagTapStart > DIAG_TAP_WINDOW_MS) {
+      diagTapTarget = node;
+      diagTapStart = now;
+      diagTapCount = 0;
+    }
+    diagTapCount += 1;
+    if (diagTapCount >= 5) {
+      diagTapCount = 0;
+      diagTapStart = 0;
+      diagTapTarget = null;
+      void copyDiagReport();
+    }
+  }
+
+  function installDiagAccess() {
+    try { document.addEventListener("click", handleDiagTap); } catch { /* жест необязателен */ }
+    /* v5.46: обновление оболочки фиксируем один раз на смену контроллера SW. */
+    try {
+      navigator.serviceWorker?.addEventListener?.("controllerchange", () => {
+        try { recordDiagEvent("sw", "update", "controller"); } catch { /* журнал не критичен */ }
+      });
+    } catch { /* SW недоступен */ }
+  }
+
   function openDataDiagnostics() {
     const existing = document.getElementById("hub-diag-dialog");
     if (existing) { existing.remove(); }
@@ -2247,7 +2330,17 @@ export function installHub(app, options = {}) {
         `Приблизительно занято: ${formatStorageBytes(diag.storage.usage)} из ${formatStorageBytes(diag.storage.quota)}`,
         `Ключи ИИ: ${diag.ai.keyCount} (только количество)`
       ]);
-      body.append(grid, table, usb);
+      /* v5.46: тихие вторичные кнопки техлога внизу диагностики. */
+      const techlog = el("div", { class: "hub-diagnostics-techlog" });
+      const copyLog = el("button", { type: "button", class: "hub-diagnostics-copy", text: "Скопировать техлог (24ч)", "data-testid": "diag-techlog-copy" });
+      copyLog.addEventListener("click", () => { void copyDiagReport(); });
+      const clearLog = el("button", { type: "button", class: "hub-diagnostics-copy", text: "Очистить техлог", "data-testid": "diag-techlog-clear" });
+      clearLog.addEventListener("click", () => {
+        try { clearDiagLog(); } catch { /* журнал уже пуст */ }
+        notify("Техлог очищен");
+      });
+      techlog.append(copyLog, clearLog);
+      body.append(grid, table, usb, techlog);
       copy.onclick = () => {
         const text = dataDiagnosticsSummary(diag);
         void navigator.clipboard?.writeText?.(text).catch(() => {});
@@ -2760,8 +2853,36 @@ export function installHub(app, options = {}) {
   quickApi = mountQuickCapture(quickHost, {
     notify,
     icon: (name, size) => createUiIcon(name, size),
-    onSaved: () => { refreshPulseCard(); }
+    onSaved: () => { refreshPulseCard(); },
+    /* v5.46: привычки и словарь подгружаются только когда режим реально нужен. */
+    listHabits: async todayIso => {
+      try {
+        const mod = await import("./modules/habits.js");
+        return await mod.listActiveHabitsForQuickCapture(todayIso);
+      } catch { return []; }
+    },
+    stepHabit: async (habit, delta) => {
+      try {
+        const mod = await import("./modules/habits.js");
+        return await mod.stepHabitProgress(habit, mod.habitDateISO(), delta);
+      } catch (error) { return { ok: false, error: error?.message || "привычка недоступна" }; }
+    },
+    lookupWord: async word => {
+      const dict = app?.dictionary;
+      if (!dict || typeof dict.lookupWord !== "function") return null;
+      try { await dict.ready; } catch { /* словарь ответит как сможет */ }
+      try { return await dict.lookupWord(word, { includeRu: true, includeExt: false }); } catch { return null; }
+    },
+    saveWordCard: async card => {
+      const dict = app?.dictionary;
+      if (!dict || typeof dict.saveCard !== "function") throw new Error("словарь ещё загружается");
+      return dict.saveCard(card);
+    },
+    openTranslator: () => { void openModule("translator"); }
   });
+
+  /* v5.46: жест на подвал и слушатель обновления оболочки ставятся один раз. */
+  installDiagAccess();
 
   /* ---------- Публичный API ---------- */
   const api = {
@@ -2948,5 +3069,3 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
-
-

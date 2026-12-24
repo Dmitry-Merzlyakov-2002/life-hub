@@ -1284,3 +1284,183 @@ export function installVisualViewportSupport(doc = globalThis.document, win = gl
   paint();
   return () => { vv?.removeEventListener?.("resize", paint); vv?.removeEventListener?.("scroll", paint); doc.removeEventListener("focusin", onFocus); };
 }
+
+/* ---------------- v5.46: тихий техлог «чёрный ящик» на 24 часа ----------------
+   Записываем только технические переходы (загрузка, навигация, сеть, звук, ИИ),
+   без текстов заметок, сумм, промптов и ключей. Журнал живёт на устройстве,
+   никогда не уходит в облако и не попадает в USB-бэкап (см. cloud_sync FORBIDDEN_KEYS). */
+
+export const DIAG_LOG_LS = "hub_diag_ring_v1";
+export const DIAG_TTL_MS = 24 * 60 * 60 * 1000;
+export const DIAG_MAX_ENTRIES = 250;
+
+const DIAG_MAX_DETAIL = 160;
+const DIAG_MAX_TOKEN = 24;
+/* После ошибки квоты не долбим localStorage на каждом событии — пауза 60 с. */
+const DIAG_RETRY_AFTER_MS = 60 * 1000;
+let diagBlockedUntil = 0;
+
+function diagStore(store) {
+  if (store) return store;
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+
+/* Секреты, почта и длинные числовые строки вырезаются до записи в журнал. */
+const DIAG_REDACTORS = Object.freeze([
+  /\bAIza[0-9A-Za-z_-]{6,}/g,
+  /\bgsk_[0-9A-Za-z_-]{6,}/g,
+  /\bsk-[0-9A-Za-z_-]{6,}/g,
+  /\bhf_[0-9A-Za-z]{6,}/g,
+  /\bBearer\s+[0-9A-Za-z._-]{4,}/gi,
+  /[0-9A-Za-z._%+-]+@[0-9A-Za-z.-]+\.[A-Za-z]{2,}/g,
+  /\b\d[\d\s-]{10,}\d\b/g
+]);
+
+export function sanitizeDiagDetail(text) {
+  let value;
+  try { value = String(text ?? ""); } catch { return ""; }
+  value = value.replace(/\s+/g, " ").trim();
+  for (const pattern of DIAG_REDACTORS) value = value.replace(pattern, "[redacted]");
+  value = value.replace(/\s+/g, " ").trim();
+  if (value.length > DIAG_MAX_DETAIL) value = value.slice(0, DIAG_MAX_DETAIL - 1) + "…";
+  return value;
+}
+
+function sanitizeDiagToken(value) {
+  let text;
+  try { text = String(value ?? ""); } catch { return ""; }
+  return text.toLowerCase().replace(/[^a-z0-9:_-]/g, "").slice(0, DIAG_MAX_TOKEN);
+}
+
+/* Чтение безопасно всегда: битый JSON, приватный режим и квота не ломают UI. */
+export function readDiagLog(now = Date.now(), store = undefined) {
+  try {
+    const ls = diagStore(store);
+    if (!ls) return [];
+    const raw = ls.getItem(DIAG_LOG_LS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const current = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+    const floor = current - DIAG_TTL_MS;
+    const out = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const ts = Number(item.ts);
+      if (!Number.isFinite(ts) || ts < floor) continue;
+      out.push({ ts, cat: String(item.cat || ""), ev: String(item.ev || ""), detail: String(item.detail || "") });
+    }
+    return out.slice(-DIAG_MAX_ENTRIES);
+  } catch { return []; }
+}
+
+export function recordDiagEvent(cat, ev, detail = "", now = Date.now(), store = undefined) {
+  try {
+    const ts = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+    const entry = { ts, cat: sanitizeDiagToken(cat), ev: sanitizeDiagToken(ev), detail: sanitizeDiagDetail(detail) };
+    const ls = diagStore(store);
+    const next = readDiagLog(ts, ls || undefined).concat(entry);
+    const trimmed = next.length > DIAG_MAX_ENTRIES ? next.slice(next.length - DIAG_MAX_ENTRIES) : next;
+    if (!ls) return trimmed;
+    if (ts < diagBlockedUntil) return trimmed;
+    try {
+      ls.setItem(DIAG_LOG_LS, JSON.stringify(trimmed));
+    } catch {
+      /* Квота или приватный режим: журнал продолжает жить в памяти до конца сессии. */
+      diagBlockedUntil = ts + DIAG_RETRY_AFTER_MS;
+    }
+    return trimmed;
+  } catch { return []; }
+}
+
+export function clearDiagLog(store = undefined) {
+  try {
+    const ls = diagStore(store);
+    ls?.removeItem?.(DIAG_LOG_LS);
+    diagBlockedUntil = 0;
+    return true;
+  } catch { return false; }
+}
+
+function diagPad2(value) { return String(value).padStart(2, "0"); }
+
+export function diagClockLabel(ts) {
+  const date = new Date(Number(ts) || 0);
+  if (Number.isNaN(date.getTime())) return "--:--:--";
+  return `${diagPad2(date.getHours())}:${diagPad2(date.getMinutes())}:${diagPad2(date.getSeconds())}`;
+}
+
+export function diagClientTag(userAgent = "") {
+  const ua = String(userAgent || "");
+  if (!ua) return "браузер";
+  const rules = [[/Edg\/(\d+)/, "Edge"], [/OPR\/(\d+)/, "Opera"], [/Chrome\/(\d+)/, "Chrome"], [/Firefox\/(\d+)/, "Firefox"], [/Version\/(\d+)[\d.]* .*Safari/, "Safari"]];
+  for (const [re, name] of rules) {
+    const match = ua.match(re);
+    if (match) return name + "/" + match[1];
+  }
+  return "браузер";
+}
+
+function diagViewportLabel() {
+  try {
+    const width = Number(globalThis.innerWidth) || 0;
+    const height = Number(globalThis.innerHeight) || 0;
+    return width && height ? `${width}×${height}` : "—";
+  } catch { return "—"; }
+}
+
+function diagOnlineLabel() {
+  try { return globalThis.navigator?.onLine === false ? "офлайн" : "онлайн"; } catch { return "—"; }
+}
+
+function diagDisplayLabel() {
+  try {
+    const nav = globalThis.navigator;
+    if (nav?.standalone) return "приложение";
+    if (globalThis.matchMedia?.("(display-mode: standalone)")?.matches) return "приложение";
+    return "браузер";
+  } catch { return "браузер"; }
+}
+
+export function formatDiagReport({ version = "", shellCache = "", now = Date.now(), store = undefined, events = null } = {}) {
+  const current = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  const log = Array.isArray(events) ? events : readDiagLog(current, store);
+  const head = [
+    "Техлог MONOLITH · 24 ч",
+    `Версия ${version || "—"} · оболочка ${shellCache || "—"}`,
+    `Экран ${diagViewportLabel()} · сеть: ${diagOnlineLabel()} · режим: ${diagDisplayLabel()}`,
+    `Клиент ${diagClientTag(globalThis.navigator?.userAgent || "")} · событий: ${log.length}`
+  ];
+  if (!log.length) return head.concat(["—", "Событий за 24 часа нет."]).join("\n");
+  const lines = log.map(item => {
+    const detail = item.detail ? " — " + item.detail : "";
+    return `${diagClockLabel(item.ts)} [${item.cat}] ${item.ev}${detail}`;
+  });
+  return head.concat(["—"], lines).join("\n");
+}
+
+/* Идемпотентные глобальные хуки: падения не теряются, обработка ошибок не блокируется. */
+export function installGlobalDiagHooks(meta = {}) {
+  try {
+    const g = globalThis;
+    if (!g || typeof g.addEventListener !== "function") return false;
+    if (g.__earDiagHooks) return false;
+    g.__earDiagHooks = true;
+    g.addEventListener("error", event => {
+      try {
+        const message = String(event?.message || event?.type || "error");
+        const file = event?.filename ? String(event.filename).split("/").pop() : "";
+        recordDiagEvent("err", "window", file ? message + " @ " + file : message);
+      } catch { /* журнал не мешает обработке ошибки */ }
+    });
+    g.addEventListener("unhandledrejection", event => {
+      try {
+        const reason = event?.reason;
+        const message = reason && typeof reason === "object" ? String(reason.message || reason.name || "rejection") : String(reason || "rejection");
+        recordDiagEvent("err", "promise", message);
+      } catch { /* журнал не мешает обработке отказа */ }
+    });
+    if (meta && typeof meta === "object" && meta.version) recordDiagEvent("boot", "hooks", "v" + String(meta.version));
+    return true;
+  } catch { return false; }
+}

@@ -1,6 +1,5 @@
-
-
 import { playback } from "./playback_controller.js";
+import { recordDiagEvent } from "./storage.js";
 // Block 9B: procedural sound engine (Web Audio API, zero audio files).
 // Only sine/triangle/sawtooth voices are used; every note has an exponential envelope,
 // passes a compressor and (optionally) a synthesized stereo convolution reverb.
@@ -448,6 +447,8 @@ export class SoundEngine {
     this.setOptions({ ambientEnabled: enabled });
     if (!enabled) this.muteMusicBus();
     this.emitOptionsChange();
+    /* v5.46: в техлог — только факт переключения и состояние аудиоконтекста. */
+    try { recordDiagEvent("audio", "music", `${enabled ? "on" : "off"} ctx=${this.ctx?.state || "none"}`); } catch { /* журнал не критичен */ }
     return this.isMusicEnabled();
   }
   setMusicVolume(value) {
@@ -911,9 +912,3 @@ export function natureVisualMood(ids = [], bookActive = false) {
 }
 
 export function createSound(options) { return new SoundEngine(options); }
-
-
-
-
-
-

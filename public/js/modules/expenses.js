@@ -1,5 +1,3 @@
-
-
 /* v4.1 MONOLITH: модуль «💳 Расходы» — трекер трат пары.
    Полностью переписан с нуля (без Alpine.js), совместим с базой Firestore `expense-7f67f`:
    users/{uid} · workspaces/{wid} · workspaces/{wid}/expenses/{id} · workspaces/{wid}/fxTrades/{id}.
@@ -873,6 +871,244 @@ function matchImportCategory(raw, list) {
 
 function importItemKey(item) {
   return `${item.date}:${item.amountCents}:${item.currency}:${item.catId || item.comment || ""}`.toLowerCase();
+}
+
+/* ---------------- v5.46: разбор банковских SMS и чеков ---------------- */
+
+const BANK_CURRENCY_WORDS = Object.freeze([
+  ["RSD", ["rsd", "дин", "дин.", "din", "dinara", "dinar"]],
+  ["RUB", ["rub", "₽", "руб", "рубль", "рубля", "рублей", "р."]],
+  ["EUR", ["eur", "€", "евро"]],
+  ["USD", ["usd", "$", "доллар", "долларов", "us$"]],
+  ["GEL", ["gel", "₾", "лари"]]
+]);
+
+const BANK_BALANCE_RE = /(?:баланс|остаток|доступн|stanje|raspoloziv|balance|available|saldo|на\s+счету|на\s+счёте)/iu;
+const BANK_BALANCE_CLAUSE_RE = /(?:баланс|остаток|доступн|stanje|raspoloziv|balance|available|saldo|на\s+счету|на\s+счёте)[^\n;·|]*/giu;
+const BANK_CARD_RE = /(?:карт[а-яё]*|kartic[а-яё]*|karticom|card|kartica)[^\d]{0,14}\d{2,4}|\*{1,}\s*\d{2,4}|\d{4}\s*\*{2,}\s*\d{4}/giu;
+const BANK_NOISE_WORDS = Object.freeze([
+  "placanje", "plaćanje", "karticom", "kartica", "card", "покупка", "списание", "оплата", "платеж",
+  "платёж", "purchase", "payment", "spent", "at", "on", "for", "debit", "credit", "pos", "terminal",
+  "карта", "картой", "картою", "баланс", "balance", "stanje", "за", "у", "в", "с", "и", "and", "the"
+]);
+
+function bankCurrencyFromToken(token) {
+  const needle = String(token || "").trim().toLowerCase();
+  if (!needle) return "";
+  for (const [code, words] of BANK_CURRENCY_WORDS) {
+    if (words.includes(needle)) return code;
+  }
+  return "";
+}
+
+/* Два формата разделителей: 1.450,00 и 1,450.00. Возвращаем копейки/центы. */
+export function parseBankAmountCents(raw) {
+  const cleaned = String(raw ?? "").replace(/[^\d.,]/g, "");
+  if (!cleaned) return 0;
+  const digitsOnly = cleaned.replace(/[.,]/g, "");
+  if (digitsOnly.length > 12) return 0;
+  const lastSep = Math.max(cleaned.lastIndexOf(","), cleaned.lastIndexOf("."));
+  let intPart = cleaned;
+  let fracPart = "";
+  if (lastSep >= 0) {
+    const tail = cleaned.slice(lastSep + 1);
+    if (/^\d{2}$/.test(tail)) { intPart = cleaned.slice(0, lastSep); fracPart = tail; }
+    else if (/^\d$/.test(tail)) { intPart = cleaned.slice(0, lastSep); fracPart = tail + "0"; }
+  }
+  const integer = Number(intPart.replace(/[^\d]/g, "") || "0");
+  const fraction = Number(fracPart || "0");
+  if (!Number.isFinite(integer) || !Number.isFinite(fraction)) return 0;
+  const cents = Math.round(integer * 100 + fraction);
+  return cents > 0 && cents < 1_000_000_000 ? cents : 0;
+}
+
+function bankDateISO(text) {
+  /* Safari < 16.4: без lookbehind — префиксный символ захватываем в группу. */
+  const iso = text.match(/(?:^|[^\d])(\d{4})-(\d{2})-(\d{2})(?!\d)/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const dotted = text.match(/(?:^|[^\d])(\d{2})[./](\d{2})[./](\d{4})(?!\d)/);
+  if (dotted) {
+    const day = Number(dotted[1]);
+    const month = Number(dotted[2]);
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+      return `${dotted[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+  }
+  return "";
+}
+
+function stripDatesAndMasks(text) {
+  return String(text || "")
+    .replace(/(^|[^\d])\d{4}-\d{2}-\d{2}(?!\d)/g, "$1 ")
+    .replace(/(^|[^\d])\d{2}[./]\d{2}[./]\d{4}(?!\d)/g, "$1 ")
+    .replace(BANK_CARD_RE, " ")
+    .replace(/(^|[^\d])\d{9,}(?!\d)/g, "$1 ");
+}
+
+function merchantFromText(text, amountToken) {
+  let value = ` ${String(text || " ")} `;
+  if (amountToken) value = value.split(amountToken).join(" ");
+  value = value.replace(/[«»"']/g, " ");
+  value = value.replace(/[^\p{L}\p{N}\s.&'-]/gu, " ");
+  const words = value.split(/\s+/).filter(Boolean);
+  const kept = [];
+  for (const word of words) {
+    const low = word.toLowerCase().replace(/[.]$/, "");
+    if (BANK_NOISE_WORDS.includes(low)) continue;
+    if (bankCurrencyFromToken(low)) continue;
+    if (/^\d+$/.test(low)) continue;
+    kept.push(word);
+  }
+  const merchant = kept.join(" ").replace(/\s+/g, " ").replace(/^[\s.,;:-]+|[\s.,;:-]+$/gu, "").trim();
+  return merchant.slice(0, 80);
+}
+
+/* Чистый синхронный разбор банковского SMS: без сети, без ИИ, без lookbehind-регексов. */
+export function parseBankExpenseText(rawText, options = {}) {
+  const raw = String(rawText ?? "").replace(/\r\n?/g, "\n").trim();
+  const categories = Array.isArray(options.categories) && options.categories.length ? options.categories : DEFAULT_CATEGORIES;
+  const fallbackCurrency = CURRENCIES.includes(options.baseCurrency) ? options.baseCurrency : "EUR";
+  const today = String(options.today || localDateISO());
+  const empty = { ok: false, amountCents: 0, currency: fallbackCurrency, date: today, merchant: "", comment: "", catId: "", method: "card", raw };
+  if (!raw) return empty;
+
+  /* Баланс после операции — не сумма расхода: вырезаем всё предложение целиком. */
+  const text = raw.replace(BANK_BALANCE_CLAUSE_RE, " ").replace(/\s+/g, " ").trim();
+  if (!text || !/\d/.test(text)) return empty;
+
+  const date = bankDateISO(text) || today;
+  const scan = stripDatesAndMasks(text);
+
+  let amountCents = 0;
+  let amountToken = "";
+  let currency = "";
+  const numberRe = /\d+(?:[.,]\d+)*/gu;
+  let match;
+  while ((match = numberRe.exec(scan)) !== null) {
+    const token = match[0];
+    const cents = parseBankAmountCents(token);
+    if (!cents) continue;
+    const before = scan.slice(Math.max(0, match.index - 18), match.index);
+    const after = scan.slice(match.index + token.length, match.index + token.length + 18);
+    const afterWord = after.match(/^\s*([\p{L}₽€$₾.]{1,12})/u);
+    const beforeWord = before.match(/([\p{L}₽€$₾.]{1,12})\s*$/u);
+    const curAfter = afterWord ? bankCurrencyFromToken(afterWord[1]) : "";
+    const curBefore = beforeWord ? bankCurrencyFromToken(beforeWord[1]) : "";
+    if (curAfter || curBefore) {
+      amountCents = cents;
+      amountToken = token;
+      currency = curAfter || curBefore;
+      break;
+    }
+    if (!amountCents) { amountCents = cents; amountToken = token; }
+  }
+  if (!amountCents) return empty;
+  if (!currency) currency = fallbackCurrency;
+
+  let method = "card";
+  if (/(?:gotovin|cash|нали[чч]|нал\b)/iu.test(text)) method = "cash";
+
+  const merchant = merchantFromText(scan, amountToken);
+  const comment = merchant.slice(0, 120);
+  const catId = matchImportCategory(`${merchant} ${scan}`, categories);
+
+  return {
+    ok: true,
+    amountCents,
+    currency,
+    date,
+    merchant,
+    comment,
+    catId: catId || "",
+    method,
+    raw: String(rawText ?? "")
+  };
+}
+
+/* Строгий разбор ответа ИИ по чеку: только JSON, только известные поля. */
+export function parseReceiptAiResponse(raw, categories = []) {
+  const list = Array.isArray(categories) && categories.length ? categories : DEFAULT_CATEGORIES;
+  const source = String(raw ?? "").trim();
+  const empty = { ok: false, amountCents: 0, currency: "", date: "", merchant: "", comment: "", catId: "" };
+  if (!source) return empty;
+  const start = source.indexOf("{");
+  const end = source.lastIndexOf("}");
+  if (start < 0 || end <= start) return empty;
+  let data = null;
+  try { data = JSON.parse(source.slice(start, end + 1)); } catch { return empty; }
+  if (!data || typeof data !== "object") return empty;
+
+  let amountCents = 0;
+  if (Number.isFinite(Number(data.amountCents)) && Number(data.amountCents) > 0) amountCents = Math.round(Number(data.amountCents));
+  else if (data.amount != null) amountCents = parseBankAmountCents(data.amount);
+  if (!amountCents) return empty;
+
+  const currencyRaw = String(data.currency || "").trim().toUpperCase();
+  const currency = CURRENCIES.includes(currencyRaw) ? currencyRaw : bankCurrencyFromToken(currencyRaw);
+  const dateRaw = String(data.date || "").trim();
+  const date = bankDateISO(dateRaw) || (/^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : "");
+  const merchant = String(data.merchant || "").trim().slice(0, 120);
+  const comment = String(data.comment || merchant || "").trim().slice(0, 280);
+  const catId = matchImportCategory(String(data.catId || merchant || ""), list);
+
+  return { ok: true, amountCents, currency: currency || "", date, merchant, comment, catId: catId || "" };
+}
+
+const RECEIPT_OFFLINE_HINT = "Для фото чека нужен ключ Gemini и интернет — или вставьте текст из SMS";
+
+/* Сжатие на offscreen canvas: максимум 1280px по длинной стороне, JPEG 0.78. */
+async function compressReceiptImage(file) {
+  if (typeof document === "undefined" || !file) return null;
+  const objectUrl = typeof URL !== "undefined" && typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : "";
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("image"));
+      img.src = objectUrl;
+    });
+    const maxEdge = 1280;
+    const width = Number(image.naturalWidth) || Number(image.width) || 0;
+    const height = Number(image.naturalHeight) || Number(image.height) || 0;
+    if (!width || !height) return null;
+    const scale = Math.min(1, maxEdge / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx2d = canvas.getContext("2d");
+    if (!ctx2d) return null;
+    ctx2d.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+    const comma = dataUrl.indexOf(",");
+    if (comma < 0) return null;
+    return { base64: dataUrl.slice(comma + 1), mimeType: "image/jpeg" };
+  } catch { return null; } finally {
+    /* Фото чека не сохраняем и URL освобождаем всегда. */
+    if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch { /* уже освобождён */ } }
+  }
+}
+
+/* Фото чека → черновик расхода. Только возвращает данные для формы, ничего не пишет. */
+export async function recognizeReceiptFromImage(file, options = {}) {
+  const ai = options.aiTutor || (typeof globalThis !== "undefined" ? globalThis.earApp?.aiTutor : null);
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  if (offline) return { ok: false, reason: "offline", message: RECEIPT_OFFLINE_HINT };
+  if (!ai || typeof ai.callImageJson !== "function") return { ok: false, reason: "no_ai", message: RECEIPT_OFFLINE_HINT };
+  if (typeof ai.hasKeys === "function" && !ai.hasKeys()) return { ok: false, reason: "no_key", message: RECEIPT_OFFLINE_HINT };
+  const compressed = await compressReceiptImage(file);
+  if (!compressed) return { ok: false, reason: "image", message: "Не удалось прочитать фото — попробуйте другое." };
+  const categories = Array.isArray(options.categories) && options.categories.length ? options.categories : DEFAULT_CATEGORIES;
+  const system = "Ты помогаешь разобрать фото чека. Верни только JSON без пояснений.";
+  const user = "Верни JSON вида {\"amount\": число, \"currency\": \"RSD|RUB|EUR|USD|GEL\", \"date\": \"YYYY-MM-DD\", \"merchant\": строка, \"comment\": строка, \"catId\": строка}. "
+    + "catId выбери из списка: " + categories.map(cat => `${cat.id} (${cat.name})`).join(", ") + ". Если поле неизвестно — пустая строка.";
+  try {
+    const raw = await ai.callImageJson({ system, user, mimeType: compressed.mimeType, base64: compressed.base64, timeoutMs: 45000 });
+    const parsed = parseReceiptAiResponse(raw, categories);
+    if (!parsed.ok) return { ok: false, reason: "parse", message: "Не удалось распознать чек — введите данные вручную." };
+    return parsed;
+  } catch (error) {
+    return { ok: false, reason: "error", message: String(error?.message || "не удалось распознать чек") };
+  }
 }
 
 export function parseExpensesImportFile(text, filename = "", options = {}) {
@@ -2258,6 +2494,80 @@ export async function mount(container, ctx = {}) {
       const error = el("p", { class: "expenses-error", hidden: true });
       const submit = el("button", { type: "button", class: "expenses-primary", text: existing ? "Сохранить" : "Добавить расход", "data-testid": "exp-save" });
 
+      /* v5.46: SMS и фото чека ТОЛЬКО заполняют эту же форму — сохранение прежнее. */
+      const prefillHint = el("p", { class: "expenses-prefill-hint", "aria-live": "polite" });
+      prefillHint.hidden = true;
+      const sayPrefill = message => {
+        prefillHint.textContent = String(message || "");
+        prefillHint.hidden = !message;
+      };
+      const applyDraft = data => {
+        if (!data || data.ok === false) return false;
+        if (data.amountCents) amountInput.value = fromCents(data.amountCents).toFixed(2).replace(".", ",");
+        if (data.currency && CURRENCIES.includes(data.currency)) {
+          const btn = dialog.querySelector('[data-testid="exp-cur-' + data.currency + '"]');
+          if (btn) btn.click();
+        }
+        if (data.catId) {
+          const btn = dialog.querySelector('[data-testid="exp-cat-' + data.catId + '"]');
+          if (btn) btn.click();
+        }
+        if (data.method === "cash" || data.method === "card") {
+          const btn = dialog.querySelector('[data-testid="exp-method-' + data.method + '"]');
+          if (btn) btn.click();
+        }
+        if (data.date) dateInput.value = data.date;
+        const text = String(data.comment || data.merchant || "").trim();
+        if (text) commentInput.value = text.slice(0, 280);
+        return true;
+      };
+
+      const smsArea = el("textarea", {
+        class: "expenses-prefill-textarea", rows: 3, placeholder: "Вставьте текст SMS от банка",
+        "aria-label": "Текст SMS", "data-testid": "exp-sms-input"
+      });
+      smsArea.hidden = true;
+      const smsParse = el("button", { type: "button", class: "expenses-secondary", text: "Распознать", "data-testid": "exp-sms-parse" });
+      smsParse.hidden = true;
+      const smsTools = el("div", { class: "expenses-prefill-tools" }, smsArea, smsParse);
+      smsTools.hidden = true;
+      const smsBtn = el("button", { type: "button", class: "expenses-prefill-btn", text: "📋 Из SMS / текста", "data-testid": "exp-sms-toggle" });
+      smsBtn.addEventListener("click", () => {
+        const next = smsTools.hidden;
+        smsTools.hidden = !next;
+        smsArea.hidden = !next;
+        smsParse.hidden = !next;
+        if (next) smsArea.focus();
+      });
+      smsParse.addEventListener("click", () => {
+        const parsed = parseBankExpenseText(smsArea.value, { categories: categories(), baseCurrency: state.prefs.baseCurrency });
+        if (!parsed.ok) { sayPrefill("Не удалось найти сумму в тексте — проверьте SMS."); return; }
+        applyDraft(parsed);
+        sayPrefill("Распознано из SMS — проверьте поля перед сохранением.");
+      });
+
+      const receiptInput = el("input", { type: "file", accept: "image/*", capture: "environment", "data-testid": "exp-receipt-input" });
+      receiptInput.hidden = true;
+      receiptInput.setAttribute("capture", "environment");
+      const receiptBtn = el("button", { type: "button", class: "expenses-prefill-btn", text: "📷 Фото чека", "data-testid": "exp-receipt-btn" });
+      receiptBtn.addEventListener("click", () => { try { receiptInput.click(); } catch { sayPrefill("Не удалось открыть камеру."); } });
+      receiptInput.addEventListener("change", () => {
+        const file = receiptInput.files && receiptInput.files[0];
+        if (!file) return;
+        void (async () => {
+          sayPrefill("Распознаю чек…");
+          const result = await recognizeReceiptFromImage(file, { categories: categories(), aiTutor: ctx.app?.aiTutor });
+          if (result && result.ok) {
+            applyDraft(result);
+            sayPrefill("Чек распознан — проверьте поля перед сохранением.");
+          } else {
+            sayPrefill((result && result.message) || "Не удалось распознать чек.");
+          }
+          receiptInput.value = "";
+        })();
+      });
+      const prefillRow = el("div", { class: "expenses-prefill" }, smsBtn, receiptBtn, receiptInput, smsTools, prefillHint);
+
       const parseAmount = () => {
         const raw = String(amountInput.value || "").replace(/\s/g, "").replace(",", ".");
         const value = Number(raw);
@@ -2303,6 +2613,7 @@ export async function mount(container, ctx = {}) {
 
       dialog.append(
         head,
+        prefillRow,
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Сумма" }), amountRow),
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Валюта" }), currencyRow),
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Категория" }), cats),
@@ -3394,15 +3705,3 @@ function attachChipScroller(box, activeSel) {
     if (ro) { try { ro.disconnect(); } catch { /* уже отключён */ } }
   };
 }
-
-
-
-
-
-
-
-
-
-
-
-
