@@ -1,4 +1,3 @@
-
 // Release v2.4: IELTS Lab — Academic Collocation Cloze & Paraphrase Match.
 // Весь DOM строится через createElement / textContent / createTextNode. Без небезопасной HTML-вставки.
 
@@ -618,7 +617,7 @@ export function pickPart2Card(rng = Math.random, excludeId = "") {
   const pool = list.length ? list : PART2_CUE_CARDS;
   return pool[Math.min(pool.length - 1, Math.floor((Number(rng()) || 0) * pool.length))];
 }
-export function buildPart2CheckPrompt({ card, text }) {
+export function buildPart2CheckPrompt({ card, text, targets = [] }) {
   const system = [
     "You are an IELTS Speaking Part 2 coach reviewing a learner's long turn (automatic transcript or typed text, about 2 minutes).",
     "Do NOT give an IELTS Band, a numeric score, or any grade. Do NOT judge pronunciation of sounds.",
@@ -626,7 +625,9 @@ export function buildPart2CheckPrompt({ card, text }) {
     "Return ONLY JSON: {\"summary_ru\": string, \"criteria\": [{\"id\": \"fluency\"|\"lexical\"|\"grammar\"|\"task\", \"comment_ru\": string}], \"improvements\": [{\"bad_quote\": string, \"better\": string, \"why_ru\": string}]}.",
     "Give 2 or 3 improvements. bad_quote MUST be copied verbatim from the learner's text. Write comments in Russian."
   ].join("\n");
-  return { system, user: JSON.stringify({ cue_card: { topic: card?.topic || "", points: card?.points || [] }, learner_text: String(text || "").slice(0, 3000) }) };
+  const list = (Array.isArray(targets) ? targets : []).map(item => String(item || "").trim()).filter(Boolean).slice(0, 3);
+  const hint = list.length ? " If the learner used the target words (" + list.join(", ") + "), say briefly in Russian whether the usage sounded natural." : "";
+  return { system: system + hint, user: JSON.stringify({ cue_card: { topic: card?.topic || "", points: card?.points || [] }, target_words: list, learner_text: String(text || "").slice(0, 3000) }) };
 }
 export function parsePart2Check(data, userText = "") {
   if (!isObj(data)) throw new Error("Невалидный ответ модели: ожидался объект");
@@ -687,18 +688,273 @@ const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) 
 const btn = (text, cls, fn) => { const b = h("button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
 
 
-/* ================= v5.7: Runglish Detox (2 минуты, офлайн) и 3 приоритета письма ================= */
-/* Контрастные пары: русская калька → естественный английский. Только качественные пояснения, без Band score. */
-export const RUNGLISH_TRAPS = Object.freeze([
-  { id: "sva-biggest-problem", type: "sva", wrong: "One of the biggest problem is traffic.", right: "One of the biggest problems is traffic.", why_ru: "После «one of the» идёт множественное число: problems, а сказуемое остаётся в единственном." },
-  { id: "depends-from", type: "calque", wrong: "The result depends from many factors.", right: "The result depends on many factors.", why_ru: "По-русски «зависит от», но по-английски depends on, не from." },
-  { id: "actual-pressing", type: "calque", wrong: "This is an actual issue for big cities.", right: "This is a pressing issue for big cities.", why_ru: "Actual значит «фактический», а не «актуальный». Для «актуальный» подходят pressing или relevant." },
-  { id: "therapy-counsel", type: "calque", wrong: "Schools should therapy them.", right: "Schools should counsel them.", why_ru: "Therapy — существительное. Для «помогать советом и поддержкой» говорят counsel." },
-  { id: "make-conclusion", type: "calque", wrong: "In conclusion, we can make a conclusion that it helps.", right: "In conclusion, we can draw a conclusion that it helps.", why_ru: "Устойчивое сочетание: draw a conclusion, не make." },
-  { id: "information-are", type: "sva", wrong: "The information are very useful.", right: "The information is very useful.", why_ru: "Information неисчисляемое: нет множественного числа и сказуемое в единственном." },
-  { id: "every-students", type: "sva", wrong: "Every students need support.", right: "Every student needs support.", why_ru: "После every — единственное число и глагол с -s." },
-  { id: "pay-attention-on", type: "calque", wrong: "Governments must pay attention on this problem.", right: "Governments must pay attention to this problem.", why_ru: "Устойчивое сочетание: pay attention to." }
+/* ================= v5.47: Runglish Detox 50+ (офлайн, без Band score) ================= */
+/* Русские кальки уровня B2→C1. `pattern` — короткий шаблон для тихого сканера,
+   `wrong`/`right` — контрастная пара предложений для тренажёра. */
+const RUNGLISH_TRAP_SEED = Object.freeze([
+  { id: "depend-from", cat: "preposition", pattern: "depend from", replacement: "depend on", wrong: "Many outcomes depend from small daily decisions.", right: "Many outcomes depend on small daily decisions.", whyRu: "«Зависеть от» — это depend on; предлог from здесь не работает.", exampleEn: "The result depends on funding." },
+  { id: "depends-from", cat: "preposition", pattern: "depends from", replacement: "depends on", wrong: "The result depends from many factors.", right: "The result depends on many factors.", whyRu: "По-русски «зависит от», но по-английски depends on, не from.", exampleEn: "Success depends on preparation." },
+  { id: "depends-of", cat: "preposition", pattern: "depends of", replacement: "depends on", wrong: "It depends of the weather.", right: "It depends on the weather.", whyRu: "Устойчивый предлог после depend — только on.", exampleEn: "The plan depends on the budget." },
+  { id: "explain-me", cat: "preposition", pattern: "explain me", replacement: "explain to me", wrong: "Could you explain me this rule?", right: "Could you explain this rule to me?", whyRu: "Explain требует to перед адресатом: explain to me.", exampleEn: "She explained the task to me." },
+  { id: "suggest-me-to", cat: "grammar", pattern: "suggest me to", replacement: "suggest that I", wrong: "They suggest me to start earlier.", right: "They suggest that I start earlier.", whyRu: "После suggest не ставят объект с инфинитивом: нужен that и целое предложение.", exampleEn: "I suggest that we wait." },
+  { id: "make-accent-on", cat: "collocation", pattern: "make an accent on", replacement: "place emphasis on", wrong: "The author makes an accent on detail.", right: "The author places emphasis on detail.", whyRu: "«Делать акцент» — это place emphasis on, а не make an accent.", exampleEn: "Schools place emphasis on reading." },
+  { id: "actual-problem", cat: "calque", pattern: "actual problem", replacement: "pressing issue", wrong: "This is an actual problem for big cities.", right: "This is a pressing issue for big cities.", whyRu: "Actual значит «фактический». Для «актуальный» подходят pressing или relevant.", exampleEn: "Housing is a pressing issue." },
+  { id: "perspective-job", cat: "calque", pattern: "perspective job", replacement: "promising career", wrong: "She wants a perspective job in IT.", right: "She wants a promising career in IT.", whyRu: "Perspective — «перспектива» как взгляд, а не «перспективный». Для карьеры — promising.", exampleEn: "He built a promising career in design." },
+  { id: "nearest-future", cat: "collocation", pattern: "in the nearest future", replacement: "in the near future", wrong: "We will move in the nearest future.", right: "We will move in the near future.", whyRu: "По-русски «в ближайшем будущем», по-английски — in the near future.", exampleEn: "Prices may fall in the near future." },
+  { id: "nowadays-people", cat: "register", pattern: "nowadays people", replacement: "in contemporary society", wrong: "Nowadays people spend too much time online.", right: "In contemporary society, people spend too much time online.", whyRu: "Nowadays в начале фразы звучит по-школьному. Для эссе — in contemporary society или today.", exampleEn: "Today, remote work is common." },
+  { id: "on-the-other-hand", cat: "register", pattern: "on the other hand", replacement: "by contrast", wrong: "On the other hand, this approach costs more.", right: "By contrast, this approach costs more.", whyRu: "On the other hand уместно только в паре с on the one hand. Иначе — by contrast или however.", exampleEn: "By contrast, the second option is cheaper." },
+  { id: "discuss-about", cat: "preposition", pattern: "discuss about", replacement: "discuss", wrong: "They discuss about the new policy.", right: "They discuss the new policy.", whyRu: "Discuss не требует предлога: discuss the policy, не discuss about.", exampleEn: "We discussed the schedule." },
+  { id: "consist-from", cat: "preposition", pattern: "consist from", replacement: "consist of", wrong: "The course consists from four modules.", right: "The course consists of four modules.", whyRu: "Устойчивое сочетание: consist of.", exampleEn: "The team consists of five people." },
+  { id: "according-to-my-opinion", cat: "calque", pattern: "according to my opinion", replacement: "in my view", wrong: "According to my opinion, this is wrong.", right: "In my view, this is wrong.", whyRu: "According to вводят чужой источник, а не свою точку зрения. Своя — in my view.", exampleEn: "In my view, the plan works." },
+  { id: "huge-amount-of-people", cat: "collocation", pattern: "huge amount of people", replacement: "a large number of people", wrong: "A huge amount of people support it.", right: "A large number of people support it.", whyRu: "People считаются, поэтому number, а не amount.", exampleEn: "A large number of people voted." },
+  { id: "good-possibilities", cat: "calque", pattern: "good possibilities", replacement: "good opportunities", wrong: "Graduates have good possibilities here.", right: "Graduates have good opportunities here.", whyRu: "Possibility — «вероятность». Для «возможностей» в смысле шансов — opportunities.", exampleEn: "There are good opportunities abroad." },
+  { id: "control-the-results", cat: "calque", pattern: "control the results", replacement: "monitor the results", wrong: "We need to control the results monthly.", right: "We need to monitor the results monthly.", whyRu: "Control — «управлять». Для «проверять, отслеживать» — monitor или check.", exampleEn: "The team monitors the results weekly." },
+  { id: "feel-myself", cat: "calque", pattern: "feel myself", replacement: "feel", wrong: "I feel myself tired today.", right: "I feel tired today.", whyRu: "По-русски «чувствую себя», по-английски feel не требует myself.", exampleEn: "I feel much better now." },
+  { id: "take-a-decision", cat: "collocation", pattern: "take a decision", replacement: "make a decision", wrong: "They took a decision to invest.", right: "They made a decision to invest.", whyRu: "Устойчивое сочетание: make a decision.", exampleEn: "We made a difficult decision." },
+  { id: "do-a-mistake", cat: "collocation", pattern: "do a mistake", replacement: "make a mistake", wrong: "Many students do a mistake here.", right: "Many students make a mistake here.", whyRu: "Ошибку «делают» через make: make a mistake.", exampleEn: "I made a mistake in the form." },
+  { id: "give-an-advice", cat: "article", pattern: "give an advice", replacement: "give advice", wrong: "Teachers should give an advice gently.", right: "Teachers should give advice gently.", whyRu: "Advice неисчисляемое: без артикля и без множественного числа.", exampleEn: "She gave me good advice." },
+  { id: "an-information", cat: "article", pattern: "an information", replacement: "information", wrong: "He shared an information about the course.", right: "He shared information about the course.", whyRu: "Information неисчисляемое: артикль an невозможен.", exampleEn: "The information is useful." },
+  { id: "many-researches", cat: "collocation", pattern: "many researches", replacement: "extensive research", wrong: "Many researches confirm this effect.", right: "Extensive research confirms this effect.", whyRu: "Research в значении «исследования» обычно неисчисляемое: extensive research.", exampleEn: "Extensive research supports the claim." },
+  { id: "arrive-to", cat: "preposition", pattern: "arrive to", replacement: "arrive at", wrong: "They arrive to the station at nine.", right: "They arrive at the station at nine.", whyRu: "Arrive требует in для города и at для места: arrive at the station.", exampleEn: "We arrived at the airport early." },
+  { id: "influence-on-verb", cat: "grammar", pattern: "influence on people", replacement: "influence people", wrong: "Advertising can influence on people.", right: "Advertising can influence people.", whyRu: "Глагол influence не требует on; предлог нужен только существительному influence on.", exampleEn: "Media influence public opinion." },
+  { id: "pay-attention-on", cat: "preposition", pattern: "pay attention on", replacement: "pay attention to", wrong: "Governments must pay attention on this problem.", right: "Governments must pay attention to this problem.", whyRu: "Устойчивое сочетание: pay attention to.", exampleEn: "Pay attention to the details." },
+  { id: "at-the-end-we", cat: "preposition", pattern: "at the end we", replacement: "in the end we", wrong: "At the end we chose the cheaper plan.", right: "In the end we chose the cheaper plan.", whyRu: "At the end — о конце объекта. «В итоге» — in the end.", exampleEn: "In the end, it worked out." },
+  { id: "in-general", cat: "register", pattern: "in general", replacement: "broadly speaking", wrong: "In general, this trend is positive.", right: "Broadly speaking, this trend is positive.", whyRu: "In general встречается в каждом втором эссе. Разнообразьте: broadly speaking, overall.", exampleEn: "Broadly speaking, the idea holds." },
+  { id: "very-important", cat: "register", pattern: "very important", replacement: "crucial", wrong: "Sleep is very important for memory.", right: "Sleep is crucial for memory.", whyRu: "Very + прилагательное звучит слабо. Точнее: crucial, pivotal, vital.", exampleEn: "Trust is crucial in teams." },
+  { id: "very-big", cat: "register", pattern: "very big", replacement: "substantial", wrong: "The company faces a very big risk.", right: "The company faces a substantial risk.", whyRu: "Вместо very big лучше substantial или considerable.", exampleEn: "They made a substantial investment." },
+  { id: "make-a-research", cat: "collocation", pattern: "make a research", replacement: "conduct research", wrong: "Scientists make a research on sleep.", right: "Scientists conduct research on sleep.", whyRu: "Исследование «проводят»: conduct research, не make a research.", exampleEn: "They conduct research every year." },
+  { id: "strong-argument", cat: "collocation", pattern: "strong argument", replacement: "compelling argument", wrong: "She gave a strong argument for reform.", right: "She gave a compelling argument for reform.", whyRu: "Strong argument понятно, но для C1 точнее compelling argument.", exampleEn: "That is a compelling argument." },
+  { id: "solve-a-question", cat: "collocation", pattern: "solve a question", replacement: "address an issue", wrong: "The law solves a question of safety.", right: "The law addresses an issue of safety.", whyRu: "Вопрос «рассматривают»: address an issue. Solve — про задачу с решением.", exampleEn: "The report addresses an issue of cost." },
+  { id: "on-the-picture", cat: "preposition", pattern: "on the picture", replacement: "in the picture", wrong: "On the picture we see a quiet street.", right: "In the picture we see a quiet street.", whyRu: "По-русски «на картинке», по-английски in the picture.", exampleEn: "In the picture, the room is empty." },
+  { id: "in-the-same-time", cat: "preposition", pattern: "in the same time", replacement: "at the same time", wrong: "In the same time, costs are rising.", right: "At the same time, costs are rising.", whyRu: "Устойчивое сочетание: at the same time.", exampleEn: "At the same time, demand grew." },
+  { id: "tired-from", cat: "preposition", pattern: "tired from", replacement: "tired of", wrong: "People are tired from noise.", right: "People are tired of noise.", whyRu: "Tired of — «устал от чего-то»; tired from — про физическую усталость.", exampleEn: "I am tired of waiting." },
+  { id: "listen-music", cat: "preposition", pattern: "listen music", replacement: "listen to music", wrong: "Teenagers listen music while studying.", right: "Teenagers listen to music while studying.", whyRu: "Listen требует to: listen to music.", exampleEn: "She listens to podcasts daily." },
+  { id: "wait-me", cat: "preposition", pattern: "wait me", replacement: "wait for me", wrong: "Please wait me near the entrance.", right: "Please wait for me near the entrance.", whyRu: "Wait требует for перед объектом: wait for me.", exampleEn: "We waited for the bus." },
+  { id: "married-with", cat: "preposition", pattern: "married with", replacement: "married to", wrong: "He is married with a doctor.", right: "He is married to a doctor.", whyRu: "Устойчивое сочетание: married to.", exampleEn: "She is married to an engineer." },
+  { id: "afraid-from", cat: "preposition", pattern: "afraid from", replacement: "afraid of", wrong: "Children are afraid from the dark.", right: "Children are afraid of the dark.", whyRu: "Прилагательное afraid требует of.", exampleEn: "Many people are afraid of change." },
+  { id: "good-in", cat: "preposition", pattern: "good in", replacement: "good at", wrong: "She is very good in maths.", right: "She is very good at maths.", whyRu: "Навык описывается через good at.", exampleEn: "He is good at explaining." },
+  { id: "interested-by", cat: "preposition", pattern: "interested by", replacement: "interested in", wrong: "Students are interested by history.", right: "Students are interested in history.", whyRu: "Интерес к теме — interested in.", exampleEn: "I am interested in design." },
+  { id: "the-most-of-people", cat: "grammar", pattern: "the most of people", replacement: "most people", wrong: "The most of people prefer flexible hours.", right: "Most people prefer flexible hours.", whyRu: "«Большинство людей» — most people, без the и of.", exampleEn: "Most people agree with this." },
+  { id: "one-of-the-reason", cat: "grammar", pattern: "one of the reason", replacement: "one of the reasons", wrong: "One of the reason is cost.", right: "One of the reasons is cost.", whyRu: "После one of the — множественное число: reasons.", exampleEn: "One of the reasons is timing." },
+  { id: "less-people", cat: "grammar", pattern: "less people", replacement: "fewer people", wrong: "Less people use cash today.", right: "Fewer people use cash today.", whyRu: "Исчисляемое — fewer; less только для неисчисляемого.", exampleEn: "Fewer people commute by car." },
+  { id: "amount-of-students", cat: "grammar", pattern: "amount of students", replacement: "number of students", wrong: "The amount of students doubled.", right: "The number of students doubled.", whyRu: "Студенты считаются: the number of students.", exampleEn: "The number of students grew." },
+  { id: "advices", cat: "grammar", pattern: "advices", replacement: "advice", wrong: "He gave me several advices.", right: "He gave me some advice.", whyRu: "Advice неисчисляемое: без -s и без several.", exampleEn: "That was useful advice." },
+  { id: "equipments", cat: "grammar", pattern: "equipments", replacement: "equipment", wrong: "The lab bought new equipments.", right: "The lab bought new equipment.", whyRu: "Equipment неисчисляемое: без множественного числа.", exampleEn: "The equipment is expensive." },
+  { id: "informations", cat: "grammar", pattern: "informations", replacement: "information", wrong: "These informations are outdated.", right: "This information is outdated.", whyRu: "Information неисчисляемое: нет -s и глагол в единственном.", exampleEn: "The information is accurate." },
+  { id: "staffs-are", cat: "grammar", pattern: "staffs are", replacement: "staff is", wrong: "The staffs are friendly here.", right: "The staff is friendly here.", whyRu: "Staff — собирательное: the staff is, без -s.", exampleEn: "The staff is well trained." },
+  { id: "criteria-is", cat: "grammar", pattern: "criteria is", replacement: "criterion is", wrong: "The main criteria is clarity.", right: "The main criterion is clarity.", whyRu: "Criteria — множественное число; один критерий — criterion.", exampleEn: "The criterion is simple." },
+  { id: "datas", cat: "grammar", pattern: "datas", replacement: "data", wrong: "The datas show a clear trend.", right: "The data show a clear trend.", whyRu: "Data уже множественное число: без -s.", exampleEn: "The data show a shift." },
+  { id: "there-is-many-reasons", cat: "grammar", pattern: "there is many reasons", replacement: "there are many reasons", wrong: "There is many reasons to try.", right: "There are many reasons to try.", whyRu: "С многими reasons согласование во множественном: there are.", exampleEn: "There are many reasons to wait." },
+  { id: "each-of-them-have", cat: "grammar", pattern: "each of them have", replacement: "each of them has", wrong: "Each of them have a role.", right: "Each of them has a role.", whyRu: "Each — единственное число: each of them has.", exampleEn: "Each of them has a task." },
+  { id: "majority-thinks", cat: "grammar", pattern: "the majority of people thinks", replacement: "the majority of people think", wrong: "The majority of people thinks so.", right: "The majority of people think so.", whyRu: "После the majority of people глагол во множественном: think.", exampleEn: "The majority of people agree." },
+  { id: "spend-time-to", cat: "preposition", pattern: "spend time to", replacement: "spend time on", wrong: "Students spend time to prepare.", right: "Students spend time on preparation.", whyRu: "Время «тратят на»: spend time on + существительное.", exampleEn: "We spend time on research." },
+  { id: "the-reason-of", cat: "preposition", pattern: "the reason of", replacement: "the reason for", wrong: "The reason of delay was weather.", right: "The reason for the delay was weather.", whyRu: "Устойчивое сочетание: the reason for.", exampleEn: "The reason for the change is clear." },
+  { id: "complain-on", cat: "preposition", pattern: "complain on", replacement: "complain about", wrong: "Residents complain on noise.", right: "Residents complain about noise.", whyRu: "Complain требует about: complain about noise.", exampleEn: "They complained about delays." },
+  { id: "rely-from", cat: "preposition", pattern: "rely from", replacement: "rely on", wrong: "Teams rely from clear rules.", right: "Teams rely on clear rules.", whyRu: "Устойчивый предлог после rely — on.", exampleEn: "We rely on feedback." },
+  { id: "in-the-last-years", cat: "register", pattern: "in the last years", replacement: "in recent years", wrong: "In the last years prices grew fast.", right: "In recent years prices have grown fast.", whyRu: "Для «в последние годы» естественнее in recent years.", exampleEn: "In recent years, costs have risen." },
+  { id: "on-my-opinion", cat: "calque", pattern: "on my opinion", replacement: "in my opinion", wrong: "On my opinion, this is fair.", right: "In my opinion, this is fair.", whyRu: "По-русски «по моему мнению», по-английски in my opinion.", exampleEn: "In my opinion, it works." },
+  { id: "very-much-important", cat: "register", pattern: "very much important", replacement: "essential", wrong: "This detail is very much important.", right: "This detail is essential.", whyRu: "Very much не ставится перед важным прилагательным: essential, vital.", exampleEn: "Clarity is essential here." },
+  { id: "in-the-modern-world", cat: "register", pattern: "in the modern world", replacement: "today", wrong: "In the modern world, technology rules.", right: "Today, technology shapes daily life.", whyRu: "Шаблон «in the modern world» ослабляет вступление. Начните конкретнее.", exampleEn: "Today, remote work is normal." },
+  { id: "it-is-well-known-that", cat: "register", pattern: "it is well known that", replacement: "research suggests that", wrong: "It is well known that sleep matters.", right: "Research suggests that sleep matters.", whyRu: "Общая фраза «it is well known» звучит пусто. Ссылка на исследования точнее.", exampleEn: "Research suggests that habits stick slowly." },
+  { id: "the-society", cat: "article", pattern: "the society", replacement: "society", wrong: "The society needs new rules.", right: "Society needs new rules.", whyRu: "Society как общность — без артикля.", exampleEn: "Society changes slowly." },
+  { id: "an-advice", cat: "article", pattern: "an advice", replacement: "advice", wrong: "She offered an advice politely.", right: "She offered advice politely.", whyRu: "Advice неисчисляемое: артикль an невозможен.", exampleEn: "He asked for advice." }
 ]);
+/* Совместимость со старой колодой: `type` и `why_ru` остаются на месте. */
+const TRAP_TYPE_BY_CAT = Object.freeze({ preposition: "calque", calque: "calque", article: "grammar", collocation: "calque", register: "register", grammar: "sva" });
+export const RUNGLISH_TRAPS = Object.freeze(RUNGLISH_TRAP_SEED.map(trap => Object.freeze({
+  ...trap,
+  type: TRAP_TYPE_BY_CAT[trap.cat] || "calque",
+  why_ru: trap.whyRu
+})));
+
+const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
+function trapMatcher(pattern) {
+  const words = String(pattern || "").toLowerCase().split(/\s+/).filter(Boolean).map(word => word.replace(REGEX_SPECIALS, "\\$&"));
+  if (!words.length) return null;
+  try { return new RegExp("\\b" + words.join("\\s+") + "\\b", "i"); } catch { return null; }
+}
+/* Тихий офлайн-сканер: до 3 спокойных подсказок, без lookbehind, без ложных срабатываний на русском. */
+export function scanEnglishQuietly(text, { registerPairs = [] } = {}) {
+  const source = String(text ?? "");
+  if (!source.trim()) return [];
+  const latinWords = source.match(/[A-Za-z][A-Za-z'-]+/g) || [];
+  if (latinWords.length < 2) return [];
+  const out = [];
+  const overlap = (start, end) => out.some(item => start < item.end && end > item.start);
+  for (const trap of RUNGLISH_TRAPS) {
+    const re = trapMatcher(trap.pattern);
+    if (!re) continue;
+    const match = re.exec(source);
+    if (!match) continue;
+    const start = match.index, end = match.index + match[0].length;
+    if (overlap(start, end)) continue;
+    out.push({ id: trap.id, cat: trap.cat, matched: match[0], replacement: trap.replacement, whyRu: trap.whyRu, start, end });
+    if (out.length >= 40) break;
+  }
+  for (const pair of Array.isArray(registerPairs) ? registerPairs : []) {
+    const re = trapMatcher(pair?.wrong);
+    if (!re) continue;
+    const match = re.exec(source);
+    if (!match) continue;
+    const start = match.index, end = match.index + match[0].length;
+    if (overlap(start, end)) continue;
+    out.push({ id: "register:" + String(pair.wrong).toLowerCase(), cat: "register", matched: match[0], replacement: String(pair.right || ""), whyRu: String(pair.whyRu || pair.why_ru || ""), start, end });
+  }
+  out.sort((a, b) => a.start - b.start || a.end - b.end);
+  return out.slice(0, 3);
+}
+
+/* ================= v5.47: личный журнал Runglish ================= */
+export const RUNGLISH_LOG_LS = "hub_runglish_log_v1";
+export const RUNGLISH_LOG_MAX_EXAMPLES = 40;
+const RUNGLISH_LOG_CATS = Object.freeze(["preposition", "calque", "article", "collocation", "register", "grammar"]);
+const runglishCat = value => (RUNGLISH_LOG_CATS.includes(value) ? value : "calque");
+const runglishShort = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+function runglishStore(store) {
+  if (store && typeof store.getItem === "function") return store;
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+export function normalizeRunglishLog(raw) {
+  const src = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const cats = {};
+  for (const cat of RUNGLISH_LOG_CATS) {
+    const value = Math.max(0, Math.round(Number(src.cats?.[cat]) || 0));
+    if (value > 0) cats[cat] = value;
+  }
+  const examples = (Array.isArray(src.examples) ? src.examples : [])
+    .filter(item => item && typeof item === "object")
+    .map(item => ({
+      cat: runglishCat(item.cat),
+      wrong: runglishShort(item.wrong, 60),
+      right: runglishShort(item.right, 60),
+      noteRu: runglishShort(item.noteRu, 140),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || "")) ? String(item.date) : ""
+    }))
+    .filter(item => item.wrong || item.right)
+    .slice(0, RUNGLISH_LOG_MAX_EXAMPLES);
+  return { cats, examples, updatedAt: Math.max(0, Number(src.updatedAt) || 0) };
+}
+export function readRunglishLog(store) {
+  const target = runglishStore(store);
+  if (!target) return normalizeRunglishLog(null);
+  try { return normalizeRunglishLog(JSON.parse(target.getItem(RUNGLISH_LOG_LS) || "null")); } catch { return normalizeRunglishLog(null); }
+}
+function runglishIsoDate(now) {
+  const date = new Date(Number(now) || Date.now());
+  if (Number.isNaN(date.getTime())) return "";
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
+export function recordRunglishHit({ cat, wrong, right, noteRu, now = Date.now() } = {}, store) {
+  const key = runglishCat(cat);
+  const log = readRunglishLog(store);
+  log.cats[key] = Math.max(0, Number(log.cats[key]) || 0) + 1;
+  const example = { cat: key, wrong: runglishShort(wrong, 60), right: runglishShort(right, 60), noteRu: runglishShort(noteRu, 140), date: runglishIsoDate(now) };
+  if (example.wrong || example.right) {
+    const same = item => item.cat === example.cat && item.wrong === example.wrong && item.right === example.right;
+    log.examples = [example, ...log.examples.filter(item => !same(item))].slice(0, RUNGLISH_LOG_MAX_EXAMPLES);
+  }
+  log.updatedAt = Number(now) || Date.now();
+  const target = runglishStore(store);
+  if (target) { try { target.setItem(RUNGLISH_LOG_LS, JSON.stringify(log)); } catch { /* место кончилось — журнал не критичен */ } }
+  return log;
+}
+export function topRunglishPatterns(log, limit = 5) {
+  const source = normalizeRunglishLog(log);
+  const rows = Object.keys(source.cats)
+    .map(cat => ({ cat, count: source.cats[cat] }))
+    .sort((a, b) => b.count - a.count || a.cat.localeCompare(b.cat))
+    .slice(0, Math.max(0, Math.round(Number(limit) || 5)));
+  return rows.map(row => {
+    const example = source.examples.find(item => item.cat === row.cat) || null;
+    return { cat: row.cat, count: row.count, wrong: example?.wrong || "", right: example?.right || "", noteRu: example?.noteRu || "", date: example?.date || "" };
+  });
+}
+export function clearRunglishLog(store) {
+  const target = runglishStore(store);
+  if (target) { try { target.removeItem(RUNGLISH_LOG_LS); } catch { /* уже пусто */ } }
+  return normalizeRunglishLog(null);
+}
+/* Приоритет колоды: сначала категории, где пользователь чаще спотыкается. */
+export function prioritizeTrapsByCategories(traps, cats = []) {
+  const order = Array.isArray(cats) ? cats.map(runglishCat) : [];
+  const rank = trap => { const i = order.indexOf(trap?.cat); return i < 0 ? order.length + 1 : i; };
+  return [...(Array.isArray(traps) ? traps : [])].sort((a, b) => rank(a) - rank(b));
+}
+
+/* ================= v5.47: Writing C1–C2 · каркасы и трансформация ================= */
+export const WRITING_C1_BLUEPRINTS = Object.freeze([
+  { id: "op-remote-work", type: "opinion", typeRu: "Мнение (agree/disagree)", promptEn: "Some believe remote work harms team spirit. To what extent do you agree?", thesisFrame: "While remote work can weaken informal ties, I would argue that deliberate rituals preserve collaboration.", bodyFrames: ["Concede the loss of corridor conversations.", "Show how structured check-ins rebuild trust.", "Illustrate with a distributed team that kept mentoring."], c1Lexis: ["deliberate rituals", "informal ties", "arguably", "preserve collaboration", "erode gradually"], runglishWatchRu: "Не «I think that very important», а arguably точнее: arguably + tends to.", b2Draft: "I think remote work is good but people lose contact.", c1Model: "Remote work arguably erodes informal ties, yet deliberate rituals tend to preserve collaboration.", whyC1Ru: "Хеджирование (arguably, tends to) и точная лексика заменяют категоричное «I think»." },
+  { id: "op-uniforms", type: "opinion", typeRu: "Мнение (agree/disagree)", promptEn: "School uniforms should be mandatory. Do you agree?", thesisFrame: "Uniforms are a modest tool: they soften visible inequality without improving teaching.", bodyFrames: ["Acknowledge the symbolic value of dress codes.", "Question the assumption that uniforms raise results.", "Offer a balanced conclusion about priorities."], c1Lexis: ["modest tool", "visible inequality", "question the assumption", "symbolic value", "balanced conclusion"], runglishWatchRu: "«actual problem» → pressing issue; «very important» → pivotal.", b2Draft: "Uniforms are good because everyone looks the same.", c1Model: "Uniforms soften visible inequality; nevertheless, they hardly substitute for teaching quality.", whyC1Ru: "Концессия с nevertheless делает тезис взрослым, без лозунгов." },
+  { id: "op-tech-attention", type: "opinion", typeRu: "Мнение (agree/disagree)", promptEn: "Technology has shortened our attention spans. Do you agree?", thesisFrame: "The claim is partly true: tools shape habits, but attention remains trainable.", bodyFrames: ["Separate correlation from causation.", "Name one mechanism behind fragmented focus.", "Propose a practical countermeasure."], c1Lexis: ["correlation from causation", "fragmented focus", "trainable", "countermeasure", "partly true"], runglishWatchRu: "Вместо «nowadays people» — today или in contemporary society.", b2Draft: "Nowadays people cannot focus because of phones.", c1Model: "Today, fragmented focus is common, yet attention remains trainable with deliberate practice.", whyC1Ru: "Причинность названа точно (mechanism), а не бытовым «because of phones»." },
+  { id: "op-public-transport", type: "opinion", typeRu: "Мнение (agree/disagree)", promptEn: "Public transport should be free for students. Do you agree?", thesisFrame: "Free fares for students are a targeted subsidy with measurable social returns.", bodyFrames: ["Frame the policy as investment, not gift.", "Anticipate the funding objection.", "Close with a proportionate recommendation."], c1Lexis: ["targeted subsidy", "measurable returns", "anticipate the objection", "proportionate", "investment"], runglishWatchRu: "«perspective job» → promising career; «solve a question» → address an issue.", b2Draft: "Free buses are good for students and bad for budget.", c1Model: "Free fares act as a targeted subsidy; the funding objection is real, yet proportionate.", whyC1Ru: "Тезис назван термином (subsidy) и сразу ставит возражение в рамку." },
+  { id: "disc-ai-education", type: "discussion", typeRu: "Обсуждение двух взглядов", promptEn: "Some see AI as a tutor; others see it as a shortcut. Discuss both views.", thesisFrame: "Both readings capture half of the picture: the outcome hinges on how the tool is framed.", bodyFrames: ["Present the tutoring view fairly.", "Present the shortcut worry fairly.", "Weigh them with one criterion."], c1Lexis: ["hinges on", "captures half of the picture", "weigh the views", "framed", "one criterion"], runglishWatchRu: "Не «on the other hand» без пары — by contrast или however.", b2Draft: "Some people like AI, other people do not like it.", c1Model: "The tutoring view is plausible; by contrast, the shortcut worry is equally grounded.", whyC1Ru: "Симметричное изложение с by contrast вместо механического перечисления." },
+  { id: "disc-homework", type: "discussion", typeRu: "Обсуждение двух взглядов", promptEn: "Homework is either essential practice or wasted evenings. Discuss both views.", thesisFrame: "Homework works when it is short, purposeful and reviewed; otherwise it is ritual.", bodyFrames: ["State the practice argument with evidence language.", "State the burden argument with empathy.", "Resolve with a design condition."], c1Lexis: ["purposeful", "ritual", "design condition", "evidence suggests", "burden"], runglishWatchRu: "«make a research» → conduct research; «many researches» → extensive research.", b2Draft: "Homework helps but sometimes it is too much.", c1Model: "Evidence suggests that brief, purposeful homework consolidates learning; beyond that, it becomes ritual.", whyC1Ru: "Одно условие (design condition) заменяет расплывчатое «sometimes too much»." },
+  { id: "disc-tourism", type: "discussion", typeRu: "Обсуждение двух взглядов", promptEn: "Tourism brings income and damage. Discuss both sides.", thesisFrame: "Tourism is an export industry whose costs are local and whose gains are uneven.", bodyFrames: ["Quantify the income side in language of distribution.", "Describe the local cost side concretely.", "Suggest a management lever."], c1Lexis: ["uneven gains", "local costs", "management lever", "export industry", "concretely"], runglishWatchRu: "«huge amount of people» → a large number of people.", b2Draft: "Tourism gives money but a lot of people suffer.", c1Model: "Tourism generates income, yet its costs concentrate locally and its gains remain uneven.", whyC1Ru: "Противопоставление через yet и точные существительные вместо «a lot of»." },
+  { id: "disc-online-learning", type: "discussion", typeRu: "Обсуждение двух взглядов", promptEn: "Online learning is flexible but isolating. Discuss both views.", thesisFrame: "Flexibility and isolation are two faces of the same design choice: asynchronous study.", bodyFrames: ["Explain the flexibility gain.", "Explain the isolation mechanism.", "Propose a hybrid safeguard."], c1Lexis: ["two faces of the same choice", "asynchronous", "safeguard", "mechanism", "hybrid"], runglishWatchRu: "«very big» → substantial; «in general» → broadly speaking.", b2Draft: "Online study is comfortable but lonely.", c1Model: "Asynchronous study delivers flexibility and, by the same design, risks isolation.", whyC1Ru: "Одна причина объясняет оба эффекта — это уровень C2." },
+  { id: "ps-congestion", type: "problem_solution", typeRu: "Проблема и решение", promptEn: "Traffic congestion is worsening in many cities. What problems does it cause and how can it be solved?", thesisFrame: "Congestion is a pricing and planning problem before it is a road-capacity problem.", bodyFrames: ["Name two concrete harms.", "Reframe the cause as incentives.", "Propose one feasible measure with a caveat."], c1Lexis: ["reframe", "incentives", "feasible measure", "with a caveat", "capacity"], runglishWatchRu: "«control the results» → monitor the results; «take a decision» → make a decision.", b2Draft: "Traffic is bad and we must build more roads.", c1Model: "Congestion stems largely from pricing incentives; a feasible measure is a modest cordon charge, with a caveat for low-income drivers.", whyC1Ru: "Причина переформулирована, мера названа с оговоркой — это зрелая аргументация." },
+  { id: "ps-loneliness", type: "problem_solution", typeRu: "Проблема и решение", promptEn: "Loneliness among older people is rising. What causes it and what could help?", thesisFrame: "The causes are structural — mobility, retirement and dispersed families — so the fixes must be structural too.", bodyFrames: ["Separate structural from personal causes.", "Describe one low-cost intervention.", "Note what success would look like."], c1Lexis: ["structural causes", "dispersed families", "low-cost intervention", "what success looks like", "mobility"], runglishWatchRu: "«feel myself lonely» → feel lonely.", b2Draft: "Old people are lonely because children live far away.", c1Model: "Loneliness has structural roots: retirement removes routine, and dispersed families thin out daily contact.", whyC1Ru: "Причины названы механизмами, а не бытовым «дети далеко»." },
+  { id: "ps-food-waste", type: "problem_solution", typeRu: "Проблема и решение", promptEn: "Food waste is high in wealthy countries. What problems does it create and how can it be reduced?", thesisFrame: "Waste is a logistics and labelling problem, not a moral failing of shoppers.", bodyFrames: ["Link waste to a measurable harm.", "Identify one labelling practice.", "Recommend a realistic change."], c1Lexis: ["measurable harm", "labelling practice", "realistic change", "logistics", "moral failing"], runglishWatchRu: "«consist from» → consist of; «according to my opinion» → in my view.", b2Draft: "People throw away a lot of food and it is bad.", c1Model: "Much food waste traces to labelling practice; clearer date wording would be a realistic change.", whyC1Ru: "Проблема привязана к конкретной практике, а не к осуждению людей." },
+  { id: "ps-screen-time", type: "problem_solution", typeRu: "Проблема и решение", promptEn: "Children spend too long on screens. What problems arise and how can parents respond?", thesisFrame: "The problem is less the screen than the absence of an alternative that competes for attention.", bodyFrames: ["Name a developmental risk without alarmism.", "Explain the competing-alternative idea.", "Offer a household rule that scales."], c1Lexis: ["without alarmism", "competing for attention", "developmental risk", "household rule", "scales"], runglishWatchRu: "«do a mistake» → make a mistake; «give an advice» → give advice.", b2Draft: "Screens are bad for children and parents must forbid them.", c1Model: "Screens displace alternatives rather than simply harm; parents who offer a competing activity change the balance.", whyC1Ru: "Механизм замещения вместо запрета — спокойный и точный взгляд." },
+  { id: "ad-city-life", type: "advantages_disadvantages", typeRu: "Плюсы и минусы", promptEn: "More people move to big cities. What are the advantages and disadvantages?", thesisFrame: "Cities concentrate opportunity and cost in the same square kilometre.", bodyFrames: ["State the opportunity advantage.", "State the cost disadvantage.", "Weigh with a time horizon."], c1Lexis: ["concentrate", "time horizon", "square kilometre", "cost of agglomeration", "opportunity"], runglishWatchRu: "«in the nearest future» → in the near future.", b2Draft: "Big cities have many jobs but life is expensive.", c1Model: "Cities concentrate opportunity and, within the same square kilometre, the cost of agglomeration.", whyC1Ru: "Одна метафора удерживает оба полюса — это приём C1–C2." },
+  { id: "ad-gap-year", type: "advantages_disadvantages", typeRu: "Плюсы и минусы", promptEn: "Taking a gap year before university has advantages and disadvantages. Discuss.", thesisFrame: "A gap year rewards those who plan it and penalises those who drift.", bodyFrames: ["Describe the planning advantage.", "Describe the drift risk.", "Conclude conditionally."], c1Lexis: ["rewards those who", "drift", "conditionally", "momentum", "structured"], runglishWatchRu: "«lose a year» звучит как калка — talk about momentum instead.", b2Draft: "Gap year is good for travel but you can forget studying.", c1Model: "A structured gap year builds momentum; an unplanned one risks drift.", whyC1Ru: "Условие в одном предложении заменяет два общих утверждения." },
+  { id: "ad-tourism-local", type: "advantages_disadvantages", typeRu: "Плюсы и минусы", promptEn: "Local tourism has grown quickly. What are its advantages and disadvantages?", thesisFrame: "Local tourism spreads income geographically while testing the very places it celebrates.", bodyFrames: ["Name the distribution advantage.", "Name the carrying-capacity risk.", "Close with a management note."], c1Lexis: ["carrying capacity", "distribution advantage", "celebrates", "geographically", "management note"], runglishWatchRu: "«on the picture» → in the picture; «at the end we» → in the end we.", b2Draft: "Local tourism helps small towns but roads become busy.", c1Model: "Local tourism distributes income widely, yet it strains carrying capacity in the same places it celebrates.", whyC1Ru: "Точный термин carrying capacity делает вывод профессиональным." },
+  { id: "ad-university-fees", type: "advantages_disadvantages", typeRu: "Плюсы и минусы", promptEn: "Universities charge high tuition fees. What are the advantages and disadvantages?", thesisFrame: "Fees buy institutional capacity and sell access, so the design question is who pays when.", bodyFrames: ["State the capacity advantage.", "State the access disadvantage.", "Propose a condition for fairness."], c1Lexis: ["institutional capacity", "access", "who pays when", "design question", "fairness"], runglishWatchRu: "«an information» → information; «many researches» → extensive research.", b2Draft: "Fees give money to universities but poor students cannot pay.", c1Model: "Fees sustain institutional capacity while rationing access; the design question is who pays when.", whyC1Ru: "Вопрос переформулирован как условие справедливости — это C2-ход." },
+  { id: "transform-nominalisation", type: "opinion", typeRu: "Трансформация: номинализация", promptEn: "Transform a plain claim into academic prose.", thesisFrame: "Nominalisation turns actions into nouns, so the sentence can carry judgement.", bodyFrames: ["Find the verb that hides the judgement.", "Turn it into a noun phrase.", "Check the sentence still has an agent."], c1Lexis: ["nominalisation", "judgement", "agent", "noun phrase", "compressed"], runglishWatchRu: "Не превращайте всё в существительные: нужен агент действия.", b2Draft: "Governments spend more money, so schools improve.", c1Model: "Increased public spending on schools has improved outcomes.", whyC1Ru: "Номинализация сжимает причинность, но агент (public spending) остаётся." },
+  { id: "transform-concession", type: "discussion", typeRu: "Трансформация: уступка", promptEn: "Add a concession without weakening the thesis.", thesisFrame: "Concession signals maturity: concede the point, then keep your claim.", bodyFrames: ["Name the opposing fact precisely.", "Use albeit or notwithstanding.", "Return to the main claim."], c1Lexis: ["albeit", "notwithstanding", "concede", "maturity", "main claim"], runglishWatchRu: "«although but» — двойная уступка; нужен один маркер.", b2Draft: "Although it is expensive but it is useful.", c1Model: "Albeit costly, the scheme remains useful.", whyC1Ru: "Albeit + прилагательное даёт компактную уступку без двойного союза." },
+  { id: "transform-hedging", type: "opinion", typeRu: "Трансформация: хеджирование", promptEn: "Soften a claim so it sounds evidence-based.", thesisFrame: "Hedging is not weakness: it signals calibration.", bodyFrames: ["Spot the absolute claim.", "Add arguably or tends to.", "Keep one clear commitment."], c1Lexis: ["calibration", "arguably", "tends to", "absolute claim", "commitment"], runglishWatchRu: "«all people think» → most people tend to think.", b2Draft: "All people think money is the main thing.", c1Model: "Most people arguably prioritise income, though priorities tend to shift with age.", whyC1Ru: "Два хеджа и одна оговорка — заявление становится защищаемым." }
+]);
+/* ================= v5.47: вечерняя рефлексия на английском (2 минуты) ================= */
+export const EVENING_REFLECTION_PROMPTS = Object.freeze([
+  "What was one small thing that went smoothly today?",
+  "What took more energy than expected today, and why?",
+  "What is one thing you want to keep simple tomorrow?",
+  "Which conversation stayed with you today, and what made it memorable?",
+  "What did you notice today that you usually walk past?",
+  "Where did you hesitate today, and what would help next time?",
+  "What did you finish today that you had postponed for a while?",
+  "What felt easier than you expected?",
+  "What did you learn about your own pace today?",
+  "Which small decision made the rest of the day lighter?",
+  "What would you like to thank yourself for today?",
+  "What was one moment of quiet today?",
+  "Who helped you today, even in a small way?",
+  "What did you avoid today, and was that the right call?",
+  "What is one thing you would repeat tomorrow?",
+  "What surprised you today?",
+  "What did your body ask for today?",
+  "Which task gave you more satisfaction than you predicted?",
+  "What did you say no to today, and how did it feel?",
+  "What is one detail from today you want to remember?",
+  "Where did you make progress you cannot see yet?",
+  "What did you read or hear today that stayed with you?",
+  "What would make tomorrow's morning calmer?",
+  "Which habit helped you today?",
+  "What did you do differently today compared with last week?",
+  "What is one thing you are looking forward to?",
+  "What did you let go of today?",
+  "Which moment today felt like enough?",
+  "What would you tell a friend about your day?",
+  "What is one word that describes today, and why?"
+]);
+/* Детерминированный выбор: одна и та же дата — один и тот же вопрос. */
+export function getReflectionPromptForDate(dateIso) {
+  const raw = String(dateIso ?? "");
+  const key = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : "";
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) % 1000003;
+  const index = EVENING_REFLECTION_PROMPTS.length ? hash % EVENING_REFLECTION_PROMPTS.length : 0;
+  return EVENING_REFLECTION_PROMPTS[index];
+}
+/* Живая подсветка целевых слов: чип становится зелёным, как только слово появилось в тексте. */
+export function detectUsedTargetWords(text, words = []) {
+  const source = String(text ?? "");
+  const out = {};
+  for (const word of Array.isArray(words) ? words : []) {
+    const lemma = String(word || "").trim();
+    if (lemma) out[lemma] = usesLemma(source, lemma);
+  }
+  return out;
+}
 export function validateRunglishItem(item) {
   if (!item || typeof item !== "object") return false;
   const wrong = String(item.wrong || "").trim(), right = String(item.right || "").trim(), why = String(item.why_ru || "").trim();
@@ -707,10 +963,12 @@ export function validateRunglishItem(item) {
   return /[а-яё]/i.test(why);
 }
 /* Колода на 2 минуты: n контрастных пар + (если пакет ielts_pro есть) раунды Register Upgrade. */
-export function buildRunglishDetox(pool = [], rng = Math.random, { traps = 6, upgrades = 2 } = {}) {
+export function buildRunglishDetox(pool = [], rng = Math.random, { traps = 6, upgrades = 2, priorityCats = [] } = {}) {
   const bag = RUNGLISH_TRAPS.filter(validateRunglishItem).slice();
   for (let i = bag.length - 1; i > 0; i--) { const j = Math.min(i, Math.floor((Number(rng()) || 0) * (i + 1))); [bag[i], bag[j]] = [bag[j], bag[i]]; }
-  const out = bag.slice(0, traps).map(item => {
+  /* v5.47: сначала те категории, где пользователь чаще спотыкался в своих правках. */
+  const ordered = prioritizeTrapsByCategories(bag, priorityCats);
+  const out = ordered.slice(0, traps).map(item => {
     const flip = (Number(rng()) || 0) >= 0.5;
     const options = flip ? [item.right, item.wrong] : [item.wrong, item.right];
     return { kind: "trap", id: item.id, type: item.type, options, correct: item.right, wrong: item.wrong, why_ru: item.why_ru };
@@ -795,6 +1053,7 @@ export function installIelts(app) {
       ["ref", "Связки и формулы", "60 discourse markers · академические формулы", () => startRef()],
       ["upgrade", "Register Upgrade B1 → C1", "Офлайн: выбери академичный эквивалент", () => startUpgrade()],
       ["runglish", "Runglish Detox · 2 мин", "Офлайн: русские кальки и ошибки согласования", () => startRunglish()],
+      ["writing", "✍️ Writing C1–C2", "Каркасы эссе · B2 → C1 · 100% офлайн", () => startWriting()],
       ["traps", "Listening Traps", "Диктант · омофоны и UK · Self-Correction", () => startTraps()]
     ]) {
       const t = btn("", "ielts-tile", () => { Promise.resolve(fn()).catch(e => app.notify(e?.message || "Раздел недоступен")); });
@@ -899,11 +1158,31 @@ export function installIelts(app) {
     out = { kind: "speaking", items, index: 0, used: new Set(), keys: new Map() }; render();
   }
   function startPart2() {
-    out = { kind: "part2", items: [pickPart2Card()], index: 0, used: new Set(), keys: new Map() }; render();
+    let targets = [];
+    try { targets = pickSpeakingTargets(poolNow(), 3); } catch { targets = []; }
+    out = { kind: "part2", items: [pickPart2Card()], index: 0, used: new Set(), keys: new Map(), targets }; render();
   }
   function renderPart2() {
     const card = out.items[out.index], body = h("div", "ielts-body");
     body.append(h("span", "ielts-badge", "Speaking Part 2"), h("p", "ielts-stem", card.topic));
+    /* v5.47: 2–3 слова дня из SRS — спокойные чипы, нажатие показывает подсказку. */
+    const targetChips = [];
+    const targets = Array.isArray(out.targets) ? out.targets : [];
+    if (targets.length) {
+      const tbox = h("div", "ielts-targets");
+      tbox.setAttribute("data-testid", "ielts-part2-targets");
+      tbox.append(h("p", "ielts-muted", "Слова дня — по желанию:"));
+      const peek = h("p", "ielts-anchor ielts-target-peek", "");
+      const row = h("div", "ielts-chips");
+      for (const item of targets) {
+        const chip = btn(item.lemma, "ielts-chip", () => { peek.textContent = item.meaning_ru ? item.lemma + " — " + item.meaning_ru : item.lemma; });
+        chip.setAttribute("data-testid", "ielts-target-" + item.lemma);
+        targetChips.push({ chip, lemma: item.lemma });
+        row.append(chip);
+      }
+      tbox.append(row, peek);
+      body.append(tbox);
+    }
     body.append(h("p", "ielts-muted", "You should say:"));
     const ul = h("ul", "ielts-why"); for (const point of card.points) ul.append(h("li", "", point)); body.append(ul);
     appendCheatSheet(body, card);
@@ -911,6 +1190,13 @@ export function installIelts(app) {
     const trow = h("div", "ielts-row ielts-timer");
     const ta = h("textarea", "ielts-input ielts-textarea"); ta.rows = 7; ta.maxLength = 3000; ta.placeholder = "Говорите или печатайте ответ (EN)"; ta.setAttribute("autocapitalize", "none"); ta.spellcheck = false; ta.hidden = true;
     const { mic, supported } = micFor(ta, true); mic.hidden = true;
+    /* v5.47: слово дня подсвечивается, как только появляется в ответе. */
+    const syncTargets = () => {
+      if (!targetChips.length) return;
+      const used = detectUsedTargetWords(ta.value, targetChips.map(item => item.lemma));
+      for (const item of targetChips) item.chip.classList.toggle("is-used", Boolean(used[item.lemma]));
+    };
+    ta.addEventListener("input", syncTargets);
     const note = h("p", "ielts-status", ""); note.setAttribute("aria-live", "polite");
     const result = h("div", "ielts-feedback"); result.hidden = true;
     const actions = h("div", "ielts-row");
@@ -939,7 +1225,7 @@ export function installIelts(app) {
         if (!needText()) return; try { dict?.stop?.(); } catch { /* ok */ } countdown?.pause(); check.disabled = true; note.textContent = "Разбираю…";
         const submitted = ta.value.trim(), { seq, signal } = beginCheck();
         try {
-          const p = buildPart2CheckPrompt({ card, text: submitted });
+          const p = buildPart2CheckPrompt({ card, text: submitted, targets: targets.map(item => item.lemma) });
           const r = await app.aiTutor.callJson({ system: p.system, user: p.user, signal, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_GEN_TIMEOUT_MS, maxTokens: OUTPUT_GEN_MAX_TOKENS });
           if (!alive(seq)) return;
           const c = parsePart2Check(r.data, submitted), nodes = [];
@@ -950,6 +1236,11 @@ export function installIelts(app) {
             const list = h("ul", "ielts-why");
             for (const fix of c.improvements) { const li = h("li"); li.append(document.createTextNode("«" + fix.bad_quote + "» → "), h("strong", "", "«" + fix.better + "»"), document.createTextNode(fix.why_ru ? " — " + fix.why_ru : "")); list.append(li); }
             nodes.push(list);
+          }
+          const usedTargets = targets.filter(item => detectUsedTargetWords(submitted, [item.lemma])[item.lemma]);
+          if (usedTargets.length) {
+            nodes.push(h("p", "ielts-anchor", "Слова дня в ответе: " + usedTargets.map(item => item.lemma).join(", ")));
+            reportOutputUsage(app, { lemmas: usedTargets.map(item => item.lemma), cardKeys: usedTargets.map(item => item.cardKey), mode: "speaking" });
           }
           nodes.push(h("p", "ielts-muted", "Общий балл не выставляется: разбор идёт по четырём критериям."));
           note.textContent = ""; result.hidden = false; result.replaceChildren(...nodes); check.disabled = false;
@@ -964,6 +1255,149 @@ export function installIelts(app) {
     body.append(phase, trow, ta, actions, note, result);
     return body;
   }
+  /* ================= v5.47: Writing C1–C2 · каркасы и трансформация (офлайн) ================= */
+  let writing = null;
+  const WRITING_TYPE_LABELS = Object.freeze({ opinion: "Мнение", discussion: "Обсуждение", problem_solution: "Проблема → решение", advantages_disadvantages: "Плюсы и минусы" });
+  function writingDiff(beforeText, afterText) {
+    const box = h("p", "ielts-diff");
+    for (const part of wordDiff(beforeText, afterText)) {
+      const span = h("span", part.kind === "add" ? "ielts-diff-add" : part.kind === "del" ? "ielts-diff-del" : "ielts-diff-same", part.text);
+      box.append(span, document.createTextNode(" "));
+    }
+    return box;
+  }
+  function writingReviewCard(data, original, submitted) {
+    const box = h("div", "ielts-feedback");
+    const review = data && typeof data === "object" ? data : {};
+    const verdict = hasBandScore(review.verdict_ru) ? "" : String(review.verdict_ru || "").trim();
+    if (verdict) box.append(h("p", "ielts-verdict", verdict));
+    const natural = hasBandScore(review.natural_en) ? "" : String(review.natural_en || "").trim();
+    if (natural) { box.append(h("p", "ielts-muted", "Естественнее:"), writingDiff(submitted || original, natural)); }
+    const fixes = (Array.isArray(review.fixes) ? review.fixes : [])
+      .map(fix => ({ wrong: String(fix?.wrong || "").trim(), right: String(fix?.right || "").trim(), cat: String(fix?.cat || "calque"), why_ru: String(fix?.why_ru || "").trim() }))
+      .filter(fix => fix.wrong && fix.right && !hasBandScore(fix.wrong + fix.right + fix.why_ru)).slice(0, 3);
+    if (fixes.length) {
+      const list = h("ul", "ielts-why");
+      for (const fix of fixes) {
+        const li = h("li");
+        li.append(document.createTextNode("«" + fix.wrong + "» → "), h("strong", "", fix.right), document.createTextNode(fix.why_ru ? " — " + fix.why_ru : ""));
+        const star = btn("★ В Слова (SRS)", "ielts-chip", async () => {
+          star.disabled = true;
+          try { await app.dictionary?.saveCard?.({ lemma: fix.right, translation: fix.why_ru || fix.right, context: natural || submitted, tags: ["Корректор"] }); app.notify("Слово сохранено в SRS."); }
+          catch (error) { app.notify("Не удалось сохранить: " + (error?.message || error)); star.disabled = false; }
+        });
+        li.append(star);
+        list.append(li);
+        try { recordRunglishHit({ cat: fix.cat, wrong: fix.wrong, right: fix.right, noteRu: fix.why_ru }); } catch { /* журнал не критичен */ }
+      }
+      box.append(list);
+    }
+    const candidates = (Array.isArray(review.save_candidates) ? review.save_candidates : [])
+      .map(item => ({ phrase: String(item?.phrase || "").trim(), meaning_ru: String(item?.meaning_ru || "").trim() }))
+      .filter(item => item.phrase && !hasBandScore(item.phrase)).slice(0, 3);
+    if (candidates.length) {
+      const row = h("div", "ielts-chips");
+      for (const item of candidates) {
+        const chip = btn("★ " + item.phrase, "ielts-chip", async () => {
+          chip.disabled = true;
+          try { await app.dictionary?.saveCard?.({ lemma: item.phrase, translation: item.meaning_ru, context: natural || submitted, tags: ["Корректор"] }); app.notify("Фраза сохранена в SRS."); }
+          catch (error) { app.notify("Не удалось сохранить: " + (error?.message || error)); chip.disabled = false; }
+        });
+        row.append(chip);
+      }
+      box.append(h("p", "ielts-muted", "Забрать в SRS:"), row);
+    }
+    box.append(h("p", "ielts-muted", "Оценка не выставляется: это спокойный разбор, а не экзамен."));
+    return box;
+  }
+  function renderWriting() {
+    const body = h("div", "ielts-body"), state = writing || { type: "all", id: "" };
+    body.append(h("span", "ielts-badge", "Writing C1–C2"), h("p", "ielts-verdict", "Каркасы и трансформация · офлайн"), h("p", "ielts-muted", "Смотрите, как один и тот же тезис звучит на B2 и на C1. Пишите свой абзац — радар подскажет кальки без оценок."));
+    const filters = h("div", "ielts-chips");
+    const filterDefs = [["all", "Все"]].concat(Object.keys(WRITING_TYPE_LABELS).map(key => [key, WRITING_TYPE_LABELS[key]]));
+    for (const [value, label] of filterDefs) {
+      const chip = btn(label, "ielts-chip" + (state.type === value ? " is-active" : ""), () => { writing = { type: value, id: "" }; renderWriting(); });
+      chip.setAttribute("aria-pressed", String(state.type === value));
+      filters.append(chip);
+    }
+    body.append(filters);
+    const list = WRITING_C1_BLUEPRINTS.filter(item => state.type === "all" || item.type === state.type);
+    const listBox = h("div", "ielts-writing-list");
+    for (const item of list) {
+      const tile = btn("", "ielts-writing-item" + (state.id === item.id ? " is-active" : ""), () => { writing = { type: state.type, id: item.id }; renderWriting(); });
+      tile.setAttribute("data-testid", "ielts-writing-" + item.id);
+      tile.append(h("strong", "", item.promptEn), h("span", "ielts-sub", (WRITING_TYPE_LABELS[item.type] || item.typeRu) + " · " + item.c1Lexis.slice(0, 2).join(", ")));
+      listBox.append(tile);
+    }
+    body.append(listBox);
+    const chosen = list.find(item => item.id === state.id) || list[0];
+    if (chosen) {
+      const card = h("section", "ielts-writing-card");
+      card.setAttribute("data-testid", "ielts-writing-detail");
+      card.append(h("span", "ielts-badge", WRITING_TYPE_LABELS[chosen.type] || chosen.typeRu), h("p", "ielts-stem", chosen.promptEn));
+      card.append(h("p", "ielts-verdict", "Тезис-каркас"), h("p", "ielts-anchor", chosen.thesisFrame));
+      card.append(h("p", "ielts-verdict", "Каркас абзацев"));
+      const frames = h("ol", "ielts-why");
+      for (const frame of chosen.bodyFrames) frames.append(h("li", "", frame));
+      card.append(frames);
+      card.append(h("p", "ielts-verdict", "C1-лексика"));
+      const lexis = h("div", "ielts-chips");
+      for (const word of chosen.c1Lexis) lexis.append(h("span", "ielts-chip is-static", word));
+      card.append(lexis);
+      card.append(h("p", "ielts-anchor", "Следите за: " + chosen.runglishWatchRu));
+      card.append(h("p", "ielts-verdict", "B2 → C1"), writingDiff(chosen.b2Draft, chosen.c1Model));
+      card.append(h("p", "ielts-muted", chosen.whyC1Ru));
+      body.append(card);
+
+      const draft = h("textarea", "ielts-input ielts-textarea");
+      draft.rows = 5; draft.maxLength = 1600; draft.setAttribute("aria-label", "Ваш абзац на английском");
+      draft.setAttribute("data-testid", "ielts-writing-draft");
+      draft.placeholder = "Ваш абзац на английском (1–3 предложения)…";
+      const radar = h("div", "ielts-radar"); radar.setAttribute("data-testid", "ielts-writing-radar"); radar.hidden = true;
+      let radarTimer = 0;
+      const paintRadar = () => {
+        const suggestions = scanEnglishQuietly(draft.value);
+        radar.replaceChildren();
+        if (!suggestions.length) { radar.hidden = true; return; }
+        const top = suggestions[0];
+        radar.hidden = false;
+        radar.append(h("span", "ielts-radar-text", "💡 " + top.matched + " → " + top.replacement));
+        radar.append(btn("Заменить", "ielts-chip", () => {
+          draft.value = draft.value.slice(0, top.start) + top.replacement + draft.value.slice(top.end);
+          try { recordRunglishHit({ cat: top.cat, wrong: top.matched, right: top.replacement, noteRu: top.whyRu }); } catch { /* журнал не критичен */ }
+          paintRadar();
+        }));
+        radar.append(h("span", "ielts-radar-why", top.whyRu));
+      };
+      draft.addEventListener("input", () => { clearTimeout(radarTimer); radarTimer = setTimeout(paintRadar, 350); });
+      const note = h("p", "ielts-status", ""); note.setAttribute("aria-live", "polite");
+      const review = h("div", "ielts-feedback"); review.hidden = true;
+      const check = btn("✦ Проверить абзац (ИИ)", "ielts-primary", async () => {
+        const text = draft.value.trim();
+        if (text.split(/\s+/).filter(Boolean).length < 5) { note.textContent = "Напишите хотя бы одно предложение на английском."; return; }
+        if (!canAi()) { note.textContent = "Нужна сеть и ключ ИИ — офлайн-радар работает и без них."; return; }
+        check.disabled = true; note.textContent = "Разбираю…";
+        const { seq, signal } = beginCheck();
+        try {
+          const system = ["You are a calm C1–C2 editor for a Russian-speaking writer of IELTS essays.", "Return strict JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"save_candidates\": [{\"phrase\": string, \"meaning_ru\": string}]}.", "verdict_ru: one short encouraging Russian sentence about the paragraph, no scores, no bands, no numbers like 7/9.", "natural_en: the same paragraph rewritten naturally at C1, English only, same meaning, similar length.", "fixes: 1–3 concrete Russian-L1 corrections with short Russian explanations.", "save_candidates: 0–3 short phrases worth keeping in SRS with Russian meaning.", "Never mention band scores, points or grades."].join("\n");
+          const r = await app.aiTutor.callJson({ system, user: "Paragraph:\n" + text, signal, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_GEN_TIMEOUT_MS, maxTokens: OUTPUT_GEN_MAX_TOKENS });
+          if (!alive(seq)) return;
+          note.textContent = "";
+          review.hidden = false;
+          review.replaceChildren(writingReviewCard(r.data, text, text));
+          check.disabled = false;
+        } catch (error) {
+          if (error?.name === "AbortError" || !alive(seq)) return;
+          check.disabled = false;
+          note.textContent = "Не удалось проверить: " + (error?.message || error);
+        }
+      });
+      body.append(h("p", "ielts-muted", "Свой абзац"), draft, radar, h("div", "ielts-row", check), note, review);
+    }
+    body.append(btn("К режимам", "ielts-secondary", () => { writing = null; render(); }));
+    dlg.replaceChildren(header(""), body);
+  }
+  function startWriting() { writing = { type: "all", id: "" }; renderWriting(); }
   async function startRegister() {
     let list = []; try { list = pickSessionDrills(await cache().listDrills(), "register_upgrade", 5); } catch { /* кэш недоступен */ }
     if (!list.length) { app.notify("Нет заданий Writing B1→C1: подготовьте пакет (нужны сеть и ключ ИИ)."); return; }
@@ -1362,9 +1796,28 @@ export function installIelts(app) {
   }
 
   /* v5.7: Runglish Detox — 2 минуты контрастных пар, офлайн. */
-  async function startRunglish() {
+  async function startRunglish(skipIntro = false) {
+    /* v5.47: «Мои частые грабли» — спокойный обзор своих повторов перед колодой. */
+    const tops = topRunglishPatterns(readRunglishLog(), 3);
+    const priorityCats = tops.map(item => item.cat);
+    if (tops.length && !skipIntro) {
+      const intro = h("div", "ielts-body");
+      intro.setAttribute("data-testid", "ielts-runglish-intro");
+      intro.append(h("span", "ielts-badge", "Runglish Detox"), h("p", "ielts-verdict", "Мои частые грабли"), h("p", "ielts-muted", "Собрано из ваших правок: только то, на что стоит смотреть. Без оценок."));
+      const list = h("ul", "ielts-why");
+      for (const item of tops) {
+        const li = h("li");
+        li.append(document.createTextNode(item.wrong || item.cat));
+        if (item.right) li.append(document.createTextNode(" → " + item.right));
+        if (item.noteRu) li.append(document.createTextNode(" — " + item.noteRu));
+        list.append(li);
+      }
+      intro.append(list, h("div", "ielts-row", btn("Начать 2 минуты", "ielts-primary", () => { void startRunglish(true); }), btn("К режимам", "ielts-secondary", () => { out = null; render(); })));
+      dlg.replaceChildren(header(""), intro);
+      return;
+    }
     let pool = []; try { pool = registerUpgradePool(await getLexicon()); } catch { /* пакет ielts_pro не загружен — остаются кальки */ }
-    const deck = buildRunglishDetox(pool, Math.random);
+    const deck = buildRunglishDetox(pool, Math.random, { priorityCats });
     const st = { index: 0, score: 0, answered: false, deadline: Date.now() + RUNGLISH_SECONDS * 1000, timer: 0 };
     const finishView = () => {
       const body = h("div", "ielts-body");
@@ -1506,6 +1959,3 @@ export function installIelts(app) {
 function boot(app) { try { installIelts(app); } catch (error) { app?.notify?.("IELTS Lab: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e.detail || window.earApp), { once: true });
-
-
-

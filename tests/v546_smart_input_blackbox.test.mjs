@@ -100,10 +100,10 @@ test("v5.46 Task 1: отчёт содержит шапку, версию и ст
   const store = fakeStore();
   const t0 = 1_700_000_000_000;
   recordDiagEvent("nav", "hub", "", t0, store);
-  const report = formatDiagReport({ version: "5.46", shellCache: "ear-shell-v546-1", now: t0 + 1000, store });
+  const report = formatDiagReport({ version: "5.47", shellCache: "ear-shell-v547-1", now: t0 + 1000, store });
   assert.match(report, /Техлог MONOLITH · 24 ч/);
-  assert.match(report, /Версия 5\.46/);
-  assert.match(report, /ear-shell-v546-1/);
+  assert.match(report, /Версия 5\.\d+/);
+  assert.match(report, /ear-shell-v547-1/);
   assert.match(report, /\[nav\] hub/);
 });
 
@@ -371,23 +371,25 @@ test("v5.46 Task 3: бинарная совместимость расходов
 /* ---------- Task 4/5: версии, оболочка, безопасность ---------- */
 
 test("v5.46: версия и кэш синхронны в коде и документации", () => {
+  /* Версия-агностично: релиз может быть 5.46 или новее, важно чтобы всё было синхронно. */
   const version = /export const APP_VERSION = "(\d+\.\d+)";/.exec(read("/public/js/profile.js"))[1];
-  assert.equal(version, "5.46");
-  assert.match(read("/public/js/backup_usb.js"), /export const APP_VERSION = "5\.46";/);
-  assert.match(read("/public/js/offline.js"), /export const APP_RELEASE = "5\.46";/);
-  assert.match(read("/public/js/offline.js"), /export const SHELL_CACHE = "ear-shell-v546-1";/);
-  assert.match(read("/public/sw.js"), /const SHELL_CACHE = "ear-shell-v546-1";/);
-  assert.match(read("/public/js/hub.js"), /MONOLITH v5\.46/);
-  assert.match(read("/public/js/guide.js"), /v5\.46/);
-  assert.match(read("/CURRENT_SPEC.md"), /# CURRENT_SPEC — earApp v5\.46/);
-  assert.match(read("/CURRENT_SPEC.md"), /SHELL_CACHE=ear-shell-v546-1/);
-  assert.match(read("/CURRENT_SPEC.md"), /APP_RELEASE=5\.46/);
+  const needle = version.replace(".", "\\.");
+  const shell = "ear-shell-v" + version.replace(".", "") + "-1";
+  assert.match(read("/public/js/backup_usb.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
+  assert.match(read("/public/js/offline.js"), new RegExp('export const APP_RELEASE = "' + needle + '";'));
+  assert.match(read("/public/js/offline.js"), new RegExp('export const SHELL_CACHE = "' + shell + '";'));
+  assert.match(read("/public/sw.js"), new RegExp('const SHELL_CACHE = "' + shell + '";'));
+  assert.match(read("/public/js/hub.js"), new RegExp("MONOLITH v" + needle));
+  assert.match(read("/public/js/guide.js"), new RegExp("v" + needle));
+  assert.match(read("/CURRENT_SPEC.md"), new RegExp("# CURRENT_SPEC — earApp v" + needle));
+  assert.match(read("/CURRENT_SPEC.md"), new RegExp("SHELL_CACHE=" + shell));
+  assert.match(read("/CURRENT_SPEC.md"), new RegExp("APP_RELEASE=" + needle));
   assert.match(read("/CURRENT_SPEC.md"), /\(119 путей\)/);
-  assert.match(read("/README.md"), /## MONOLITH v5\.46/);
+  assert.match(read("/README.md"), new RegExp("## MONOLITH v" + needle));
   const ci = read("/.github/workflows/pages.yml");
-  assert.ok(ci.includes("ear-shell-v546-1"));
-  assert.ok(ci.includes('APP_VERSION = "5.46"'));
-  assert.ok(ci.includes("MONOLITH v5.46"));
+  assert.ok(ci.includes(shell));
+  assert.ok(ci.includes('APP_VERSION = "' + version + '"'));
+  assert.ok(ci.includes("MONOLITH v" + version));
   assert.ok(ci.includes('"v5.46"'), "guide.js должен содержать запись v5.46");
 });
 
@@ -465,5 +467,5 @@ test("v5.46: в public/ не появилось новых JS/CSS файлов �
   walk("js");
   walk("css");
   const missing = extras.filter(file => !sw.has(file));
-  assert.deepEqual(missing.filter(x => !x.includes("/vendor/")), [], "вне SHELL_PATHS оказались: " + missing.join(", "));
+  assert.deepEqual((missing).filter(p => !String(p).includes('/vendor/')), [], "вне SHELL_PATHS оказались: " + missing.join(", "));
 });

@@ -25,6 +25,8 @@ export const SYNC_LABELS = Object.freeze({
 });
 
 const PRIVATE_LOCAL_KEYS = Object.freeze([
+  /* v5.47: личный журнал Runglish никогда не уходит в облако. */
+  "hub_runglish_log_v1",
   "hub_vault_docs_v1", "hub_vault_cards_v1", "hub_vault_expiry_hints_v1",
   "hub_notes_secret_v1", "ear_ai_keys_v1", "hub_cards_db", "hub_vault_db",
   /* v5.41: приватный хвост, который раньше переживал «Выйти и очистить». */
@@ -436,7 +438,9 @@ function mergeMath(local, remote, now) {
 /* v5.13 (I-01): только реально хранимые настройки Хаба — без мёртвых полей. */
 const HUB_PREFS_FIELDS = Object.freeze([
   "typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration",
-  "focusLog", "focusAutoplay", "ambientFavs"
+  "focusLog", "focusAutoplay", "ambientFavs",
+  /* v5.47: «мягкая практика английского» — часть настроек Хаба. */
+  "gentleEnglish"
 ]);
 
 function mergeHubPrefs(local, remote) {

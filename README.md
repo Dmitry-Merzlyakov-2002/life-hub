@@ -187,6 +187,19 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.47
+
+Gentle English Practice, Two-Tier Quiet Coach, Personal Runglish Log, Evening 2-Min Reflection and Offline IELTS Writing C1–C2 + Detox 50+
+
+13 модулей, 12 палитр, оболочка из 119 путей и очищенная папка `dual_coding/`. Новое в v5.47:
+
+- Мягкая практика английского: тихий переключатель в Настройках Хаба включает подсказки ввода на EN, корректные плейсхолдеры и пилюлю `→ EN` в Заметках, Планнере и Быстром вводе. Русский ввод никогда не блокируется, красных подчёркиваний нет; настройка входит в `HUB_PREFS_FIELDS` и USB-бэкап.
+- Тихий корректор в два уровня: офлайн-радар `💡 depend from → depend on` с кнопкой `Заменить` и необязательный `✦ Проверить слог` — спокойный разбор по-русски без баллов, оценок и Band score. В секретной папке всё это строго выключено.
+- Личный журнал Runglish: частые грабли запоминаются только на устройстве (без облака и бэкапа), а Runglish Detox показывает «Мои частые грабли» и первым делом подбирает похожие упражнения — 66 ловушек вместо восьми.
+- Writing C1–C2 в IELTS Lab: 19 офлайн-каркасов эссе четырёх типов, превращение B2 → C1 по словам, черновик с радаром и необязательная проверка абзаца. Баллы не выставляются.
+- Вечерняя рефлексия «2 мин на английском»: вопрос дня, слова дня из SRS и сохранение ответа заметкой с тегом `#reflection`.
+- Оболочка: ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` строго последним, `SHELL_CACHE=ear-shell-v547-1`, `APP_VERSION=5.47`. Новых JS/CSS файлов в `public/` нет.
+
 ## MONOLITH v5.46
 
 24h Silent Black-Box Diagnostics, Quick Capture 2.0 (EN + Habits + Word Lookup), Offline Bank SMS Parser & AI Receipt Photo in Expenses, and Docs Refresh

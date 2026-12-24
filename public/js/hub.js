@@ -14,7 +14,8 @@ import {
   syncBus, ensurePersistentStorage, isIosLike, isStandaloneDisplay, shouldShowHomeScreenBanner,
   readStorageStatus, resolveModuleLook, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT,
   readTrashItems, removeTrashItem, clearTrash, filterTrashItems, trashDaysRemaining,
-  recordDiagEvent, readDiagLog, clearDiagLog, formatDiagReport
+  recordDiagEvent, readDiagLog, clearDiagLog, formatDiagReport,
+  readGentleEnglish, writeGentleEnglish
 } from "./storage.js";
 import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
 import { collectLocalSection, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
@@ -1798,7 +1799,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.46" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.47" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -2445,7 +2446,15 @@ export function installHub(app, options = {}) {
       uiCard.append(row(label,select));
     }
     const themeHost = el("div", { class: "hub-set-theme-host" }); uiCard.append(themeHost); adopt("settings-mood", themeHost);
-    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундучок дня", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList);
+    /* v5.47: «мягкая практика английского» — один спокойный переключатель. */
+    const gentleToggle = switchEl("hub-gentle-english", "Мягкая практика английского");
+    gentleToggle.checked = readGentleEnglish();
+    const gentleHelp = el("p", { class: "hub-muted hub-set-help", text: "Подсказки ввода на EN, тихий корректор и кнопка → EN. Русский ввод работает как раньше." });
+    gentleToggle.addEventListener("change", () => {
+      writeGentleEnglish(gentleToggle.checked);
+      gentleHelp.textContent = gentleToggle.checked ? "Подсказки ввода на EN, тихий корректор и кнопка → EN. Русский ввод работает как раньше." : "Подсказки выключены. Русский ввод и заметки работают как обычно.";
+    });
+    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундучок дня", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList, row("Мягкая практика английского", gentleToggle), gentleHelp);
     const visHost = el("div", { class: "hub-set-visuals" }); uiCard.append(visHost); adopt("sys-visuals", visHost);
     const iconHost = el("div", { class: "hub-set-icon" }); uiCard.append(iconHost); adopt("setting-app-icon-block", iconHost);
 

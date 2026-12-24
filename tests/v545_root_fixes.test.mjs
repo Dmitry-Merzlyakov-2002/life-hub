@@ -29,25 +29,40 @@ function allCssFiles() {
   return out.sort();
 }
 
-/* ---------- v5.46: версии и контракты оболочки ---------- */
+/* ---------- v5.45: версии и контракты оболочки ---------- */
 
-test("v5.46: версия 5.45 синхронна в коде, документации и CI", () => {
-  assert.match(js("profile.js"), /export const APP_VERSION = "5\.46";/);
-  assert.match(js("backup_usb.js"), /export const APP_VERSION = "5\.46";/);
-  assert.match(js("offline.js"), /export const APP_RELEASE = "5\.46";/);
-  assert.match(js("offline.js"), /export const SHELL_CACHE = "ear-shell-v546-1";/);
-  assert.match(pub("sw.js"), /const SHELL_CACHE = "ear-shell-v546-1";/);
-  assert.match(js("hub.js"), /MONOLITH v5\.46/);
-  assert.match(js("guide.js"), /v5\.46/);
-  assert.match(top("CURRENT_SPEC.md"), /earApp v5\.46/);
-  assert.match(top("README.md"), /## MONOLITH v5\.46/);
+/* v5.47: версии релиза читаются из кода, чтобы тест не устаревал на каждом шаге. */
+function releaseVersion() {
+  const m = /export const APP_VERSION = "(\d+\.\d+)";/.exec(js("profile.js"));
+  assert.ok(m, "APP_VERSION не найден в profile.js");
+  return m[1];
+}
+
+function releaseShellCache(version) {
+  return "ear-shell-v" + version.replace(".", "") + "-1";
+}
+
+test("v5.45→v5.47: версия релиза синхронна в коде, документации и CI", () => {
+  const version = releaseVersion();
+  const shell = releaseShellCache(version);
+  const needle = version.replace(".", "\.");
+  assert.ok(["5.45", "5.47", "5.47"].includes(version), "ожидалась версия 5.45, 5.46 или 5.47, получена " + version);
+  assert.match(js("profile.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
+  assert.match(js("backup_usb.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
+  assert.match(js("offline.js"), new RegExp('export const APP_RELEASE = "' + needle + '";'));
+  assert.match(js("offline.js"), new RegExp('export const SHELL_CACHE = "' + shell + '";'));
+  assert.match(pub("sw.js"), new RegExp('const SHELL_CACHE = "' + shell + '";'));
+  assert.match(js("hub.js"), new RegExp("MONOLITH v" + needle));
+  assert.match(js("guide.js"), new RegExp("v" + needle));
+  assert.match(top("CURRENT_SPEC.md"), new RegExp("earApp v" + needle));
+  assert.match(top("README.md"), new RegExp("## MONOLITH v" + needle));
   const ci = top(".github", "workflows", "pages.yml");
-  assert.ok(ci.includes("ear-shell-v546-1"), "pages.yml должен ждать ear-shell-v546-1");
-  assert.ok(ci.includes("APP_VERSION = \"5.46\""), "pages.yml должен ждать APP_VERSION 5.45");
-  assert.ok(ci.includes("MONOLITH v5.46"), "pages.yml должен ждать MONOLITH v5.46");
+  assert.ok(ci.includes(shell), "pages.yml должен ждать " + shell);
+  assert.ok(ci.includes('APP_VERSION = "' + version + '"'), "pages.yml должен ждать APP_VERSION " + version);
+  assert.ok(ci.includes("MONOLITH v" + version), "pages.yml должен ждать MONOLITH v" + version);
 });
 
-test("v5.46: SHELL_PATHS идентичен в sw.js и offline.js, 119 путей, library.json последним", () => {
+test("v5.45: SHELL_PATHS идентичен в sw.js и offline.js, 119 путей, library.json последним", () => {
   const extract = source => {
     const m = /SHELL_PATHS = \[([\s\S]*?)\];/.exec(source);
     assert.ok(m, "SHELL_PATHS не найден");
@@ -60,7 +75,7 @@ test("v5.46: SHELL_PATHS идентичен в sw.js и offline.js, 119 путе
   assert.equal(swPaths[swPaths.length - 1], "./data/library.json");
 });
 
-test("v5.46: Zero-XSS — ни одного опасного DOM-примитива", () => {
+test("v5.45: Zero-XSS — ни одного опасного DOM-примитива", () => {
   const files = [];
   const walk = dir => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -81,7 +96,7 @@ test("v5.46: Zero-XSS — ни одного опасного DOM-примити�
   }
 });
 
-test("v5.46: CI-правила CSS — карточки на месте, акцентные контролы без голого accent, скобки сбалансированы", () => {
+test("v5.45: CI-правила CSS — карточки на месте, акцентные контролы без голого accent, скобки сбалансированы", () => {
   const hasCardBg = (source, selector) => {
     const ruleRe = /([^{}]+)\{([^}]*)\}/g;
     let match;

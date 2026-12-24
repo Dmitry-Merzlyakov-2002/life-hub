@@ -1464,3 +1464,25 @@ export function installGlobalDiagHooks(meta = {}) {
     return true;
   } catch { return false; }
 }
+
+/* ================= v5.47: «Мягкая практика английского» ================= */
+/* Один спокойный переключатель: подсказки ввода на EN, тихий корректор и кнопка → EN.
+   Русский ввод работает как раньше — ничего не блокируется и не подчёркивается. */
+export const GENTLE_ENGLISH_LS = "hub_gentle_english_v1";
+
+export function readGentleEnglish(store) {
+  const target = store && typeof store.getItem === "function" ? store : (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
+  if (!target) return true;
+  try {
+    const raw = target.getItem(GENTLE_ENGLISH_LS);
+    if (raw === null || raw === undefined) return true;
+    return raw !== "0" && raw !== "false";
+  } catch { return true; }
+}
+
+export function writeGentleEnglish(on, store) {
+  const value = Boolean(on);
+  const target = store && typeof store.setItem === "function" ? store : (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
+  if (target) { try { target.setItem(GENTLE_ENGLISH_LS, value ? "1" : "0"); } catch { /* приватный режим */ } }
+  return value;
+}

@@ -1,5 +1,3 @@
-
-
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
@@ -13,7 +11,7 @@ import { sealWithPassword, openSealed } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
 import { NOTES_TOMBSTONES_LS } from "../sync_merge.js";
 import { createUiIcon } from "../ui_icons.js";
-import { addTrashItem } from "../storage.js";
+import { addTrashItem, readGentleEnglish } from "../storage.js";
 
 export const NOTES_LS = "hub_notes_v1";
 export const NOTES_SECRET_LS = "hub_notes_secret_v1";
@@ -625,6 +623,96 @@ function writeSecretContainer(container) {
   catch { return false; }
 }
 
+/* ================= v5.47: мягкая практика английского (общие помощники) ================= */
+/* Модуль IELTS грузится лениво: заметки не тянут его, пока корректор не понадобится. */
+let coachIeltsPromise = null;
+function loadCoachIelts() {
+  if (!coachIeltsPromise) coachIeltsPromise = import("../ielts.js").catch(() => null);
+  return coachIeltsPromise;
+}
+function coachEnglishWords(text) {
+  return (String(text ?? "").match(/[A-Za-z][A-Za-z'-]*/g) || []).length;
+}
+function coachHasCyrillic(text) {
+  return /[а-яё]{3,}/i.test(String(text ?? ""));
+}
+/* Разбор от ИИ: строгий JSON, без оценок и Band score. */
+async function coachRequestCheck(text, ctx) {
+  const ai = ctx?.app?.aiTutor;
+  if (!ai || typeof ai.callJson !== "function") throw new Error("ИИ недоступен");
+  const system = [
+    "You are a calm Russian-L1 English editor for adult learners. You never grade and never mention band scores, points or marks.",
+    "Return ONLY JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"save_candidates\": [{\"phrase\": string, \"meaning_ru\": string}]}.",
+    "verdict_ru: one short, kind Russian sentence about the text. No numbers like 7/9, no band words.",
+    "natural_en: the same text in natural C1 English, same meaning and similar length.",
+    "fixes: 1 to 3 concrete corrections with short Russian explanations. wrong must be copied verbatim from the text.",
+    "save_candidates: 0 to 3 short useful phrases with Russian meaning."
+  ].join("\n");
+  const res = await ai.callJson({ system, user: "Text:\n" + String(text || "").slice(0, 2000), profile: "deep", temperature: 0.15, timeoutMs: 85000, maxTokens: 4096 });
+  return res?.data && typeof res.data === "object" ? res.data : null;
+}
+/* Карточка разбора: verdict, diff, короткие заметки, ★ В Слова. */
+async function coachReviewNodes(data, original, ctx, notify) {
+  const nodes = [];
+  const mod = await loadCoachIelts();
+  if (!mod || !data) return nodes;
+  const clean = value => (mod.hasBandScore(value) ? "" : String(value || "").trim());
+  const verdict = clean(data.verdict_ru);
+  if (verdict) nodes.push(el("p", { class: "notes-coach-verdict", text: verdict }));
+  const natural = clean(data.natural_en);
+  if (natural) {
+    nodes.push(el("p", { class: "notes-hint", text: "Естественнее:" }));
+    const diff = el("p", { class: "notes-coach-diff" });
+    for (const part of mod.wordDiff(original, natural)) {
+      diff.append(el("span", { class: part.kind === "add" ? "notes-diff-add" : part.kind === "del" ? "notes-diff-del" : "notes-diff-same", text: part.text }), document.createTextNode(" "));
+    }
+    nodes.push(diff);
+  }
+  const fixes = (Array.isArray(data.fixes) ? data.fixes : [])
+    .map(fix => ({ wrong: String(fix?.wrong || "").trim(), right: String(fix?.right || "").trim(), cat: String(fix?.cat || "calque"), why_ru: String(fix?.why_ru || "").trim() }))
+    .filter(fix => fix.wrong && fix.right && !mod.hasBandScore(fix.wrong + fix.right + fix.why_ru))
+    .slice(0, 3);
+  if (fixes.length) {
+    const list = el("ul", { class: "notes-coach-fixes" });
+    for (const fix of fixes) {
+      const li = el("li");
+      li.append(document.createTextNode("«" + fix.wrong + "» → "), el("strong", { text: fix.right }), document.createTextNode(fix.why_ru ? " — " + fix.why_ru : ""));
+      const star = el("button", { type: "button", class: "notes-mini notes-coach-star", text: "★ В Слова" });
+      star.addEventListener("click", () => {
+        star.disabled = true;
+        void (async () => {
+          try { await ctx?.app?.dictionary?.saveCard?.({ lemma: fix.right, translation: fix.why_ru || fix.right, context: natural || original, tags: ["Корректор"] }); notify?.("Слово сохранено в SRS."); }
+          catch (error) { notify?.("Не удалось сохранить: " + (error?.message || error)); star.disabled = false; }
+        })();
+      });
+      li.append(star);
+      list.append(li);
+      try { mod.recordRunglishHit({ cat: fix.cat, wrong: fix.wrong, right: fix.right, noteRu: fix.why_ru }); } catch { /* журнал не критичен */ }
+    }
+    nodes.push(list);
+  }
+  const candidates = (Array.isArray(data.save_candidates) ? data.save_candidates : [])
+    .map(item => ({ phrase: String(item?.phrase || "").trim(), meaning_ru: String(item?.meaning_ru || "").trim() }))
+    .filter(item => item.phrase && !mod.hasBandScore(item.phrase)).slice(0, 3);
+  if (candidates.length) {
+    const row = el("div", { class: "notes-coach-candidates" });
+    for (const item of candidates) {
+      const chip = el("button", { type: "button", class: "notes-mini", text: "★ " + item.phrase });
+      chip.addEventListener("click", () => {
+        chip.disabled = true;
+        void (async () => {
+          try { await ctx?.app?.dictionary?.saveCard?.({ lemma: item.phrase, translation: item.meaning_ru, context: natural || original, tags: ["Корректор"] }); notify?.("Фраза сохранена в SRS."); }
+          catch (error) { notify?.("Не удалось сохранить: " + (error?.message || error)); chip.disabled = false; }
+        })();
+      });
+      row.append(chip);
+    }
+    nodes.push(el("p", { class: "notes-hint", text: "Забрать в SRS:" }), row);
+  }
+  if (nodes.length) nodes.push(el("p", { class: "notes-hint", text: "Оценка не выставляется: это спокойный разбор, а не экзамен." }));
+  return nodes;
+}
+
 let mounted = null;
 
 export async function mount(container, ctx = {}) {
@@ -803,7 +891,128 @@ export async function mount(container, ctx = {}) {
       for (const note of state.secretNotes) secretList.append(noteCard(note, true));
       body.append(el("h3", { class: "notes-section", text: "Секретная папка" }), secretList);
     }
+    /* v5.47: тихая вечерняя рефлексия — только в обычном списке и только при мягкой практике. */
+    if (readGentleEnglish()) body.append(buildReflectionStrip());
     body.append(list);
+  }
+
+  /* ===== v5.47: «2 мин на английском» — вечерняя рефлексия =====
+     Тихая свёрнутая полоска в списке заметок. Только обычные заметки, только офлайн-подсказки. */
+  function buildReflectionStrip() {
+    const box = el("details", { class: "notes-reflect", "data-testid": "notes-reflection" });
+    const summary = el("summary", { class: "notes-reflect-summary", text: "✦ 2 мин на английском" });
+    box.append(summary);
+    const shell = el("div", { class: "notes-reflect-body" });
+    const promptEl = el("p", { class: "notes-reflect-q", "data-testid": "notes-reflect-prompt", text: "…" });
+    const another = el("button", { type: "button", class: "notes-coach-act notes-coach-quiet", text: "↻ Другой вопрос", "data-testid": "notes-reflect-another" });
+    const chipRow = el("div", { class: "notes-reflect-chips", "data-testid": "notes-reflect-chips" });
+    const peek = el("p", { class: "notes-hint", text: "" });
+    const area = el("textarea", { rows: 3, class: "notes-reflect-input", placeholder: "Answer in English — a sentence is enough…", "aria-label": "Ответ на вопрос дня", "data-testid": "notes-reflect-input" });
+    const radar = el("p", { class: "notes-coach-bar notes-reflect-radar", hidden: true });
+    const check = el("button", { type: "button", class: "notes-coach-act", text: "✦ Проверить слог", "data-testid": "notes-reflect-check" });
+    const save = el("button", { type: "button", class: "notes-coach-act notes-coach-wide", text: "Сохранить в Заметки", "data-testid": "notes-reflect-save" });
+    const review = el("div", { class: "notes-coach-review", hidden: true, "data-testid": "notes-reflect-review" });
+    const row = el("div", { class: "notes-reflect-actions" }, check, save);
+    shell.append(promptEl, el("div", { class: "notes-tools" }, another), chipRow, peek, area, radar, row, review);
+    box.append(shell);
+
+    let mod = null, prompts = [], offset = 0, targets = [], timer = null;
+    const today = new Date();
+    const iso = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    const paintPrompt = () => {
+      if (!prompts.length) return;
+      let base = 0;
+      try { const pick = getReflectionPromptForDateSafe(iso); base = Math.max(0, prompts.findIndex(item => item === pick)); } catch { base = 0; }
+      promptEl.textContent = prompts[(base + offset) % prompts.length] || prompts[0];
+    };
+    const getReflectionPromptForDateSafe = value => {
+      try { return mod?.getReflectionPromptForDate?.(value) || ""; } catch { return ""; }
+    };
+    const paintChips = () => {
+      chipRow.replaceChildren();
+      if (!targets.length) { chipRow.hidden = true; return; }
+      chipRow.hidden = false;
+      chipRow.append(el("span", { class: "notes-hint", text: "Слова дня:" }));
+      for (const item of targets) {
+        const chip = el("button", { type: "button", class: "notes-reflect-chip", text: item.lemma, "data-testid": "notes-reflect-target-" + item.lemma });
+        chip.addEventListener("click", () => { peek.textContent = item.meaning_ru ? item.lemma + " — " + item.meaning_ru : item.lemma; });
+        chipRow.append(chip);
+      }
+    };
+    const syncUsed = () => {
+      if (!mod || !targets.length) return;
+      let used = {};
+      try { used = mod.detectUsedTargetWords(area.value, targets.map(item => item.lemma)) || {}; } catch { used = {}; }
+      for (const chip of chipRow.querySelectorAll(".notes-reflect-chip")) {
+        chip.classList.toggle("is-used", Boolean(used[chip.textContent]));
+      }
+    };
+    const runRadar = () => {
+      if (!mod) return;
+      let hits = [];
+      try { hits = mod.scanEnglishQuietly(area.value) || []; } catch { hits = []; }
+      if (!hits.length) { radar.hidden = true; radar.textContent = ""; return; }
+      radar.hidden = false;
+      radar.textContent = "💡 " + hits[0].matched + " → " + hits[0].replacement;
+    };
+    area.addEventListener("input", () => { syncUsed(); clearTimeout(timer); timer = setTimeout(runRadar, 350); });
+    another.addEventListener("click", () => { offset += 1; paintPrompt(); });
+    check.addEventListener("click", () => {
+      const text = String(area.value || "").trim();
+      if (coachEnglishWords(text) < 4) { notify("Напишите пару фраз по-английски — и проверим."); return; }
+      const ai = ctx.app?.aiTutor;
+      if (!ai || typeof ai.callJson !== "function") { notify("ИИ недоступен — офлайн-подсказки продолжают работать."); return; }
+      check.disabled = true;
+      review.hidden = false;
+      review.replaceChildren(el("p", { class: "notes-hint", text: "Смотрю текст…" }));
+      void (async () => {
+        try {
+          const data = await coachRequestCheck(text, ctx);
+          const nodes = await coachReviewNodes(data, text, ctx, notify);
+          review.replaceChildren(...(nodes.length ? nodes : [el("p", { class: "notes-hint", text: "Правок не нашлось — звучит естественно." })]));
+        } catch (error) {
+          review.replaceChildren(el("p", { class: "notes-hint", text: "Не удалось проверить: " + String(error?.message || "нет сети или ключа").replace(/\.$/, "") + "." }));
+        } finally { check.disabled = false; }
+      })();
+    });
+    save.addEventListener("click", () => {
+      const text = String(area.value || "").trim();
+      if (!text) { notify("Пока пусто — напишите хотя бы одну фразу."); return; }
+      save.disabled = true;
+      void (async () => {
+        try {
+          const draft = normalizeNote({ title: "2 мин на английском · " + (promptEl.textContent || "").slice(0, 80), body: text, folder: "main", tags: ["reflection"] });
+          if (!draft) throw new Error("пустая заметка");
+          const next = [draft, ...getNotes()];
+          if (!(await saveAll(next))) throw new Error("не хватило места");
+          area.value = "";
+          radar.hidden = true;
+          review.hidden = true;
+          review.replaceChildren();
+          notify("Сохранено в Заметки · #reflection");
+          try {
+            const used = mod ? Object.keys(mod.detectUsedTargetWords(text, targets.map(item => item.lemma)) || {}) : [];
+            const lemmas = targets.filter(item => used.includes(item.lemma));
+            if (lemmas.length) window.earApp?.profile?.recordOutputUsage?.({ lemmas: lemmas.map(item => item.lemma), cardKeys: lemmas.map(item => item.cardKey), mode: "reflection" });
+          } catch { /* кредит слов не критичен */ }
+          paint();
+        } catch (error) {
+          notify("Не удалось сохранить: " + String(error?.message || "ошибка"));
+        } finally { save.disabled = false; }
+      })();
+    });
+    void loadCoachIelts().then(loaded => {
+      if (!loaded) return;
+      mod = loaded;
+      prompts = Array.isArray(loaded.EVENING_REFLECTION_PROMPTS) ? loaded.EVENING_REFLECTION_PROMPTS.slice() : [];
+      paintPrompt();
+      try {
+        const pool = ctx.app?.srs?.getIeltsPool?.() || [];
+        targets = loaded.pickSpeakingTargets?.(pool, 3) || [];
+      } catch { targets = []; }
+      paintChips();
+    });
+    return box;
   }
 
   function noteCard(note, secret) {
@@ -1027,7 +1236,13 @@ export async function mount(container, ctx = {}) {
     let secretToggle = null;
     if (!secret && !existing && state.secretUnlocked) {
       const secretBox = el("input", { type: "checkbox", "data-testid": "notes-secret-mode" });
-      secretBox.addEventListener("change", () => { secretMode = Boolean(secretBox.checked); folderSelect.disabled = secretMode; });
+      secretBox.addEventListener("change", () => {
+        secretMode = Boolean(secretBox.checked);
+        folderSelect.disabled = secretMode;
+        /* v5.47: при включении секретного режима подсказки мгновенно исчезают. */
+        if (secretMode) { hideCoachBar(); hideEn(); coachCheck.hidden = true; coachReview.hidden = true; coachReview.replaceChildren(); }
+        else { offerEnglish(); runCoachRadar(); }
+      });
       secretToggle = el("label", { class: "notes-secret-mode" }, secretBox, el("span", { text: "Секретная папка 🔒" }));
     }
 
@@ -1099,8 +1314,137 @@ export async function mount(container, ctx = {}) {
       });
     }
 
+    /* ===== v5.47: мягкая практика английского в редакторе =====
+       Только обычные заметки. В секретной папке корректор, → EN и ИИ выключены полностью. */
+    const coachAllowed = () => !secret && !secretMode && readGentleEnglish();
+    if (!secret) {
+      titleInput.placeholder = "Заголовок на английском (или по-русски)…";
+      bodyInput.placeholder = "Текст на английском (или по-русски)…";
+    }
+    const coachBar = el("div", { class: "notes-coach-bar", hidden: true, "data-testid": "notes-tier1" });
+    const coachBarText = el("span", { class: "notes-coach-text" });
+    const coachFix = el("button", { type: "button", class: "notes-coach-act", text: "Заменить", hidden: true });
+    coachBar.append(coachBarText, coachFix);
+    const enPill = el("button", { type: "button", class: "notes-coach-act notes-en-pill", text: "→ EN", hidden: true, "data-testid": "notes-en-pill" });
+    const enPanel = el("div", { class: "notes-coach-bar", hidden: true, "data-testid": "notes-en-panel" });
+    const enText = el("span", { class: "notes-coach-text" });
+    const enApply = el("button", { type: "button", class: "notes-coach-act", text: "Заменить" });
+    const enCancel = el("button", { type: "button", class: "notes-coach-act notes-coach-quiet", text: "Отмена" });
+    enPanel.append(enText, enApply, enCancel);
+    const coachCheck = el("button", { type: "button", class: "notes-coach-act notes-coach-wide", text: "✦ Проверить слог", hidden: true, "data-testid": "notes-coach-check" });
+    const coachReview = el("div", { class: "notes-coach-review", hidden: true, "data-testid": "notes-coach-review" });
+    let coachHit = null, coachEnDraft = "", coachTimer = null, coachSeq = 0;
+
+    const hideCoachBar = () => { coachHit = null; coachBar.hidden = true; coachFix.hidden = true; coachBarText.textContent = ""; };
+    const runCoachRadar = () => {
+      const text = bodyInput.value;
+      const seq = ++coachSeq;
+      coachCheck.hidden = !coachAllowed() || coachEnglishWords(text) < 4;
+      if (!coachAllowed()) { hideCoachBar(); return; }
+      void loadCoachIelts().then(mod => {
+        if (!mod || seq !== coachSeq || !coachAllowed()) return;
+        let hits = [];
+        try { hits = mod.scanEnglishQuietly(text) || []; } catch { hits = []; }
+        const first = hits.length ? hits[0] : null;
+        if (!first) { hideCoachBar(); return; }
+        coachHit = first;
+        coachBarText.textContent = "💡 " + first.matched + " → " + first.replacement;
+        coachBar.hidden = false;
+        coachFix.hidden = false;
+      });
+    };
+    coachFix.addEventListener("click", () => {
+      if (!coachHit) return;
+      const value = bodyInput.value;
+      bodyInput.value = value.slice(0, coachHit.start) + coachHit.replacement + value.slice(coachHit.end);
+      const hit = coachHit;
+      hideCoachBar();
+      refreshTags();
+      void loadCoachIelts().then(mod => mod?.recordRunglishHit?.({ cat: hit.cat, wrong: hit.matched, right: hit.replacement, noteRu: hit.whyRu }));
+      bodyInput.focus({ preventScroll: true });
+    });
+    const hideEn = () => { coachEnDraft = ""; enPanel.hidden = true; enPill.hidden = true; };
+    const offerEnglish = () => {
+      if (!coachAllowed() || !coachHasCyrillic(bodyInput.value)) { if (!coachAllowed()) hideEn(); return; }
+      enPill.hidden = false;
+    };
+    enPill.addEventListener("click", () => {
+      const source = String(bodyInput.value || "").trim();
+      if (!source || !coachAllowed()) return;
+      enPill.hidden = true;
+      enText.textContent = "Перевожу…";
+      enPanel.hidden = false;
+      void (async () => {
+        let english = "";
+        const word = source.split(/\s+/)[0];
+        if (!/\s/.test(source)) {
+          try {
+            const hit = await ctx.app?.dictionary?.lookupWord?.(word, { includeRu: false, includeExt: false });
+            const lemma = String(hit?.lemma || hit?.word || "").trim();
+            if (lemma && /^[A-Za-z][A-Za-z' -]*$/.test(lemma)) english = lemma;
+          } catch { english = ""; }
+        }
+        if (!english) {
+          const ai = ctx.app?.aiTutor;
+          if (!ai || typeof ai.callText !== "function") { enText.textContent = "ИИ недоступен — оставим как есть."; enApply.hidden = true; return; }
+          try {
+            const res = await ai.callText({
+              system: "Translate the user's Russian text into natural concise English. Return only the translation, no quotes and no explanations.",
+              user: source,
+              plain: true,
+              profile: "fast",
+              maxTokens: 400,
+              timeoutMs: 30000
+            });
+            english = String(typeof res === "string" ? res : (res?.text || "")).trim().split("\n")[0];
+          } catch { english = ""; }
+        }
+        if (!coachAllowed()) { hideEn(); return; }
+        if (!english) { enText.textContent = "Не получилось перевести — можно оставить по-русски."; enApply.hidden = true; return; }
+        coachEnDraft = english;
+        enApply.hidden = false;
+        enText.textContent = english;
+      })();
+    });
+    enApply.addEventListener("click", () => {
+      if (!coachEnDraft) return;
+      bodyInput.value = coachEnDraft;
+      hideEn();
+      refreshTags();
+      runCoachRadar();
+      bodyInput.focus({ preventScroll: true });
+    });
+    enCancel.addEventListener("click", hideEn);
+    coachCheck.addEventListener("click", () => {
+      const text = String(bodyInput.value || "").trim();
+      if (!coachAllowed() || coachEnglishWords(text) < 4) return;
+      const ai = ctx.app?.aiTutor;
+      if (!ai || typeof ai.callJson !== "function") { notify("ИИ недоступен — офлайн-подсказки продолжают работать."); return; }
+      coachCheck.disabled = true;
+      coachReview.hidden = false;
+      coachReview.replaceChildren(el("p", { class: "notes-hint", text: "Смотрю текст…" }));
+      void (async () => {
+        try {
+          const data = await coachRequestCheck(text, ctx);
+          if (!coachAllowed()) { coachReview.hidden = true; coachReview.replaceChildren(); return; }
+          const nodes = await coachReviewNodes(data, text, ctx, notify);
+          coachReview.replaceChildren(...(nodes.length ? nodes : [el("p", { class: "notes-hint", text: "Правок не нашлось — текст звучит естественно." })]));
+          coachReview.hidden = false;
+        } catch (error) {
+          coachReview.replaceChildren(el("p", { class: "notes-hint", text: "Не удалось проверить: " + String(error?.message || "нет сети или ключа").replace(/\.$/, "") + "." }));
+        } finally { coachCheck.disabled = false; }
+      })();
+    });
+    bodyInput.addEventListener("input", () => {
+      clearTimeout(coachTimer);
+      coachTimer = setTimeout(() => { offerEnglish(); runCoachRadar(); }, 350);
+    });
+    if (!secret) setTimeout(() => { offerEnglish(); runCoachRadar(); }, 60);
+
     const dialogBody = el("div", { class: "notes-dialog-body" });
     dialogBody.append(titleInput, bodyInput, secret ? el("p", { class: "notes-meta", text: "Папка: Секретная" }) : folderSelect);
+    /* v5.47: панель мягкой практики — только для обычных заметок. */
+    if (!secret) dialogBody.append(coachBar, enPill, enPanel, coachCheck, coachReview);
     if (secretToggle) dialogBody.append(secretToggle);
     dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, checklistEditor, error, save);
     if (remove) dialogBody.append(remove);
@@ -1185,14 +1529,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-
-
-
-
-
-
-
-
-
-
-

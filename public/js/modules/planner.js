@@ -1,6 +1,3 @@
-
-
-
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -11,7 +8,7 @@ import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton,
 
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { registerBackupProvider } from "../backup_registry.js";
-import { addTrashItem, removeTrashItem } from "../storage.js";
+import { addTrashItem, removeTrashItem, readGentleEnglish } from "../storage.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
 import {
   readPlannerLinkedHabits,
@@ -1699,7 +1696,8 @@ export async function mount(container, ctx = {}) {
 
     /* v5.6 (P1-10): быстрое добавление в зоне большого пальца — без диалога и выбора даты. */
     const quick = el("form", { class: "planner-quick", "data-testid": "planner-quick" });
-    const quickInput = el("input", { class: "planner-input planner-quick-input", type: "text", maxlength: "240", placeholder: "Быстрое дело на сегодня", "aria-label": "Быстрое дело на сегодня" });
+    const quickPlaceholder = readGentleEnglish() ? "Quick task for today (EN or RU)…" : "Быстрое дело на сегодня";
+    const quickInput = el("input", { class: "planner-input planner-quick-input", type: "text", maxlength: "240", placeholder: quickPlaceholder, "aria-label": "Быстрое дело на сегодня" });
     const quickSubmit = el("button", { type: "submit", class: "planner-primary planner-quick-btn", text: "+" , "aria-label": "Добавить быстрое дело" });
     quick.append(quickInput, quickSubmit);
     quick.addEventListener("submit", event => {
@@ -1776,6 +1774,63 @@ export async function mount(container, ctx = {}) {
     close.addEventListener("click", () => dialog.close());
     head.append(heading, close);
     const title = el("input", { class: "planner-input", type: "text", name: "title", maxlength: "240", placeholder: "Что важно сделать?", "aria-label": "Название дела", required: "required" });
+    /* v5.47: мягкая подсказка → EN в диалоге дела. Только по желанию, русский ввод не блокируется. */
+    const gentle = readGentleEnglish();
+    if (gentle) title.placeholder = "Что важно сделать? (EN или RU)";
+    const enPill = el("button", { type: "button", class: "planner-en-pill", text: "→ EN", hidden: true, "data-testid": "planner-en-pill" });
+    const enPanel = el("div", { class: "planner-en-panel", hidden: true, "data-testid": "planner-en-panel" });
+    const enText = el("span", { class: "planner-en-text" });
+    const enApply = el("button", { type: "button", class: "planner-en-act", text: "Заменить" });
+    const enCancel = el("button", { type: "button", class: "planner-en-act planner-en-quiet", text: "Отмена" });
+    enPanel.append(enText, enApply, enCancel);
+    let enDraft = "";
+    const offerEn = () => {
+      const show = gentle && /[а-яё]{3,}/i.test(String(title.value || ""));
+      enPill.hidden = !show;
+      if (!show) { enDraft = ""; enPanel.hidden = true; }
+    };
+    title.addEventListener("input", () => { clearTimeout(offerEn.timer); offerEn.timer = setTimeout(offerEn, 350); });
+    enPill.addEventListener("click", () => {
+      const source = String(title.value || "").trim();
+      if (!source) return;
+      enPill.hidden = true;
+      enText.textContent = "Перевожу…";
+      enPanel.hidden = false;
+      void (async () => {
+        let english = "";
+        try {
+          const ai = ctx.app?.aiTutor;
+          if (ai && typeof ai.callText === "function") {
+            const res = await ai.callText({
+              system: "Translate the user's Russian task into a short natural English task title. Return only the translation, no quotes.",
+              user: source,
+              plain: true,
+              profile: "fast",
+              maxTokens: 120,
+              timeoutMs: 25000
+            });
+            english = String(typeof res === "string" ? res : (res?.text || "")).trim().split("\n")[0];
+          } else if (!/\s/.test(source)) {
+            const hit = await ctx.app?.dictionary?.lookupWord?.(source, { includeRu: false, includeExt: false });
+            const lemma = String(hit?.lemma || hit?.word || "").trim();
+            if (lemma && /^[A-Za-z][A-Za-z' -]*$/.test(lemma)) english = lemma;
+          }
+        } catch { english = ""; }
+        if (!english) { enText.textContent = "Не получилось перевести — можно оставить по-русски."; enApply.hidden = true; return; }
+        enDraft = english;
+        enApply.hidden = false;
+        enText.textContent = english;
+      })();
+    });
+    enApply.addEventListener("click", () => {
+      if (!enDraft) return;
+      title.value = enDraft;
+      enDraft = "";
+      enPanel.hidden = true;
+      enPill.hidden = true;
+      title.focus({ preventScroll: true });
+    });
+    enCancel.addEventListener("click", () => { enDraft = ""; enPanel.hidden = true; enPill.hidden = true; });
     const chips = el("div", { class: "planner-chips" });
     const dateInput = el("input", { class: "planner-input", type: "date", name: "date", "aria-label": "Дата дела" });
     const timeInput = el("input", { class: "planner-input", type: "time", name: "time", "aria-label": "Время дела" });
@@ -1790,7 +1845,7 @@ export async function mount(container, ctx = {}) {
     const submit = el("button", { type: "submit", class: "planner-primary", text: "Сохранить" });
     const doneBtn = el("button", { type: "button", class: "planner-secondary", text: "Выполнить", "data-testid": "planner-done" });
     actions.append(remove, doneBtn, submit);
-    form.append(head, title, chips, el("div", { class: "planner-row-inputs" }, dateInput, timeInput), mainLine, tagSelect, note, actions);
+    form.append(head, title, enPill, enPanel, chips, el("div", { class: "planner-row-inputs" }, dateInput, timeInput), mainLine, tagSelect, note, actions);
     document.body.append(dialog);
 
     const chipButtons = new Map();
@@ -1992,21 +2047,3 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

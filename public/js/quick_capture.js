@@ -4,6 +4,15 @@
    Zero-XSS: весь DOM строится через document.createElement/textContent, SVG — через createElementNS.
    Ленивая загрузка: expenses.js / planner.js / notes.js подтягиваются динамически только в момент сохранения. */
 
+/* v5.47: «мягкая практика английского» (hub_gentle_english_v1) меняет только плейсхолдер.
+   Читаем ключ напрямую, чтобы файл оставался без импортов и без side-effects. */
+function gentleEnglishOn() {
+  try {
+    const raw = globalThis.localStorage?.getItem("hub_gentle_english_v1");
+    return raw === null || raw === undefined ? true : raw !== "0" && raw !== "false";
+  } catch { return true; }
+}
+
 /* ---------------- константы ---------------- */
 
 export const CURRENCY_CODES = ["RSD", "EUR", "RUB", "USD", "GEL"];
@@ -1049,7 +1058,7 @@ export function mountQuickCapture(host, deps = {}) {
     class: "hub-quick-input",
     id: "hub-quick-input",
     "data-testid": "hub-quick-input",
-    placeholder: "450 rsd кофе · завтра врач · идея",
+    placeholder: gentleEnglishOn() ? "450 rsd coffee · tomorrow 10am dentist · word mitigate" : "450 rsd кофе · завтра врач · идея",
     autocomplete: "off",
     "aria-label": "Быстрый ввод"
   });
