@@ -1,3 +1,4 @@
+
 import { ZipArchive, safeZipPath } from "./zip.js";
 import { bookFingerprint } from "./sync_merge.js";
 
@@ -1485,4 +1486,221 @@ export function writeGentleEnglish(on, store) {
   const target = store && typeof store.setItem === "function" ? store : (() => { try { return globalThis.localStorage || null; } catch { return null; } })();
   if (target) { try { target.setItem(GENTLE_ENGLISH_LS, value ? "1" : "0"); } catch { /* приватный режим */ } }
   return value;
+}
+
+
+
+/* ================= v5.50: личная база знакомых слов и очередь незнакомых =================
+   Два маленьких локальных стора, которые уезжают в облако секцией vocab_triage:
+   - hub_known_words_v1 — что пользователь уже знает (никогда не удаляем вручную отмеченное);
+   - hub_unknown_queue_v1 — очередь на изучение, не больше 1000 самых полезных слов.
+   Все помощники чистые: принимают хранилище параметром, никакой сети и никакого ИИ. */
+
+export const KNOWN_WORDS_LS = "hub_known_words_v1";
+export const UNKNOWN_QUEUE_LS = "hub_unknown_queue_v1";
+export const KNOWN_WORDS_MAX = 40000;
+export const UNKNOWN_QUEUE_MAX = 1000;
+
+const triageStore = store => (store && typeof store.getItem === "function"
+  ? store
+  : (() => { try { return globalThis.localStorage || null; } catch { return null; } })());
+
+/* Лемма: только строчная латиница с дефисом/апострофом внутри. */
+export function cleanLemma(value) {
+  const text = String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'").trim();
+  const match = /^[a-z][a-z'-]{0,39}$/.exec(text);
+  if (!match) return "";
+  return text.replace(/^[-']+|[-']+$/g, "");
+}
+
+function triageNumber(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+/* ---------- знакомые слова ---------- */
+export function readKnownWords(store) {
+  const target = triageStore(store);
+  const empty = { lemmas: [], calibratedCount: 0, updatedAt: 0 };
+  if (!target) return empty;
+  let raw = null;
+  try { raw = JSON.parse(target.getItem(KNOWN_WORDS_LS) || "null"); } catch { return empty; }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty;
+  const seen = new Set();
+  const lemmas = [];
+  for (const item of Array.isArray(raw.lemmas) ? raw.lemmas : []) {
+    const lemma = cleanLemma(item);
+    if (!lemma || seen.has(lemma)) continue;
+    seen.add(lemma);
+    lemmas.push(lemma);
+    if (lemmas.length >= KNOWN_WORDS_MAX) break;
+  }
+  return {
+    lemmas,
+    calibratedCount: Math.trunc(triageNumber(raw.calibratedCount)),
+    updatedAt: triageNumber(raw.updatedAt)
+  };
+}
+
+export function writeKnownWords(state, store) {
+  const target = triageStore(store);
+  const lemmas = [];
+  const seen = new Set();
+  for (const item of Array.isArray(state?.lemmas) ? state.lemmas : []) {
+    const lemma = cleanLemma(item);
+    if (!lemma || seen.has(lemma)) continue;
+    seen.add(lemma);
+    lemmas.push(lemma);
+    if (lemmas.length >= KNOWN_WORDS_MAX) break;
+  }
+  const next = {
+    lemmas,
+    calibratedCount: Math.trunc(triageNumber(state?.calibratedCount)),
+    updatedAt: triageNumber(state?.updatedAt) || Date.now()
+  };
+  if (target) { try { target.setItem(KNOWN_WORDS_LS, JSON.stringify(next)); } catch { /* приватный режим */ } }
+  return next;
+}
+
+/* Аддитивно: только добавляет, ничего не удаляет. */
+export function addKnownLemmas(lemmas, store) {
+  const state = readKnownWords(store);
+  const set = new Set(state.lemmas);
+  for (const item of Array.isArray(lemmas) ? lemmas : []) {
+    const lemma = cleanLemma(item);
+    if (lemma) set.add(lemma);
+  }
+  return writeKnownWords({ ...state, lemmas: [...set], updatedAt: Date.now() }, store);
+}
+
+export function removeKnownLemma(lemma, store) {
+  const clean = cleanLemma(lemma);
+  const state = readKnownWords(store);
+  if (!clean || !state.lemmas.includes(clean)) return state;
+  return writeKnownWords({ ...state, lemmas: state.lemmas.filter(item => item !== clean), updatedAt: Date.now() }, store);
+}
+
+/* Мягкая калибровка: пользователь сам выбирает Топ-500 / Топ-1000 / +500.
+   Ничего не стирает: ручные отметки остаются при любом раскладе. */
+export function applyFrequencyCalibration(topLemmas, limit = 500, store) {
+  const list = Array.isArray(topLemmas) ? topLemmas : [];
+  const cap = Math.max(0, Math.min(Math.trunc(triageNumber(limit)), list.length));
+  const state = readKnownWords(store);
+  const set = new Set(state.lemmas);
+  for (const item of list.slice(0, cap)) {
+    const lemma = cleanLemma(item);
+    if (lemma) set.add(lemma);
+  }
+  return writeKnownWords({
+    ...state,
+    lemmas: [...set],
+    calibratedCount: state.calibratedCount + cap,
+    updatedAt: Date.now()
+  }, store);
+}
+
+/* ---------- очередь незнакомых ---------- */
+function normalizeQueueItem(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const lemma = cleanLemma(raw.lemma);
+  if (!lemma) return null;
+  return {
+    lemma,
+    surface: String(raw.surface ?? lemma).slice(0, 60),
+    sentence: String(raw.sentence ?? "").replace(/\s+/g, " ").trim().slice(0, 220),
+    occurrences: Math.max(1, Math.trunc(triageNumber(raw.occurrences, 1))),
+    rank: Math.trunc(triageNumber(raw.rank)),
+    zipf: triageNumber(raw.zipf),
+    corpusCount: Math.trunc(triageNumber(raw.corpusCount)),
+    flags: Math.trunc(triageNumber(raw.flags)),
+    cefr: String(raw.cefr ?? "").slice(0, 4),
+    score: triageNumber(raw.score),
+    addedAt: triageNumber(raw.addedAt) || Date.now()
+  };
+}
+
+/* Полезность: сначала самые частотные и подтверждённые корпусами, редкое — в конце. */
+export function unknownQueuePriority(item) {
+  const score = triageNumber(item?.score);
+  const rank = triageNumber(item?.rank);
+  const corpus = triageNumber(item?.corpusCount);
+  const occ = triageNumber(item?.occurrences, 1);
+  return score * 1000 + corpus * 40 + Math.min(occ, 12) * 4 - Math.min(rank, 60000) / 60000 * 60;
+}
+
+export function sortUnknownQueue(items) {
+  return (Array.isArray(items) ? items : [])
+    .filter(Boolean)
+    .slice()
+    .sort((a, b) => {
+      const diff = unknownQueuePriority(b) - unknownQueuePriority(a);
+      if (diff) return diff;
+      const rankA = triageNumber(a.rank) || Number.MAX_SAFE_INTEGER;
+      const rankB = triageNumber(b.rank) || Number.MAX_SAFE_INTEGER;
+      if (rankA !== rankB) return rankA - rankB;
+      return String(a.lemma).localeCompare(String(b.lemma));
+    });
+}
+
+export function readUnknownQueue(store) {
+  const target = triageStore(store);
+  const empty = { items: [], updatedAt: 0 };
+  if (!target) return empty;
+  let raw = null;
+  try { raw = JSON.parse(target.getItem(UNKNOWN_QUEUE_LS) || "null"); } catch { return empty; }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return empty;
+  const items = [];
+  const seen = new Set();
+  for (const entry of Array.isArray(raw.items) ? raw.items : []) {
+    const item = normalizeQueueItem(entry);
+    if (!item || seen.has(item.lemma)) continue;
+    seen.add(item.lemma);
+    items.push(item);
+  }
+  return { items: sortUnknownQueue(items).slice(0, UNKNOWN_QUEUE_MAX), updatedAt: triageNumber(raw.updatedAt) };
+}
+
+export function writeUnknownQueue(state, store) {
+  const target = triageStore(store);
+  const items = sortUnknownQueue((Array.isArray(state?.items) ? state.items : []).map(normalizeQueueItem).filter(Boolean))
+    .slice(0, UNKNOWN_QUEUE_MAX);
+  const next = { items, updatedAt: triageNumber(state?.updatedAt) || Date.now() };
+  if (target) { try { target.setItem(UNKNOWN_QUEUE_LS, JSON.stringify(next)); } catch { /* приватный режим */ } }
+  return next;
+}
+
+/* Слияние по лемме: больше вхождений и более длинное (то есть более ясное) предложение побеждают. */
+export function upsertUnknownQueueItems(incoming, store) {
+  const state = readUnknownQueue(store);
+  const byLemma = new Map(state.items.map(item => [item.lemma, item]));
+  for (const entry of Array.isArray(incoming) ? incoming : []) {
+    const item = normalizeQueueItem(entry);
+    if (!item) continue;
+    const prev = byLemma.get(item.lemma);
+    if (!prev) { byLemma.set(item.lemma, item); continue; }
+    const richer = item.sentence.length > prev.sentence.length ? item : prev;
+    byLemma.set(item.lemma, {
+      ...richer,
+      occurrences: Math.max(prev.occurrences, item.occurrences),
+      score: Math.max(triageNumber(prev.score), triageNumber(item.score)),
+      addedAt: Math.min(prev.addedAt, item.addedAt)
+    });
+  }
+  return writeUnknownQueue({ items: [...byLemma.values()], updatedAt: Date.now() }, store);
+}
+
+export function removeUnknownQueueLemmas(lemmas, store) {
+  const doomed = new Set((Array.isArray(lemmas) ? lemmas : []).map(cleanLemma).filter(Boolean));
+  const state = readUnknownQueue(store);
+  if (!doomed.size) return state;
+  const items = state.items.filter(item => !doomed.has(item.lemma));
+  if (items.length === state.items.length) return state;
+  return writeUnknownQueue({ items, updatedAt: Date.now() }, store);
+}
+
+/* Чистый выбор для изучения: самые полезные сверху, редкое — в хвосте. */
+export function pickTopUnknownForStudy(queue, limit = 10) {
+  const items = Array.isArray(queue) ? queue : Array.isArray(queue?.items) ? queue.items : [];
+  const cap = Math.max(0, Math.trunc(triageNumber(limit, 10)));
+  return sortUnknownQueue(items.map(normalizeQueueItem).filter(Boolean)).slice(0, cap);
 }

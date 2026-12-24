@@ -1,4 +1,4 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.32
+# English Audio Reader (`earApp`) · MONOLITH v5.50
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -97,6 +97,15 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v33-1`, 66 путей, без миграций БД.
 
 
+
+## MONOLITH v5.50 — «Разобрать текст» и мобильная карточка «На кассе»
+- Версии: `APP_VERSION=APP_RELEASE=5.50`, `SHELL_CACHE=ear-shell-v550-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет, данные, аудио, шрифты и иконки не изменялись.
+- Карточки лояльности «На кассе» на телефоне открываются на весь экран: штрихкод, QR или фото целиком внутри вьюпорта, номер карты читается, кнопка `✕` 44×44 и `Закрыть` всегда под рукой, горизонтального скролла нет.
+- `📥 Разобрать текст` в Словах (SRS): офлайн-разбор вставленной статьи или отрывка книги — знакомое отсекается, незнакомое показывается свайп-карточками «Знаю» / «Не знаю» с предложением-контекстом и подсказкой перевода из словаря приложения (0 ИИ-токенов).
+- Мультикорпусный консенсус частотности: `public/data/freq_consensus.json` (`<= 400 КБ`, ~15 000 лемм из NGSL, NAWL/AWL, wordfreq и Google-10k) задаёт порядок полезности; редкие слова помечаются «Редкое». Файл грузится лениво через `packs.js` и не входит в `SHELL_PATHS`.
+- Личная база знакомых слов: мягкая калибровка «Топ-500» / «Топ-1000» и «+500 следующих» — только добавление, ручные отметки не стираются. Очередь незнакомых (до 1000 слов) одной кнопкой уходит в SRS с переводом, определением и вашим предложением из текста.
+- Синхронизация `vocab_triage`: между устройствами едут только леммы и очередь, сам текст не уходит; знакомые слова объединяются по union и никогда не теряются.
+- Подробности — в `CURRENT_SPEC.md`, раздел «v5.50».
 
 ## v5.2 — полировочный релиз
 - Оболочка: 104 пути, `ear-shell-v52-1`, `APP_VERSION=5.2`, `APP_RELEASE=5.2`; офлайн-пакеты — отдельный кэш `ear-packs-v2`, 20-мегабайтные пакеты в `SHELL_PATHS` не входят.
@@ -350,3 +359,5 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+

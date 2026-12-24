@@ -1,5 +1,6 @@
 
 
+
 /* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
@@ -1567,21 +1568,48 @@ export async function mount(container, ctx = {}) {
     return `•••• ${value.slice(-4) || "····"}`;
   }
 
+  /* v5.50: «На кассе» на телефоне. Полноэкранный лист в три ряда:
+     верхняя панель (название + ✕ 44×44), центр (белая карточка со сканом), низ (Wake Lock + «Закрыть»).
+     UA-умолчания <dialog> перекрыты в CSS (.vault-checkout-pass), разметка — только createElement. */
+  function buildScanCode(card) {
+    const svg = buildBarcodeSvg(card.code, card.format);
+    /* v5.50: код никогда не растягивается и не уезжает вбок — пропорции держит meet. */
+    svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    if (!svg.getAttribute("viewBox")) svg.setAttribute("viewBox", "0 0 100 60");
+    return svg;
+  }
+
   async function openCheckoutPass(card) {
     const dialog = el("dialog", { class: "vault-dialog vault-checkout-pass", "aria-label": `Карта: ${card.title}`, "data-testid": "vault-checkout-pass" });
-    const headRow = el("div", { class: "sheet-heading" });
-    const close = el("button", { type: "button", text: "Закрыть" });
+    const bar = el("div", { class: "vault-checkout-bar" });
+    const title = el("h2", { class: "vault-checkout-title", text: card.title });
+    const close = el("button", { type: "button", class: "vault-checkout-close", text: "✕", "aria-label": "Закрыть карту", "data-testid": "vault-checkout-close" });
     close.addEventListener("click", () => dialog.close());
-    headRow.append(el("h2", { text: card.title }), close);
-    const pass = el("div", { class: "vault-pass-card" });
-    pass.style.setProperty("--pass-color", card.color || "#4d5565");
-    pass.style.setProperty("--pass-accent", card.accentColor || "#d8b46a");
-    const plate = el("div", { class: "vault-pass-plate" }, buildBarcodeSvg(card.code, card.format));
-    const number = el("p", { class: "vault-pass-number", text: String(card.code || "").replace(/(.{4})/g, "$1 ").trim() });
-    pass.append(el("span", { class: "vault-pass-kicker", text: formatCardLabel(card.format) }), plate, number);
-    if (card.expires) pass.append(el("p", { class: "vault-pass-meta", text: `Действует до ${card.expires}` }));
-    if (card.note) pass.append(el("p", { class: "vault-pass-meta", text: card.note }));
-    const actions = el("div", { class: "vault-actions vault-pass-actions" });
+    bar.append(title, close);
+
+    const stage = el("div", { class: "vault-checkout-stage" });
+    const scan = el("div", { class: "vault-scan-card", "data-testid": "vault-scan-card" });
+    scan.append(el("span", { class: "vault-scan-kicker", text: formatCardLabel(card.format) }));
+    const plate = el("div", { class: "vault-scan-plate", "data-testid": "vault-scan-plate" }, buildScanCode(card));
+    const number = el("p", { class: "vault-scan-number", "data-testid": "vault-scan-number", text: String(card.code || "").replace(/(.{4})/g, "$1 ").trim() });
+    scan.append(plate, number);
+    if (card.expires) scan.append(el("p", { class: "vault-scan-meta", text: `Действует до ${card.expires}` }));
+    if (card.note) scan.append(el("p", { class: "vault-scan-meta", text: card.note }));
+
+    /* v5.42 (AUDIT-W2): фото карты в режиме показа — локально и с освобождением blob. */
+    let photoUrl = "";
+    if (card.photo) {
+      try {
+        const record = await getCardImage(card.id);
+        if (record?.bytes) {
+          photoUrl = makeUrl(record.bytes, record.mime || "image/jpeg");
+          scan.append(el("img", { class: "vault-scan-photo", src: photoUrl, alt: `Фото карты ${card.title}` }));
+        }
+      } catch { /* без фото карта всё равно работает */ }
+    }
+    stage.append(scan);
+
+    const tools = el("div", { class: "vault-checkout-tools" });
     const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить", "data-testid": "vault-pass-edit" });
     edit.addEventListener("click", () => { dialog.close(); openCardDialog(card); });
     const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить", "data-testid": "vault-pass-delete" });
@@ -1591,21 +1619,18 @@ export async function mount(container, ctx = {}) {
       saveCards(state.cards.filter(entry => entry.id !== card.id));
       notify("Карта удалена.");
     });
-    actions.append(edit, remove);
-    /* v5.42 (AUDIT-W2): фото карты в режиме показа — локально и с освобождением blob. */
-    let photoUrl = "";
-    if (card.photo) {
-      try {
-        const record = await getCardImage(card.id);
-        if (record?.bytes) {
-          photoUrl = makeUrl(record.bytes, record.mime || "image/jpeg");
-          pass.append(el("img", { class: "vault-pass-photo", src: photoUrl, alt: `Фото карты ${card.title}` }));
-        }
-      } catch { /* без фото карта всё равно работает */ }
-    }
+    tools.append(edit, remove);
+    stage.append(tools);
+
+    const foot = el("div", { class: "vault-checkout-foot" });
     const wakeCaption = el("p", { class: "vault-cashier-caption", "data-testid": "vault-cashier-wake", text: "Экран не гаснет", hidden: true });
-    dialog.append(headRow, pass, actions, wakeCaption);
-    root.append(dialog);
+    const done = el("button", { type: "button", class: "vault-primary vault-checkout-done", text: "Закрыть", "data-testid": "vault-checkout-done" });
+    done.addEventListener("click", () => dialog.close());
+    foot.append(wakeCaption, done);
+
+    dialog.append(bar, stage, foot);
+    /* v5.50: касса живёт прямо в body — полноэкранный fixed не зависит от трансформаций предков. */
+    document.body.append(dialog);
     openViewers.add(dialog);
     attachCashierWake(dialog, wakeCaption);
     dialog.addEventListener("close", () => {
@@ -2742,6 +2767,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

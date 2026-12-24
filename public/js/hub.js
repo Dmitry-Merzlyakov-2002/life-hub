@@ -1,3 +1,4 @@
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -1405,7 +1406,7 @@ export function installHub(app, options = {}) {
        Пустые массивы/объекты больше не затирают непустое облако. */
     /* v5.49 (addendum): "news" — публичный дайджест; ключи ИИ идут отдельным
        запечатанным каналом и в этот список не попадают. */
-    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs", "news"];
+    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs", "news", "vocab_triage"];
     for (const section of sections) {
       try {
         const payload = await collectLocalSection(section);
@@ -1433,6 +1434,23 @@ export function installHub(app, options = {}) {
     void enqueueNewsSection();
   };
   const onNewsJob = () => { void enqueueNewsSection(); };
+  /* v5.50: «Разбор текста» — знакомые слова и очередь незнакомых уходят в облако сразу
+     после свайпа, калибровки или перевода слов в SRS. */
+  async function enqueueVocabTriage() {
+    if (!cloud.uid || cloud.isPaused?.()) return;
+    for (const section of ["vocab_triage", "srs_summary"]) {
+      try {
+        const payload = await collectLocalSection(section);
+        if (!payload) continue;
+        cloud.enqueue(section, payload);
+      } catch { /* один раздел не должен останавливать остальные */ }
+    }
+  }
+  const onVocabActivity = event => {
+    if (String(event?.detail?.type || "") !== "vocab_triage") return;
+    void enqueueVocabTriage();
+  };
+  window.addEventListener("hub:activity", onVocabActivity, globalOpts());
   window.addEventListener("hub:activity", onNewsActivity, globalOpts());
   window.addEventListener("hub:news-job", onNewsJob, globalOpts());
   /* v5.41: уход в фон или закрытие вкладки — сначала собираем локальные правки, затем отправляем. */
@@ -1827,7 +1845,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.49" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.50" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -3108,3 +3126,5 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+

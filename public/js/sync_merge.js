@@ -1,3 +1,4 @@
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography } from "./module_settings.js";
 /* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
    Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
@@ -23,7 +24,9 @@ export const SYNC_LABELS = Object.freeze({
   planner: "Планнер",
   habits: "Привычки",
   /* v5.49 (addendum): дайджест Новостей — публичные карточки, не секреты. */
-  news: "Новости"
+  news: "Новости",
+  /* v5.50: знакомые слова и очередь незнакомых — личная учебная база. */
+  vocab_triage: "Слова: разбор текста"
 });
 
 const PRIVATE_LOCAL_KEYS = Object.freeze([
@@ -56,6 +59,9 @@ const SAFE_LOCAL_KEYS = Object.freeze([
   "hub_ru_bookmarks_v1", "hub_ru_quotes_v1",
   /* v5.41: данные, которые раньше оставались после полной очистки локального кэша. */
   "hub_trash_bin_v1", "hub_notes_tombstones_v1", "hub_expenses_subs_tombstones_v1",
+  /* v5.50: личная база знакомых слов и очередь незнакомых синхронизируются, значит
+     очищаются вместе с остальными синхронизируемыми ключами. */
+  "hub_known_words_v1", "hub_unknown_queue_v1",
   "hub_expenses_prefs_v1", "hub_expenses_queue_v1", "hub_expenses_zombies_v1",
   "hub_expenses_left_ws_v1", "hub_expenses_left_uid_v1", "hub_notes_v1",
   "hub_news_digest_v1", "hub_inspiration_v1", "ear_progress_sync_snap_v1",
@@ -606,6 +612,101 @@ function mergeNews(localPayload, remotePayload, now) {
   return out;
 }
 
+/* ================= v5.50: vocab_triage — знакомые слова и очередь незнакомых ================= */
+const VOCAB_KNOWN_LS = "hub_known_words_v1";
+const VOCAB_QUEUE_LS = "hub_unknown_queue_v1";
+const VOCAB_QUEUE_MAX = 1000;
+
+const vocabLemma = value => {
+  const text = String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'").trim();
+  const clean = text.replace(/^[-']+|[-']+$/g, "");
+  return /^[a-z][a-z'-]{0,39}$/.test(clean) ? clean : "";
+};
+
+function vocabKnownOf(payload) {
+  const source = plain(payload) ? payload.known : null;
+  const lemmas = plain(source) ? list(source.lemmas) : list(payload?.lemmas);
+  const out = [];
+  const seen = new Set();
+  for (const item of lemmas) {
+    const lemma = vocabLemma(item);
+    if (!lemma || seen.has(lemma)) continue;
+    seen.add(lemma);
+    out.push(lemma);
+  }
+  return {
+    lemmas: out,
+    calibratedCount: Math.max(0, Math.trunc(Number(plain(source) ? source.calibratedCount : payload?.calibratedCount) || 0)),
+    updatedAt: Math.max(0, Number(plain(source) ? source.updatedAt : payload?.updatedAt) || 0)
+  };
+}
+
+function vocabQueueOf(payload) {
+  const source = plain(payload) ? payload.queue : null;
+  const items = plain(source) ? list(source.items) : list(payload?.items);
+  const out = [];
+  for (const item of items) {
+    if (!plain(item)) continue;
+    const lemma = vocabLemma(item.lemma);
+    if (!lemma) continue;
+    out.push({
+      lemma,
+      surface: String(item.surface ?? lemma).slice(0, 60),
+      sentence: String(item.sentence ?? "").replace(/\s+/g, " ").trim().slice(0, 220),
+      occurrences: Math.max(1, Math.trunc(Number(item.occurrences) || 1)),
+      rank: Math.max(0, Math.trunc(Number(item.rank) || 0)),
+      zipf: Number(item.zipf) || 0,
+      corpusCount: Math.max(0, Math.trunc(Number(item.corpusCount) || 0)),
+      flags: Math.max(0, Math.trunc(Number(item.flags) || 0)),
+      cefr: String(item.cefr ?? "").slice(0, 4),
+      score: Number(item.score) || 0,
+      addedAt: Math.max(0, Number(item.addedAt) || 0)
+    });
+  }
+  return { items: out, updatedAt: Math.max(0, Number(plain(source) ? source.updatedAt : payload?.updatedAt) || 0) };
+}
+
+/* Слияние очереди по лемме: больше вхождений и более ясное предложение побеждают.
+   Знакомые слова автоматически вычищаются из очереди — на всех устройствах. */
+export function mergeVocabQueueItems(localItems, remoteItems, knownLemmas = []) {
+  const known = new Set((list(knownLemmas) || []).map(vocabLemma).filter(Boolean));
+  const map = new Map();
+  for (const item of [...list(localItems), ...list(remoteItems)]) {
+    if (!plain(item)) continue;
+    const lemma = vocabLemma(item.lemma);
+    if (!lemma || known.has(lemma)) continue;
+    const prev = map.get(lemma);
+    if (!prev) { map.set(lemma, { ...item, lemma }); continue; }
+    const richer = String(item.sentence || "").length > String(prev.sentence || "").length ? item : prev;
+    map.set(lemma, {
+      ...prev,
+      ...richer,
+      lemma,
+      occurrences: Math.max(Number(prev.occurrences) || 1, Number(item.occurrences) || 1),
+      score: Math.max(Number(prev.score) || 0, Number(item.score) || 0),
+      addedAt: Math.min(Number(prev.addedAt) || 0, Number(item.addedAt) || 0) || Number(prev.addedAt) || 0
+    });
+  }
+  return [...map.values()].slice(0, VOCAB_QUEUE_MAX);
+}
+
+export function mergeVocabTriage(localPayload, remotePayload, now = Date.now()) {
+  const localKnown = vocabKnownOf(localPayload);
+  const remoteKnown = vocabKnownOf(remotePayload);
+  const merged = new Set([...localKnown.lemmas, ...remoteKnown.lemmas]);
+  const lemmas = [...merged];
+  const queue = mergeVocabQueueItems(vocabQueueOf(localPayload).items, vocabQueueOf(remotePayload).items, lemmas);
+  return {
+    known: {
+      lemmas,
+      calibratedCount: Math.max(localKnown.calibratedCount, remoteKnown.calibratedCount),
+      updatedAt: Math.max(localKnown.updatedAt, remoteKnown.updatedAt)
+    },
+    queue: { items: queue },
+    updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
+  };
+}
+
 /* Детерминированное слияние секции: локальное и облачное объединяются по id/updatedAt,
    надгробия не воскрешают удалённые записи, старые надгробия вычищаются. */
 export function mergeSyncPayload(section, localPayload, remotePayload, now = Date.now()) {
@@ -656,6 +757,7 @@ export function mergeSyncPayload(section, localPayload, remotePayload, now = Dat
     };
   }
   else if (section === "news") merged = mergeNews(localPayload, remotePayload, now);
+  else if (section === "vocab_triage") merged = mergeVocabTriage(localPayload, remotePayload, now);
   else if (section === "hub_prefs") merged = mergeHubPrefs(localPayload, remotePayload);
   else if (section === "math") merged = mergeMath(localPayload, remotePayload, now);
   else merged = mergeValue(localPayload, remotePayload);
@@ -848,6 +950,12 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
           const localPrefs = readLS(store, NEWS_PREFS_LS, null);
           mark(writeLS(store, NEWS_PREFS_LS, mergeNewsPrefs(localPrefs, merged.prefs) || merged.prefs));
         }
+      } else if (section === "vocab_triage") {
+        /* v5.50: объединённый результат уже содержит только валидные леммы. */
+        const known = vocabKnownOf(merged);
+        const queue = vocabQueueOf(merged);
+        mark(writeLS(store, VOCAB_KNOWN_LS, { lemmas: known.lemmas, calibratedCount: known.calibratedCount, updatedAt: known.updatedAt || now }));
+        mark(writeLS(store, VOCAB_QUEUE_LS, { items: mergeVocabQueueItems(queue.items, [], known.lemmas), updatedAt: now }));
       } else if (section === "hub_prefs") {
         for (const [field,key] of [["typography","hub_typography_v1"],["newsPrefs","hub_news_prefs_v1"],["plannerPrefs","hub_planner_prefs_v1"],["notesPrefs","hub_notes_prefs_v1"]]) {
           if (merged[field] !== undefined) { mark(writeLS(store,key,merged[field])); if(field === "typography") applyTypography(merged[field]); }
@@ -979,6 +1087,17 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     payload.updatedAt = Math.max(newest, Number(prefs?.updatedAt) || 0) || Date.now();
     return payload;
   }
+  if (section === "vocab_triage") {
+    /* v5.50: только леммы и очередь — сам текст пользователя в облако не уходит. */
+    const known = vocabKnownOf({ known: readLS(store, VOCAB_KNOWN_LS, null) });
+    const queue = vocabQueueOf({ queue: readLS(store, VOCAB_QUEUE_LS, null) });
+    if (!known.lemmas.length && !queue.items.length) return null;
+    return {
+      known: { lemmas: known.lemmas, calibratedCount: known.calibratedCount, updatedAt: known.updatedAt || Date.now() },
+      queue: { items: mergeVocabQueueItems(queue.items, [], known.lemmas) },
+      updatedAt: Math.max(known.updatedAt, queue.updatedAt) || Date.now()
+    };
+  }
   if (section === "hub_prefs") {
     const payload = {
       typography: readLS(store, "hub_typography_v1", null),
@@ -1075,3 +1194,5 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
+
+

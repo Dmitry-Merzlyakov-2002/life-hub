@@ -1,3 +1,4 @@
+
 /* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
@@ -34,7 +35,8 @@ export const FIREBASE_CONFIG = Object.freeze({
    сюда не входят никогда (см. FORBIDDEN_KEYS). */
 /* v5.49 (addendum): "news" — только карточки дайджеста и их настройки.
    Никаких секретов: ключи ИИ идут отдельным запечатанным каналом. */
-export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner", "habits", "news"]);
+/* v5.50: vocab_triage — личные знакомые слова и очередь незнакомых слов. */
+export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner", "habits", "news", "vocab_triage"]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -160,7 +162,9 @@ export const SECTION_FIELDS = Object.freeze({
   /* v5.9: привычки и их отметки — без секретов. */
   habits: ["habits", "logs", "updatedAt", "deviceId"],
   /* v5.49 (addendum): дайджест новостей и его настройки. Без ключей и без ИИ. */
-  news: ["cards", "prefs", "updatedAt", "deviceId"]
+  news: ["cards", "prefs", "updatedAt", "deviceId"],
+  /* v5.50: разбор текста — только знакомые слова и очередь незнакомых, без текстов книг. */
+  vocab_triage: ["known", "queue", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
@@ -988,3 +992,5 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
+
+

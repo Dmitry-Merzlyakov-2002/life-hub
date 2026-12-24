@@ -1,6 +1,6 @@
-/* v5.49: контракт «нулевое знание в облаке» — строгий валидатор запечатанных
+/* v5.50: контракт «нулевое знание в облаке» — строгий валидатор запечатанных
    конвертов, куски файлов до ~1 МБ, склейка заметок и документов с надгробиями,
-   чистый локальный vault_files.js и синхронная версия 5.49.
+   чистый локальный vault_files.js и синхронная версия 5.50.
    Только node:test + node:assert/strict, без DOM и сети. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -82,14 +82,14 @@ function shellPaths(source) {
 
 /* ---------- Task 1: строгий шлюз ---------- */
 
-test("v5.49 Task 1: константы E2E — имена документов, префикс кусков и размер куска", () => {
+test("v5.50 Task 1: константы E2E — имена документов, префикс кусков и размер куска", () => {
   assert.deepEqual(E2E_DOC_IDS, { notesSecret: "e2e_notes_secret", vaultDocs: "e2e_vault_docs", aiKeys: "e2e_ai_keys" });
   assert.equal(E2E_BLOB_PREFIX, "e2e_vblob_");
   assert.equal(E2E_CHUNK_RAW_BYTES, 600 * 1024);
   assert.equal(PBKDF2_ITERATIONS, 600000);
 });
 
-test("v5.49 Task 1: валидатор принимает честный конверт PBKDF2 и не выпускает лишних полей", async () => {
+test("v5.50 Task 1: валидатор принимает честный конверт PBKDF2 и не выпускает лишних полей", async () => {
   const sealed = await sealE2eEnvelope([{ id: "n1", updatedAt: 5, text: "Секрет" }], PASSWORD_ONE, { headerId: "notes_secret_v1" });
   assert.deepEqual(Object.keys(sealed).sort(), ["cipher", "ct", "headerId", "iterations", "iv", "salt", "sealed", "updatedAt", "v"].sort());
   assert.equal(sealed.sealed, true);
@@ -101,7 +101,7 @@ test("v5.49 Task 1: валидатор принимает честный кон�
   assert.equal(JSON.stringify(clean).includes("notes_secret_v1"), true, "headerId — разрешённое поле");
 });
 
-test("v5.49 Task 1: валидатор отвергает открытый текст, слабые итерации и не-sealed конверты", async () => {
+test("v5.50 Task 1: валидатор отвергает открытый текст, слабые итерации и не-sealed конверты", async () => {
   const sealed = await sealE2eEnvelope([{ id: "n1", updatedAt: 5 }], PASSWORD_ONE);
   const withPlaintext = { ...sealed, notes: [{ id: "n1", text: "Секрет" }] };
   assert.equal(validateSealedE2eEnvelope(withPlaintext), null, "поле notes обязано отвергаться");
@@ -120,7 +120,7 @@ test("v5.49 Task 1: валидатор отвергает открытый те�
   assert.equal(validateSealedE2eEnvelope("строка"), null);
 });
 
-test("v5.49 Task 1: кусок файла не пропускает имя, MIME и заголовок", async () => {
+test("v5.50 Task 1: кусок файла не пропускает имя, MIME и заголовок", async () => {
   const sealed = await sealE2eEnvelope({ iv: GOOD_IV, ct: GOOD_CT }, PASSWORD_ONE);
   const chunk = { sealed: true, cipher: "AES-256-GCM", fileId: "file_1", idx: 0, total: 2, iv: sealed.iv, ct: sealed.ct, updatedAt: 7 };
   assert.ok(validateSealedBlobChunk(chunk), "честный кусок обязан проходить");
@@ -132,7 +132,7 @@ test("v5.49 Task 1: кусок файла не пропускает имя, MIME
   assert.equal(validateSealedBlobChunk({ ...chunk, ct: "" }), null);
 });
 
-test("v5.49 Task 1: 1.05 МБ делятся на куски ≤600 КБ и склеиваются байт в байт", () => {
+test("v5.50 Task 1: 1.05 МБ делятся на куски ≤600 КБ и склеиваются байт в байт", () => {
   const size = Math.round(1.05 * 1024 * 1024);
   const bytes = new Uint8Array(size);
   for (let i = 0; i < size; i += 1) bytes[i] = (i * 31 + 7) % 256;
@@ -151,7 +151,7 @@ test("v5.49 Task 1: 1.05 МБ делятся на куски ≤600 КБ и ск
 
 /* ---------- Task 1/2: полный круг «устройство → облако → чистое устройство» ---------- */
 
-test("v5.49 Task 2: сейф заметок летит в облако запечатанным и вскрывается на чистом устройстве", async () => {
+test("v5.50 Task 2: сейф заметок летит в облако запечатанным и вскрывается на чистом устройстве", async () => {
   const hub = fakeHubSync("uid_one");
   const localNotes = [
     { id: "n1", text: "Секрет первый", updatedAt: 100 },
@@ -174,7 +174,7 @@ test("v5.49 Task 2: сейф заметок летит в облако запе�
   assert.equal(await openE2eEnvelope(pulled, "0000"), null, "чужой пароль не вскрывает конверт");
 });
 
-test("v5.49 Task 2: слияние по id и updatedAt уважает надгробия удаления", async () => {
+test("v5.50 Task 2: слияние по id и updatedAt уважает надгробия удаления", async () => {
   const hub = fakeHubSync("uid_two");
   await hub.set(E2E_DOC_IDS.notesSecret, await sealE2eEnvelope([
     { id: "keep", text: "Секрет старый", updatedAt: 100 },
@@ -194,7 +194,7 @@ test("v5.49 Task 2: слияние по id и updatedAt уважает надг�
   assert.equal(merged.live.some(item => item.id === "gone"), false, "надгробие не возвращается в живые");
 });
 
-test("v5.49 Task 2: другой Пароль №1 не перезаписывает облачный сейф", async () => {
+test("v5.50 Task 2: другой Пароль №1 не перезаписывает облачный сейф", async () => {
   const hub = fakeHubSync("uid_three");
   const cloudSealed = await sealE2eEnvelope([{ id: "cloud", text: "Секрет облачный", updatedAt: 10 }], PASSWORD_ONE);
   await hub.set(E2E_DOC_IDS.notesSecret, cloudSealed);
@@ -205,7 +205,7 @@ test("v5.49 Task 2: другой Пароль №1 не перезаписыва
   assert.equal(JSON.stringify(hub.raw(E2E_DOC_IDS.notesSecret)), before, "облачный сейф обязан остаться нетронутым");
 });
 
-test("v5.49 Task 3: куски документа пишутся по одному пути и удаляются вместе с документом", async () => {
+test("v5.50 Task 3: куски документа пишутся по одному пути и удаляются вместе с документом", async () => {
   const hub = fakeHubSync("uid_four");
   const size = Math.round(1.05 * 1024 * 1024);
   const bytes = new Uint8Array(size);
@@ -229,7 +229,7 @@ test("v5.49 Task 3: куски документа пишутся по одном
 
 /* ---------- Task 3: чистый локальный слой файлов ---------- */
 
-test("v5.49 Task 3: vault_files.js остаётся чистым IndexedDB и не знает сети", () => {
+test("v5.50 Task 3: vault_files.js остаётся чистым IndexedDB и не знает сети", () => {
   const source = read("/public/js/vault_files.js");
   const code = source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|\s)\/\/[^\n]*/g, " ");
   assert.equal(code.includes("fetch("), false, "vault_files.js не должен содержать fetch(");
@@ -241,7 +241,7 @@ test("v5.49 Task 3: vault_files.js остаётся чистым IndexedDB и н
   assert.ok(source.includes("encrypted_files"), "хранилище шифрованных файлов остаётся локальным");
 });
 
-test("v5.49 Task 3: цель облака — 1 МБ, и фото до 1 МБ не пережимаются", () => {
+test("v5.50 Task 3: цель облака — 1 МБ, и фото до 1 МБ не пережимаются", () => {
   const files = read("/public/js/vault_files.js");
   const vault = read("/public/js/modules/vault.js");
   assert.ok(files.includes("VAULT_CLOUD_IMAGE_TARGET_BYTES = 1024 * 1024"));
@@ -256,7 +256,7 @@ test("v5.49 Task 3: цель облака — 1 МБ, и фото до 1 МБ н
   assert.ok(vault.includes("export const VAULT_CLOUD_MAX_FILE_BYTES = 3 * 1024 * 1024"));
 });
 
-test("v5.49 Task 3: vault.js координирует сеть через облачный канал и не пишет секреты в облако", () => {
+test("v5.50 Task 3: vault.js координирует сеть через облачный канал и не пишет секреты в облако", () => {
   const vault = read("/public/js/modules/vault.js");
   assert.ok(vault.includes("prepareCloudImage"), "крупные фото проходят мягкую подготовку");
   assert.ok(!/storeEncryptedFile\([^)]*compressImageFile/.test(vault));
@@ -271,7 +271,7 @@ test("v5.49 Task 3: vault.js координирует сеть через обл
 
 /* ---------- Task 2: заметки ---------- */
 
-test("v5.49 Task 2: секретная папка идёт в облако облачным первым шагом и честно показывает статус", () => {
+test("v5.50 Task 2: секретная папка идёт в облако облачным первым шагом и честно показывает статус", () => {
   const notes = read("/public/js/modules/notes.js");
   assert.ok(notes.includes("pullE2eEnvelope(E2E_DOC_IDS.notesSecret)"), "при открытии сначала смотрим облако");
   assert.ok(notes.includes("Найден зашифрованный сейф заметок в облаке"), "подсказка про облачный сейф");
@@ -286,7 +286,7 @@ test("v5.49 Task 2: секретная папка идёт в облако об�
 
 /* ---------- Task 1: облачный канал ---------- */
 
-test("v5.49 Task 1: cloud_sync.js держит E2E-канал в hub_sync и не ослабляет запреты", () => {
+test("v5.50 Task 1: cloud_sync.js держит E2E-канал в hub_sync и не ослабляет запреты", () => {
   const cloud = read("/public/js/cloud_sync.js");
   for (const fn of ["pushE2eEnvelope", "pullE2eEnvelope", "pushE2eBlob", "pullE2eBlob", "deleteE2eBlob"]) {
     assert.ok(cloud.includes(fn), `нужен ${fn}`);
@@ -300,7 +300,7 @@ test("v5.49 Task 1: cloud_sync.js держит E2E-канал в hub_sync и н�
   }
 });
 
-test("v5.49 Task 1: смена аккаунта стирает локальные E2E-флаги", () => {
+test("v5.50 Task 1: смена аккаунта стирает локальные E2E-флаги", () => {
   const merge = read("/public/js/sync_merge.js");
   for (const key of ["hub_e2e_dirty_notes", "hub_e2e_dirty_vault", "hub_e2e_last_notes", "hub_e2e_last_vault"]) {
     assert.ok(merge.includes(key), `нужен приватный ключ ${key}`);
@@ -310,7 +310,7 @@ test("v5.49 Task 1: смена аккаунта стирает локальны�
 
 /* ---------- Task 4: версия, оболочка, безопасность ---------- */
 
-test("v5.49 Task 4: SHELL_PATHS — 119 одинаковых путей, library.json последним", () => {
+test("v5.50 Task 4: SHELL_PATHS — 119 одинаковых путей, library.json последним", () => {
   const sw = shellPaths(read("/public/sw.js"));
   const offline = shellPaths(read("/public/js/offline.js"));
   assert.equal(sw.length, 119);
@@ -318,11 +318,11 @@ test("v5.49 Task 4: SHELL_PATHS — 119 одинаковых путей, library
   assert.equal(sw[sw.length - 1], "./data/library.json");
 });
 
-test("v5.49 Task 4: версия 5.49 и оболочка ear-shell-v549-1 синхронны", () => {
+test("v5.50 Task 4: версия 5.50 и оболочка ear-shell-v550-1 синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(read("/public/js/profile.js"))[1];
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(read("/public/sw.js"))[1];
-  assert.equal(version, "5.49");
-  assert.equal(shell, "ear-shell-v549-1");
+  assert.equal(version, "5.50");
+  assert.equal(shell, "ear-shell-v550-1");
   assert.ok(read("/public/js/offline.js").includes(`APP_RELEASE = "${version}"`));
   assert.ok(read("/public/js/offline.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(read("/public/js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -336,7 +336,7 @@ test("v5.49 Task 4: версия 5.49 и оболочка ear-shell-v549-1 си�
   assert.ok(read("/.github/workflows/pages.yml").includes(shell));
 });
 
-test("v5.49 Task 4: Zero-XSS и отсутствие lookbehind в изменённых файлах", () => {
+test("v5.50 Task 4: Zero-XSS и отсутствие lookbehind в изменённых файлах", () => {
   const files = [
     "/public/js/cloud_sync.js",
     "/public/js/crypto_local.js",
@@ -354,7 +354,7 @@ test("v5.49 Task 4: Zero-XSS и отсутствие lookbehind в изменё�
   }
 });
 
-test("v5.49 Task 4: CSS сбалансирован, без system-ui и голого accent у кнопок", () => {
+test("v5.50 Task 4: CSS сбалансирован, без system-ui и голого accent у кнопок", () => {
   const files = [];
   const walk = dir => {
     for (const entry of readdirSync(`${ROOT}public/${dir}`, { withFileTypes: true })) {
@@ -379,7 +379,7 @@ test("v5.49 Task 4: CSS сбалансирован, без system-ui и голо
 
 /* ---------- Addendum A: ключи ИИ под Паролём №2 ---------- */
 
-test("v5.49 Addendum A: слияние ключей ИИ неразрушающее и без дублей", () => {
+test("v5.50 Addendum A: слияние ключей ИИ неразрушающее и без дублей", () => {
   /* Пустое значение не имеет права затереть действующий ключ. */
   const kept = mergeAiKeysObjects(
     { geminiKey: "AIza_local", groqKey: "gsk_local", updatedAt: 10 },
@@ -409,7 +409,7 @@ test("v5.49 Addendum A: слияние ключей ИИ неразрушающ�
   assert.equal(countAiKeyProviders(union), 2);
 });
 
-test("v5.49 Addendum A: e2e_ai_keys летит в облако без единого открытого ключа", async () => {
+test("v5.50 Addendum A: e2e_ai_keys летит в облако без единого открытого ключа", async () => {
   assert.equal(AI_KEYS_LS, "ear_ai_keys_v1");
   assert.equal(E2E_DOC_IDS.aiKeys, "e2e_ai_keys");
   assert.ok(FORBIDDEN_KEYS.includes("ear_ai_keys_v1"), "ear_ai_keys_v1 обязан остаться в FORBIDDEN_KEYS");
@@ -449,7 +449,7 @@ test("v5.49 Addendum A: e2e_ai_keys летит в облако без едино
 
 /* ---------- Addendum B: дайджест Новостей в облаке ---------- */
 
-test("v5.49 Addendum B: секция news использует точные ключи модуля Новостей", () => {
+test("v5.50 Addendum B: секция news использует точные ключи модуля Новостей", () => {
   assert.ok(SYNC_SECTIONS.includes("news"), "news обязана быть в SYNC_SECTIONS");
   assert.ok(Array.isArray(SECTION_FIELDS.news), "у секции news есть белый список полей");
   assert.ok(!FORBIDDEN_KEYS.includes("hub_news_digest_v1"), "дайджест — не секрет и не запрещён");
@@ -459,7 +459,7 @@ test("v5.49 Addendum B: секция news использует точные кл
   assert.ok(newsSource.includes(`NEWS_PREFS_LS = "${NEWS_PREFS_LS}"`), "ключ настроек совпадает с news.js");
 });
 
-test("v5.49 Addendum B: дедупликация карточек, приоритет перевода и лимит 40", () => {
+test("v5.50 Addendum B: дедупликация карточек, приоритет перевода и лимит 40", () => {
   const english = { id: "n1", title: "New model released", summary: "Short english text", createdAt: 100 };
   const russian = { id: "n1", title: "Новая модель выпущена", summary: "Краткий русский текст", createdAt: 100 };
   /* Переведённая карточка ценнее сырой — в любом порядке сторон. */
@@ -490,7 +490,7 @@ test("v5.49 Addendum B: дедупликация карточек, приори�
   assert.equal(mergeNewsCards(many, [], NEWS_LOCAL_MAX_CARDS).length, 60);
 });
 
-test("v5.49 Addendum B: настройки новостей сливаются по updatedAt", () => {
+test("v5.50 Addendum B: настройки новостей сливаются по updatedAt", () => {
   const local = { activeSpheres: ["ai"], autoTranslate: false, updatedAt: 10 };
   const remote = { activeSpheres: ["tech", "world"], autoTranslate: true, updatedAt: 20 };
   const merged = mergeNewsPrefs(local, remote);
@@ -504,7 +504,7 @@ test("v5.49 Addendum B: настройки новостей сливаются �
   assert.equal(mergeNewsPrefs(local, null).autoTranslate, false);
 });
 
-test("v5.49 Addendum B: секция news собирается, сливается и ложится в локальные ключи", async () => {
+test("v5.50 Addendum B: секция news собирается, сливается и ложится в локальные ключи", async () => {
   const store = new Map();
   const storage = {
     getItem: key => (store.has(key) ? store.get(key) : null),

@@ -1,14 +1,295 @@
 
 
-import { normalizeSettings } from "./storage.js";
+
+import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
 import { wordDiff } from "./ielts.js";
-import { attachSrsPackExtras } from "./packs.js";
+import { attachSrsPackExtras, loadFreqConsensus, loadPackJson, PACK_FILES } from "./packs.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
 export const AWL_SIZE = AWL_WORDS.size;
 export function isAcademicWord(lemma){return AWL_WORDS.has(keyText(lemma));}
 export function academicScore(card){let n=0;if(isAcademicWord(card?.lemma))n+=2.2;if((card?.tags||[]).includes("IELTS"))n+=1.5;return n;}
+
+/* ================= v5.50: офлайн-разбор текста («Word Tinder») =================
+   Чистые функции, без сети и без ИИ: разрезаем текст на предложения, лемматизируем,
+   отсекаем знакомое и уже сохранённое в SRS, а остаток сортируем по полезности на
+   основе мультикорпусного консенсуса частотности (freq_consensus.json). */
+
+export const TRIAGE_SENTENCE_MAX = 220;
+export const TRIAGE_RARE_RANK = 10000;
+
+const ASCII_LEMMA = /^[a-z][a-z'-]{1,39}$/;
+const lexText = value => String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'").trim().replace(/^[-']+|[-']+$/g, "");
+const has = (object, key) => Boolean(object) && typeof object === "object" && Object.prototype.hasOwnProperty.call(object, key);
+
+/* Разбиение на предложения без lookbehind: только классы и lookahead. */
+export function splitSentencesSafe(text) {
+  const source = String(text ?? "").replace(/\r\n?|\r/g, "\n").replace(/\s+/g, " ").trim();
+  if (!source) return [];
+  const out = [];
+  const re = /[.!?…]+["'»”’)\]]*(?=\s|$)/g;
+  let start = 0;
+  let match;
+  while ((match = re.exec(source)) !== null) {
+    const end = match.index + match[0].length;
+    const chunk = source.slice(start, end).trim();
+    if (chunk) out.push(chunk);
+    start = end;
+    if (out.length >= 600) break;
+  }
+  if (start < source.length) {
+    const tail = source.slice(start).trim();
+    if (tail) out.push(tail);
+  }
+  return out;
+}
+
+/* Слова с позициями: нужны и для очереди, и для подсветки в интерфейсе. */
+export function tokenizeEnglish(sentence) {
+  const text = String(sentence ?? "");
+  const out = [];
+  const re = /[A-Za-z][A-Za-z'-]{2,}/g;
+  let match;
+  while ((match = re.exec(text)) !== null) {
+    out.push({ surface: match[0], index: match.index, end: match.index + match[0].length });
+  }
+  return out;
+}
+
+/* Базовые правила словоизменения: сначала «восстановить e», потом отсечение,
+   в конце — снятие удвоенной согласной (running → run). */
+export function inflectedCandidates(word) {
+  const w = lexText(word);
+  const out = [];
+  const push = value => { if (value && value.length >= 2 && !out.includes(value)) out.push(value); };
+  if (!w) return out;
+  push(w);
+  if (w.endsWith("ies") && w.length > 4) push(w.slice(0, -3) + "y");
+  if (w.endsWith("ves") && w.length > 4) { push(w.slice(0, -3) + "f"); push(w.slice(0, -3) + "fe"); }
+  if (w.endsWith("ied") && w.length > 4) push(w.slice(0, -3) + "y");
+  if (w.endsWith("es") && w.length > 3) push(w.slice(0, -2));
+  if (w.endsWith("s") && w.length > 3 && !/(?:ss|us|is)$/.test(w)) push(w.slice(0, -1));
+  if (w.endsWith("ed") && w.length > 3) { push(w.slice(0, -1)); push(w.slice(0, -2)); }
+  if (w.endsWith("ing") && w.length > 4) { push(w.slice(0, -3) + "e"); push(w.slice(0, -3)); }
+  if (w.endsWith("er") && w.length > 4) { push(w.slice(0, -2)); push(w.slice(0, -1)); }
+  if (w.endsWith("est") && w.length > 5) push(w.slice(0, -3));
+  const stem = w.replace(/(?:ed|ing)$/, "");
+  if (stem !== w && stem.length >= 3 && /([a-z])\1$/.test(stem)) push(stem.slice(0, -1));
+  return out;
+}
+
+/* forms.json встречается в двух видах: {форма: лемма} и {лемма: [формы]}.
+   Поддерживаем оба, чтобы разбор не зависел от версии словаря. */
+export function buildFormsIndex(formsMap) {
+  const index = new Map();
+  if (!formsMap || typeof formsMap !== "object") return index;
+  for (const [key, value] of Object.entries(formsMap)) {
+    const lemmaKey = lexText(key);
+    if (!lemmaKey) continue;
+    if (typeof value === "string") {
+      const lemma = lexText(value);
+      if (lemma) index.set(lemmaKey, lemma);
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        const form = lexText(typeof item === "string" ? item : item?.form || item?.word || "");
+        if (form && form !== lemmaKey && !index.has(form)) index.set(form, lemmaKey);
+      }
+    }
+  }
+  return index;
+}
+
+const lemmaSetOf = value => {
+  if (value instanceof Set) return value;
+  const set = new Set();
+  if (Array.isArray(value)) for (const item of value) { const lemma = lexText(item); if (lemma) set.add(lemma); }
+  return set;
+};
+
+/* Частотность одного слова: поддерживает и нормализованный консенсус ({words:{...}}),
+   и «сырую» карту лемма → [rank, zipfX10, corpusCount, flags]. */
+export function freqEntryOf(lemma, freqData) {
+  const word = lexText(lemma);
+  if (!word || !freqData || typeof freqData !== "object") return null;
+  const words = has(freqData, "words") && freqData.words && typeof freqData.words === "object" ? freqData.words : freqData;
+  if (!has(words, word)) return null;
+  const tuple = words[word];
+  if (!Array.isArray(tuple) || tuple.length < 4) return null;
+  const rank = Math.max(0, Math.trunc(Number(tuple[0]) || 0));
+  if (!rank) return null;
+  return {
+    rank,
+    zipf: Math.trunc(Number(tuple[1]) || 0) / 10,
+    corpusCount: Math.max(0, Math.trunc(Number(tuple[2]) || 0)),
+    flags: Math.max(0, Math.trunc(Number(tuple[3]) || 0))
+  };
+}
+
+const CEFR_RANK_FALLBACK = Object.freeze({ A1: 800, A2: 2000, B1: 3500, B2: 6000, C1: 9000, C2: 12000 });
+
+export function cefrOf(lemma, cefrMap) {
+  const word = lexText(lemma);
+  if (!word || !cefrMap || typeof cefrMap !== "object" || !has(cefrMap, word)) return "";
+  const raw = cefrMap[word];
+  const level = typeof raw === "string" ? raw : (raw && typeof raw === "object" ? raw.level || raw.cefr || raw.value || "" : "");
+  const text = String(level || "").toUpperCase();
+  return /^(A1|A2|B1|B2|C1|C2)$/.test(text) ? text : "";
+}
+
+function chooseLemma(variants, freqData, cefrMap, awlSet) {
+  if (!variants.length) return "";
+  const raw = variants[0];
+  const inflected = variants.length > 1 && /(?:ed|ing|ies|ves|es|s|er|est)$/.test(raw);
+  /* Сначала базовая форма: «models» → model, «mitigated» → mitigate. */
+  if (inflected) {
+    for (let i = 1; i < variants.length; i += 1) if (freqEntryOf(variants[i], freqData)) return variants[i];
+    for (let i = 1; i < variants.length; i += 1) if (awlSet.has(variants[i]) || cefrOf(variants[i], cefrMap)) return variants[i];
+  }
+  if (freqEntryOf(raw, freqData)) return raw;
+  if (awlSet.has(raw) || cefrOf(raw, cefrMap)) return raw;
+  return inflected ? variants[1] : raw;
+}
+
+/* Полезность: максимум у частотных слов, подтверждённых несколькими корпусами и
+   списками (NGSL/AWL/NAWL), плюс бонус за повтор в тексте. Редкое — в хвосте. */
+export function utilityScore({ rank = 0, corpusCount = 0, flags = 0, occurrences = 1 } = {}) {
+  const safeRank = Math.max(0, Math.trunc(Number(rank) || 0));
+  const corpus = Math.max(0, Math.trunc(Number(corpusCount) || 0));
+  const bits = Math.max(0, Math.trunc(Number(flags) || 0));
+  const occ = Math.max(1, Math.trunc(Number(occurrences) || 1));
+  let score;
+  if (!safeRank) score = 12;
+  else if (safeRank <= 500) score = 42;
+  else if (safeRank <= 2000) score = 62;
+  else if (safeRank <= 6000) score = 68;
+  else if (safeRank <= TRIAGE_RARE_RANK) score = 38;
+  else score = 14;
+  if (corpus >= 2) score += 10;
+  if (corpus >= 3) score += 6;
+  if (bits & 1) score += 8;
+  if (bits & 2) score += 10;
+  if (occ >= 2) score += 8;
+  if (occ >= 4) score += 4;
+  return Math.round(score * 100) / 100;
+}
+
+/* Человеческий бейдж консенсуса: «Топ-2000 · AWL · 3 корпуса» или «Редкое». */
+export function consensusBadge(entry = {}) {
+  const rank = Math.max(0, Math.trunc(Number(entry.rank) || 0));
+  const corpus = Math.max(0, Math.trunc(Number(entry.corpusCount) || 0));
+  const bits = Math.max(0, Math.trunc(Number(entry.flags) || 0));
+  if (!rank || rank > TRIAGE_RARE_RANK) return "Редкое";
+  const band = [500, 1000, 2000, 3000, 5000, 10000].find(limit => rank <= limit) || 10000;
+  const parts = [`Топ-${band}`];
+  if (bits & 2) parts.push("AWL");
+  if (bits & 1) parts.push("NGSL");
+  if (corpus >= 2) parts.push(`${corpus} ${corpus === 1 ? "корпус" : corpus < 5 ? "корпуса" : "корпусов"}`);
+  return parts.join(" · ");
+}
+
+/* Главный офлайн-анализатор. Возвращает кандидатов, отсортированных по полезности. */
+export function extractUnknownWordsFromText(text, {
+  knownSet = null, srsSet = null, formsMap = null, freqData = null, cefrMap = null, awlSet = AWL_WORDS
+} = {}) {
+  const known = lemmaSetOf(knownSet);
+  const srs = lemmaSetOf(srsSet);
+  const awl = awlSet instanceof Set ? awlSet : lemmaSetOf(awlSet);
+  const forms = buildFormsIndex(formsMap);
+  const sentences = splitSentencesSafe(text);
+  const found = new Map();
+  for (const sentence of sentences) {
+    const tokens = tokenizeEnglish(sentence);
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      const surface = token.surface;
+      let word = surface;
+      if (surface.includes("'")) {
+        /* Притяжательное 's разбираем по основе, сокращения (don't, it's, I'd) пропускаем. */
+        if (!/['’]s$/i.test(surface)) continue;
+        word = surface.slice(0, -2);
+      }
+      if (word.length < 3) continue;
+      const lower = lexText(word);
+      if (!lower || !ASCII_LEMMA.test(lower)) continue;
+      const capitalized = /^[A-Z]/.test(surface);
+      if (capitalized && i > 0 && !forms.has(lower) && !freqEntryOf(lower, freqData) && !cefrOf(lower, cefrMap)) continue;
+      const variants = inflectedCandidates(lower);
+      const formLemma = forms.get(lower);
+      if (formLemma && !variants.includes(formLemma)) variants.unshift(formLemma);
+      if (variants.some(variant => known.has(variant) || srs.has(variant))) continue;
+      const lemma = chooseLemma(variants, freqData, cefrMap, awl);
+      if (!lemma || known.has(lemma) || srs.has(lemma)) continue;
+      const info = freqEntryOf(lemma, freqData);
+      const cefr = cefrOf(lemma, cefrMap) || cefrOf(lower, cefrMap);
+      const isAwl = awl.has(lemma) || awl.has(lower);
+      const rank = info ? info.rank : (CEFR_RANK_FALLBACK[cefr] || 0);
+      const corpusCount = info ? info.corpusCount : 0;
+      const flags = (info ? info.flags : 0) | (isAwl ? 2 : 0);
+      const zipf = info ? info.zipf : 0;
+      const prev = found.get(lemma);
+      const occurrences = (prev ? prev.occurrences : 0) + 1;
+      /* Контекст: самое короткое ясное предложение до 220 символов. Если таких нет,
+         берём первое встреченное и аккуратно обрезаем. */
+      const clear = sentence.length <= TRIAGE_SENTENCE_MAX;
+      let chosen = prev ? prev.sentence : "";
+      let chosenClear = prev ? prev.clear : false;
+      if (!chosen) { chosen = clear ? sentence : sentence.slice(0, TRIAGE_SENTENCE_MAX); chosenClear = clear; }
+      else if (clear && (!chosenClear || sentence.length < chosen.length)) { chosen = sentence; chosenClear = true; }
+      const entry = {
+        lemma,
+        surface: prev ? prev.surface : surface,
+        sentence: chosen,
+        clear: chosenClear,
+        occurrences,
+        rank,
+        zipf,
+        corpusCount,
+        flags,
+        cefr: cefr || (prev ? prev.cefr : "")
+      };
+      found.set(lemma, entry);
+    }
+  }
+  const out = [];
+  for (const entry of found.values()) {
+    out.push({
+      lemma: entry.lemma,
+      surface: entry.surface,
+      sentence: entry.sentence,
+      occurrences: entry.occurrences,
+      rank: entry.rank,
+      zipf: entry.zipf,
+      corpusCount: entry.corpusCount,
+      flags: entry.flags,
+      cefr: entry.cefr,
+      score: utilityScore(entry)
+    });
+  }
+  return out.sort((a, b) => (b.score - a.score) || ((a.rank || Number.MAX_SAFE_INTEGER) - (b.rank || Number.MAX_SAFE_INTEGER)) || a.lemma.localeCompare(b.lemma));
+}
+
+/* Подсветка: возвращает куски предложения и флаг совпадения — без HTML-строк. */
+export function splitForHighlight(sentence, surface) {
+  const text = String(sentence ?? "");
+  const target = String(surface ?? "").toLowerCase();
+  const parts = [];
+  if (!text) return parts;
+  if (!target) { parts.push({ text, hit: false }); return parts; }
+  const words = tokenizeEnglish(text);
+  let cursor = 0;
+  for (const token of words) {
+    const candidate = token.surface.toLowerCase();
+    const base = lexText(token.surface);
+    const hit = candidate === target || base === lexText(target) || inflectedCandidates(base).includes(lexText(target));
+    if (!hit) continue;
+    if (token.index > cursor) parts.push({ text: text.slice(cursor, token.index), hit: false });
+    parts.push({ text: token.surface, hit: true });
+    cursor = token.end;
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor), hit: false });
+  return parts.length ? parts : [{ text, hit: false }];
+}
 
 export const DEFAULT_INTERVALS = Object.freeze([1, 24, 168, 336, 720, 2160]);
 const STORE_NAMES = ["settings", "progress", "bookmarks", "srs_cards"];
@@ -1015,6 +1296,483 @@ export function mountSRS(container,app,service){
     });
     container.append(bridge);
   }
+  /* ================= v5.50: «📥 Разобрать текст» — офлайн Word Tinder =================
+     Три шага: текст и калибровка базы → свайп-разбор незнакомых слов → очередь
+     незнакомых и перевод в SRS. Никаких сетевых вызовов, кроме словаря приложения
+     (0 ИИ-токенов), и никаких HTML-строк. */
+  const triageCache = { freq: null, cefr: null, forms: null };
+  let triageLoad = null;
+
+  function ensureTriageData() {
+    if (triageLoad) return triageLoad;
+    triageLoad = (async () => {
+      try {
+        const [freq, cefr] = await Promise.all([
+          Promise.resolve(loadFreqConsensus()).catch(() => null),
+          Promise.resolve(loadPackJson(PACK_FILES.cefr)).catch(() => null)
+        ]);
+        if (freq && typeof freq === "object" && freq.words) triageCache.freq = freq;
+        if (cefr && typeof cefr === "object" && !Array.isArray(cefr)) triageCache.cefr = cefr;
+      } catch { /* офлайн: остаются правила словоизменения, CEFR и AWL */ }
+      if (!triageCache.forms) {
+        Promise.resolve(loadPackJson(PACK_FILES.enForms))
+          .then(data => { if (data && typeof data === "object" && !Array.isArray(data)) triageCache.forms = data; })
+          .catch(() => null);
+      }
+      return triageCache;
+    })();
+    return triageLoad;
+  }
+
+  function triageSrsSet() {
+    const set = new Set();
+    for (const card of service.cards) {
+      const lemma = keyText(card?.lemma || card?.surface);
+      if (lemma) set.add(lemma);
+    }
+    return set;
+  }
+
+  function analyzeTriageText(text) {
+    if (!String(text || "").trim()) return [];
+    return extractUnknownWordsFromText(text, {
+      knownSet: readKnownWords().lemmas,
+      srsSet: triageSrsSet(),
+      formsMap: triageCache.forms,
+      freqData: triageCache.freq,
+      cefrMap: triageCache.cefr,
+      awlSet: AWL_WORDS
+    });
+  }
+
+  function triageTextStats(text) {
+    const words = [];
+    for (const sentence of splitSentencesSafe(text)) for (const token of tokenizeEnglish(sentence)) words.push(token.surface);
+    const candidates = analyzeTriageText(text);
+    const unknownOccurrences = candidates.reduce((sum, item) => sum + Math.max(1, item.occurrences), 0);
+    const known = Math.max(0, words.length - unknownOccurrences);
+    return { total: words.length, known, fresh: candidates.length };
+  }
+
+  function triageSync(sections = ["vocab_triage"]) {
+    try { window.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "vocab_triage", sections } })); }
+    catch { /* синхронизация догонит позже */ }
+  }
+
+  function openTriage() {
+    stopAll();
+    const dialog = node("dialog", undefined, "srs-fullscreen srs-triage");
+    dialog.setAttribute("aria-label", "Разбор текста");
+    const head = node("header", undefined, "srs-triage-head");
+    const titles = node("div", undefined, "srs-triage-titles");
+    titles.append(node("h2", "📥 Разбор текста", "srs-triage-title"), node("p", "Офлайн, без ИИ: знакомое отсекаем, новое — в очередь", "srs-muted"));
+    const closeBtn = button("Закрыть", () => { dialog.close(); }, "srs-triage-close");
+    const steps = node("div", undefined, "srs-triage-steps");
+    const body = node("section", undefined, "srs-triage-body");
+    dialog.append(head, closeBtn, steps, body);
+    document.body.append(dialog);
+
+    const state = {
+      step: 1, text: "", candidates: [], index: 0, filtered: false,
+      knownN: 0, unknownN: 0, skipN: 0, history: [], peek: null,
+      selected: new Set(), takeLimit: 10, busy: false, stats: null
+    };
+
+    const STEP_LABELS = [["1", "Текст"], ["2", "Разбор"], ["3", "Очередь"]];
+    function renderSteps() {
+      steps.replaceChildren();
+      STEP_LABELS.forEach(([num, label], i) => {
+        const pill = node("span", `${num} · ${label}`, "srs-triage-step");
+        if (i + 1 === state.step) pill.classList.add("is-active");
+        if (i + 1 < state.step) pill.classList.add("is-done");
+        steps.append(pill);
+      });
+      if (state.step > 1) {
+        const back = button("← К тексту", () => { state.step = 1; renderSteps(); renderStep1(); }, "srs-triage-back");
+        steps.append(back);
+      }
+    }
+
+    /* ---------- Шаг 1: текст и база ---------- */
+    function renderStep1() {
+      const wrap = node("div", undefined, "srs-triage-step-body");
+      const known = readKnownWords();
+      const cal = node("section", undefined, "srs-triage-cal");
+      cal.append(node("h3", "Текст и база", "srs-triage-sub"), node("p", `Знаю слов: ${known.lemmas.length}`, "srs-triage-count srs-triage-know-count"));
+      cal.append(node("p", "Мягкий старт: отметьте только то, что действительно знаете. Ручные отметки не стираются.", "srs-muted"));
+      const calRow = node("div", undefined, "srs-triage-cal-actions");
+      const recommended = known.calibratedCount < 500;
+      const b500 = button(recommended ? "Отметить Топ-500 · рекомендуем" : "Отметить Топ-500", () => void calibrate(500), "srs-triage-cal-btn" + (recommended ? " is-recommended" : ""));
+      const b1000 = button("Отметить Топ-1000", () => void calibrate(1000), "srs-triage-cal-btn");
+      calRow.append(b500, b1000);
+      if (known.calibratedCount > 0) {
+        const bNext = button("+500 следующих", () => void calibrateNext(), "srs-triage-cal-btn");
+        const bReset = button("Сброс", () => { void resetCalibration(); }, "srs-triage-cal-btn srs-triage-cal-reset");
+        calRow.append(bNext, bReset);
+      }
+      cal.append(calRow);
+      const ta = document.createElement("textarea");
+      ta.className = "srs-triage-text";
+      ta.rows = 8;
+      ta.placeholder = "Вставьте английский текст, статью или отрывок из книги…";
+      ta.value = state.text;
+      const stats = node("p", state.stats ? `В тексте ${state.stats.total} слов · знакомых ${state.stats.known} · новых для разбора ${state.stats.fresh}` : "Текст не вставлен — статистика появится сразу после вставки.", "srs-muted srs-triage-stats");
+      let timer = 0;
+      const refreshStats = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          state.text = ta.value;
+          const payload = triageCache.freq || triageCache.cefr;
+          if (!payload || !ta.value.trim()) {
+            state.stats = null;
+            stats.textContent = "Текст не вставлен — статистика появится сразу после вставки.";
+            return;
+          }
+          try {
+            state.stats = triageTextStats(ta.value);
+            stats.textContent = `В тексте ${state.stats.total} слов · знакомых ${state.stats.known} · новых для разбора ${state.stats.fresh}`;
+          } catch { /* слишком сложный текст — просто без статистики */ }
+        }, 300);
+      };
+      ta.addEventListener("input", refreshStats);
+      const find = button("Найти незнакомые слова", () => {
+        state.text = ta.value;
+        void runAnalysis(find);
+      }, "srs-triage-find");
+      const hint = node("p", "Совет: 8–20 предложений дают самый точный разбор.", "srs-muted srs-triage-hint");
+      wrap.append(cal, ta, stats, find, hint);
+      body.replaceChildren(wrap);
+      if (state.text.trim() && (triageCache.freq || triageCache.cefr)) refreshStats();
+    }
+
+    function topLemmasFromFreq(limit) {
+      const freq = triageCache.freq;
+      if (!freq) return [];
+      if (Array.isArray(freq.top1000) && freq.top1000.length) {
+        const list = freq.top1000.length >= limit ? freq.top1000 : [...freq.top1000];
+        if (list.length >= limit) return list.slice(0, limit);
+        const extra = Object.keys(freq.words || {}).sort((a, b) => (freq.words[a][0] || 0) - (freq.words[b][0] || 0));
+        const out = list.slice();
+        for (const lemma of extra) { if (out.length >= limit) break; if (!out.includes(lemma)) out.push(lemma); }
+        return out.slice(0, limit);
+      }
+      const sorted = Object.keys(freq.words || {}).sort((a, b) => (freq.words[a][0] || 0) - (freq.words[b][0] || 0));
+      return sorted.slice(0, limit);
+    }
+
+    async function calibrate(limit) {
+      await ensureTriageData();
+      const lemmas = topLemmasFromFreq(limit);
+      if (!lemmas.length) { app.notify("Частотный список ещё не скачан — калибровка недоступна офлайн."); return; }
+      applyFrequencyCalibration(lemmas, limit);
+      triageSync();
+      renderSteps(); renderStep1();
+    }
+
+    async function calibrateNext() {
+      await ensureTriageData();
+      const known = readKnownWords();
+      const all = topLemmasFromFreq(6000);
+      const slice = all.slice(known.calibratedCount, known.calibratedCount + 500);
+      if (!slice.length) { app.notify("Список частотности закончился."); return; }
+      applyFrequencyCalibration(slice, slice.length);
+      triageSync();
+      renderSteps(); renderStep1();
+    }
+
+    function resetCalibration() {
+      for (const lemma of readKnownWords().lemmas) removeKnownLemma(lemma);
+      triageSync();
+      renderSteps(); renderStep1();
+    }
+
+    async function runAnalysis(trigger) {
+      if (trigger) trigger.disabled = true;
+      try {
+        await ensureTriageData();
+        if (!String(state.text || "").trim()) { app.notify("Сначала вставьте текст."); return; }
+        const candidates = analyzeTriageText(state.text);
+        state.candidates = candidates;
+        state.index = 0;
+        state.filtered = true;
+        state.history = [];
+        state.knownN = 0; state.unknownN = 0; state.skipN = 0;
+        if (!candidates.length) { app.notify("Новых слов не нашлось: текст либо короткий, либо всё знакомо."); return; }
+        state.step = 2;
+        renderSteps(); renderStep2();
+      } finally { if (trigger) trigger.disabled = false; }
+    }
+
+    /* ---------- Шаг 2: свайп-разбор ---------- */
+    function renderStep2() {
+      const wrap = node("div", undefined, "srs-triage-step-body");
+      const total = state.candidates.length;
+      const counter = node("div", undefined, "srs-triage-counter-row");
+      counter.append(node("span", `${Math.min(state.index + 1, total)} / ${total}`, "srs-triage-counter"));
+      const undo = button("↩ Отменить", () => undoLast(), "srs-triage-undo");
+      undo.disabled = state.history.length === 0;
+      counter.append(undo);
+      const progress = node("div", undefined, "srs-triage-progress");
+      const fill = node("div", undefined, "srs-triage-progress-fill");
+      fill.style.width = `${Math.round((state.index / Math.max(1, total)) * 100)}%`;
+      progress.append(fill);
+      wrap.append(counter, progress);
+      if (state.index >= total) {
+        const done = node("div", undefined, "srs-triage-done");
+        done.append(node("h3", "Разбор закончен", "srs-triage-sub"),
+          node("p", `Знаю: ${state.knownN} · Не знаю: ${state.unknownN} · Пропущено: ${state.skipN}`, "srs-muted"));
+        done.append(button("Перейти к очереди", () => { state.step = 3; renderSteps(); renderStep3(); }, "srs-triage-primary"));
+        wrap.append(done);
+        body.replaceChildren(wrap);
+        state.peek = null;
+        return;
+      }
+      const item = state.candidates[state.index];
+      const card = node("article", undefined, "srs-triage-card");
+      card.dataset.tilt = "idle";
+      card.dataset.lemma = item.lemma;
+      const top = node("div", undefined, "srs-triage-card-top");
+      top.append(node("span", item.lemma, "srs-triage-lemma"));
+      if (item.occurrences > 1) top.append(node("span", `×${item.occurrences}`, "srs-triage-repeat"));
+      const ipa = node("p", item.ipa || "…", "srs-muted srs-triage-ipa");
+      const badge = node("span", consensusBadge(item), "srs-triage-badge");
+      const sentence = node("p", undefined, "srs-triage-sentence");
+      for (const part of splitForHighlight(item.sentence, item.surface)) {
+        if (part.hit) sentence.append(node("mark", part.text, "srs-triage-hit"));
+        else sentence.append(document.createTextNode(part.text));
+      }
+      const peekBtn = button("Подглядеть перевод", () => togglePeek(), "srs-triage-peek");
+      const peekBox = node("div", undefined, "srs-triage-peek-box");
+      peekBox.hidden = true;
+      card.append(top, ipa, badge, sentence, peekBtn, peekBox);
+      state.peek = () => togglePeek();
+      function togglePeek() {
+        if (!peekBox.hidden) { peekBox.hidden = true; return; }
+        peekBox.hidden = false;
+        if (peekBox.dataset.loaded === "1") return;
+        peekBox.dataset.loaded = "1";
+        peekBox.append(node("p", "Смотрю словарь…", "srs-muted"));
+        void (async () => {
+          let info = null;
+          try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
+          peekBox.replaceChildren();
+          const ru = String(info?.bestTranslation || "").trim();
+          const en = String(info?.enDef || info?.enCore?.d || "").trim();
+          const pos = String(info?.pos || info?.enCore?.p || "").trim();
+          if (info?.ipa && ipa.textContent === "…") ipa.textContent = info.ipa;
+          if (ru) peekBox.append(node("p", ru, "srs-triage-ru"));
+          if (en) peekBox.append(node("p", en, "srs-muted srs-triage-en"));
+          if (pos) peekBox.append(node("p", pos, "srs-triage-pos"));
+          if (!ru && !en) peekBox.append(node("p", "Перевода нет в офлайн-словаре — слово всё равно можно взять в SRS.", "srs-muted"));
+        })();
+      }
+      const actions = node("div", undefined, "srs-triage-actions");
+      actions.append(
+        button("← Не знаю", () => void answer("unknown"), "srs-triage-btn srs-triage-no"),
+        button("Пропустить", () => void answer("skip"), "srs-triage-btn srs-triage-skip"),
+        button("Знаю →", () => void answer("know"), "srs-triage-btn srs-triage-yes")
+      );
+      let startX = 0, dx = 0, dragging = false;
+      card.addEventListener("pointerdown", event => {
+        if (event.button !== undefined && event.button !== 0) return;
+        dragging = true; startX = event.clientX; dx = 0;
+        card.classList.add("is-dragging");
+        try { card.setPointerCapture(event.pointerId); } catch { /* не критично */ }
+      });
+      card.addEventListener("pointermove", event => {
+        if (!dragging) return;
+        dx = event.clientX - startX;
+        const shift = Math.max(-180, Math.min(180, dx));
+        card.style.transform = `translateX(${shift}px) rotate(${shift / 26}deg)`;
+        card.dataset.tilt = dx > 24 ? "know" : dx < -24 ? "unknown" : "idle";
+      });
+      const finishDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        card.classList.remove("is-dragging");
+        card.style.transform = "";
+        if (dx > 72) { void answer("know"); return; }
+        if (dx < -72) { void answer("unknown"); return; }
+        card.dataset.tilt = "idle";
+        dx = 0;
+      };
+      card.addEventListener("pointerup", finishDrag);
+      card.addEventListener("pointercancel", finishDrag);
+      card.addEventListener("pointerleave", () => { if (dragging) finishDrag(); });
+      wrap.append(card, actions);
+      body.replaceChildren(wrap);
+      /* IPA подтягиваем сразу, чтобы подпись под словом не пустовала. */
+      if (ipa.textContent === "…") {
+        void (async () => {
+          try { const info = await app.dictionary.lookupWord(item.lemma, { includeRu: false, includeExt: false }); if (info?.ipa && ipa.textContent === "…") ipa.textContent = info.ipa; }
+          catch { /* без IPA карточка выглядит нормально */ }
+        })();
+      }
+    }
+
+    function advance() {
+      state.index += 1;
+      renderSteps();
+      renderStep2();
+    }
+
+    async function answer(kind) {
+      if (state.busy) return;
+      const item = state.candidates[state.index];
+      if (!item) return;
+      state.busy = true;
+      try {
+        if (kind === "know") {
+          addKnownLemmas([item.lemma]);
+          removeUnknownQueueLemmas([item.lemma]);
+          state.knownN += 1;
+          state.history.push({ kind, lemma: item.lemma });
+        } else if (kind === "unknown") {
+          upsertUnknownQueueItems([{
+            lemma: item.lemma, surface: item.surface, sentence: item.sentence, occurrences: item.occurrences,
+            rank: item.rank, zipf: item.zipf, corpusCount: item.corpusCount, flags: item.flags, cefr: item.cefr,
+            score: item.score, addedAt: Date.now()
+          }]);
+          state.unknownN += 1;
+          state.history.push({ kind, lemma: item.lemma });
+        } else {
+          state.skipN += 1;
+          state.history.push({ kind, lemma: item.lemma });
+        }
+        triageSync();
+      } finally { state.busy = false; }
+      advance();
+    }
+
+    function undoLast() {
+      const last = state.history.pop();
+      if (!last) return;
+      if (last.kind === "know") { removeKnownLemma(last.lemma); state.knownN = Math.max(0, state.knownN - 1); }
+      else if (last.kind === "unknown") { removeUnknownQueueLemmas([last.lemma]); state.unknownN = Math.max(0, state.unknownN - 1); triageSync(); }
+      else state.skipN = Math.max(0, state.skipN - 1);
+      state.index = Math.max(0, state.index - 1);
+      triageSync();
+      renderSteps(); renderStep2();
+    }
+
+    /* ---------- Шаг 3: очередь незнакомых ---------- */
+    function queueItems() {
+      return readUnknownQueue().items;
+    }
+
+    function renderStep3() {
+      const wrap = node("div", undefined, "srs-triage-step-body");
+      const items = queueItems();
+      const head3 = node("div", undefined, "srs-triage-queue-head");
+      head3.append(node("h3", "Очередь незнакомых → в изучение", "srs-triage-sub"), node("p", `В очереди: ${items.length}`, "srs-muted srs-triage-queue-count"));
+      wrap.append(head3);
+      if (!items.length) {
+        wrap.append(node("p", "Очередь пуста. Вернитесь к тексту и отметьте незнакомые слова.", "srs-muted"));
+        body.replaceChildren(wrap);
+        return;
+      }
+      const list = node("div", undefined, "srs-triage-queue");
+      for (const item of items) {
+        const row = node("div", undefined, "srs-triage-row");
+        row.dataset.lemma = item.lemma;
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.className = "srs-triage-check";
+        box.checked = state.selected.has(item.lemma);
+        box.setAttribute("aria-label", `Выбрать «${item.lemma}»`);
+        box.addEventListener("change", () => { if (box.checked) state.selected.add(item.lemma); else state.selected.delete(item.lemma); });
+        const text = node("div", undefined, "srs-triage-row-text");
+        text.append(node("strong", item.lemma), node("span", consensusBadge(item), "srs-triage-badge"));
+        if (item.sentence) text.append(node("small", item.sentence, "srs-triage-row-sentence"));
+        const tools = node("div", undefined, "srs-triage-row-tools");
+        tools.append(
+          button("Знаю", () => { addKnownLemmas([item.lemma]); removeUnknownQueueLemmas([item.lemma]); triageSync(); renderStep3(); }, "srs-triage-mini"),
+          button("Удалить", () => { removeUnknownQueueLemmas([item.lemma]); state.selected.delete(item.lemma); triageSync(); renderStep3(); }, "srs-triage-mini srs-triage-mini-del")
+        );
+        row.append(box, text, tools);
+        list.append(row);
+      }
+      wrap.append(list);
+      const foot = node("div", undefined, "srs-triage-queue-foot");
+      const counts = node("div", undefined, "srs-triage-take-counts");
+      for (const value of [5, 10, 20, 0]) {
+        const label = value ? String(value) : "Все";
+        const chip = button(label, () => { state.takeLimit = value || items.length; renderStep3(); }, "srs-triage-take" + ((value === 10 && state.takeLimit === 10) || state.takeLimit === (value || items.length) ? " is-active" : ""));
+        chip.dataset.take = String(value);
+        counts.append(chip);
+      }
+      const picked = state.selected.size ? items.filter(item => state.selected.has(item.lemma)) : items;
+      const limit = Math.min(state.takeLimit || 10, picked.length);
+      const cta = button(`+ Взять Топ-${limit} в изучение (SRS)`, () => void promote(picked, limit), "srs-triage-primary srs-triage-promote");
+      cta.disabled = !picked.length || state.busy;
+      foot.append(counts, cta);
+      wrap.append(foot);
+      body.replaceChildren(wrap);
+    }
+
+    async function promote(picked, limit) {
+      if (state.busy) return;
+      const chosen = pickTopUnknownForStudy(picked, limit);
+      if (!chosen.length) return;
+      state.busy = true;
+      renderStep3();
+      const added = [];
+      for (const item of chosen) {
+        let info = null;
+        try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
+        const ru = String(info?.bestTranslation || "").trim();
+        const en = String(info?.enDef || info?.enCore?.d || "").trim();
+        const record = {
+          lemma: item.lemma,
+          surface: item.surface || item.lemma,
+          ipa: String(info?.ipa || ""),
+          pos: String(info?.pos || info?.enCore?.p || ""),
+          en_def: en.slice(0, 240),
+          en: en.slice(0, 240),
+          ru: ru.slice(0, 240),
+          translation: ru.slice(0, 240),
+          example: item.sentence || "",
+          context: item.sentence || "",
+          tags: ["Из текста"],
+          status: "active",
+          zipf: item.zipf || null
+        };
+        try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+      }
+      state.busy = false;
+      if (added.length) {
+        removeUnknownQueueLemmas(added);
+        for (const lemma of added) state.selected.delete(lemma);
+        try { await service.refresh(); } catch { /* обновимся при следующем рендере */ }
+        app.notify(`Добавлено в Слова (SRS): ${added.length} слов`);
+        triageSync(["vocab_triage", "srs_summary"]);
+      }
+      renderStep3();
+    }
+
+    /* ---------- Клавиатура ---------- */
+    dialog.addEventListener("keydown", event => {
+      const tag = String(event.target?.tagName || "");
+      if (tag === "TEXTAREA" || tag === "INPUT") return;
+      if (state.step !== 2) return;
+      if (event.key === "ArrowLeft") { event.preventDefault(); void answer("unknown"); }
+      else if (event.key === "ArrowRight") { event.preventDefault(); void answer("know"); }
+      else if (event.key === "ArrowDown") { event.preventDefault(); void answer("skip"); }
+      else if (event.key === " ") { event.preventDefault(); state.peek?.(); }
+      else if (event.key === "Backspace") { event.preventDefault(); undoLast(); }
+    });
+
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      renderHome();
+    });
+
+    renderSteps();
+    renderStep1();
+    try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+    void ensureTriageData().then(() => { if (state.step === 1) { renderSteps(); renderStep1(); } });
+  }
+
   function renderHome(){
     if(!alive)return;updateBadge();if(activeView!=="home"||study.open||hfDialog.open||ewaDialog.open)return;
     const o=service.options,now=Date.now(),date=dayKey(),done=o.history[date]||0,all=service.getDeckStats(now),todayAll=all[0];
@@ -1053,7 +1811,7 @@ export function mountSRS(container,app,service){
     for(const [icon,name,sub,fn]of MODES){const b=button("",fn,"srs-mode-tile");b.append(node("span",icon,"srs-mode-icon"),node("strong",name),node("small",sub));carousel.append(b);}
     modes.append(carousel);
     const bar=node("div",undefined,"srs-hub-actions");
-    bar.append(button("+ Добавить слово",()=>showForm(),"srs-hub-add"),button("Управление ⋯",showManage,"srs-hub-manage"));
+    bar.append(button("+ Добавить слово",()=>showForm(),"srs-hub-add"),button("📥 Разобрать текст",()=>openTriage(),"srs-hub-triage"),button("Управление ⋯",showManage,"srs-hub-manage"));
     const extras=[];
     if(walkCount>0)extras.push(button(`🎧 Разобрать с прогулки · ${walkCount}`,()=>{if(app.learning?.openWalkQueue)app.learning.openWalkQueue();else app.notify("Учебный слой ещё загружается.");},"srs-walk-card"));
     {const il=button("🎓 IELTS · 3–5 мин",()=>{if(app.ielts?.open)app.ielts.open();else app.notify("IELTS Lab ещё загружается.");},"srs-ielts-card");il.append(node("small",ieltsLabel()));il.id="srs-ielts-entry";extras.push(il);}
@@ -2007,6 +2765,8 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
+
 
 
 

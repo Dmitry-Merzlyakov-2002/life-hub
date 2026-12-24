@@ -1,6 +1,7 @@
 
 
 
+
 /* v5.1: офлайн-пакеты данных — общий ленивый менеджер и чистые помощники.
    Ничего из public/data/ и public/audio/ не входит в SHELL_PATHS: каждый файл грузится по первому обращению,
    живёт в памяти модуля (без повторных fetch) и кэшируется Service Worker-ом в ear-packs-*.
@@ -24,6 +25,10 @@ export const PACK_FILES = Object.freeze({
   part2: "./data/ielts/ielts_part2_bank.json",
   dualIndex: "./data/dual_coding/index.json",
   quotes: "./data/quotes_verified.json",
+  /* v5.50: консенсус частотности — компактный файл (~364 КБ), только лениво. */
+  freqConsensus: "./data/freq_consensus.json",
+  /* v5.50: словоформы EN для лемматизации в «Разборе текста» (лениво, по требованию). */
+  enForms: "./data/dict/forms.json",
   pronManifest: "./audio/pronunciation/manifest.json",
   listeningManifest: "./audio/ielts_listening/manifest.json"
 });
@@ -558,6 +563,62 @@ export function dayNumberFromKey(key) {
 }
 export function quoteCaption(q) { return q ? (q.author + (q.source ? " · " + q.source : "")) : ""; }
 
+/* ---------- v5.50: консенсус частотности (мультикорпусный) ----------
+   Файл большой, поэтому грузим один раз и держим в памяти модуля. Любая проблема
+   (нет сети, файла нет, кривой JSON) → null, и вызывающий код тихо уходит на фолбэк:
+   Zipf из en_core, CEFR и AWL, которые уже есть в офлайн-наборе. */
+const FREQ_FLAGS = Object.freeze({ ngsl: 1, awl: 2, top1000: 4, mid: 8 });
+let freqConsensus = null;
+let freqConsensusTask = null;
+
+function normalizeFreqConsensus(raw) {
+  if (!isObj(raw) || !isObj(raw.words)) return null;
+  const words = {};
+  for (const [key, tuple] of Object.entries(raw.words)) {
+    if (!/^[a-z][a-z'-]{0,39}$/.test(key) || !Array.isArray(tuple) || tuple.length < 4) continue;
+    const rank = Math.trunc(Number(tuple[0]) || 0);
+    if (rank <= 0) continue;
+    words[key] = [rank, Math.trunc(Number(tuple[1]) || 0), Math.trunc(Number(tuple[2]) || 0), Math.trunc(Number(tuple[3]) || 0)];
+  }
+  if (!Object.keys(words).length) return null;
+  const clean = value => (Array.isArray(value) ? value.map(item => str(item, 40).toLowerCase()).filter(word => hasOwn(words, word)) : []);
+  return {
+    version: Math.trunc(Number(raw.version) || 1),
+    sources: Array.isArray(raw.sources) ? raw.sources.map(item => str(item, 24)).filter(Boolean).slice(0, 8) : [],
+    top500: clean(raw.top500).slice(0, 500),
+    top1000: clean(raw.top1000).slice(0, 1000),
+    words,
+    flags: FREQ_FLAGS
+  };
+}
+
+export async function loadFreqConsensus({ loadJson = loadPackJson } = {}) {
+  if (freqConsensus) return freqConsensus;
+  if (freqConsensusTask) return freqConsensusTask;
+  freqConsensusTask = (async () => {
+    try {
+      const data = await loadJson(PACK_FILES.freqConsensus);
+      const normalized = normalizeFreqConsensus(data);
+      if (normalized) freqConsensus = normalized;
+      return normalized;
+    } catch { return null; }
+  })().then(result => { freqConsensusTask = null; return result; });
+  return freqConsensusTask;
+}
+
+export function peekFreqConsensus() { return freqConsensus; }
+export function resetFreqConsensus() { freqConsensus = null; freqConsensusTask = null; return null; }
+
+/* Ранг/частотность одного слова из консенсуса; null, если слова нет в файле. */
+export function freqConsensusEntry(lemma, data = freqConsensus) {
+  if (!isObj(data) || !isObj(data.words)) return null;
+  const word = str(lemma, 40).toLowerCase();
+  if (!word || !hasOwn(data.words, word)) return null;
+  const tuple = data.words[word];
+  if (!Array.isArray(tuple) || tuple.length < 4) return null;
+  return { lemma: word, rank: Math.trunc(Number(tuple[0]) || 0), zipf: (Number(tuple[1]) || 0) / 10, corpusCount: Math.trunc(Number(tuple[2]) || 0), flags: Math.trunc(Number(tuple[3]) || 0) };
+}
+
 /* ---------- Групповая подгрузка для карточки слова ---------- */
 export const WORD_BASE_KEYS = Object.freeze(["cefr", "britfone", "nuance", "dualIndex"]);
 export const WORD_DEEP_KEYS = Object.freeze(["collocations", "tatoeba", "lexicon"]);
@@ -575,7 +636,7 @@ export const PACK_GROUPS = Object.freeze([
   { id: "thumbs", label: "Миниатюры Dual Coding", hint: "600 картинок (~2,9 МБ)" }
 ]);
 export async function packGroupFiles(groupId, loadJson = loadPackJson) {
-  if (groupId === "study") return [PACK_FILES.cefr, PACK_FILES.britfone, PACK_FILES.nuance, PACK_FILES.collocations, PACK_FILES.tatoeba, PACK_FILES.lexicon, PACK_FILES.part2, PACK_FILES.dualIndex, PACK_FILES.quotes, PACK_FILES.pronManifest, PACK_FILES.listeningManifest];
+  if (groupId === "study") return [PACK_FILES.cefr, PACK_FILES.britfone, PACK_FILES.nuance, PACK_FILES.collocations, PACK_FILES.tatoeba, PACK_FILES.lexicon, PACK_FILES.part2, PACK_FILES.dualIndex, PACK_FILES.quotes, PACK_FILES.freqConsensus, PACK_FILES.pronManifest, PACK_FILES.listeningManifest];
   if (groupId === "ruen") {
     const meta = await loadJson(PACK_FILES.ruEnMeta);
     const shards = (Array.isArray(meta?.shards) ? meta.shards : []).map(ruShardPath).filter(Boolean);
@@ -828,5 +889,7 @@ export function buildPronunciationBridgePayload({ word, ipa = "", phonemeId = ""
     at: Date.now()
   };
 }
+
+
 
 
