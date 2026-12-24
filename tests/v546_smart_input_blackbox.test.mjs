@@ -100,10 +100,10 @@ test("v5.46 Task 1: отчёт содержит шапку, версию и ст
   const store = fakeStore();
   const t0 = 1_700_000_000_000;
   recordDiagEvent("nav", "hub", "", t0, store);
-  const report = formatDiagReport({ version: "5.47", shellCache: "ear-shell-v547-1", now: t0 + 1000, store });
+  const report = formatDiagReport({ version: "5.48", shellCache: "ear-shell-v548-1", now: t0 + 1000, store });
   assert.match(report, /Техлог MONOLITH · 24 ч/);
   assert.match(report, /Версия 5\.\d+/);
-  assert.match(report, /ear-shell-v547-1/);
+  assert.match(report, /ear-shell-v548-1/);
   assert.match(report, /\[nav\] hub/);
 });
 

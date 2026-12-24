@@ -31,7 +31,7 @@ function allCssFiles() {
 
 /* ---------- v5.45: версии и контракты оболочки ---------- */
 
-/* v5.47: версии релиза читаются из кода, чтобы тест не устаревал на каждом шаге. */
+/* v5.46: версии релиза читаются из кода, чтобы тест не устаревал на каждом шаге. */
 function releaseVersion() {
   const m = /export const APP_VERSION = "(\d+\.\d+)";/.exec(js("profile.js"));
   assert.ok(m, "APP_VERSION не найден в profile.js");
@@ -42,11 +42,11 @@ function releaseShellCache(version) {
   return "ear-shell-v" + version.replace(".", "") + "-1";
 }
 
-test("v5.45→v5.47: версия релиза синхронна в коде, документации и CI", () => {
+test("v5.45→v5.46: версия релиза синхронна в коде, документации и CI", () => {
   const version = releaseVersion();
   const shell = releaseShellCache(version);
   const needle = version.replace(".", "\.");
-  assert.ok(["5.45", "5.47", "5.47"].includes(version), "ожидалась версия 5.45, 5.46 или 5.47, получена " + version);
+  assert.ok(["5.45", "5.46", "5.47", "5.48"].includes(version), "ожидалась версия 5.45–5.48, получена " + version);
   assert.match(js("profile.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
   assert.match(js("backup_usb.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
   assert.match(js("offline.js"), new RegExp('export const APP_RELEASE = "' + needle + '";'));
@@ -180,7 +180,7 @@ test("v5.45 TASK 4: три равные колонки вкладок, звез�
   assert.ok(fx.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"), "верхние вкладки — 3 равные колонки");
   assert.equal(count(fx, "repeat(9"), 0, "сетка из 9 колонок запрещена");
   assert.equal(count(fx, "overflow-x: auto"), count(fx, "overflow-x: auto"), "sanity");
-  assert.ok(fx.includes("mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%)"), "нужен правый фейд категорий");
+  assert.ok(fx.includes("mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 22px), transparent 100%)"), "нужен правый фейд категорий");
   const favAt = fx.indexOf(".ambience-sheet .ambience-card-fav");
   assert.ok(favAt > 0);
   assert.ok(fx.slice(favAt, fx.indexOf("}", favAt)).includes("min-height: 36px"), "звезда держит 36px (audit_w4_v544)");

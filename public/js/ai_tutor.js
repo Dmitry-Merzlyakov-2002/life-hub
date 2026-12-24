@@ -952,6 +952,9 @@ export const NEWS_TRANSLATE_MODELS = Object.freeze([
 ]);
 /* v5.19: жёсткие потолки новостей — одна застрявшая модель не съедает минуты. */
 export const NEWS_ATTEMPT_TIMEOUT_MS = 18000;
+/* v5.48: кураторство новостей не может тянуться дольше 22 с на попытку —
+   живой лог показывал зависание одного вызова на 118 273 мс. */
+export const NEWS_JSON_ATTEMPT_TIMEOUT_MS = 22000;
 /* v5.33: быстрый новостной профиль обрывает одну попытку за 13 с и всегда
    отменяет реальный fetch, а не только ждёт ответа. */
 export const NEWS_FAST_ATTEMPT_TIMEOUT_MS = 13000;
@@ -1452,10 +1455,12 @@ export class ProviderChain {
       : buildTieredLinks(keys, { profile: kind === "translate" ? "translate" : kind === "fast" ? "fast" : "reasoning", customModel: view.customModel || models.customModel });
     /* v5.19: попытка новостей не может длиться дольше 18 с.
        v5.33: быстрая новостная попытка обрывается за 13 с и не тянет thinking. */
+    /* v5.48: у news_json свой жёсткий потолок попытки — 22 с и ни секунды больше. */
+    const newsJsonCap = Math.min(NEWS_ATTEMPT_TIMEOUT_MS, NEWS_JSON_ATTEMPT_TIMEOUT_MS);
     const attemptTimeoutMs = isFastNews
       ? Math.min(NEWS_FAST_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_FAST_ATTEMPT_TIMEOUT_MS))
       : isNews
-        ? Math.min(NEWS_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_ATTEMPT_TIMEOUT_MS))
+        ? Math.min(kind === "news_json" ? newsJsonCap : NEWS_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_ATTEMPT_TIMEOUT_MS))
         : timeoutMs;
     const newsThinking = isFastNews || kind === "news_json" ? "fast" : thinking;
     const linkProfile = isFastNews || kind === "news_json" ? "fast" : kind === "translate" ? "balanced" : "deep";

@@ -31,7 +31,7 @@ import { ZipArchive } from "./zip.js";
 import { createUiIcon, createHubIcon, createUiArrowSvg } from "./ui_icons.js";
 import { mountQuickCapture, parseLaunchAction } from "./quick_capture.js";
 import { getDailyC1PhraseForDate } from "./daily_phrases.js";
-import { buildMaintenancePanel } from "./offline.js";
+import { buildMaintenancePanel, SHELL_CACHE } from "./offline.js";
 import { createAppFooter } from "./profile.js";
 import { buildMusicControl } from "./sound_controls.js";
 import { PACK_FILES, loadPackJson, normalizeQuotes, pickDailyQuoteAvoiding, dayNumberFromKey } from "./packs.js";
@@ -652,7 +652,11 @@ export function installHub(app, options = {}) {
     const status = cloud.status()?.status;
     if (status === "signed") { try { await cloud.flush(); } catch { /* повторится позже */ } void refreshCloudChip(); return; }
     if (status === "offline") { notify("Нет сети — данные останутся на устройстве"); return; }
-    try { await cloud.signIn(); } catch (error) { notify("Вход не удался: " + (error?.message || "попробуйте позже")); }
+    try {
+      const result = await cloud.signIn();
+      /* v5.48: блокировка окна на Safari объясняется словами, а не тишиной. */
+      if (result?.message) notify(result.message);
+    } catch (error) { notify("Вход не удался: " + (error?.message || "попробуйте позже")); }
   });
   let bannerHost = el("div", { class: "hub-banner-host" });
   let usbCompactHost = el("div", { class: "hub-usb-compact-host" });
@@ -1350,7 +1354,10 @@ export function installHub(app, options = {}) {
     syncPopover.querySelector(".hub-sync-auth").addEventListener("click", async () => {
       try {
         if (cloud.uid) openSignOutDialog();
-        else { await cloud.signIn(); }
+        else {
+          const result = await cloud.signIn();
+          if (result?.message) notify(result.message);
+        }
       } catch { notify("Не удалось выполнить действие с аккаунтом."); }
       void refreshSyncChip();
     });
@@ -1799,7 +1806,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.47" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.48" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -2211,7 +2218,9 @@ export function installHub(app, options = {}) {
 
   function diagReportText() {
     const events = readDiagLog();
-    return { events, text: formatDiagReport({ version: APP_VERSION, shellCache: globalThis.__earShellCache || "", events }) };
+    /* v5.48: оболочка берётся из offline.js напрямую. Раньше здесь читался
+       несуществующий globalThis.__earShellCache, и шапка печатала «оболочка —». */
+    return { events, text: formatDiagReport({ version: APP_VERSION, shellCache: SHELL_CACHE, events }) };
   }
 
   function openDiagLogCopyDialog(text) {

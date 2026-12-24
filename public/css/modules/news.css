@@ -1,4 +1,5 @@
 
+
 /* v4.3 «🌍 Новости · 10 сфер» — спокойный дайджест и контекстный ИИ-чат. */
 
 .news-root {
@@ -707,7 +708,10 @@ body:has(dialog[open]) #ai-status-open {
 }
 .news-progress-stop {
   flex: 0 0 auto;
-  height: 28px;
+  /* v5.48: «Стоп» — полноценная цель 44px: сбор теперь фоновый и остановить
+     его можно только этой кнопкой. */
+  height: 44px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
@@ -732,5 +736,7 @@ body:has(dialog[open]) #ai-status-open {
 @media (prefers-reduced-motion: reduce) {
   .news-progress-fill { transition: none; }
 }
+
+
 
 

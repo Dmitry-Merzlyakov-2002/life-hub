@@ -8,6 +8,9 @@
    Чистые функции (конфиг, пути, нормализация, LWW-слияние) не трогают DOM и тестируются в Node. */
 
 import { applyPulledSections, prepareSectionWrite, mergeSyncPayload, isEmptySyncPayload, CLOUD_OWNER_LS } from "./sync_merge.js";
+/* v5.48: каждый шаг входа пишет в 24-часовой техлог только статус и код ошибки —
+   без e-mail и токенов. Это единственный способ увидеть, где Safari теряет вход. */
+import { recordDiagEvent } from "./storage.js";
 
 export const FIREBASE_CONFIG = Object.freeze({
   projectId: "expense-7f67f",
@@ -243,6 +246,48 @@ export function detectOnline(nav = globalThis.navigator) {
   return nav ? nav.onLine !== false : true;
 }
 
+/* ================= v5.48: вход в Google на iPad Safari =================
+   Живой баг: на iPad Safari (и в standalone-PWA) вход уходил в
+   signInWithRedirect(), приложение перезагружалось 4 раза и оставалось
+   «cloud: local 0». Причина — ITP в Safari выбрасывает стороннее хранилище
+   редиректа на github.io ↔ firebaseapp.com, и getRedirectResult() тихо
+   возвращает null. Поэтому редирект больше не навязывается: popup идёт
+   первым и синхронно в жесте пользователя. */
+
+export function isSafariFamily(nav = globalThis.navigator) {
+  const ua = String(nav?.userAgent || "");
+  if (!ua) return false;
+  if (/Chrome|Chromium|CriOS|Edg|EdgiOS|OPR|Firefox|FxiOS|SamsungBrowser|YaBrowser/.test(ua)) return false;
+  return /Safari/.test(ua);
+}
+
+export function isAppleTouchDevice(nav = globalThis.navigator) {
+  const ua = String(nav?.userAgent || "");
+  if (/iPad|iPhone|iPod/.test(ua)) return true;
+  /* iPadOS 13+ представляется как Macintosh с тач-экраном. */
+  return /Macintosh/.test(ua) && Number(nav?.maxTouchPoints || 0) > 1;
+}
+
+export function isStandalonePWA(nav = globalThis.navigator, env = globalThis) {
+  try {
+    if (nav?.standalone === true) return true;
+    return env?.matchMedia?.("(display-mode: standalone)")?.matches === true;
+  } catch { return false; }
+}
+
+/* Чистая проверка среды. Редирект остаётся только там, где popup невозможен
+   в принципе; на Safari/iPadOS/standalone он запрещён — там он ломается. */
+export function shouldUseRedirect(nav = globalThis.navigator, env = globalThis) {
+  try {
+    if (typeof env?.open !== "function") return true;
+    if (isAppleTouchDevice(nav) || isSafariFamily(nav)) return false;
+    if (isStandalonePWA(nav, env)) return false;
+    return false;
+  } catch { return false; }
+}
+
+export const POPUP_BLOCKED_MESSAGE = "Safari заблокировал окно входа — разрешите всплывающие окна в настройках Safari и нажмите «Войти» ещё раз";
+
 /* ---------- Ленивая загрузка SDK ---------- */
 const SDK_FILES = Object.freeze([
   { global: "firebase", file: "firebase-app-compat.js", cdn: "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" },
@@ -384,8 +429,17 @@ export function createCloudSync(app) {
     } catch { /* событие не критично */ }
   }
 
-  async function init() {
-    if (firebaseApp) return { auth, db };
+  /* v5.48: один и тот же init не запускается дважды. Фоновый прогрев и клик
+     «Войти» могут прийти одновременно — второй ждёт первый, а не дублирует SDK. */
+  let initPromise = null;
+  function init() {
+    if (firebaseApp) return Promise.resolve({ auth, db });
+    if (initPromise) return initPromise;
+    initPromise = bootFirebase().catch(error => { initPromise = null; throw error; });
+    return initPromise;
+  }
+
+  async function bootFirebase() {
     const sdk = await ensureSdk();
     firebaseApp = sdk.apps?.length ? sdk.app() : sdk.initializeApp({ ...FIREBASE_CONFIG });
     auth = sdk.auth(firebaseApp);
@@ -460,51 +514,93 @@ export function createCloudSync(app) {
     return promise;
   }
 
-  async function signIn() {
-    await init();
-    const provider = new globalThis.firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters?.({ prompt: "select_account" });
-    /* На iPad в режиме PWA (и в Safari на iOS) всплывающее окно почти всегда закрывается —
-       сразу идём через redirect, чтобы вход не выглядел «сломанным». */
-    if (shouldUseRedirect()) {
-      await auth.signInWithRedirect(provider);
-      return { ok: true, mode: "redirect" };
-    }
-    try {
-      const result = await auth.signInWithPopup(provider);
-      user = result.user;
-      if (user && ownerUid && ownerUid !== user.uid) {
-        accountMismatch = true;
-        setState({ status: "account-mismatch", uid: user.uid, email: user.email || "", message: "На устройстве данные другого аккаунта" });
-      } else if (user) {
-        setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Сверяем облако…" });
-      }
-      return { ok: true, mode: "popup" };
-    } catch (error) {
-      const code = String(error?.code || "");
-      const needsRedirect = /popup|blocked|cancelled|operation-not-supported/i.test(code);
-      if (!needsRedirect) throw error;
-      await auth.signInWithRedirect(provider);
-      return { ok: true, mode: "redirect" };
-    }
+  /* v5.48: popup-first. Клик «Войти в Google» обязан открыть окно Google
+     синхронно, пока Safari ещё считает это жестом пользователя: любой await
+     перед signInWithPopup() теряет активацию, и окно входа не открывается. */
+  function signIn() {
+    if (auth && globalThis.firebase?.auth) return attemptPopup(auth);
+    return init().then(() => attemptPopup(auth));
   }
 
-  /* Чистая проверка среды: где popup заведомо ненадёжен. */
-  function shouldUseRedirect() {
+  function freshProvider() {
+    const provider = new globalThis.firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters?.({ prompt: "select_account" });
+    return provider;
+  }
+
+  function logAuth(step) {
+    try { recordDiagEvent("cloud", "auth", step); } catch { /* журнал не критичен */ }
+  }
+
+  function applySignedUser(next) {
+    user = next || null;
+    if (!user) return false;
+    /* v5.41: popup проверяет владельца так же строго, как redirect. */
+    if (ownerUid && ownerUid !== user.uid) {
+      accountMismatch = true;
+      setState({ status: "account-mismatch", uid: user.uid, email: user.email || "", message: "На устройстве данные другого аккаунта" });
+      return false;
+    }
+    accountMismatch = false;
+    setState({ status: "signed", uid: user.uid, email: user.email || "", message: "Сверяем облако…" });
+    return true;
+  }
+
+  function attemptPopup(instance) {
+    if (!instance || !globalThis.firebase?.auth) return Promise.resolve({ ok: false, reason: "no-auth" });
+    const provider = freshProvider();
+    if (shouldUseRedirect()) return redirectSignIn(instance, provider);
+    logAuth("popup_start");
+    let pending;
     try {
-      if (globalThis.navigator?.standalone === true) return true;
-      const ua = String(globalThis.navigator?.userAgent || "");
-      const isIOS = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && Number(globalThis.navigator?.maxTouchPoints || 0) > 1);
-      if (!isIOS) return false;
-      const standalone = globalThis.matchMedia?.("(display-mode: standalone)")?.matches;
-      return standalone === true || /Safari/.test(ua);
-    } catch { return false; }
+      /* Ни одного await выше: жест пользователя сохранён. */
+      pending = instance.signInWithPopup(provider);
+    } catch (error) {
+      return handleAuthFailure(error, instance, provider);
+    }
+    return Promise.resolve(pending).then(result => {
+      logAuth("popup_ok");
+      applySignedUser(result?.user);
+      return { ok: true, mode: "popup" };
+    }, error => handleAuthFailure(error, instance, provider));
+  }
+
+  function redirectSignIn(instance, provider) {
+    logAuth("redirect_start");
+    return Promise.resolve(instance.signInWithRedirect(provider)).then(
+      () => ({ ok: true, mode: "redirect" }),
+      error => { logAuth("redirect_res:err"); throw error; }
+    );
+  }
+
+  /* Отмена — не ошибка, блокировка окна на Safari — спокойное объяснение,
+     а не молчаливый переход в сломанный на iPad редирект. */
+  function handleAuthFailure(error, instance, provider) {
+    const code = String(error?.code || "") || "unknown";
+    logAuth("popup_err:" + code.slice(0, 60));
+    if (/popup-closed-by-user|cancelled-popup-request/i.test(code)) {
+      return { ok: false, cancelled: true, mode: "popup", code };
+    }
+    const safari = isAppleTouchDevice() || isSafariFamily();
+    if (/popup-blocked/i.test(code)) {
+      if (safari) {
+        setState({ status: "error", message: POPUP_BLOCKED_MESSAGE });
+        return { ok: false, blocked: true, mode: "popup", code, message: POPUP_BLOCKED_MESSAGE };
+      }
+      return redirectSignIn(instance, provider);
+    }
+    if (/operation-not-supported-in-this-environment/i.test(code) && !safari) {
+      return redirectSignIn(instance, provider);
+    }
+    throw error;
   }
 
   async function completeRedirect() {
     await init();
     try {
       const result = await auth.getRedirectResult();
+      /* v5.48: Safari после ITP часто возвращает пустой результат — это видно в техлоге. */
+      logAuth(result?.user ? "redirect_res:ok" : "redirect_res:empty");
       if (result?.user) {
         user = result.user;
         /* v5.41: redirect-вход проверяет владельца так же строго, как popup — иначе чужие данные затирались. */
@@ -706,8 +802,22 @@ export function createCloudSync(app) {
     return true;
   }
 
+  /* v5.48: неблокирующий прогрев. Пока пользователь листает хаб, SDK Firebase и
+     экземпляр auth уже лежат в памяти — клик «Войти» сразу открывает окно Google,
+     без await и без потери жеста. Ошибки прогрева молчаливы: вход всё равно
+     попробует загрузить SDK сам. */
+  function prewarmAuth() {
+    try {
+      if (!detectOnline()) return false;
+      void init().catch(() => { /* прогрев не критичен */ });
+      return true;
+    } catch { return false; }
+  }
+
+  if (detectOnline()) setTimeout(prewarmAuth, 0);
+
   return {
-    init, syncNow, setPaused, isPaused: () => isCloudPaused(), signIn, signOut, completeRedirect,
+    init, syncNow, setPaused, isPaused: () => isCloudPaused(), signIn, signOut, completeRedirect, prewarmAuth,
     status, subscribe, push, pull, enqueue, flush, pendingCount, path, hydrate: () => establishSession(user),
     adoptAccount, discardQueue,
     authReady: () => waitForAuth(5000),

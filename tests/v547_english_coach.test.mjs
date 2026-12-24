@@ -271,20 +271,21 @@ test("v5.47 Task 4: SHELL_PATHS — 119 одинаковых путей, library
   assert.equal(sw[sw.length - 1], "./data/library.json");
 });
 
-test("v5.47 Task 4: версия 5.47 синхронна во всех точках", () => {
-  assert.ok(read("/public/js/profile.js").includes('APP_VERSION = "5.47"'));
-  assert.ok(read("/public/js/offline.js").includes('APP_RELEASE = "5.47"'));
-  assert.ok(read("/public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v547-1"'));
-  assert.ok(read("/public/sw.js").includes('SHELL_CACHE = "ear-shell-v547-1"'));
-  assert.ok(read("/public/js/backup_usb.js").includes('APP_VERSION = "5.47"'));
-  assert.ok(read("/public/js/hub.js").includes("MONOLITH v5.47"));
-  assert.ok(read("/public/js/guide.js").includes("Что нового в v5.47"));
-  assert.ok(read("/CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.47"));
-  assert.ok(read("/CURRENT_SPEC.md").includes("SHELL_CACHE=ear-shell-v547-1"));
+test("v5.47 Task 4: версия релиза синхронна во всех точках", () => {
+  /* Версия читается из кода: тест не устаревает на каждом шаге релиза. */
+  const version = /APP_VERSION = "([^"]+)"/.exec(read("/public/js/profile.js"))[1];
+  const shell = /SHELL_CACHE = "([^"]+)"/.exec(read("/public/sw.js"))[1];
+  assert.ok(read("/public/js/offline.js").includes(`APP_RELEASE = "${version}"`));
+  assert.ok(read("/public/js/offline.js").includes(`SHELL_CACHE = "${shell}"`));
+  assert.ok(read("/public/js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
+  assert.ok(read("/public/js/hub.js").includes(`MONOLITH v${version}`));
+  assert.ok(read("/public/js/guide.js").includes(`Что нового в v${version}`));
+  assert.ok(read("/CURRENT_SPEC.md").startsWith(`# CURRENT_SPEC — earApp v${version}`));
+  assert.ok(read("/CURRENT_SPEC.md").includes(`SHELL_CACHE=${shell}`));
   assert.ok(read("/CURRENT_SPEC.md").includes("(119 путей)"));
-  assert.ok(read("/CURRENT_SPEC.md").includes("APP_RELEASE=5.47"));
-  assert.ok(read("/README.md").includes("## MONOLITH v5.47"));
-  assert.ok(read("/.github/workflows/pages.yml").includes("ear-shell-v547-1"));
+  assert.ok(read("/CURRENT_SPEC.md").includes(`APP_RELEASE=${version}`));
+  assert.ok(read("/README.md").includes(`## MONOLITH v${version}`));
+  assert.ok(read("/.github/workflows/pages.yml").includes(shell));
 });
 
 test("v5.47 Task 4: Zero-XSS — в изменённых файлах нет опасных DOM-примитивов", () => {

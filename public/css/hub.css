@@ -204,8 +204,11 @@ body.hub-open { overflow: hidden; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-@media (min-width: 640px) {
-  .hub-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+/* v5.48: симметричная сетка. На 640–719px auto-fill давал 3 плитки в ряд и
+   одну сироту на второй строке — группы из 4 плиток выглядели рвано. Теперь
+   телефон строго 2 в ряд, планшет и десктоп строго 4 в один ряд. */
+@media (min-width: 720px) {
+  .hub-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 }
 .hub-tile {
   display: grid;
@@ -244,6 +247,9 @@ body.hub-open { overflow: hidden; }
 .hub-tile[data-state="active"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
 .hub-tile[data-state="active"] .hub-tile-title { color: var(--accent); }
 .hub-tile[data-state="soon"] { border-style: dashed; }
+@media (min-width: 720px) and (max-width: 960px) {
+  .hub-tile { padding: 12px 10px; min-height: 92px; }
+}
 .hub-tile-badge {
   grid-area: badge;
   align-self: start;
