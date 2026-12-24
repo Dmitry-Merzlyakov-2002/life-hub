@@ -1,3 +1,4 @@
+
 /* v4.3 «📝 Заметки» — обычные и секретная папка.
    Все цвета берутся из темы Хаба, поэтому модуль живёт в любой из 6 тем. */
 
@@ -29,6 +30,7 @@
 .notes-chip,
 .notes-secret-btn,
 .notes-secondary {
+  /* v5.44 (AUDIT-W4): чипы и мини-кнопки не ниже 44px по touch-гайду. */
   font: inherit;
   color: var(--text);
   background: var(--surface-raised, var(--surface));
@@ -39,6 +41,8 @@
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease;
 }
+/* v5.44 (AUDIT-W4): чип — полноценный touch target. */
+.notes-chip { min-height: 44px; }
 
 .notes-btn:hover,
 .notes-mini:hover,
@@ -190,15 +194,16 @@
 .notes-ai-answer { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .notes-ai-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .notes-ai-actions[hidden] { display: none; }
-.notes-error { margin: 4px 0; font-size: 13px; color: var(--accent-2, var(--accent)); }
+/* v5.44 (AUDIT-W4): ошибки — только danger, иначе в части тем текст почти невидим. */
+.notes-error { margin: 4px 0; font-size: 13px; color: var(--danger, #c63b3b); }
 .notes-danger {
   width: 100%;
   margin-top: 8px;
   min-height: 44px;
   font: inherit;
-  color: var(--text);
+  color: var(--danger, #c63b3b);
   background: transparent;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.2));
+  border: 1px solid color-mix(in srgb, var(--danger, #c63b3b) 55%, var(--border, rgba(255, 255, 255, 0.2)));
   border-radius: 11px;
   cursor: pointer;
 }
@@ -319,7 +324,7 @@
 .notes-checklist-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .notes-checklist-row > input[type="checkbox"] { flex: 0 0 auto; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .notes-checklist-input { flex: 1 1 auto; min-width: 0; margin: 0 !important; }
-.notes-checklist-remove { flex: 0 0 auto; width: 38px; min-height: 38px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 18px; }
+.notes-checklist-remove { flex: 0 0 auto; width: 44px; min-height: 44px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--muted); font: inherit; font-size: 18px; }
 .notes-checklist { display: grid; gap: 5px; margin: 2px 0 4px; }
 .notes-checklist-item { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.35; color: var(--text); }
 .notes-checklist-item input { flex: 0 0 auto; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--accent); }
@@ -333,3 +338,5 @@
   justify-content: center;
   text-align: center;
 }
+
+

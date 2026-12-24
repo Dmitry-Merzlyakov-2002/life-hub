@@ -1979,7 +1979,7 @@ function mountFontPreview() {
     /* v5.41: версия приходит из единственного источника — больше не расходится с релизом. */
     version: APP_VERSION, appVersion: APP_VERSION,
     /* v5.41: офлайн-менеджер виден снаружи (индикатор обновления, точка на шестерне Хаба). */
-    get offline() { return offlineApi; },
+    get offline() { return offlineApi; }, set offline(v) { bindOfflineIndicator(v); },
     destroy: disconnectObservers,
     storage,
     audio,

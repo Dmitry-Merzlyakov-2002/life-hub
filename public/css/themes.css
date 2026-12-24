@@ -1,3 +1,4 @@
+
 /* Block 9A design system: five author themes + font style switch.
    Legacy variable names are retained so Blocks 3-8 keep their palettes. */
 :root {
@@ -361,33 +362,35 @@
   transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 
+/* v5.44 (AUDIT-W4): градиенты и фоны карточек жёстко привязаны к своей моде —
+   иначе светлый «редакторский» градиент всплывал в Ночь и убивал контраст. */
 @media (hover: hover) {
   :is(.zone-artifact, .cabinet-card, .ielts-tile):hover {
     border-color: color-mix(in srgb, var(--accent) 48%, var(--border));
   }
 }
 
-:root[data-theme="rammstein"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
+:root[data-theme="rammstein"][data-mode="dark"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
   background-image: linear-gradient(145deg, rgb(255 255 255 / 3%), transparent 38%), repeating-linear-gradient(90deg, rgb(255 255 255 / 1.7%) 0 1px, transparent 1px 5px);
   border-color: #323741;
 }
 
-:root[data-theme="rusty-parchment"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
+:root[data-theme="rusty-parchment"][data-mode="light"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
   background-image: radial-gradient(circle at 12% 8%, rgb(255 255 255 / 62%), transparent 34%), radial-gradient(circle at 88% 96%, rgb(114 82 44 / 9%), transparent 38%);
   border-color: #bba77f;
 }
 
-:root[data-theme="rusty-lake"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
+:root[data-theme="rusty-lake"][data-mode="dark"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
   background-image: radial-gradient(90% 70% at 50% 0%, rgb(211 168 90 / 7%), transparent 60%), linear-gradient(180deg, rgb(255 255 255 / 2.5%), transparent 36%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), 0 14px 34px rgb(0 0 0 / 22%);
 }
 
-:root[data-theme="midnight-glow"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
+:root[data-theme="midnight-glow"][data-mode="dark"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
   background-image: linear-gradient(145deg, rgb(255 255 255 / 5%), transparent 34%);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%), 0 16px 38px rgb(0 0 0 / 30%);
 }
 
-:root[data-theme="editorial-light"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
+:root[data-theme="editorial-light"][data-mode="light"] :is(.zone-panel, .zone-artifact, .cabinet-card, .ielts-tile) {
   background-image: linear-gradient(180deg, #fff, #fafafa);
   border-color: #d7d7dc;
   box-shadow: 0 1px 0 rgb(17 17 17 / 4%), 0 12px 26px rgb(17 17 17 / 7%);
@@ -395,7 +398,7 @@
 
 :root[data-theme="editorial-light"] :is(.zone-muted, .zone-phrase-first, .cab-fold-title) { color: #4f545b; }
 
-:root[data-theme="stalker-pda"] :is(.zone-panel, .zone-artifact, .cabinet-card) {
+:root[data-theme="stalker-pda"][data-mode="dark"] :is(.zone-panel, .zone-artifact, .cabinet-card) {
   background-color: #0d120b;
   border-color: rgb(186 151 78 / 34%);
   box-shadow: inset 0 1px 0 rgb(214 185 111 / 7%), 0 12px 30px rgb(0 0 0 / 28%);
@@ -810,10 +813,13 @@
 
 
 
-/* v5.21: единый luxe-контур 1.5px для карточек, полей, пилюль и модалок во всех 6 палитрах Day/Night. */
-:root :is(dialog, .card, .hub-tile, .hub-set-card, .hub-now-pill, .notes-card, .notes-chip,
+/* v5.21: единый luxe-контур 1.5px для карточек, полей, пилюль и модалок во всех 6 палитрах Day/Night.
+   v5.44 (AUDIT-W4): :where() вместо :is() — нулевая специфичность, иначе серый
+   --border-strong перебивал явные рамки ghost-иконок, CTA и danger-кнопок. */
+:root :where(dialog, .card, .hub-tile, .hub-set-card, .hub-now-pill, .notes-card, .notes-chip,
     .vault-wallet-card, .vault-card-pass, .habits-card, .habit-cell, .planner-sphere,
     input, select, textarea, button, [class*="pill"], [class*="modal"], [class*="card"]) {
   border-width: 1.5px;
   border-color: var(--border-strong);
 }
+

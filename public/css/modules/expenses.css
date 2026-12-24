@@ -1,3 +1,4 @@
+
 /* v4.1 Life Hub: модуль «💳 Расходы». Живёт на токенах активной темы —
    финансовая типографика, крупные суммы, тактильные строки, SVG-пончик без Chart.js. */
 
@@ -103,7 +104,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 10px 10px 14px;
+  /* v5.44 (AUDIT-W4): воздух под карточкой пары — CTA больше не режется футером. */
+  padding: 10px 10px calc(28px + env(safe-area-inset-bottom, 0px));
   display: grid;
   gap: 12px;
   align-content: start;
@@ -239,7 +241,9 @@
   display: grid;
   justify-items: center;
   gap: 10px;
-  padding: 40px 18px;
+  /* v5.44 (AUDIT-W4): компактная пустая карточка, чтобы оранжевая CTA пары
+     целиком помещалась над «+ Расход» на 360×800. */
+  padding: 16px 14px;
   text-align: center;
   color: var(--muted);
 }
@@ -730,9 +734,10 @@
 .expenses-root .expenses-quick-delete {
   display: inline-grid;
   place-items: center;
-  width: 38px;
-  min-width: 36px;
-  min-height: 36px;
+  /* v5.44 (AUDIT-W4): touch target 44×44. */
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   align-self: center;
   border: 1px solid transparent;
@@ -823,11 +828,11 @@
 .expenses-icon-choice {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--surface);
   color: var(--muted);
   cursor: pointer;
@@ -939,3 +944,5 @@
   font: 600 17px/1 var(--font-ui);
   cursor: pointer;
 }
+
+

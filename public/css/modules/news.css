@@ -1,3 +1,4 @@
+
 /* v4.3 «🌍 Новости · 10 сфер» — спокойный дайджест и контекстный ИИ-чат. */
 
 .news-root {
@@ -56,7 +57,8 @@
 }
 
 .news-spheres { display: flex; flex-wrap: wrap; gap: 6px; }
-.news-sphere { min-height: 34px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
+/* v5.44 (AUDIT-W4): сфера — 44px touch target. */
+.news-sphere { min-height: 44px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
 .news-sphere[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
 .news-toolbar { display: flex; gap: 8px; align-items: center; }
@@ -468,9 +470,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 52px;
+  /* v5.44 (AUDIT-W4): высота по контенту + safe-area, шапка не режется «вырезом». */
   min-height: 52px;
-  padding: 6px 12px;
+  padding: max(6px, env(safe-area-inset-top)) 12px 6px;
   box-sizing: border-box;
   background: var(--bg);
   border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12));
@@ -498,14 +500,16 @@
 }
 .news-root .news-top .module-settings-button {
   flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
-  min-height: 40px;
+  /* v5.44 (AUDIT-W4): 44×44 и видимая рамка — шестерёнка не теряется на фото. */
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
   border-radius: 12px;
 }
 .news-root .news-body {
@@ -654,7 +658,8 @@
 
 /* v5.32: безопасный низ ленты и никаких плавающих ИИ-пилюль поверх диалогов. */
 .news-root .news-body { padding-bottom: 84px; }
-body:has(dialog[open]) .ai-status-host,
+/* v5.44 (AUDIT-W4): прячем ИИ-пилюлю только внутри Ленты, а не во всём приложении. */
+body:has(dialog[open]) .news-root .ai-status-host,
 body:has(dialog[open]) #ai-status-open {
   visibility: hidden;
   pointer-events: none;
@@ -727,3 +732,5 @@ body:has(dialog[open]) #ai-status-open {
 @media (prefers-reduced-motion: reduce) {
   .news-progress-fill { transition: none; }
 }
+
+

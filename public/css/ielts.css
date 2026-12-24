@@ -1,8 +1,10 @@
+
 /* ===== Release v2.4: IELTS Lab (360–412 CSS px, Samsung Galaxy S24 FE) ===== */
 .ielts-dialog { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); color: var(--text); overflow: hidden; }
 .ielts-dialog[open] { display: flex; flex-direction: column; }
 .ielts-dialog::backdrop { background: rgba(0, 0, 0, .55); }
-.ielts-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+/* v5.44 (AUDIT-W4): safe-area сверху, иначе заголовок уезжает под «вырез». */
+.ielts-head { display: flex; align-items: center; gap: 10px; padding: max(12px, env(safe-area-inset-top)) 14px 12px; border-bottom: 1px solid var(--border); }
 .ielts-title { flex: 1; margin: 0; font: 700 18px var(--font-heading, var(--font-ui)); }
 .ielts-counter { font: 600 13px var(--font-ui); color: var(--muted); }
 .ielts-close { min-width: 44px; min-height: 44px; border-radius: var(--radius-box, 14px); border: 1px solid var(--border); background: var(--surface-raised); color: var(--text); font: 600 22px/1 var(--font-ui); }
@@ -125,7 +127,7 @@
 .ielts-cheat { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); }
 .ielts-cheat summary { cursor: pointer; font: 600 14px var(--font-ui); }
 .ielts-options { display: grid; gap: 8px; margin: 10px 0; }
-.ielts-option { min-height: 44px; padding: 8px 12px; text-align: left; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-raised); color: var(--text); font: 600 15px var(--font-ui); }
+.ielts-option { min-height: 44px; padding: 8px 12px; text-align: left; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-raised); color: var(--text); font: 600 15px/1.45 var(--font-ui); }
 .ielts-option.is-correct { border-color: var(--ai-ok); }
 .ielts-option.is-wrong { border-color: var(--danger); }
 .ielts-mask { letter-spacing: .08em; }
@@ -134,3 +136,5 @@
 .ielts-ref-list { display: grid; gap: 6px; margin: 8px 0; }
 
 .ielts-checkpoints { margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 10px; background: var(--surface-raised); }
+
+

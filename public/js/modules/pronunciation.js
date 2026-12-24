@@ -651,8 +651,8 @@ export async function mount(container, ctx = {}) {
   let mode = "diag";
   /* v5.43 (AUDIT-W3): текст диагностики живёт вне diagView — иначе «Отработать этот
      звук» открывал чужую фразу. */
-  let diagText = preload ? preload.text : "Think about this thing, then thank the three thinkers.";
   const preload = readPronPreload();
+  let diagText = preload ? preload.text : "Think about this thing, then thank the three thinkers.";
   let activeGuide = PHONEME_GUIDES[0];
   let lastFeedback = null;
   let mediaRecorder = null;

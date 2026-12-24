@@ -1,4 +1,5 @@
 
+
 /* v5.0 MONOLITH — Планнер: тактильные сферы, список и календарь.
    Все цвета — только из токенов темы, чтобы 6 тем × День/Ночь держали WCAG AA. */
 
@@ -10,7 +11,15 @@
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 14px 16px 24px;
+  /* v5.44 (AUDIT-W4): контейнер модуля режет overflow — список/календарь/сферы
+     больше 360×800 физически обрезались без собственной прокрутки. */
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: max(14px, env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
   color: var(--text);
   background: var(--bg, var(--background, transparent));
 }
@@ -703,8 +712,9 @@
   font: 700 8px/1.2 var(--font-ui);
   letter-spacing: .045em;
   text-transform: uppercase;
-  color: #7a5a22;
-  opacity: .78;
+  /* v5.44 (AUDIT-W4): тёмные чернила на светлых пастельных призмах — AA в обеих модах. */
+  color: #18181b;
+  opacity: .9;
 }
 .planner-prism-title {
   display: -webkit-box;
@@ -730,8 +740,8 @@
 :root[data-mode="dark"] .planner-prism-stop-base { stop-color: #181817; }
 :root[data-mode="dark"] .planner-prism-shape { stroke: #d8b46a; }
 :root[data-mode="dark"] .planner-prism-sheen { fill: rgba(255, 248, 226, .2); }
-:root[data-mode="dark"] .planner-prism-kicker { color: #e5c98f; opacity: .82; }
-:root[data-mode="dark"] .planner-prism-title { color: #f2e8d4; }
+:root[data-mode="dark"] .planner-prism-kicker { color: #4c3b19; opacity: .92; }
+:root[data-mode="dark"] .planner-prism-title { color: #16181d; }
 :root[data-mode="dark"] .planner-prism.is-done { filter: drop-shadow(0 0 15px rgba(216, 180, 106, 0.13)); }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-top { stop-color: #3a3935; }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-mid { stop-color: #292825; }
@@ -826,5 +836,7 @@
 :root[data-mode="dark"] .planner-prism-shape { stroke: color-mix(in srgb, #e2c27d 82%, #fff 8%); }
 .planner-prism-kicker { padding-inline: 3px; }
 .planner-top .module-settings-button svg { width: 20px; height: 20px; display: block; }
+
+
 
 

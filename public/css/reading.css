@@ -1,3 +1,4 @@
+
 /* Release v1.1A — reading modes, listen player, read progress, settings blocks */
 #app[data-screen="reader"] { --modes-h: 42px; }
 .mode-strip { position: absolute; z-index: 29; left: 0; right: 0; top: var(--topbar-h); height: var(--modes-h); display: none; align-items: center; justify-content: center; padding: 4px 12px; background: var(--bg); border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); transition: transform 220ms ease, opacity 180ms ease; }
@@ -236,6 +237,8 @@
 
 /* ===== v3.3: компактный переключатель режимов в шапке ===== */
 .mode-strip { display: none !important; }
+/* v5.44 (AUDIT-W4): полосы режимов нет — не оставляем мёртвые 56px под шапкой. */
+#app[data-screen="reader"] { --modes-h: 0px; }
 .mode-pill { display: none; align-items: center; justify-content: center; gap: 4px; flex: 0 0 auto; height: 44px; min-width: 44px; margin: 0 2px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--text); font: 650 13px/1 var(--font-ui); white-space: nowrap; -webkit-tap-highlight-color: transparent; transition: transform 160ms ease, border-color 160ms ease; box-sizing: border-box; }
 .mode-pill-caret { color: var(--accent); font-size: 12px; }
 .mode-pill[aria-expanded="true"] .mode-pill-caret { transform: rotate(180deg); }
@@ -294,4 +297,15 @@
   background: var(--accent-fill, var(--accent));
   color: var(--on-accent, #111);
   font-weight: 600;
+}
+
+
+
+/* v5.44 (AUDIT-W4): EN-ридер на 360×800 — шапка не разъезжается, название главы
+   получает минимум под две строки, а выключенный AI-индикатор не занимает место. */
+@media (max-width: 420px) {
+  #app[data-screen="reader"] #topbar { min-width: 0; overflow: hidden; }
+  #app[data-screen="reader"] #chapter-title.topbar-title { min-width: 72px; flex: 1 1 auto; }
+  #app[data-screen="reader"] #toc-shelf-btn { flex: 0 0 auto; }
+  #ai-status-open[data-ai-state="off"] { display: none; }
 }

@@ -345,3 +345,10 @@ test("Zero-XSS: ни одного innerHTML/eval/document.write в 23 файла
     assert.equal(countOf(src, /innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function|document\.write/g), 0, file);
   }
 });
+
+test("Pronunciation: preload объявляется до diagText (без TDZ при открытии)", () => {
+  const src = readModule("pronunciation.js");
+  const iPre = src.indexOf("const preload = readPronPreload()");
+  const iDiag = src.indexOf("let diagText = preload");
+  assert.ok(iPre > 0 && iDiag > iPre, "preload должен быть объявлен до diagText");
+});

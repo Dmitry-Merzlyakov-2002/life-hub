@@ -52,7 +52,7 @@ const MATH_THEME_VARS = Object.freeze([
   "--font-ui", "--font-book"
 ]);
 const MATH_ALIASES = Object.freeze({
-  "--paper": "var(--bg)", "--ink": "var(--text)", "--ink-soft": "var(--muted)", "--line": "var(--border)", "--plate": "var(--surface-raised)",
+  "--paper": "var(--bg)", "--paper-2": "var(--surface)", "--ink": "var(--text)", "--ink-soft": "var(--muted)", "--line": "var(--border)", "--plate": "var(--surface-raised)",
   "--font-serif": "var(--font-book, Georgia, serif)", "--font-text": "var(--font-book, Georgia, serif)"
 });
 

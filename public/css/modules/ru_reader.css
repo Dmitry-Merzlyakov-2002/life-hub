@@ -1,3 +1,4 @@
+
 /* v4.2 Life Hub: «📚 Книги RU» — спокойная читалка и аудиоплеер.
    Тема модуля независима; поверхности «Бумага»/«Ночь» — только для текста чтения. */
 
@@ -15,8 +16,10 @@
   font: 15px/1.55 var(--font-ui);
 }
 
-.rur-root[data-surface="paper"] { background: #f7f3ea; color: #1a1917; }
-.rur-root[data-surface="night"] { background: #0b0c0e; color: #dde2e6; }
+/* v5.44 (AUDIT-W4): свои поверхности для «Бумаги»/«Ночи» — карточки и поля
+   внутри RU-ридера больше не берут токены темы с нулевым контрастом. */
+.rur-root[data-surface="paper"] { background: #f7f3ea; color: #1a1917; --bg: #f7f3ea; --surface: #efe7d6; --surface-raised: #fffdf7; --text: #1a1917; --muted: #4d4a45; --border: #cbbb98; }
+.rur-root[data-surface="night"] { background: #0b0c0e; color: #dde2e6; --bg: #0b0c0e; --surface: #141820; --surface-raised: #1b212c; --text: #dde2e6; --muted: #aab4bc; --border: #2a323d; }
 
 .rur-top { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 
@@ -638,10 +641,13 @@
   text-transform: uppercase;
   color: var(--accent);
 }
-@media (prefers-reduced-motion: reduce) { .rur-shelf-fog::before { filter: none; } }
+/* v5.44 (AUDIT-W4): фильтр живёт на ::after — раньше гасили несуществующий у ::before. */
+@media (prefers-reduced-motion: reduce) { .rur-shelf-fog::after { filter: none; } }
 @media (forced-colors: active) {
   .rur-shelf-item > .rur-shelf-fog { display: none; }
   .rur-shelf-item, .rur-shelf-row.is-hero .rur-shelf-item { border-color: CanvasText; }
 }
+
+
 
 

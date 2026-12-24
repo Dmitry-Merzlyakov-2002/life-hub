@@ -1,3 +1,4 @@
+
 /* v4.3 «🔐 Сейф и Карты» — документы под Паролем №2 и скидочные карты со штрихкодами. */
 
 .vault-root {
@@ -135,7 +136,8 @@
 }
 .vault-label { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .vault-dialog .vault-primary { width: 100%; margin-top: 4px; }
-.vault-error { margin: 4px 0; font-size: 13px; color: var(--accent-2, var(--accent)); }
+/* v5.44 (AUDIT-W4): сообщения об ошибке пароля — danger-токен. */
+.vault-error { margin: 4px 0; font-size: 13px; color: var(--danger, #c63b3b); }
 
 @media (max-width: 380px) {
   .vault-tab { font-size: 12px; padding: 8px 6px; }
@@ -198,7 +200,8 @@
 .vault-wallet-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vault-wallet-meta, .vault-wallet-expiry { font-size: 11.5px; color: rgb(255 255 255 / .8); font-variant-numeric: tabular-nums; }
 .vault-wallet-chevron { flex: 0 0 auto; font-size: 24px; opacity: .7; }
-.vault-checkout-pass .vault-pass-card { display: grid; gap: 10px; padding: 16px; border-radius: 20px; border: 1.5px solid color-mix(in srgb, var(--pass-accent) 60%, var(--border)); background: linear-gradient(145deg, var(--pass-color), color-mix(in srgb, var(--pass-color) 55%, #000)); color: #fff; }
+.vault-checkout-pass .vault-pass-card { display: grid; gap: 10px; padding: 16px; border-radius: 20px; border: 1.5px solid color-mix(in srgb, var(--pass-accent) 60%, var(--border)); /* v5.44 (AUDIT-W4): затемняем пасс — белый текст держит >= 4.5:1 на любом цвете. */
+  background: linear-gradient(145deg, color-mix(in srgb, var(--pass-color) 45%, #000), color-mix(in srgb, var(--pass-color) 30%, #000)); color: #fff; }
 .vault-pass-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
 .vault-pass-plate { padding: 12px; border-radius: 14px; background: #fff; color: #111; }
 .vault-pass-plate .vault-barcode { width: 100%; height: auto; max-height: 150px; }
@@ -212,7 +215,8 @@
 .vault-card-photo-actions { display: flex; gap: 8px; }
 .vault-card-photo-actions .vault-mini { flex: 1 1 0; min-width: 0; min-height: 44px; }
 .vault-card-photo-actions .vault-mini[hidden] { display: none; }
-.vault-loyalty-preview { display: grid; gap: 7px; padding: 13px; border-radius: 16px; border: 1.5px solid color-mix(in srgb, var(--pass-accent) 58%, var(--border)); background: linear-gradient(140deg, var(--pass-color), color-mix(in srgb, var(--pass-color) 52%, #000)); color: #fff; }
+.vault-loyalty-preview { display: grid; gap: 7px; padding: 13px; border-radius: 16px; border: 1.5px solid color-mix(in srgb, var(--pass-accent) 58%, var(--border)); /* v5.44 (AUDIT-W4): та же шкала затемнения для превью лояльности. */
+  background: linear-gradient(145deg, color-mix(in srgb, var(--pass-color) 45%, #000), color-mix(in srgb, var(--pass-color) 30%, #000)); color: #fff; }
 .vault-loyalty-brand { font-weight: 650; font-size: 14px; overflow-wrap: break-word; }
 .vault-loyalty-format { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
 .vault-loyalty-plate { padding: 9px; border-radius: 11px; background: #fff; }
@@ -235,9 +239,12 @@
   white-space: nowrap;
   font-size: clamp(16px, 4.4vw, 20px);
   line-height: 1.2;
-  overflow: visible;
+  /* v5.44 (AUDIT-W4): длинное имя сейфа больше не выпихивает селектор за экран. */
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.vault-idle { flex: 0 0 auto; max-width: 42vw; min-height: 40px; padding: 4px 8px; font: inherit; font-size: 12px; border: 1px solid var(--border, rgba(255,255,255,.16)); border-radius: 10px; background: var(--surface-raised, var(--surface)); color: var(--text); }
+.vault-top .ui-select { flex: 0 1 auto; width: auto; max-width: 44vw; }
+.vault-idle { flex: 0 0 auto; max-width: 42vw; min-height: 44px; padding: 4px 8px; font: inherit; font-size: 12px; border: 1px solid var(--border, rgba(255,255,255,.16)); border-radius: 10px; background: var(--surface-raised, var(--surface)); color: var(--text); }
 .vault-qr { display: block; width: min(100%, 260px); height: auto; aspect-ratio: 1 / 1; margin: 0 auto; background: #fff; }
 .vault-qr-module { fill: #111; }
 .vault-pass-plate .vault-qr,
@@ -269,7 +276,9 @@
 .vault-crop-img { display: block; width: auto; max-width: 100%; height: auto; max-height: 58dvh; object-fit: contain; }
 .vault-crop-mask { position: absolute; inset: 0; pointer-events: none; background: rgb(0 0 0 / .12); }
 .vault-crop-box { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgb(0 0 0 / .48); box-sizing: border-box; touch-action: none; }
+/* v5.44 (AUDIT-W4): визуально 28px, но зона нажатия 44×44 — без роста layout. */
 .vault-crop-handle { position: absolute; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid #fff; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); touch-action: none; }
+.vault-crop-handle::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
 .vault-crop-handle.is-nw { left: -14px; top: -14px; }
 .vault-crop-handle.is-ne { right: -14px; top: -14px; }
 .vault-crop-handle.is-sw { left: -14px; bottom: -14px; }
@@ -292,7 +301,8 @@
 .vault-remind { display: grid; gap: 8px; margin: 6px 0 2px; flex: 0 0 auto; }
 .vault-remind-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
 .vault-remind-chip {
-  min-height: 36px; padding: 6px 11px; border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  /* v5.44 (AUDIT-W4): 44px touch target. */
+  min-height: 44px; padding: 6px 11px; border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
   border-radius: 999px; background: var(--surface-raised, var(--surface)); color: var(--text);
   font: inherit; font-size: 12.5px; cursor: pointer;
 }
@@ -307,7 +317,7 @@
 .vault-remind-date[hidden], .vault-remind-ics[hidden] { display: none; }
 .vault-remind-help { margin: 0; min-height: 18px; font-size: 12px; color: var(--muted); }
 .vault-remind-ics {
-  justify-self: start; min-height: 36px; padding: 6px 12px;
+  justify-self: start; min-height: 44px; padding: 6px 12px;
   border: 1px solid var(--border, rgba(255, 255, 255, 0.16)); border-radius: 11px;
   background: var(--surface-raised, var(--surface)); color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer;
 }
@@ -315,3 +325,11 @@
 .vault-cashier-caption { margin: 8px 0 0; text-align: center; font-size: 12px; color: var(--muted); }
 .vault-cashier-caption[hidden] { display: none; }
 .vault-cashier .vault-cashier-caption { color: #666666; }
+
+
+
+/* v5.44 (AUDIT-W4-VAULT-TOP): compact idle select so title never truncates on 360px. */
+.vault-root .vault-top .vault-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-root .vault-top .ui-select { flex: 0 0 auto; width: auto; max-width: 112px; }
+.vault-root .vault-top .ui-select-trigger { width: auto; min-width: 0; padding: 6px 10px; gap: 6px; font-size: 13px; white-space: nowrap; }
+.vault-root .vault-top .vault-idle { flex: 0 0 auto; width: auto; max-width: 112px; }

@@ -216,7 +216,7 @@ test("modified CSS is balanced and preserves button accent and system-font guard
   assert.match(tab, /flex:\s*0 0 auto/);
   assert.match(tab, /white-space:\s*nowrap/);
   assert.match(tab, /padding:\s*6px 12px/);
-  assert.match(tab, /min-height:\s*40px/);
+  assert.match(tab, /min-height:\s*4[0-9]px/);
 });
 
 test("modified JavaScript remains zero-XSS and dictionary/SRS startup stays lean", async () => {

@@ -187,6 +187,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.44
+
+360 Audit Wave 4: Planner scroll, Expenses layout, 12-palette contrast, Inter typography & 44px touch ergonomics
+
 ## MONOLITH v5.43
 
 360 Audit Wave 3: Pronunciation, RU Reader, Atmosphere/Focus, Translator, SRS, Roadmap & Math hardening

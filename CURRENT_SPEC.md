@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.43
+# CURRENT_SPEC — earApp v5.44
+## v5.44 — 360 Audit Wave 4: Planner scroll, Expenses layout, 12-palette contrast, Inter typography & 44px touch ergonomics
+
+- Версии: `APP_VERSION=APP_RELEASE=5.44`, `SHELL_CACHE=ear-shell-v544-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
+
 ## v5.43 — 360 Audit Wave 3: Pronunciation, RU Reader, Atmosphere/Focus, Translator, SRS, Roadmap & Math hardening
 
 - Версии: `APP_VERSION=APP_RELEASE=5.43`, `SHELL_CACHE=ear-shell-v543-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.

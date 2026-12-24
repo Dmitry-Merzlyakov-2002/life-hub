@@ -1,3 +1,4 @@
+
 /* v4.3 «🖼️ Вдохновение» — доска карточек в трёх настроениях. */
 
 .insp-root {
@@ -56,7 +57,8 @@
 }
 
 .insp-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.insp-chip { min-height: 34px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
+/* v5.44 (AUDIT-W4): чип — 44px touch target. */
+.insp-chip { min-height: 44px; padding: 4px 10px; font-size: 13px; border-radius: 999px; }
 .insp-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
 .insp-toolbar { display: flex; gap: 8px; align-items: center; }
@@ -146,7 +148,8 @@
   resize: vertical;
 }
 .insp-dialog .insp-primary { width: 100%; margin-top: 4px; }
-.insp-error { margin: 4px 0; font-size: 13px; color: var(--accent-2, var(--accent)); }
+/* v5.44 (AUDIT-W4): ошибки валидации — danger вместо второго акцента. */
+.insp-error { margin: 4px 0; font-size: 13px; color: var(--danger, #c63b3b); }
 
 @media (max-width: 380px) {
   .insp-toolbar { flex-wrap: wrap; }
@@ -158,7 +161,8 @@
 }
 
 /* ===== v4.8: Вдохновение без правого обрезания ===== */
-.insp-root { max-width: 100%; overflow-x: hidden; padding-inline: 16px; box-sizing: border-box; }
+/* v5.44 (AUDIT-W4): убираем двойной горизонтальный отступ (16 + 14) — контент не уже 30px. */
+.insp-root { max-width: 100%; overflow-x: hidden; padding-inline: 0; box-sizing: border-box; }
 .insp-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -198,4 +202,6 @@
 .insp-tags{--fade-l:0px;--fade-r:0px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;min-height:44px;align-items:center;flex:0 0 auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 var(--fade-l),#000 calc(100% - var(--fade-r)),transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 var(--fade-l),#000 calc(100% - var(--fade-r)),transparent 100%)}
 .insp-tags[data-scroll-start="true"]{--fade-l:16px}
 .insp-tags[data-scroll-end="true"]{--fade-r:16px}
+
+
 

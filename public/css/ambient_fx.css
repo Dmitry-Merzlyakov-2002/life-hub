@@ -1,4 +1,5 @@
 
+
 /* v4.5 Life Hub: микшер «Atmosphere» и реактивное полотно эффектов. */
 
 .ambience-sheet {
@@ -259,8 +260,9 @@ body.ambience-open { overflow: hidden; }
 .ambience-now-remove {
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  /* v5.44 (AUDIT-W4): touch target 44×44. */
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -322,7 +324,7 @@ body.ambience-open { overflow: hidden; }
 .ambience-now-layer svg { width: 18px; height: 18px; flex: 0 0 18px; }
 .ambience-now-name { flex: 1 1 auto; max-width: none; min-width: 0; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
 .ambience-now-slider { width: 100%; min-width: 0; box-sizing: border-box; margin: 0; }
-.ambience-sheet .ambience-now-remove { flex: 0 0 32px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-left: auto; }
+.ambience-sheet .ambience-now-remove { flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin-left: auto; }
 
 
 /* ===== v5.22: Studio-Grade Atmosphere — 12 каналов, 4 слоя, сцены и сон ===== */
@@ -569,12 +571,14 @@ body.ambience-open { overflow: hidden; }
   color: color-mix(in srgb, var(--accent) 78%, var(--text));
 }
 
-/* Иконочный фильтр без горизонтальной прокрутки и серого скроллбара. */
+/* Иконочный фильтр: на 360px девять равных колонок давали 34px на кнопку,
+   поэтому в v5.44 (AUDIT-W4) — горизонтальная лента с честными 44px и gap 4px. */
 .ambience-sheet .ambience-category-tabs {
-  display: grid;
-  grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: 0;
-  overflow: visible;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 0 2px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
 }
@@ -582,8 +586,9 @@ body.ambience-open { overflow: hidden; }
   position: relative;
   display: grid;
   place-items: center;
+  flex: 0 0 auto;
   width: auto;
-  min-width: 0;
+  min-width: 44px;
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -741,9 +746,10 @@ body.ambience-open { overflow: hidden; }
 .ambience-now-fav {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  /* v5.44 (AUDIT-W4): 44px по короткой стороне. */
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -842,9 +848,10 @@ body.ambience-open { overflow: hidden; }
   right: 2px;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  min-height: 26px;
+  /* v5.44 (AUDIT-W4): 36px — карточка и сетка 3 колонки не меняются (absolute). */
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1133,9 +1140,10 @@ body.ambience-open { overflow: hidden; }
 }
 .focus-stepper-label { color: var(--muted); font-size: 11px; }
 .focus-stepper-btn {
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
+  /* v5.44 (AUDIT-W4): touch target 44px. */
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -1241,3 +1249,5 @@ body.ambience-open { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .focus-crystal-facet, .focus-crystal-core { transition: none; }
 }
+
+

@@ -1,3 +1,4 @@
+
 /* Block 9A layout: contextual top bar, 4-tab navigation, overlay reader chrome. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -972,7 +973,8 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
 @media (prefers-reduced-motion: reduce) { .bottom-nav button, .profile-tab, .profile-fold { transition: none; } .bottom-nav button:active { transform: none; } }
 
 /* ===== v4.3: премиальная полировка — центровка, сияние, аккуратные края ===== */
-:root { --glow-intensity: 1; }
+/* v5.44 (AUDIT-W4): не сбрасываем --glow-intensity (0..100 для тумана) — иначе
+   подсветка гасла на холодном старте, а тени разлетались до 1530px. */
 *, *::before, *::after { box-sizing: border-box; }
 
 /* Сегментные переключатели и вкладки во всех модулях — строго по центру. */
@@ -990,14 +992,14 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
 /* Дорогое сияние из-под акцентных кнопок, активных вкладок и карточек. */
 @media (prefers-reduced-motion: no-preference) {
   :is(button[class*="-primary"], button[class*="-record"], button[class*="-save"], .hub-tile, [role="tab"][aria-selected="true"], .vault-tab[aria-selected="true"], .rur-mode.is-active) {
-    box-shadow: 0 calc(4px * var(--glow-intensity, 1)) calc(18px * var(--glow-intensity, 1)) -2px var(--btn-glow, var(--glow));
+    box-shadow: 0 calc(4px * calc(var(--glow-intensity, 85) / 100)) calc(18px * calc(var(--glow-intensity, 85) / 100)) -2px var(--btn-glow, var(--glow));
     transition: box-shadow .18s ease, border-color .18s ease, transform .18s ease;
   }
   :is(button[class*="-primary"], button[class*="-record"], .hub-tile):hover {
-    box-shadow: 0 calc(6px * var(--glow-intensity, 1)) calc(24px * var(--glow-intensity, 1)) -2px var(--tab-glow, var(--btn-glow, var(--glow)));
+    box-shadow: 0 calc(6px * calc(var(--glow-intensity, 85) / 100)) calc(24px * calc(var(--glow-intensity, 85) / 100)) -2px var(--tab-glow, var(--btn-glow, var(--glow)));
   }
   :root[data-mode="light"] :is(button[class*="-primary"], button[class*="-record"], .hub-tile, [role="tab"][aria-selected="true"]) {
-    box-shadow: 0 calc(3px * var(--glow-intensity, 1)) calc(12px * var(--glow-intensity, 1)) -4px var(--tab-glow, var(--btn-glow, var(--glow)));
+    box-shadow: 0 calc(3px * calc(var(--glow-intensity, 85) / 100)) calc(12px * calc(var(--glow-intensity, 85) / 100)) -4px var(--tab-glow, var(--btn-glow, var(--glow)));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1102,20 +1104,24 @@ label.check{min-height:44px;display:flex;align-items:center;gap:8px}
 
 /* v5.3 (USR-21): сводный тост наград — контейнер не перехватывает нажатия, кнопка закрытия кликабельна. */
 #toast[data-kind="reward"]{pointer-events:none;display:flex;align-items:center;gap:10px}
-#toast[data-kind="reward"] .toast-reward-close{pointer-events:auto;min-height:32px;padding:4px 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface-raised);color:var(--text);font:600 13px var(--font-ui)}
+/* v5.44 (AUDIT-W4): #toast * форсит color: inherit — на var(--surface-raised) кнопка
+   давала 1.01:1. Своя подложка из --toast-fg и 44px высота возвращают читаемость. */
+#toast[data-kind="reward"] .toast-reward-close{pointer-events:auto;min-height:44px;padding:4px 14px;border-radius:999px;border:1px solid color-mix(in srgb, var(--toast-fg) 35%, transparent);background:color-mix(in srgb, var(--toast-fg) 14%, transparent);color:var(--toast-fg) !important;font:600 13px var(--font-ui)}
 
 
 
 /* ===== v5.6 polish: док-скрим, узкая кириллица, тосты, нативные контролы ===== */
-/* LUX-03: мягкий скрим под нижним доком — контент не «просвечивает» сквозь кнопки. */
-body::after {
+/* LUX-03: мягкий скрим под нижним доком — контент не «просвечивает» сквозь кнопки.
+   v5.44 (AUDIT-W4): скрим живёт на #app::after со z-index 33 — ниже тостов и
+   модалок, поэтому больше не перекрывает их подложку. */
+#app::after {
   content: "";
   position: fixed; left: 0; right: 0; bottom: 0;
   height: calc(var(--nav-h, 84px) + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(to top, var(--surface, var(--bg)) 34%, color-mix(in srgb, var(--surface, var(--bg)) 72%, transparent) 68%, transparent);
-  pointer-events: none; z-index: 34;
+  pointer-events: none; z-index: 33;
 }
-@media (min-width: 769px) { body::after { display: none; } }
+@media (min-width: 769px) { #app::after { display: none; } }
 /* LUX-06: длинное название главы на 360 px не режется в «огрызок» — мягкая маска вместо жёсткого среза. */
 #app[data-screen="reader"] #chapter-title.topbar-title {
   min-width: 64px;
@@ -1129,7 +1135,7 @@ body::after {
 .settings-grid :is(select, input[type="text"], input[type="number"], input[type="date"], input[type="time"]):not(.check) {
   min-height: 44px; border-radius: var(--radius-box, 14px);
 }
-@media (prefers-reduced-motion: reduce) { body::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #app::after { transition: none; } }
 
 
 /* ===== v5.7 (UI-03): ползунок скорости EN-плеера (плеер, «Ещё», Настройки) ===== */
@@ -1254,8 +1260,8 @@ body::after {
 
 
 /* ===== v5.20: читалка и полка без нижнего тёмного тумана, меню на строке CTA ===== */
-body:has(#app[data-screen="reader"])::after,
-body:has(#app[data-screen="library"])::after { display: none; }
+#app[data-screen="reader"]::after,
+#app[data-screen="library"]::after { display: none; }
 body:has(#app[data-screen="reader"]) #ambient-fog .ambient-fog-bottom,
 body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display: none; }
 #reader-scroll { scroll-padding-top: 84px; scroll-padding-bottom: calc(var(--nav-h, 84px) + 24px); }
@@ -1280,17 +1286,18 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 
 
 
-/* ===== v5.24: theme-matched accessible select ===== */
+/* ===== v5.24: theme-matched accessible select =====
+   v5.44 (AUDIT-W4): нативный select растянут по контейнеру, а не спрятан в 1×1 —
+   iOS Safari иначе не открывает пикер и теряет позицию скролла. */
 .ui-select-native {
   position: absolute !important;
-  inline-size: 1px !important;
-  block-size: 1px !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
   margin: 0 !important;
   padding: 0 !important;
-  opacity: 0 !important;
+  opacity: 0.001 !important;
   pointer-events: none !important;
-  clip-path: inset(50%) !important;
-  overflow: hidden !important;
 }
 .ui-select { position: relative; display: block; min-width: 0; width: 100%; }
 .ui-select-trigger {
@@ -1331,7 +1338,9 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 }
 .ui-select-sheet {
   width: min(100%, 460px);
-  max-height: min(72vh, 560px);
+  /* v5.44 (AUDIT-W4): не выше 72dvh (адресная строка iOS) и запас под home-бар. */
+  max-height: min(72dvh, 560px);
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
   overflow: hidden;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -1353,10 +1362,10 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 .ui-select-close {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  min-width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 50%;
@@ -1578,3 +1587,5 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
   justify-content: center;
   text-align: center;
 }
+
+
