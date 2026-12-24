@@ -1,4 +1,5 @@
 
+
 /* v4.3 «🔐 Сейф и Карты» — документы под Паролем №2 и скидочные карты со штрихкодами. */
 
 .vault-root {
@@ -333,3 +334,21 @@
 .vault-root .vault-top .ui-select { flex: 0 0 auto; width: auto; max-width: 112px; }
 .vault-root .vault-top .ui-select-trigger { width: auto; min-width: 0; padding: 6px 10px; gap: 6px; font-size: 13px; white-space: nowrap; }
 .vault-root .vault-top .vault-idle { flex: 0 0 auto; width: auto; max-width: 112px; }
+
+
+
+/* v5.49: состояние E2E-канала сейфа документов. */
+.vault-e2e-pill { display: inline-flex; align-items: center; justify-self: start; width: fit-content; max-width: 100%; gap: 6px; min-height: 44px; margin: 4px 0; padding: 6px 14px; border-radius: var(--radius-pill, 999px); border: 1px solid var(--border); background: var(--surface-raised); color: var(--muted); font: 600 13px var(--font-ui); line-height: 1.3; overflow-wrap: anywhere; }
+.vault-e2e-pill[data-state="synced"] { border-color: var(--ai-ok, #4fd18b); color: var(--ai-ok, #4fd18b); }
+.vault-e2e-pill[data-state="pending"] { border-color: var(--warn, #e0a33e); color: var(--warn, #e0a33e); }
+
+/* v5.49: другой Пароль №2 в облаке — предлагаем объединить, не затираем. */
+.vault-e2e-conflict { display: grid; gap: 10px; margin: 10px 0; padding: 12px; border: 1px solid var(--warn, #e0a33e); border-radius: var(--radius-box, 14px); background: var(--surface-raised); color: var(--text); }
+.vault-e2e-conflict-title { margin: 0; font: 600 14px var(--font-ui); line-height: 1.4; overflow-wrap: anywhere; }
+.vault-e2e-conflict input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-box, 14px); background: var(--surface); color: var(--text); font: 500 15px var(--font-ui); }
+.vault-e2e-conflict .vault-actions button { min-height: 44px; }
+
+/* v5.49 (addendum): ключи ИИ в облаке — компактная строка и кнопка 44px. */
+.vault-e2e-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0 12px; }
+.vault-e2e-keys .vault-e2e-pill { margin: 0; }
+.vault-e2e-sync { min-height: 44px; padding: 8px 14px; overflow-wrap: anywhere; }

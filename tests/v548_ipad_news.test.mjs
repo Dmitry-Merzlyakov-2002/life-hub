@@ -1,4 +1,4 @@
-/* v5.48: контракт «вход на iPad Safari, симметричная сетка Хаба, фоновый
+/* v5.49: контракт «вход на iPad Safari, симметричная сетка Хаба, фоновый
    новостной конвейер и настоящая оболочка в чёрном ящике».
    Только node:test + node:assert/strict. */
 import test from "node:test";
@@ -57,7 +57,7 @@ function article(sphere, title, url, publishedAt) {
 
 /* ---------- Task 1: вход на iPad Safari ---------- */
 
-test("v5.48 Task 1: shouldUseRedirect не навязывает редирект на iPadOS Safari и в standalone", () => {
+test("v5.49 Task 1: shouldUseRedirect не навязывает редирект на iPadOS Safari и в standalone", () => {
   assert.equal(shouldUseRedirect(fakeNav(IPAD_SAFARI_UA), popupEnv()), false, "iPad Safari обязан идти через popup");
   assert.equal(shouldUseRedirect(fakeNav(IPAD_SAFARI_UA, { standalone: true }), popupEnv()), false, "standalone PWA не должен уходить в редирект");
   assert.equal(shouldUseRedirect(fakeNav(IPADOS_MAC_UA), popupEnv()), false, "iPadOS 13+ притворяется Macintosh — редирект тоже запрещён");
@@ -65,7 +65,7 @@ test("v5.48 Task 1: shouldUseRedirect не навязывает редирект
   assert.equal(shouldUseRedirect(fakeNav(CHROME_UA), popupEnv(false)), true, "редирект остаётся только там, где popup невозможен вовсе");
 });
 
-test("v5.48 Task 1: определение Safari и Apple-устройств без ложных срабатываний", () => {
+test("v5.49 Task 1: определение Safari и Apple-устройств без ложных срабатываний", () => {
   assert.equal(isSafariFamily(fakeNav(IPAD_SAFARI_UA)), true);
   assert.equal(isSafariFamily(fakeNav(CHROME_UA)), false);
   assert.equal(isSafariFamily(fakeNav("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/159.0 Mobile Safari/537.36")), false, "Chrome в UA содержит Safari и не должен считаться Safari");
@@ -74,7 +74,7 @@ test("v5.48 Task 1: определение Safari и Apple-устройств б
   assert.equal(isAppleTouchDevice(fakeNav(CHROME_UA)), false);
 });
 
-test("v5.48 Task 1: signIn вызывает popup синхронно, без await до signInWithPopup", () => {
+test("v5.49 Task 1: signIn вызывает popup синхронно, без await до signInWithPopup", () => {
   const src = read("/public/js/cloud_sync.js");
   const start = src.indexOf("  function attemptPopup(instance) {");
   const end = src.indexOf("  function redirectSignIn(instance, provider) {");
@@ -89,7 +89,7 @@ test("v5.48 Task 1: signIn вызывает popup синхронно, без awa
   assert.ok(src.indexOf("if (shouldUseRedirect()) {\n      await auth.signInWithRedirect(provider);") === -1);
 });
 
-test("v5.48 Task 1: отмена, блокировка окна и техлог шагов входа", () => {
+test("v5.49 Task 1: отмена, блокировка окна и техлог шагов входа", () => {
   const src = read("/public/js/cloud_sync.js");
   assert.ok(/popup-closed-by-user/.test(src), "отмена окна должна распознаваться");
   assert.ok(/cancelled-popup-request/.test(src), "отмена запроса должна распознаваться");
@@ -110,7 +110,7 @@ test("v5.48 Task 1: отмена, блокировка окна и техлог 
   assert.ok(src.includes("async function completeRedirect()"), "completeRedirect остаётся на месте");
 });
 
-test("v5.48 Task 1: Firebase Auth прогревается неблокирующе и init идемпотентен", () => {
+test("v5.49 Task 1: Firebase Auth прогревается неблокирующе и init идемпотентен", () => {
   const src = read("/public/js/cloud_sync.js");
   assert.ok(src.includes("function prewarmAuth()"), "нужен фоновый прогрев auth");
   assert.ok(/if \(!detectOnline\(\)\) return false;/.test(src), "прогрев только при сети");
@@ -121,26 +121,29 @@ test("v5.48 Task 1: Firebase Auth прогревается неблокирую�
 
 /* ---------- Task 1: оболочка в чёрном ящике ---------- */
 
-test("v5.48 Task 1: formatDiagReport печатает реальную оболочку, а не «—»", () => {
-  assert.equal(SHELL_CACHE, "ear-shell-v548-1");
-  const report = formatDiagReport({ version: "5.48", shellCache: SHELL_CACHE, now: 1700000000000, events: [] });
+test("v5.49 Task 1: formatDiagReport печатает реальную оболочку, а не «—»", () => {
+  /* Версия и оболочка читаются из кода: тест не должен стареть вместе с релизом. */
+  const liveShell = /SHELL_CACHE = "([^"]+)"/.exec(read("/public/js/offline.js"))[1];
+  const liveVersion = /APP_VERSION = "([^"]+)"/.exec(read("/public/js/profile.js"))[1];
+  assert.equal(SHELL_CACHE, liveShell);
+  const report = formatDiagReport({ version: liveVersion, shellCache: SHELL_CACHE, now: 1700000000000, events: [] });
   const head = report.split("\n").slice(0, 2).join("\n");
-  assert.ok(head.includes("Версия 5.48"), "шапка должна печатать версию");
-  assert.ok(head.includes("оболочка ear-shell-v548-1"), "шапка должна печатать оболочку: " + head);
+  assert.ok(head.includes(`Версия ${liveVersion}`), "шапка должна печатать версию");
+  assert.ok(head.includes(`оболочка ${liveShell}`), "шапка должна печатать оболочку: " + head);
   assert.ok(!/оболочка —/.test(head), "оболочка не должна оставаться пустой");
 });
 
-test("v5.48 Task 1: hub.js передаёт SHELL_CACHE из offline.js в отчёт", () => {
+test("v5.49 Task 1: hub.js передаёт SHELL_CACHE из offline.js в отчёт", () => {
   const hub = read("/public/js/hub.js");
   assert.ok(/import \{[^}]*SHELL_CACHE[^}]*\} from "\.\/offline\.js"/.test(hub), "SHELL_CACHE должен импортироваться из offline.js");
   assert.ok(hub.includes("shellCache: SHELL_CACHE"), "formatDiagReport должен получать настоящую оболочку");
   assert.ok(!/shellCache: globalThis\.__earShellCache/.test(hub), "несуществующий __earShellCache больше не используется");
-  assert.ok(read("/public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v548-1";'), "offline.js экспортирует оболочку");
+  assert.ok(/export const SHELL_CACHE = "ear-shell-v\d+-\d+";/.test(read("/public/js/offline.js")), "offline.js экспортирует оболочку");
 });
 
 /* ---------- Task 2: симметричная сетка Хаба ---------- */
 
-test("v5.48 Task 2: hub.css — телефон 2 колонки, планшет и десктоп 4 колонки", () => {
+test("v5.49 Task 2: hub.css — телефон 2 колонки, планшет и десктоп 4 колонки", () => {
   const css = read("/public/css/hub.css");
   assert.ok(/\.hub-grid \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(css), "телефон должен давать строго 2 плитки в ряд");
   assert.ok(/@media \(min-width: 720px\) \{\s*\.hub-grid \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/.test(css), "с 720px должно быть строго 4 плитки в ряд");
@@ -151,7 +154,7 @@ test("v5.48 Task 2: hub.css — телефон 2 колонки, планшет 
 
 /* ---------- Task 3: локальный отбор глобальных историй ---------- */
 
-test("v5.48 Task 3: rankGlobalNewsCandidates поднимает историю, написанную разными изданиями", () => {
+test("v5.49 Task 3: rankGlobalNewsCandidates поднимает историю, написанную разными изданиями", () => {
   const now = Date.now();
   const fresh = hours => new Date(now - hours * 3600000).toISOString();
   const rows = [
@@ -168,7 +171,7 @@ test("v5.48 Task 3: rankGlobalNewsCandidates поднимает историю, 
   assert.equal(ranked[1].url, "https://example.com/a4", "одиночная локальная новость уходит вниз даже будучи свежее");
 });
 
-test("v5.48 Task 3: rankGlobalNewsCandidates дедуплицирует почти одинаковые заголовки и уважает limit", () => {
+test("v5.49 Task 3: rankGlobalNewsCandidates дедуплицирует почти одинаковые заголовки и уважает limit", () => {
   const now = Date.now();
   const fresh = hours => new Date(now - hours * 3600000).toISOString();
   const rows = [
@@ -188,7 +191,7 @@ test("v5.48 Task 3: rankGlobalNewsCandidates дедуплицирует почт
   assert.deepEqual(rankGlobalNewsCandidates([], "ai", 5), [], "пустой вход — пустой выход");
 });
 
-test("v5.48 Task 3: значимые слова заголовка отбрасывают короткие слова и стоп-слова", () => {
+test("v5.49 Task 3: значимые слова заголовка отбрасывают короткие слова и стоп-слова", () => {
   const words = newsSignificantKeywords("The war in Ukraine and the future of energy markets");
   assert.ok(words.includes("ukraine"), "значимое слово должно остаться");
   assert.ok(words.includes("energy"));
@@ -200,7 +203,7 @@ test("v5.48 Task 3: значимые слова заголовка отбрас�
 
 /* ---------- Task 3: фоновый конвейер ---------- */
 
-test("v5.48 Task 3: сбор переживает unmount и отменяется только «Стоп» и pagehide", () => {
+test("v5.49 Task 3: сбор переживает unmount и отменяется только «Стоп» и pagehide", () => {
   const src = read("/public/js/modules/news.js");
   const start = src.indexOf("export function unmount() {");
   assert.ok(start > 0, "unmount не найден");
@@ -219,7 +222,7 @@ test("v5.48 Task 3: сбор переживает unmount и отменяетс�
   assert.ok(src.includes("Собираю: ${progress.loaded} из ${progress.total}"), "статус должен показывать живой прогресс");
 });
 
-test("v5.48 Task 3: жёсткие дедлайны, батчи по 2 сферы и сильные модели с thinking fast", () => {
+test("v5.49 Task 3: жёсткие дедлайны, батчи по 2 сферы и сильные модели с thinking fast", () => {
   assert.ok(NEWS_JOB_BATCH_DEADLINE_MS <= 45000, "дедлайн пачки не больше 45 с");
   assert.equal(NEWS_JOB_BATCH_DEADLINE_MS, 45000);
   assert.ok(NEWS_JOB_ATTEMPT_TIMEOUT_MS <= 22000, "попытка не больше 22 с");
@@ -237,7 +240,7 @@ test("v5.48 Task 3: жёсткие дедлайны, батчи по 2 сфер�
   assert.match(NEWS_JOB_CURATION_SYSTEM, /свежее/);
 });
 
-test("v5.48 Task 3: любая английская карточка уходит в обязательный перевод", () => {
+test("v5.49 Task 3: любая английская карточка уходит в обязательный перевод", () => {
   const src = read("/public/js/modules/news.js");
   assert.ok(src.includes("async function newsJobTranslateCards"), "нужен отдельный проход перевода");
   assert.ok(src.includes('profile: "news_translate"'), "перевод идёт быстрым переводческим профилем");
@@ -251,7 +254,7 @@ test("v5.48 Task 3: любая английская карточка уходи�
   assert.ok(aiSrc.includes('const newsThinking = isFastNews || kind === "news_json" ? "fast" : thinking;'), "кураторство идёт без скрытых thinking-токенов");
 });
 
-test("v5.48 Task 3: конвейер сохраняет карточки сразу и не стартует дубль", () => {
+test("v5.49 Task 3: конвейер сохраняет карточки сразу и не стартует дубль", () => {
   assert.equal(isNewsJobRunning(), false);
   const status = newsJobStatus();
   assert.equal(status.running, false);
@@ -270,7 +273,7 @@ test("v5.48 Task 3: конвейер сохраняет карточки сра�
 
 /* ---------- Task 4: версии, оболочка, безопасность ---------- */
 
-test("v5.48 Task 4: SHELL_PATHS — 119 одинаковых путей, library.json последним", () => {
+test("v5.49 Task 4: SHELL_PATHS — 119 одинаковых путей, library.json последним", () => {
   const sw = shellPaths(read("/public/sw.js"));
   const offline = shellPaths(read("/public/js/offline.js"));
   assert.equal(sw.length, 119);
@@ -278,11 +281,12 @@ test("v5.48 Task 4: SHELL_PATHS — 119 одинаковых путей, library
   assert.equal(sw[sw.length - 1], "./data/library.json");
 });
 
-test("v5.48 Task 4: версия 5.48 и оболочка ear-shell-v548-1 синхронны", () => {
+test("v5.49 Task 4: версия и оболочка синхронны во всех точках", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(read("/public/js/profile.js"))[1];
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(read("/public/sw.js"))[1];
-  assert.equal(version, "5.48");
-  assert.equal(shell, "ear-shell-v548-1");
+  /* v5.49 ввёл саму синхронность; конкретные номера читаются из кода. */
+  assert.ok(/^5\.\d+$/.test(version), "версия в формате 5.x");
+  assert.ok(/^ear-shell-v\d+-\d+$/.test(shell), "оболочка в формате ear-shell-vN-N");
   assert.ok(read("/public/js/offline.js").includes(`APP_RELEASE = "${version}"`));
   assert.ok(read("/public/js/offline.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(read("/public/js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -296,7 +300,7 @@ test("v5.48 Task 4: версия 5.48 и оболочка ear-shell-v548-1 си�
   assert.ok(read("/.github/workflows/pages.yml").includes(shell));
 });
 
-test("v5.48 Task 4: Zero-XSS и отсутствие lookbehind в изменённых файлах", () => {
+test("v5.49 Task 4: Zero-XSS и отсутствие lookbehind в изменённых файлах", () => {
   const files = [
     "/public/js/cloud_sync.js",
     "/public/js/hub.js",
@@ -312,7 +316,7 @@ test("v5.48 Task 4: Zero-XSS и отсутствие lookbehind в изменё�
   }
 });
 
-test("v5.48 Task 4: CSS сбалансирован, без system-ui и голого accent у кнопок", () => {
+test("v5.49 Task 4: CSS сбалансирован, без system-ui и голого accent у кнопок", () => {
   const files = [];
   const walk = dir => {
     for (const entry of readdirSync(`${ROOT}public/${dir}`, { withFileTypes: true })) {

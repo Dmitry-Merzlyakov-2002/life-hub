@@ -7,7 +7,7 @@ import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton,
    Чистое ядро (extractNoteTags, toggleNoteCheckbox, stripSecretForCloud, suggestNoteIdeas)
    не трогает DOM; разметка строится только через createElement/textContent. */
 
-import { sealWithPassword, openSealed } from "../crypto_local.js";
+import { sealWithPassword, openSealed, sealE2eEnvelope, openE2eEnvelope, mergeE2eRecords, E2E_DOC_IDS } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
 import { NOTES_TOMBSTONES_LS } from "../sync_merge.js";
 import { createUiIcon } from "../ui_icons.js";
@@ -623,6 +623,53 @@ function writeSecretContainer(container) {
   catch { return false; }
 }
 
+/* ================= v5.49: E2E-облако для секретной папки ================= */
+/* Пароль №1 не покидает устройство: в облако уходит только запечатанный конверт.
+   Здесь живут лишь флаги состояния — ни пароля, ни открытых заметок. */
+const E2E_NOTES_DIRTY_LS = "hub_e2e_dirty_notes";
+const E2E_NOTES_LAST_LS = "hub_e2e_last_notes";
+const SECRET_CLOUD_SYNCED = "🔒 Облако E2E · синхронизировано";
+const SECRET_CLOUD_PENDING = "🔒 Ждёт сети";
+const SECRET_CLOUD_LOCAL = "🔒 Только локально";
+const SECRET_CLOUD_FOUND = "Найден зашифрованный сейф заметок в облаке · введите ваш существующий Пароль №1";
+const SECRET_CLOUD_CONFLICT = "В облаке сохранён сейф с другим Паролем №1";
+
+function notesCloudApi(ctx) {
+  try { return ctx?.hub?.cloud || globalThis.__monolithCloud || null; } catch { return null; }
+}
+
+function notesCloudSigned(cloud) {
+  try {
+    const info = cloud?.status?.();
+    return info?.status === "signed" && Boolean(info?.uid || cloud?.uid);
+  } catch { return false; }
+}
+
+function readE2eFlag(key) {
+  try { return String(localStorage.getItem(key) || ""); } catch { return ""; }
+}
+
+function writeE2eFlag(key, value) {
+  try {
+    if (value) localStorage.setItem(key, String(value));
+    else localStorage.removeItem(key);
+    return true;
+  } catch { return false; }
+}
+
+/* Надгробия секретных заметок: только id и время, ни строчки содержания. */
+function splitSecretPayload(value) {
+  const list = Array.isArray(value) ? value : [];
+  const live = [];
+  const tombstones = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    if (item.deleted === true) { tombstones.push({ id: String(item.id || ""), deleted: true, updatedAt: Number(item.updatedAt) || 0 }); continue; }
+    live.push(item);
+  }
+  return { live: live.filter(item => item.id), tombstones: tombstones.filter(item => item.id) };
+}
+
 /* ================= v5.47: мягкая практика английского (общие помощники) ================= */
 /* Модуль IELTS грузится лениво: заметки не тянут его, пока корректор не понадобится. */
 let coachIeltsPromise = null;
@@ -725,6 +772,10 @@ export async function mount(container, ctx = {}) {
     secretUnlocked: false,
     secretPassword: "",
     secretNotes: [],
+    /* v5.49: надгробия и состояние E2E-канала секретной папки. */
+    secretTombstones: [],
+    secretCloud: "local",
+    secretConflict: null,
     notes: []
   };
   /* v4.3: секретная папка сама закрывается при уходе из модуля/свёртывании >2 мин. */
@@ -736,6 +787,8 @@ export async function mount(container, ctx = {}) {
     state.secretUnlocked = false;
     state.secretPassword = "";
     state.secretNotes = [];
+    /* v5.49: баннер конфликта живёт только внутри открытой папки. */
+    state.secretConflict = null;
     /* v5.42 (AUDIT-W2): расшифрованный текст не должен оставаться на экране
        после автоблокировки — закрываем и снимаем все открытые <dialog>. */
     try {
@@ -875,7 +928,9 @@ export async function mount(container, ctx = {}) {
       if (state.secretUnlocked) { state.secretUnlocked = false; state.secretPassword = ""; state.secretNotes = []; paint(); return; }
       openSecretDialog();
     });
-    secretRow.append(secretBtn, el("p", { class: "notes-hint", text: "Секретные заметки шифруются на устройстве и не уходят в облако." }));
+    /* v5.49: честный статус канала. Секретные заметки уходят в облако ТОЛЬКО
+       запечатанными паролем №1 — открытого текста там нет. */
+    secretRow.append(secretBtn, el("p", { class: "notes-hint", text: "Секретные заметки шифруются на устройстве. В облако уходит только запечатанный сейф под вашим Паролем №1." }), secretCloudPill());
 
     const list = buildList(notes);
 
@@ -889,7 +944,10 @@ export async function mount(container, ctx = {}) {
       const secretList = el("div", { class: "notes-list notes-secret-list", "data-testid": "notes-secret-list" });
       if (!state.secretNotes.length) secretList.append(el("p", { class: "notes-empty", text: "В секретной папке пока нет заметок." }));
       for (const note of state.secretNotes) secretList.append(noteCard(note, true));
-      body.append(el("h3", { class: "notes-section", text: "Секретная папка" }), secretList);
+      body.append(el("h3", { class: "notes-section", text: "Секретная папка" }));
+      const conflict = secretConflictBanner();
+      if (conflict) body.append(conflict);
+      body.append(secretList);
     }
     /* v5.47: тихая вечерняя рефлексия — только в обычном списке и только при мягкой практике. */
     if (readGentleEnglish()) body.append(buildReflectionStrip());
@@ -1071,10 +1129,72 @@ export async function mount(container, ctx = {}) {
     /* v5.42 (AUDIT-W2): просроченный редактор не имеет права перезаписать хранилище
        пустым паролем — иначе секреты стирались навсегда. */
     if (!state.secretUnlocked || !state.secretPassword) return false;
-    const container = await sealWithPassword(next, state.secretPassword);
+    /* v5.49: надгробия едут внутрь того же запечатанного контейнера — удаление
+       на телефоне обязано удалить заметку и на планшете. */
+    const payload = [...next, ...state.secretTombstones];
+    const container = await sealWithPassword(payload, state.secretPassword);
     if (!writeSecretContainer(container)) { notify("Не удалось сохранить секретную заметку."); return false; }
     state.secretNotes = next;
+    await pushSecretToCloud(next, state.secretTombstones);
     return true;
+  }
+
+  /* Отправка запечатанного конверта. Пароль остаётся здесь: наружу уходит
+     только AES-256-GCM шифротекст. Офлайн — честный флаг «ждёт сети». */
+  async function pushSecretToCloud(notes, tombstones) {
+    const cloud = notesCloudApi(ctx);
+    if (!cloud || typeof cloud.pushE2eEnvelope !== "function" || !notesCloudSigned(cloud)) {
+      state.secretCloud = "local";
+      return false;
+    }
+    if (!state.secretPassword) { state.secretCloud = "local"; return false; }
+    try {
+      const sealed = await sealE2eEnvelope([...notes, ...tombstones], state.secretPassword, { headerId: "notes_secret_v1", updatedAt: Date.now() });
+      const result = await cloud.pushE2eEnvelope(E2E_DOC_IDS.notesSecret, sealed);
+      if (result?.ok) {
+        state.secretCloud = "synced";
+        writeE2eFlag(E2E_NOTES_DIRTY_LS, "");
+        writeE2eFlag(E2E_NOTES_LAST_LS, String(Date.now()));
+        return true;
+      }
+    } catch { /* ниже честный флаг ожидания */ }
+    state.secretCloud = "pending";
+    writeE2eFlag(E2E_NOTES_DIRTY_LS, "1");
+    return false;
+  }
+
+  /* Слияние локальной и облачной копий по id + updatedAt с учётом надгробий. */
+  async function mergeSecretWithCloud(password, cloudPayload) {
+    const merged = mergeE2eRecords([...state.secretNotes, ...state.secretTombstones], Array.isArray(cloudPayload) ? cloudPayload : []);
+    state.secretNotes = merged.live.map(normalizeNote).filter(Boolean);
+    state.secretTombstones = merged.tombstones;
+    const container = await sealWithPassword([...merged.live, ...merged.tombstones], password);
+    writeSecretContainer(container);
+    state.secretConflict = null;
+    await pushSecretToCloud(merged.live, merged.tombstones);
+    return true;
+  }
+
+  /* После входа в папку: подтянуть облако и, если оно открывается тем же
+     Паролем №1, тихо объединить. Чужой пароль — баннер, без перезаписи. */
+  async function syncSecretFromCloud(password) {
+    const cloud = notesCloudApi(ctx);
+    if (!cloud || typeof cloud.pullE2eEnvelope !== "function" || !notesCloudSigned(cloud)) { state.secretCloud = "local"; return; }
+    let envelope = null;
+    try { envelope = await cloud.pullE2eEnvelope(E2E_DOC_IDS.notesSecret); } catch { envelope = null; }
+    if (!envelope) {
+      state.secretCloud = "local";
+      await pushSecretToCloud(state.secretNotes, state.secretTombstones);
+      return;
+    }
+    const opened = await openE2eEnvelope(envelope, password);
+    if (Array.isArray(opened)) {
+      await mergeSecretWithCloud(password, opened);
+      return;
+    }
+    /* Облако закрыто другим Паролем №1 — молча не затираем. */
+    state.secretConflict = envelope;
+    state.secretCloud = "pending";
   }
 
   function openEditor(existing, secret = false) {
@@ -1294,6 +1414,10 @@ export async function mount(container, ctx = {}) {
       remove.addEventListener("click", () => {
         void (async () => {
           if (secret) {
+            /* v5.49: надгробие внутри запечатанного контейнера — удаление
+               доедет до других устройств, а не «воскреснет» из облака. */
+            state.secretTombstones = [...state.secretTombstones.filter(item => item.id !== existing.id),
+              { id: existing.id, deleted: true, updatedAt: Date.now() }];
             const next = state.secretNotes.filter(note => note.id !== existing.id);
             if (await persistSecretNotes(next)) { dialog.close(); paint(); notify("Секретная заметка удалена."); }
             return;
@@ -1455,8 +1579,72 @@ export async function mount(container, ctx = {}) {
     setTimeout(() => titleInput.focus({ preventScroll: true }), 40);
   }
 
+  /* v5.49: спокойная пилюля состояния E2E-канала секретной папки. */
+  function secretCloudLabel() {
+    if (state.secretCloud === "synced") return SECRET_CLOUD_SYNCED;
+    if (state.secretCloud === "pending" || readE2eFlag(E2E_NOTES_DIRTY_LS)) return SECRET_CLOUD_PENDING;
+    if (state.secretCloud === "local") return SECRET_CLOUD_LOCAL;
+    return readE2eFlag(E2E_NOTES_LAST_LS) ? SECRET_CLOUD_SYNCED : SECRET_CLOUD_LOCAL;
+  }
+
+  function secretCloudPill() {
+    const label = secretCloudLabel();
+    const tone = label === SECRET_CLOUD_SYNCED ? "synced" : label === SECRET_CLOUD_PENDING ? "pending" : "local";
+    return el("p", { class: "notes-e2e-pill", "data-state": tone, "data-testid": "notes-secret-cloud", role: "status", text: label });
+  }
+
+  /* Другой Пароль №1 в облаке: тихий баннер. Никакой перезаписи без согласия. */
+  function secretConflictBanner() {
+    if (!state.secretConflict) return null;
+    const box = el("div", { class: "notes-e2e-conflict", "data-testid": "notes-secret-conflict" });
+    box.append(el("p", { class: "notes-e2e-conflict-title", text: SECRET_CLOUD_CONFLICT }));
+    box.append(el("p", { class: "notes-hint", text: "Введите пароль от облачной копии, чтобы объединить сейфы. Или замените облако текущей копией — это перезапишет облачный сейф." }));
+    const input = el("input", { type: "password", placeholder: "Пароль №1 из облака", "aria-label": "Пароль облачного сейфа", "data-testid": "notes-secret-conflict-pass", autocomplete: "off" });
+    input.setAttribute("inputmode", "numeric");
+    const row = el("div", { class: "notes-e2e-conflict-row" });
+    const merge = el("button", { type: "button", class: "notes-primary", text: "Объединить", "data-testid": "notes-secret-conflict-merge" });
+    const replace = el("button", { type: "button", class: "notes-mini", text: "Заменить облако текущей копией", "data-testid": "notes-secret-conflict-replace" });
+    const fail = el("p", { class: "notes-error", hidden: true });
+    merge.addEventListener("click", () => {
+      const cloudPassword = input.value || "";
+      if (!cloudPassword) { fail.textContent = "Введите пароль облачного сейфа."; fail.hidden = false; return; }
+      merge.disabled = true;
+      void (async () => {
+        try {
+          const envelope = state.secretConflict;
+          const openedCloud = envelope ? await openE2eEnvelope(envelope, cloudPassword) : null;
+          if (!Array.isArray(openedCloud)) { fail.textContent = "Неверный пароль облачного сейфа."; fail.hidden = false; return; }
+          await mergeSecretWithCloud(state.secretPassword, openedCloud);
+          input.value = "";
+          paint();
+          notify("Сейфы объединены.");
+        } finally { merge.disabled = false; }
+      })();
+    });
+    replace.addEventListener("click", () => {
+      replace.disabled = true;
+      void (async () => {
+        try {
+          state.secretConflict = null;
+          const pushed = await pushSecretToCloud(state.secretNotes, state.secretTombstones);
+          paint();
+          notify(pushed ? "Облако заменено текущей копией." : "Не удалось отправить: облако заменится, когда появится сеть.");
+        } finally { replace.disabled = false; }
+      })();
+    });
+    row.append(merge, replace);
+    box.append(input, row, fail);
+    return box;
+  }
+
   function openSecretDialog() {
     const hasContainer = Boolean(readSecretContainer());
+    /* v5.49: «сначала облако». На новом устройстве (чистый iPad) нельзя
+       предлагать создать новый Пароль №1, если в облаке уже лежит сейф:
+       иначе свежий пустой пароль затрёт существующие секреты. */
+    let cloudOnlyEnvelope = null;
+    const cloudApi = notesCloudApi(ctx);
+    const cloudPossible = Boolean(cloudApi && typeof cloudApi.pullE2eEnvelope === "function" && notesCloudSigned(cloudApi));
     const dialog = el("dialog", { class: "notes-dialog", "aria-label": "Секретная папка" });
     const headRow = el("div", { class: "sheet-heading" });
     const close = el("button", { type: "button", text: "Закрыть" });
@@ -1474,6 +1662,16 @@ export async function mount(container, ctx = {}) {
     }
     const error = el("p", { class: "notes-error", hidden: true });
     const hint = el("p", { class: "notes-hint", text: "Пароль №1 защищает только эту папку. Он хранится лишь в вашей памяти — восстановить его нельзя." });
+    if (!hasContainer && cloudPossible) {
+      void (async () => {
+        let envelope = null;
+        try { envelope = await cloudApi.pullE2eEnvelope(E2E_DOC_IDS.notesSecret); } catch { envelope = null; }
+        if (!envelope) return;
+        cloudOnlyEnvelope = envelope;
+        hint.textContent = SECRET_CLOUD_FOUND;
+        hint.dataset.cloud = "found";
+      })();
+    }
     const submit = el("button", { type: "button", class: "notes-primary", text: hasContainer ? "Открыть" : "Задать пароль", "data-testid": "notes-secret-submit" });
 
     submit.addEventListener("click", () => {
@@ -1484,25 +1682,57 @@ export async function mount(container, ctx = {}) {
       void (async () => {
         try {
           if (!hasContainer) {
+            /* Если в облаке ждёт сейф — открываем ЕГО паролем, ничего не затирая. */
+            if (!cloudOnlyEnvelope && cloudPossible) {
+              try { cloudOnlyEnvelope = await cloudApi.pullE2eEnvelope(E2E_DOC_IDS.notesSecret); } catch { cloudOnlyEnvelope = null; }
+            }
+            if (cloudOnlyEnvelope) {
+              const cloudOpened = await openE2eEnvelope(cloudOnlyEnvelope, password);
+              if (!Array.isArray(cloudOpened)) { error.textContent = "Неверный пароль к сейфу из облака."; error.hidden = false; return; }
+              const split = splitSecretPayload(cloudOpened);
+              const created = await sealWithPassword(cloudOpened, password);
+              if (!writeSecretContainer(created)) { error.textContent = "Не удалось открыть сейф из облака."; error.hidden = false; return; }
+              state.secretUnlocked = true;
+              state.secretPassword = password;
+              state.secretNotes = split.live.map(normalizeNote).filter(Boolean);
+              state.secretTombstones = split.tombstones;
+              state.secretCloud = "synced";
+              writeE2eFlag(E2E_NOTES_LAST_LS, String(Date.now()));
+              dialog.close();
+              paint();
+              notify("Сейф заметок открыт из облака.");
+              return;
+            }
             const created = await sealWithPassword([], password);
             if (!writeSecretContainer(created)) { error.textContent = "Не удалось создать папку."; error.hidden = false; return; }
             state.secretUnlocked = true;
             state.secretPassword = password;
             state.secretNotes = [];
+            state.secretTombstones = [];
+            state.secretCloud = "local";
             dialog.close();
             paint();
             notify("Секретная папка создана.");
+            /* Первый же разговор с облаком: если там пусто — кладём пустой сейф,
+               чтобы второе устройство сразу увидело «сейф существует». */
+            void pushSecretToCloud([], []);
             return;
           }
           const containerData = readSecretContainer();
           const opened = await openSealed(containerData, password);
           if (!Array.isArray(opened)) { error.textContent = "Неверный пароль."; error.hidden = false; return; }
+          const split = splitSecretPayload(opened);
           state.secretUnlocked = true;
           state.secretPassword = password;
-          state.secretNotes = opened.map(normalizeNote).filter(Boolean);
+          state.secretNotes = split.live.map(normalizeNote).filter(Boolean);
+          state.secretTombstones = split.tombstones;
           dialog.close();
           paint();
           notify("Секретная папка открыта.");
+          await syncSecretFromCloud(password);
+          paint();
+          /* Отложенная отправка: сеть вернулась или папка открылась заново. */
+          if (readE2eFlag(E2E_NOTES_DIRTY_LS)) void pushSecretToCloud(state.secretNotes, state.secretTombstones);
         } finally { submit.disabled = false; }
       })();
     });

@@ -11,6 +11,14 @@ import { applyPulledSections, prepareSectionWrite, mergeSyncPayload, isEmptySync
 /* v5.48: каждый шаг входа пишет в 24-часовой техлог только статус и код ошибки —
    без e-mail и токенов. Это единственный способ увидеть, где Safari теряет вход. */
 import { recordDiagEvent } from "./storage.js";
+/* v5.49: zero-knowledge канал E2E. Валидатор и чанкер живут рядом с шифрованием,
+   а в облако отсюда уходит только запечатанный конверт. */
+import {
+  E2E_CIPHER, E2E_DOC_IDS, E2E_BLOB_PREFIX, E2E_CHUNK_RAW_BYTES,
+  validateSealedE2eEnvelope, validateSealedBlobChunk,
+  splitEncryptedBytesToChunks, joinEncryptedBytesFromChunks, e2eBlobDocId,
+  bytesToBase64, base64ToBytes
+} from "./crypto_local.js";
 
 export const FIREBASE_CONFIG = Object.freeze({
   projectId: "expense-7f67f",
@@ -24,7 +32,9 @@ export const FIREBASE_CONFIG = Object.freeze({
 /* v4.3: к чтению, SRS и роадмапу добавились математика, заметки и произношение —
    всё несекретное. Секретная папка, Сейф документов, скидочные карты и API-ключи
    сюда не входят никогда (см. FORBIDDEN_KEYS). */
-export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner", "habits"]);
+/* v5.49 (addendum): "news" — только карточки дайджеста и их настройки.
+   Никаких секретов: ключи ИИ идут отдельным запечатанным каналом. */
+export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner", "habits", "news"]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -57,6 +67,25 @@ export const FORBIDDEN_KEYS = Object.freeze([
 
 /* v5.9: секции и ключи, которые облако не принимает ни при каких условиях. */
 export const NEVER_SYNC_SECTIONS = Object.freeze(["vault", "vault_docs", "vault_files", "hub_vault_db", "notes_secret", "hub_notes_secret_v1", "ear_ai_keys_v1", "vault_expiry_hints", "hub_vault_expiry_hints_v1"]);
+
+/* v5.49: единственный разрешённый адрес для запечатанных E2E-документов.
+   Это существующая ветка users/{uid}/hub_sync/* — правила Firestore работают
+   без единой правки в консоли Firebase. */
+export const E2E_COLLECTION_LABEL = "hub_sync";
+export { E2E_DOC_IDS, E2E_BLOB_PREFIX, E2E_CHUNK_RAW_BYTES };
+export const E2E_SYNCED_DOC_IDS = Object.freeze([E2E_DOC_IDS.notesSecret, E2E_DOC_IDS.vaultDocs, E2E_DOC_IDS.aiKeys]);
+export function isE2eDocId(value) {
+  return E2E_SYNCED_DOC_IDS.includes(String(value || ""));
+}
+/* Путь запечатанного документа: тот же hub_sync, но без проверки на SYNC_SECTIONS —
+   E2E-документы намеренно не входят в обычные секции и очередь enqueue(). */
+export function e2eDocPath(uid, docId) {
+  const user = String(uid || "").trim();
+  if (!user || /[/.]/.test(user)) throw new Error("Некорректный uid.");
+  const doc = String(docId || "").trim();
+  if (!doc || !/^[A-Za-z0-9_]{1,80}$/.test(doc)) throw new Error("Некорректный E2E-документ.");
+  return `users/${user}/hub_sync/${doc}`;
+}
 
 /* v5.9 (FIX-07): пауза синхронизации — локальные правки не теряются, очередь копится до снятия паузы. */
 export const CLOUD_PAUSED_LS = "hub_cloud_paused_v1";
@@ -129,7 +158,9 @@ export const SECTION_FIELDS = Object.freeze({
   /* v5.0: Планнер — только задачи, без заметок Сейфа и секретов. */
   planner: ["tasks", "updatedAt", "deviceId"],
   /* v5.9: привычки и их отметки — без секретов. */
-  habits: ["habits", "logs", "updatedAt", "deviceId"]
+  habits: ["habits", "logs", "updatedAt", "deviceId"],
+  /* v5.49 (addendum): дайджест новостей и его настройки. Без ключей и без ИИ. */
+  news: ["cards", "prefs", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
@@ -425,6 +456,14 @@ export function createCloudSync(app) {
     try {
       if (typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") {
         globalThis.dispatchEvent(new CustomEvent("monolith:sync-applied", { detail: payload }));
+      }
+    } catch { /* событие не критично */ }
+    /* v5.49 (addendum): облачный дайджест лёг в локальное хранилище —
+       открытый модуль Новостей перерисует ленту без повторной траты токенов. */
+    try {
+      const applied = Array.isArray(payload?.applied) ? payload.applied : [];
+      if (applied.includes("news") && typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") {
+        globalThis.dispatchEvent(new CustomEvent("hub:news-synced", { detail: { uid: String(payload?.uid || "") } }));
       }
     } catch { /* событие не критично */ }
   }
@@ -802,6 +841,126 @@ export function createCloudSync(app) {
     return true;
   }
 
+  /* ================= v5.49: zero-knowledge E2E канал ================= */
+  /* Отдельно от enqueue()/sanitizeSyncPayload(): здесь НЕТ очереди и нет сериализации
+     открытых данных. Каждый объект проходит строгий валидатор, и только потом
+     попадает в Firestore. Ни пароль, ни открытый текст сюда не входят. */
+  function e2eReady() {
+    return Boolean(user && db && String(user.uid || ""));
+  }
+
+  async function pushE2eEnvelope(docId, sealedEnvelope) {
+    if (!e2eReady()) return { ok: false, reason: "signedout" };
+    const doc = String(docId || "");
+    if (!isE2eDocId(doc)) return { ok: false, reason: "unknown-doc" };
+    const clean = validateSealedE2eEnvelope(sealedEnvelope);
+    if (!clean) return { ok: false, reason: "invalid-envelope" };
+    try {
+      /* set без merge: остатки прошлой схемы не должны пережить запись. */
+      await db.doc(e2eDocPath(user.uid, doc)).set(clean);
+      try { recordDiagEvent("cloud", "e2e_push", doc); } catch { /* журнал не критичен */ }
+      return { ok: true, docId: doc, updatedAt: clean.updatedAt };
+    } catch (error) {
+      try { recordDiagEvent("cloud", "e2e_push", "fail"); } catch { /* журнал не критичен */ }
+      return { ok: false, reason: "push-failed", code: String(error?.code || "").slice(0, 40) };
+    }
+  }
+
+  async function pullE2eEnvelope(docId) {
+    if (!e2eReady()) return null;
+    const doc = String(docId || "");
+    if (!isE2eDocId(doc)) return null;
+    try {
+      const snap = await db.doc(e2eDocPath(user.uid, doc)).get();
+      if (!snap || !snap.exists) return null;
+      /* Чужой/повреждённый документ не должен просочиться в UI: только белый список. */
+      return validateSealedE2eEnvelope(snap.data());
+    } catch { return null; }
+  }
+
+  async function pushE2eBlob(fileId, encryptedRecord) {
+    if (!e2eReady()) return { ok: false, reason: "signedout" };
+    const safeId = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+    if (!safeId) return { ok: false, reason: "bad-file" };
+    const iv = String(encryptedRecord?.iv || encryptedRecord?.ivB64 || "");
+    const ct = String(encryptedRecord?.ct || encryptedRecord?.ctB64 || "");
+    if (!iv || !ct) return { ok: false, reason: "bad-record" };
+    let raw;
+    try { raw = base64ToBytes(ct); } catch { return { ok: false, reason: "bad-record" }; }
+    const chunks = splitEncryptedBytesToChunks(raw, E2E_CHUNK_RAW_BYTES);
+    if (!chunks.length) return { ok: false, reason: "bad-record" };
+    const total = chunks.length;
+    if (total > 64) return { ok: false, reason: "too-large" };
+    const now = Date.now();
+    const prepared = [];
+    for (let idx = 0; idx < total; idx += 1) {
+      const clean = validateSealedBlobChunk({
+        sealed: true, cipher: E2E_CIPHER, fileId: safeId, idx, total, iv, ct: chunks[idx], updatedAt: now
+      });
+      /* Ни один кусок не уходит в сеть непроверенным. */
+      if (!clean) return { ok: false, reason: "invalid-chunk" };
+      prepared.push(clean);
+    }
+    try {
+      for (let idx = 0; idx < prepared.length; idx += 1) {
+        await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx))).set(prepared[idx]);
+      }
+      /* Хвост от прошлой, более крупной версии файла удаляем: иначе на другом
+         устройстве соберётся мусор из старых кусков. */
+      let stale = total;
+      const keep = Math.min(96, total + 16);
+      while (stale < keep) {
+        let exists = false;
+        try { const snap = await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, stale))).get(); exists = Boolean(snap?.exists); } catch { exists = false; }
+        if (!exists) break;
+        try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, stale))).delete(); } catch { /* уже удалён */ }
+        stale += 1;
+      }
+      try { recordDiagEvent("cloud", "e2e_blob_push", String(total)); } catch { /* журнал не критичен */ }
+      return { ok: true, total };
+    } catch (error) {
+      return { ok: false, reason: "push-failed", code: String(error?.code || "").slice(0, 40) };
+    }
+  }
+
+  async function pullE2eBlob(fileId, chunkCount) {
+    if (!e2eReady()) return null;
+    const safeId = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+    const total = Math.trunc(Number(chunkCount));
+    if (!safeId || !(total >= 1) || total > 64) return null;
+    const ivs = new Set();
+    const parts = [];
+    for (let idx = 0; idx < total; idx += 1) {
+      let clean = null;
+      try {
+        const snap = await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx))).get();
+        if (!snap || !snap.exists) return null;
+        clean = validateSealedBlobChunk(snap.data());
+      } catch { return null; }
+      if (!clean || clean.fileId !== safeId || clean.idx !== idx || clean.total !== total) return null;
+      ivs.add(clean.iv);
+      parts.push(clean.ct);
+    }
+    /* Все куски одного файла обязаны иметь один IV — иначе сборка бессмысленна. */
+    if (ivs.size !== 1) return null;
+    const joined = joinEncryptedBytesFromChunks(parts);
+    if (!joined) return null;
+    return { iv: [...ivs][0], ct: bytesToBase64(joined) };
+  }
+
+  async function deleteE2eBlob(fileId, chunkCount) {
+    if (!e2eReady()) return { ok: false, reason: "signedout" };
+    const safeId = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+    const total = Math.trunc(Number(chunkCount));
+    if (!safeId || !(total >= 0) || total > 64) return { ok: false, reason: "bad-request" };
+    let removed = 0;
+    for (let idx = 0; idx < total; idx += 1) {
+      try { await db.doc(e2eDocPath(user.uid, e2eBlobDocId(safeId, idx))).delete(); removed += 1; } catch { /* уже удалён */ }
+    }
+    try { recordDiagEvent("cloud", "e2e_blob_delete", String(removed)); } catch { /* журнал не критичен */ }
+    return { ok: true, removed };
+  }
+
   /* v5.48: неблокирующий прогрев. Пока пользователь листает хаб, SDK Firebase и
      экземпляр auth уже лежат в памяти — клик «Войти» сразу открывает окно Google,
      без await и без потери жеста. Ошибки прогрева молчаливы: вход всё равно
@@ -818,6 +977,8 @@ export function createCloudSync(app) {
 
   return {
     init, syncNow, setPaused, isPaused: () => isCloudPaused(), signIn, signOut, completeRedirect, prewarmAuth,
+    /* v5.49: запечатанный канал. Открытые данные сюда не попадают по построению. */
+    pushE2eEnvelope, pullE2eEnvelope, pushE2eBlob, pullE2eBlob, deleteE2eBlob,
     status, subscribe, push, pull, enqueue, flush, pendingCount, path, hydrate: () => establishSession(user),
     adoptAccount, discardQueue,
     authReady: () => waitForAuth(5000),

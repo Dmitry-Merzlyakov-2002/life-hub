@@ -370,3 +370,15 @@
 .notes-reflect-input { width: 100%; min-height: 96px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-box, 14px); background: var(--surface); color: var(--text); font: 500 14px var(--font-ui); line-height: 1.5; }
 .notes-reflect-radar { margin: 0; }
 .notes-reflect-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* v5.49: спокойная пилюля состояния E2E-канала секретной папки. */
+.notes-e2e-pill { display: inline-flex; align-items: center; justify-self: start; width: fit-content; max-width: 100%; gap: 6px; min-height: 44px; margin: 4px 0 0; padding: 6px 14px; border-radius: var(--radius-pill, 999px); border: 1px solid var(--border); background: var(--surface-raised); color: var(--muted); font: 600 13px var(--font-ui); line-height: 1.3; overflow-wrap: anywhere; }
+.notes-e2e-pill[data-state="synced"] { border-color: var(--ai-ok, #4fd18b); color: var(--ai-ok, #4fd18b); }
+.notes-e2e-pill[data-state="pending"] { border-color: var(--warn, #e0a33e); color: var(--warn, #e0a33e); }
+
+/* v5.49: баннер «другой Пароль №1 в облаке» — тихо и без перезаписи. */
+.notes-e2e-conflict { display: grid; gap: 10px; margin: 10px 0; padding: 12px; border: 1px solid var(--warn, #e0a33e); border-radius: var(--radius-box, 14px); background: var(--surface-raised); color: var(--text); }
+.notes-e2e-conflict-title { margin: 0; font: 600 14px var(--font-ui); line-height: 1.4; overflow-wrap: anywhere; }
+.notes-e2e-conflict input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-box, 14px); background: var(--surface); color: var(--text); font: 500 15px var(--font-ui); }
+.notes-e2e-conflict-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.notes-e2e-conflict-row button { min-height: 44px; }

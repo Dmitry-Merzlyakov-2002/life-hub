@@ -1,3 +1,4 @@
+
 /* v4.6 MONOLITH: локальное зашифрованное хранилище файлов Сейфа документов (P1-1).
    - Файлы (фото/сканы/PDF) шифруются AES-256-GCM (encryptBytes, случайный IV) ДО записи.
    - Шифротекст лежит в IndexedDB `hub_vault_db`, store `encrypted_files` (по одной записи на файл).
@@ -16,6 +17,18 @@ export const CARDS_DB_NAME = "hub_cards_db";
 export const CARDS_IMAGES_STORE = "card_images";
 export const VAULT_FILES_BACKUP_DIR = "vault_files";
 export const VAULT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+/* v5.49: облачные границы. Фото до 1 МБ уходят БЕЗ пережатия — пользователь
+   просил сохранять высокое качество. Пережатие включается только выше 1 МБ
+   и идёт мягко, без «убийства» картинки до 650 КБ. */
+export const VAULT_CLOUD_IMAGE_TARGET_BYTES = 1024 * 1024;
+export const VAULT_CLOUD_MAX_FILE_BYTES = 3 * 1024 * 1024;
+/* Лестница мягкого сжатия: сначала качество, потом уже размер стороны. */
+export const VAULT_CLOUD_IMAGE_STEPS = Object.freeze([
+  { maxEdge: 2400, quality: 0.92 },
+  { maxEdge: 2400, quality: 0.86 },
+  { maxEdge: 2400, quality: 0.80 },
+  { maxEdge: 1800, quality: 0.82 }
+]);
 export const VAULT_FILE_MIME_RE = /^(image\/[a-z0-9.+-]+|application\/pdf)$/i;
 
 /* ---------- Формат .enc: 12 байт IV + шифротекст (AES-GCM с тегом) ---------- */
@@ -47,7 +60,10 @@ export function normalizeFileMeta(raw) {
     mime,
     size: Math.max(0, Number(raw.size) || 0),
     kind: /^image\//i.test(mime) ? "image" : (/pdf/i.test(mime) ? "pdf" : "file"),
-    createdAt: Number(raw.createdAt || 0) || Date.now()
+    createdAt: Number(raw.createdAt || 0) || Date.now(),
+    /* v5.49: сколько запечатанных кусков файла лежит в облаке. Само число
+       хранится только внутри шифроконтейнера документов. */
+    cloudChunks: Math.max(0, Math.trunc(Number(raw.cloudChunks)) || 0)
   };
 }
 
@@ -289,6 +305,82 @@ export async function importCardImagesFromBackup(items) {
   return restored;
 }
 
+/* ---------- v5.49: сырой шифротекст для E2E-облака ---------- */
+/* Только локальное чтение/запись IndexedDB: никакой сети, никакого Firebase —
+   правило CI для этого файла остаётся в силе. Координацию с облаком делает vault.js. */
+export async function readEncryptedBlobRecord(fileId) {
+  const id = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "");
+  if (!id) return null;
+  try {
+    const record = await vaultStore.get(id);
+    if (!record?.blob) return null;
+    const bytes = record.blob instanceof Uint8Array ? record.blob : new Uint8Array(record.blob);
+    if (bytes.length <= IV_BYTES + 16) return null;
+    return {
+      id,
+      iv: bytesToBase64(bytes.subarray(0, IV_BYTES)),
+      ct: bytesToBase64(bytes.subarray(IV_BYTES))
+    };
+  } catch { return null; }
+}
+
+export async function writeEncryptedBlobRecord(fileId, payload) {
+  const id = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "");
+  if (!id) return false;
+  let iv;
+  let ct;
+  try {
+    iv = base64ToBytes(payload?.iv);
+    ct = base64ToBytes(payload?.ct);
+  } catch { return false; }
+  if (iv.length !== IV_BYTES || !ct.length) return false;
+  const packed = new Uint8Array(iv.length + ct.length);
+  packed.set(iv, 0);
+  packed.set(ct, iv.length);
+  try {
+    await vaultStore.put({ id, blob: packed, size: packed.length, createdAt: Number(payload?.createdAt) || Date.now() });
+    return true;
+  } catch { return false; }
+}
+
+export async function hasEncryptedBlobRecord(fileId) {
+  const id = String(fileId || "").replace(/[^A-Za-z0-9_-]/g, "");
+  if (!id) return false;
+  try {
+    const record = await vaultStore.get(id);
+    return Boolean(record?.blob);
+  } catch { return false; }
+}
+
+/* ---------- v5.49: подготовка фото к облаку ---------- */
+/* Фото <= 1 МБ не трогаем вовсе: качественный оригинал дороже пары лишних килобайт. */
+export async function prepareCloudImage(file) {
+  if (!file || !/^image\//i.test(file.type)) return file;
+  const size = Number(file.size) || 0;
+  if (size > 0 && size <= VAULT_CLOUD_IMAGE_TARGET_BYTES) return file;
+  if (typeof document === "undefined") return file;
+  let bitmap = null;
+  let best = file;
+  try {
+    bitmap = typeof createImageBitmap === "function" ? await createImageBitmap(file) : null;
+    if (!bitmap) return file;
+    for (const step of VAULT_CLOUD_IMAGE_STEPS) {
+      const { width, height } = fitSize(bitmap.width, bitmap.height, step.maxEdge);
+      const canvas = document.createElement("canvas");
+      canvas.width = width; canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return best;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", step.quality));
+      if (!blob || !blob.size) continue;
+      if (blob.size < (Number(best.size) || Infinity)) best = blob;
+      if (blob.size <= VAULT_CLOUD_IMAGE_TARGET_BYTES) return blob;
+    }
+    return best;
+  } catch { return best; }
+  finally { try { bitmap?.close?.(); } catch { /* не критично */ } }
+}
+
 /* ---------- Сжатие фото через canvas (браузер) ---------- */
 export function fitSize(width, height, maxSide = 1600) {
   const w = Math.max(1, Number(width) || 1), h = Math.max(1, Number(height) || 1);
@@ -313,4 +405,6 @@ export async function compressImageFile(file, { maxSide = 1600, quality = 0.82 }
   } catch { return file; }
   finally { try { bitmap?.close?.(); } catch { /* не критично */ } }
 }
+
+
 

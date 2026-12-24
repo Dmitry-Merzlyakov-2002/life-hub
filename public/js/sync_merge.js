@@ -21,7 +21,9 @@ export const SYNC_LABELS = Object.freeze({
   pronunciation: "Произношение",
   expenses_subs: "Подписки",
   planner: "Планнер",
-  habits: "Привычки"
+  habits: "Привычки",
+  /* v5.49 (addendum): дайджест Новостей — публичные карточки, не секреты. */
+  news: "Новости"
 });
 
 const PRIVATE_LOCAL_KEYS = Object.freeze([
@@ -32,7 +34,11 @@ const PRIVATE_LOCAL_KEYS = Object.freeze([
   /* v5.41: приватный хвост, который раньше переживал «Выйти и очистить». */
   "hub_cloud_owner_uid_v1", "hub_vault_expiry_snooze_v1", "hub_vault_notif_date_v1", "hub_vault_idle_min_v1",
   /* v5.46: техлог 24 ч не попадает ни в USB-бэкап, ни в «Выйти и очистить». */
-  "hub_diag_ring_v1"
+  "hub_diag_ring_v1",
+  /* v5.49: служебное состояние E2E-канала. Флаги «ждёт сети» и отметки
+     последней отправки принадлежат конкретному аккаунту — при смене uid
+     они обязаны исчезнуть, иначе чужой сейф выглядел бы синхронизированным. */
+  "hub_e2e_dirty_notes", "hub_e2e_dirty_vault", "hub_e2e_last_notes", "hub_e2e_last_vault"
 ]);
 
 const SAFE_LOCAL_KEYS = Object.freeze([
@@ -501,6 +507,105 @@ function mergeNotes(local, remote, now) {
   return { ...(timeOf(r) > timeOf(l) ? r : l), notes, folders, tombstones: keptTombstones, updatedAt: Math.max(timeOf(l), timeOf(r), now) };
 }
 
+/* ================= v5.49 (addendum): Новости в облаке ================= */
+/* Дайджест — публичные карточки и настройки сфер. Здесь нет ни ключей, ни
+   секретов, поэтому секция синхронизируется обычным белым списком.
+   Правила слияния детерминированы: одинаковый вход даёт одинаковый выход. */
+export const NEWS_DIGEST_LS = "hub_news_digest_v1";
+export const NEWS_PREFS_LS = "hub_news_prefs_v1";
+/* В облако уезжает компактный хвост, чтобы документ Firestore оставался лёгким. */
+export const NEWS_SYNC_MAX_CARDS = 40;
+/* Локально Новости держат до 400 карточек — слияние не должно их обрезать. */
+export const NEWS_LOCAL_MAX_CARDS = 400;
+const CYRILLIC_RE = /[\u0400-\u04FF]/;
+
+function newsText(value) { return typeof value === "string" ? value : ""; }
+
+/* Ключ дедупликации: id, затем нормализованный адрес, затем заголовок. */
+function newsKeyOf(item) {
+  if (!plain(item)) return "";
+  const id = newsText(item.id).trim();
+  if (id) return "id:" + id;
+  const url = newsText(item.url).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (url) return "url:" + url;
+  const title = newsText(item.title).trim().toLowerCase();
+  return title ? "title:" + title : "";
+}
+
+/* Переведённая русская карточка ценнее сырой английской: у неё есть кириллица.
+   При равном весе побеждает более свежая метка времени. */
+function newsCardScore(item) {
+  if (!plain(item)) return 0;
+  const text = newsText(item.title) + " " + newsText(item.summary) + " " + newsText(item.details);
+  let score = CYRILLIC_RE.test(text) ? 1000 : 0;
+  score += Math.min(400, Math.trunc((newsText(item.summary).length + newsText(item.details).length) / 10));
+  if (item.direct === true) score += 1;
+  return score;
+}
+
+export function pickNewsCard(first, second) {
+  const a = newsCardScore(first);
+  const b = newsCardScore(second);
+  if (b > a) return second;
+  if (a > b) return first;
+  return timeOf(second) > timeOf(first) ? second : first;
+}
+
+/* Дедупликация карточек по ключу, затем сортировка «свежие сверху» с
+   детерминированным тай-брейком по ключу. */
+export function mergeNewsCards(localCards, remoteCards, limit = NEWS_SYNC_MAX_CARDS) {
+  const map = new Map();
+  for (const item of [...list(localCards), ...list(remoteCards)]) {
+    if (!plain(item)) continue;
+    const key = newsKeyOf(item);
+    if (!key) continue;
+    const current = map.get(key);
+    map.set(key, current ? pickNewsCard(current, item) : item);
+  }
+  const max = Math.max(1, Math.trunc(Number(limit)) || NEWS_SYNC_MAX_CARDS);
+  return [...map.entries()]
+    .sort((a, b) => (timeOf(b[1]) - timeOf(a[1])) || String(a[0]).localeCompare(String(b[0])))
+    .slice(0, max)
+    .map(entry => entry[1]);
+}
+
+/* Настройки сфер: побеждает более свежий updatedAt, пустые значения не затирают
+   осмысленные. Список сфер объединяется, если метки времени совпали. */
+export function mergeNewsPrefs(localPrefs, remotePrefs) {
+  const l = plain(localPrefs) ? localPrefs : null;
+  const r = plain(remotePrefs) ? remotePrefs : null;
+  if (!l) return r ? { ...r } : null;
+  if (!r) return { ...l };
+  const lTime = Number(l.updatedAt) || 0;
+  const rTime = Number(r.updatedAt) || 0;
+  const base = rTime > lTime ? { ...r } : { ...l };
+  const out = { ...base };
+  const spheresOf = value => list(value).map(item => String(item || "")).filter(Boolean);
+  const lSpheres = spheresOf(l.activeSpheres);
+  const rSpheres = spheresOf(r.activeSpheres);
+  const chosen = rTime > lTime ? rSpheres : lSpheres;
+  const spheres = chosen.length ? chosen : [...lSpheres, ...rSpheres];
+  if (spheres.length) out.activeSpheres = [...new Set(spheres)];
+  const autoTranslate = typeof base.autoTranslate === "boolean"
+    ? base.autoTranslate
+    : typeof l.autoTranslate === "boolean" ? l.autoTranslate : r.autoTranslate;
+  if (typeof autoTranslate === "boolean") out.autoTranslate = autoTranslate;
+  out.updatedAt = Math.max(lTime, rTime);
+  return out;
+}
+
+function mergeNews(localPayload, remotePayload, now) {
+  const prefs = mergeNewsPrefs(localPayload.prefs, remotePayload.prefs);
+  const out = {
+    ...localPayload,
+    ...remotePayload,
+    cards: mergeNewsCards(localPayload.cards, remotePayload.cards, NEWS_SYNC_MAX_CARDS),
+    updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
+  };
+  if (prefs) out.prefs = prefs; else delete out.prefs;
+  return out;
+}
+
 /* Детерминированное слияние секции: локальное и облачное объединяются по id/updatedAt,
    надгробия не воскрешают удалённые записи, старые надгробия вычищаются. */
 export function mergeSyncPayload(section, localPayload, remotePayload, now = Date.now()) {
@@ -550,6 +655,7 @@ export function mergeSyncPayload(section, localPayload, remotePayload, now = Dat
       updatedAt: Math.max(lTime, rTime, now)
     };
   }
+  else if (section === "news") merged = mergeNews(localPayload, remotePayload, now);
   else if (section === "hub_prefs") merged = mergeHubPrefs(localPayload, remotePayload);
   else if (section === "math") merged = mergeMath(localPayload, remotePayload, now);
   else merged = mergeValue(localPayload, remotePayload);
@@ -732,6 +838,16 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
           const prefs = readLS(store, "hub_pronunciation_prefs_v1", {});
           mark(writeLS(store, "hub_pronunciation_prefs_v1", { ...(plain(prefs) ? prefs : {}), accent: merged.accent }));
         }
+      } else if (section === "news") {
+        /* v5.49 (addendum): облачные карточки добавляются к локальным, а не
+           заменяют их: локальный дайджест живёт до 400 карточек и не худеет. */
+        const localCards = list(readLS(store, NEWS_DIGEST_LS, []));
+        const cards = mergeNewsCards(localCards, list(merged.cards), NEWS_LOCAL_MAX_CARDS);
+        if (cards.length || localCards.length) mark(writeLS(store, NEWS_DIGEST_LS, cards));
+        if (plain(merged.prefs)) {
+          const localPrefs = readLS(store, NEWS_PREFS_LS, null);
+          mark(writeLS(store, NEWS_PREFS_LS, mergeNewsPrefs(localPrefs, merged.prefs) || merged.prefs));
+        }
       } else if (section === "hub_prefs") {
         for (const [field,key] of [["typography","hub_typography_v1"],["newsPrefs","hub_news_prefs_v1"],["plannerPrefs","hub_planner_prefs_v1"],["notesPrefs","hub_notes_prefs_v1"]]) {
           if (merged[field] !== undefined) { mark(writeLS(store,key,merged[field])); if(field === "typography") applyTypography(merged[field]); }
@@ -852,6 +968,17 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     const prefs = readLS(store, "hub_pronunciation_prefs_v1", null);
     return progress || prefs ? { progress: progress || {}, accent: prefs?.accent || "" } : null;
   }
+  if (section === "news") {
+    /* Точные ключи модуля Новостей: hub_news_digest_v1 и hub_news_prefs_v1. */
+    const cards = list(readLS(store, NEWS_DIGEST_LS, [])).filter(plain);
+    const prefs = readLS(store, NEWS_PREFS_LS, null);
+    if (!cards.length && !plain(prefs)) return null;
+    const newest = cards.reduce((max, item) => Math.max(max, timeOf(item)), 0);
+    const payload = { cards };
+    if (plain(prefs)) payload.prefs = prefs;
+    payload.updatedAt = Math.max(newest, Number(prefs?.updatedAt) || 0) || Date.now();
+    return payload;
+  }
   if (section === "hub_prefs") {
     const payload = {
       typography: readLS(store, "hub_typography_v1", null),
@@ -907,6 +1034,15 @@ export async function clearSyncedLocalData({ includePrivate = false, storage = n
   }
   try { store?.removeItem?.("hub_cloud_queue_v1"); } catch { /* очередь уже пуста */ }
   if (includePrivate) for (const key of PRIVATE_LOCAL_KEYS) { try { store?.removeItem?.(key); } catch { /* защищено */ } }
+  /* v5.49: локальное состояние E2E обнуляется вместе с приватными ключами —
+     новый аккаунт не должен унаследовать ни флаг «ждёт сети», ни отметку
+     последней синхронизации чужого сейфа. Сами запечатанные конверты в облаке
+     не трогаем: они принадлежат аккаунту, а не устройству. */
+  if (includePrivate) {
+    for (const key of ["hub_e2e_dirty_notes", "hub_e2e_dirty_vault", "hub_e2e_last_notes", "hub_e2e_last_vault"]) {
+      try { store?.removeItem?.(key); } catch { /* защищено */ }
+    }
+  }
   /* v5.41: ключи прогресса Перселя/математики живут вне белого списка — снимаем по префиксу. */
   try {
     const doomed = [];

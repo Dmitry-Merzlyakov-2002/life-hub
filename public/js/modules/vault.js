@@ -1,4 +1,5 @@
 
+
 /* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
@@ -14,11 +15,12 @@
 import { createUiIcon } from "../ui_icons.js";
 import { recognizeLoyaltyCardFromImage } from "../ai_tutor.js";
 
-import { sealWithPassword, openSealed } from "../crypto_local.js";
+import { sealWithPassword, openSealed, sealE2eEnvelope, openE2eEnvelope, mergeE2eRecords, E2E_DOC_IDS } from "../crypto_local.js";
 import { registerBackupProvider } from "../backup_registry.js";
 import {
   storeEncryptedFile, loadDecryptedFile, deleteEncryptedFile, normalizeFileMeta,
-  putCardImage, getCardImage, deleteCardImage, compressImageFile, VAULT_FILE_MAX_BYTES
+  putCardImage, getCardImage, deleteCardImage, compressImageFile, VAULT_FILE_MAX_BYTES,
+  readEncryptedBlobRecord, writeEncryptedBlobRecord, hasEncryptedBlobRecord, prepareCloudImage
 } from "../vault_files.js";
 
 export const VAULT_LS = "hub_vault_docs_v1";
@@ -275,6 +277,80 @@ export const VAULT_BACKUP_ID = "vault_docs";
 /* v5.13 (B-05): карты и фото — отдельная несекретная секция бэкапа. */
 export const VAULT_CARDS_BACKUP_ID = "vault_cards";
 export const VAULT_PASSWORD_HINT = "Пароль №2";
+/* v5.49: границы облака. Фото до 1 МБ уходят оригиналом, PDF/сканы — до 3 МБ.
+   Значения совпадают с vault_files.js один в один (там же подготовка фото). */
+export const VAULT_CLOUD_IMAGE_TARGET_BYTES = 1024 * 1024;
+export const VAULT_CLOUD_MAX_FILE_BYTES = 3 * 1024 * 1024;
+
+/* ================= v5.49 (addendum): ключи ИИ под Паролём №2 ================= */
+/* Ключи ИИ уходят в облако только запечатанными Паролём №2 из Сейфа.
+   Открытый текст не покидает устройство, а слияние неразрушающее: пустое
+   значение никогда не затирает действующий ключ, а списки ключей
+   объединяются без дублей и с сохранением порядка. */
+export const AI_KEYS_LS = "ear_ai_keys_v1";
+export const AI_KEY_LIST_FIELDS = Object.freeze(["geminiKey", "groqKey", "openrouterKey", "cohereKey", "huggingfaceKey", "apiKey", "keys"]);
+export const AI_KEY_SCALAR_FIELDS = Object.freeze(["customBaseUrl", "customUrl", "customApiKey", "customKey", "customModel"]);
+
+function aiPlainObject(value) { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
+function aiKeyLines(value) {
+  if (typeof value !== "string") return [];
+  return value.split("\n").map(line => line.trim()).filter(Boolean);
+}
+function aiScalarEmpty(value) {
+  if (value == null) return true;
+  if (typeof value === "string") return !value.trim();
+  return false;
+}
+
+/* Чистое слияние двух наборов ключей: без сети, без DOM, без утечек. */
+export function mergeAiKeysObjects(localKeys, remoteKeys) {
+  const local = aiPlainObject(localKeys) ? localKeys : {};
+  const remote = aiPlainObject(remoteKeys) ? remoteKeys : {};
+  const localTime = Number(local.updatedAt) || 0;
+  const remoteTime = Number(remote.updatedAt) || 0;
+  const remoteNewer = remoteTime > localTime;
+  const fields = [...new Set([...Object.keys(local), ...Object.keys(remote)])].sort();
+  const out = {};
+  for (const field of fields) {
+    const left = local[field];
+    const right = remote[field];
+    if (field === "updatedAt" || field.endsWith("UpdatedAt")) {
+      const stamp = Math.max(Number(left) || 0, Number(right) || 0);
+      if (stamp > 0) out[field] = stamp;
+      continue;
+    }
+    if (AI_KEY_LIST_FIELDS.includes(field)) {
+      /* Несколько ключей одного провайдера живут строками через \n. */
+      const seen = new Set();
+      const lines = [];
+      for (const line of [...aiKeyLines(left), ...aiKeyLines(right)]) {
+        if (seen.has(line)) continue;
+        seen.add(line);
+        lines.push(line);
+      }
+      if (lines.length) out[field] = lines.join("\n");
+      continue;
+    }
+    const leftEmpty = aiScalarEmpty(left);
+    const rightEmpty = aiScalarEmpty(right);
+    if (leftEmpty && rightEmpty) continue;
+    if (leftEmpty) { out[field] = right; continue; }
+    if (rightEmpty) { out[field] = left; continue; }
+    out[field] = remoteNewer ? right : left;
+  }
+  return out;
+}
+
+/* Сколько провайдеров реально настроено — для компактной строки статуса. */
+export function countAiKeyProviders(keys) {
+  const source = aiPlainObject(keys) ? keys : {};
+  let count = 0;
+  for (const field of ["geminiKey", "groqKey", "openrouterKey", "cohereKey", "huggingfaceKey"]) {
+    if (aiKeyLines(source[field]).length) count += 1;
+  }
+  if (typeof source.customApiKey === "string" && source.customApiKey.trim()) count += 1;
+  return count;
+}
 /* v4.4 (P0-5): автозакрытие сейфа, как у секретной папки заметок. */
 export const VAULT_IDLE_LS = "hub_vault_idle_min_v1";
 export const VAULT_IDLE_OPTIONS = Object.freeze([1, 2, 5]);
@@ -492,7 +568,9 @@ export function normalizeDoc(raw) {
     remindDays: normalizeRemindDays(raw.remindDays ?? VAULT_EXPIRY_WARN_DAYS),
     remindDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.remindDate || "")) ? String(raw.remindDate) : "",
     files: (Array.isArray(raw.files) ? raw.files : []).map(normalizeFileMeta).filter(Boolean).slice(0, 12),
-    createdAt: Number(raw.createdAt || 0) || Date.now()
+    createdAt: Number(raw.createdAt || 0) || Date.now(),
+    /* v5.49: отметка времени нужна для слияния облачной и локальной копий. */
+    updatedAt: Number(raw.updatedAt || 0) || Number(raw.createdAt || 0) || Date.now()
   };
 }
 
@@ -963,7 +1041,13 @@ let mounted = null;
 export async function mount(container, ctx = {}) {
   unmount();
   const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
-  const state = { tab: "cards", docsUnlocked: false, docsPassword: "", docs: [], cards: [] };
+  const state = {
+    tab: "cards", docsUnlocked: false, docsPassword: "", docs: [], cards: [],
+    /* v5.49: надгробия и состояние E2E-канала документов. */
+    docsTombstones: [], docsCloud: "local", docsConflict: null,
+    /* v5.49 (addendum): ключи ИИ синхронизируются тем же Паролём №2. */
+    aiKeys: null, aiKeysCloud: "local", aiKeysConflict: false
+  };
   /* v5.34/v5.36: ярлыки и уведомления открывают Сейф сразу на нужной вкладке. */
   try {
     const wantedTab = ctx?.launchTab || globalThis.__hubVaultTab;
@@ -1025,6 +1109,10 @@ export async function mount(container, ctx = {}) {
     state.docsUnlocked = false;
     state.docsPassword = "";
     state.docs = [];
+    /* v5.49 (addendum): набор ключей ИИ в памяти живёт только пока открыт сейф. */
+    state.aiKeys = null;
+    state.aiKeysCloud = "local";
+    state.aiKeysConflict = false;
     if (root.isConnected) paint();
   };
   const scheduleIdleLock = () => {
@@ -1107,12 +1195,220 @@ export async function mount(container, ctx = {}) {
   }
 
   async function persistDocs(next) {
-    const containerData = await sealWithPassword(next, state.docsPassword);
+    /* v5.49: надгробия удалённых документов едут внутри того же шифроконтейнера,
+       чтобы удаление на телефоне удаляло документ и на планшете. */
+    const payload = [...next, ...state.docsTombstones];
+    const containerData = await sealWithPassword(payload, state.docsPassword);
     if (!writeJson(VAULT_LS, containerData)) { notify("Не удалось сохранить документы."); return false; }
     state.docs = next;
-    /* v5.10 (ECO-04): обновляем только сроки — для тихой подсказки в Планнере. */
+    /* v5.10 (ECO-04): обновляем только сроки — для тихой подсказки в Планнере.
+       v5.49: подсказки остаются строго локальными и в облако не уходят. */
     writeVaultExpiryHints(next);
+    await pushDocsToCloud(next, state.docsTombstones);
     return true;
+  }
+
+  /* ================= v5.49: E2E-канал документов ================= */
+  const DOCS_DIRTY_LS = "hub_e2e_dirty_vault";
+  const DOCS_LAST_LS = "hub_e2e_last_vault";
+  const DOCS_CLOUD_SYNCED = "🔒 Облако E2E ·";
+  const vaultCloud = () => {
+    try { return ctx?.hub?.cloud || globalThis.__monolithCloud || null; } catch { return null; }
+  };
+  const vaultSigned = cloud => {
+    try {
+      const info = cloud?.status?.();
+      return info?.status === "signed" && Boolean(info?.uid || cloud?.uid);
+    } catch { return false; }
+  };
+  const readDocsFlag = key => { try { return String(localStorage.getItem(key) || ""); } catch { return ""; } };
+  const writeDocsFlag = (key, value) => {
+    try {
+      if (value) localStorage.setItem(key, String(value));
+      else localStorage.removeItem(key);
+      return true;
+    } catch { return false; }
+  };
+
+  /* Наружу уходит только запечатанный конверт: пароль №2 остаётся на устройстве. */
+  async function pushDocsToCloud(docs, tombstones) {
+    const cloud = vaultCloud();
+    if (!cloud || typeof cloud.pushE2eEnvelope !== "function" || !vaultSigned(cloud)) { state.docsCloud = "local"; return false; }
+    if (!state.docsPassword) { state.docsCloud = "local"; return false; }
+    try {
+      const sealed = await sealE2eEnvelope([...docs, ...tombstones], state.docsPassword, { headerId: "vault_docs_v1", updatedAt: Date.now() });
+      const result = await cloud.pushE2eEnvelope(E2E_DOC_IDS.vaultDocs, sealed);
+      if (result?.ok) {
+        state.docsCloud = "synced";
+        writeDocsFlag(DOCS_DIRTY_LS, "");
+        writeDocsFlag(DOCS_LAST_LS, String(Date.now()));
+        return true;
+      }
+    } catch { /* ниже честный флаг ожидания */ }
+    state.docsCloud = "pending";
+    writeDocsFlag(DOCS_DIRTY_LS, "1");
+    return false;
+  }
+
+  function splitDocsPayload(value) {
+    const list = Array.isArray(value) ? value : [];
+    const live = [];
+    const tombstones = [];
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      if (item.deleted === true) { tombstones.push({ id: String(item.id || ""), deleted: true, updatedAt: Number(item.updatedAt) || 0 }); continue; }
+      live.push(item);
+    }
+    return { live: live.filter(item => item.id), tombstones: tombstones.filter(item => item.id) };
+  }
+
+  async function mergeDocsWithCloud(password, cloudPayload) {
+    const merged = mergeE2eRecords([...state.docs, ...state.docsTombstones], Array.isArray(cloudPayload) ? cloudPayload : []);
+    state.docs = merged.live.map(normalizeDoc).filter(Boolean);
+    state.docsTombstones = merged.tombstones;
+    const containerData = await sealWithPassword([...merged.live, ...merged.tombstones], password);
+    writeJson(VAULT_LS, containerData);
+    writeVaultExpiryHints(state.docs);
+    state.docsConflict = null;
+    await pushDocsToCloud(merged.live, merged.tombstones);
+    return true;
+  }
+
+  async function syncDocsFromCloud(password) {
+    const cloud = vaultCloud();
+    if (!cloud || typeof cloud.pullE2eEnvelope !== "function" || !vaultSigned(cloud)) { state.docsCloud = "local"; return; }
+    let envelope = null;
+    try { envelope = await cloud.pullE2eEnvelope(E2E_DOC_IDS.vaultDocs); } catch { envelope = null; }
+    if (!envelope) {
+      state.docsCloud = "local";
+      await pushDocsToCloud(state.docs, state.docsTombstones);
+      return;
+    }
+    const opened = await openE2eEnvelope(envelope, password);
+    if (Array.isArray(opened)) { await mergeDocsWithCloud(password, opened); return; }
+    /* Другой Пароль №2 в облаке: тихий баннер, облако не трогаем. */
+    state.docsConflict = envelope;
+    state.docsCloud = "pending";
+  }
+
+  /* Ленивая догрузка файла, пришедшего с другого устройства: тянем
+     запечатанные куски, кладём шифротекст в локальную базу и расшифровываем
+     уже существующим ключом из документа. */
+  async function ensureCloudFile(meta) {
+    const chunks = Math.trunc(Number(meta?.cloudChunks)) || 0;
+    if (!chunks) return true;
+    const cloud = vaultCloud();
+    if (!cloud || typeof cloud.pullE2eBlob !== "function" || !vaultSigned(cloud)) return true;
+    try { if (await hasEncryptedBlobRecord(meta.id)) return true; } catch { /* ниже пробуем облако */ }
+    try {
+      const record = await cloud.pullE2eBlob(meta.id, chunks);
+      if (!record) return false;
+      return await writeEncryptedBlobRecord(meta.id, record);
+    } catch { return false; }
+  }
+
+  async function uploadDocFile(meta) {
+    const cloud = vaultCloud();
+    if (!cloud || typeof cloud.pushE2eBlob !== "function" || !vaultSigned(cloud)) return 0;
+    try {
+      const record = await readEncryptedBlobRecord(meta.id);
+      if (!record) return 0;
+      const result = await cloud.pushE2eBlob(meta.id, record);
+      return result?.ok ? Math.trunc(Number(result.total)) || 0 : 0;
+    } catch { return 0; }
+  }
+
+  /* ================= v5.49 (addendum): ключи ИИ через Пароль №2 ================= */
+  function readAiKeys() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(AI_KEYS_LS) || "{}");
+      return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    } catch { return {}; }
+  }
+  function writeAiKeys(value) {
+    try { localStorage.setItem(AI_KEYS_LS, JSON.stringify(value)); return true; } catch { return false; }
+  }
+  /* Модуль ИИ узнаёт об обновлении, не перезапуская приложение. */
+  function dispatchAiKeysUpdated() {
+    try {
+      if (typeof CustomEvent !== "undefined" && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("ear:ai-keys-updated"));
+      }
+    } catch { /* событие не критично */ }
+  }
+
+  async function pushAiKeysToCloud(keys, password) {
+    const cloud = vaultCloud();
+    const pass = String(password || state.docsPassword || "");
+    if (!cloud || typeof cloud.pushE2eEnvelope !== "function" || !vaultSigned(cloud)) { state.aiKeysCloud = "local"; return false; }
+    /* Пароль №2 уже в памяти: повторно спрашивать его не нужно никогда. */
+    if (!pass) { state.aiKeysCloud = "local"; return false; }
+    try {
+      const sealed = await sealE2eEnvelope({ keys: keys || {}, updatedAt: Date.now() }, pass, { headerId: "ai_keys_v1", updatedAt: Date.now() });
+      const result = await cloud.pushE2eEnvelope(E2E_DOC_IDS.aiKeys, sealed);
+      if (result?.ok) { state.aiKeysCloud = "synced"; state.aiKeysConflict = false; return true; }
+    } catch { /* ниже честный флаг ожидания сети */ }
+    state.aiKeysCloud = "pending";
+    return false;
+  }
+
+  async function syncAiKeysFromCloud(password) {
+    const cloud = vaultCloud();
+    state.aiKeysConflict = false;
+    const localKeys = readAiKeys();
+    state.aiKeys = localKeys;
+    if (!cloud || typeof cloud.pullE2eEnvelope !== "function" || !vaultSigned(cloud)) { state.aiKeysCloud = "local"; return; }
+    let envelope = null;
+    try { envelope = await cloud.pullE2eEnvelope(E2E_DOC_IDS.aiKeys); } catch { envelope = null; }
+    if (!envelope) {
+      /* Облако пусто: первый, у кого есть ключи, запечатывает их сам. */
+      if (countAiKeyProviders(localKeys)) await pushAiKeysToCloud(localKeys, password);
+      else state.aiKeysCloud = "local";
+      return;
+    }
+    const opened = await openE2eEnvelope(envelope, password);
+    const remoteKeys = opened && typeof opened === "object" && !Array.isArray(opened) && opened.keys
+      && typeof opened.keys === "object" && !Array.isArray(opened.keys) ? opened.keys : null;
+    if (!remoteKeys) {
+      /* Другой Пароль №2 в облаке: спокойное предупреждение, облако не трогаем. */
+      state.aiKeysConflict = true;
+      state.aiKeysCloud = "pending";
+      return;
+    }
+    const merged = mergeAiKeysObjects(localKeys, remoteKeys);
+    state.aiKeys = merged;
+    const mergedJson = JSON.stringify(merged);
+    if (mergedJson !== JSON.stringify(localKeys) && writeAiKeys(merged)) dispatchAiKeysUpdated();
+    if (countAiKeyProviders(merged) && mergedJson !== JSON.stringify(remoteKeys)) await pushAiKeysToCloud(merged, password);
+    else state.aiKeysCloud = "synced";
+  }
+
+  /* Компактная строка статуса ключей ИИ: без паники и без открытых значений. */
+  function aiKeysRow() {
+    const current = state.aiKeys || readAiKeys();
+    const count = countAiKeyProviders(current);
+    const tone = state.aiKeysCloud === "synced" ? "synced" : state.aiKeysCloud === "pending" ? "pending" : "local";
+    const box = el("div", { class: "vault-e2e-keys", "data-testid": "vault-ai-keys" });
+    box.append(el("p", {
+      class: "vault-e2e-pill", "data-state": tone, "data-testid": "vault-ai-keys-status",
+      role: "status", text: `🔑 Ключи ИИ (E2E): ${count} пров.`
+    }));
+    const sync = el("button", { type: "button", class: "vault-mini vault-e2e-sync", text: "Синхронизировать ключи", "data-testid": "vault-ai-keys-sync" });
+    sync.addEventListener("click", () => {
+      sync.disabled = true;
+      void (async () => {
+        try {
+          const ok = await pushAiKeysToCloud(readAiKeys(), state.docsPassword);
+          notify(ok ? "Ключи ИИ отправлены в облако." : "Ключи ИИ останутся на устройстве до появления сети.");
+          paint();
+        } finally { sync.disabled = false; }
+      })();
+    });
+    box.append(sync);
+    if (state.aiKeysConflict) {
+      box.append(el("p", { class: "vault-e2e-conflict-title", "data-testid": "vault-ai-keys-conflict", text: "В облаке сохранены ключи ИИ с другим Паролём №2" }));
+    }
+    return box;
   }
 
   function paint() {
@@ -1132,9 +1428,68 @@ export async function mount(container, ctx = {}) {
     else body.append(cardsView());
   }
 
+  /* v5.49: спокойный статус E2E-канала документов. */
+  function docsCloudLabel() {
+    if (state.docsCloud === "synced") return `${DOCS_CLOUD_SYNCED} ${state.docs.length} док.`;
+    if (state.docsCloud === "pending" || readDocsFlag(DOCS_DIRTY_LS)) return "🔒 Офлайн · ждёт сети";
+    if (state.docsCloud === "local") return "🔒 Только локально";
+    return readDocsFlag(DOCS_LAST_LS) ? `${DOCS_CLOUD_SYNCED} ${state.docs.length} док.` : "🔒 Только локально";
+  }
+
+  function docsCloudPill() {
+    const label = docsCloudLabel();
+    const tone = label.startsWith(DOCS_CLOUD_SYNCED) ? "synced" : label.includes("Офлайн") ? "pending" : "local";
+    return el("p", { class: "vault-e2e-pill", "data-state": tone, "data-testid": "vault-docs-cloud", role: "status", text: label });
+  }
+
+  /* Другой Пароль №2 в облаке: без паники и без перезаписи. */
+  function docsConflictBanner() {
+    if (!state.docsConflict) return null;
+    const box = el("div", { class: "vault-e2e-conflict", "data-testid": "vault-docs-conflict" });
+    box.append(el("p", { class: "vault-e2e-conflict-title", text: "В облаке сохранён сейф документов с другим Паролем №2" }));
+    const input = el("input", { type: "password", placeholder: "Пароль №2 из облака", "aria-label": "Пароль облачного сейфа документов", "data-testid": "vault-docs-conflict-pass", autocomplete: "off" });
+    input.setAttribute("inputmode", "numeric");
+    const row = el("div", { class: "vault-actions" });
+    const merge = el("button", { type: "button", class: "vault-primary", text: "Объединить", "data-testid": "vault-docs-conflict-merge" });
+    const replace = el("button", { type: "button", class: "vault-mini", text: "Заменить облако текущей копией", "data-testid": "vault-docs-conflict-replace" });
+    const fail = el("p", { class: "vault-error", hidden: true });
+    merge.addEventListener("click", () => {
+      const cloudPassword = input.value || "";
+      if (!cloudPassword) { fail.textContent = "Введите пароль облачного сейфа."; fail.hidden = false; return; }
+      merge.disabled = true;
+      void (async () => {
+        try {
+          const envelope = state.docsConflict;
+          const openedCloud = envelope ? await openE2eEnvelope(envelope, cloudPassword) : null;
+          if (!Array.isArray(openedCloud)) { fail.textContent = "Неверный пароль облачного сейфа."; fail.hidden = false; return; }
+          await mergeDocsWithCloud(state.docsPassword, openedCloud);
+          input.value = "";
+          paint();
+          notify("Сейфы документов объединены.");
+        } finally { merge.disabled = false; }
+      })();
+    });
+    replace.addEventListener("click", () => {
+      replace.disabled = true;
+      void (async () => {
+        try {
+          state.docsConflict = null;
+          const pushed = await pushDocsToCloud(state.docs, state.docsTombstones);
+          paint();
+          notify(pushed ? "Облако заменено текущей копией." : "Отправим, когда появится сеть.");
+        } finally { replace.disabled = false; }
+      })();
+    });
+    row.append(merge, replace);
+    box.append(input, row, fail);
+    return box;
+  }
+
   function docsView() {
     const wrap = el("div", { class: "vault-panel" });
-    wrap.append(el("p", { class: "vault-hint", text: "Документы шифруются Паролем №2 на этом устройстве. В облако и в ИИ они не уходят." }));
+    /* v5.49: документы уходят в облако только запечатанными Паролем №2. */
+    wrap.append(el("p", { class: "vault-hint", text: "Документы шифруются Паролем №2 на этом устройстве. В облако уходит только запечатанный сейф, в ИИ — ничего." }));
+    wrap.append(docsCloudPill());
     if (!state.docsUnlocked) {
       const open = el("button", { type: "button", class: "vault-primary", text: readJson(VAULT_LS, null) ? "🔓 Открыть сейф · Пароль №2" : "🔒 Задать Пароль №2", "data-testid": "vault-unlock" });
       open.addEventListener("click", openUnlockDialog);
@@ -1144,6 +1499,10 @@ export async function mount(container, ctx = {}) {
     const add = el("button", { type: "button", class: "vault-primary", text: "＋ Документ", "data-testid": "vault-add-doc" });
     add.addEventListener("click", () => openDocDialog(null));
     wrap.append(add);
+    const conflictBox = docsConflictBanner();
+    if (conflictBox) wrap.append(conflictBox);
+    /* v5.49 (addendum): ключи ИИ — одна спокойная строка внутри открытого сейфа. */
+    wrap.append(aiKeysRow());
     const list = el("div", { class: "vault-list", "data-testid": "vault-docs" });
     if (!state.docs.length) list.append(el("p", { class: "vault-empty", text: "Сейф пуст. Добавьте первый документ." }));
     for (const doc of sortByExpiry(state.docs)) {
@@ -1178,8 +1537,15 @@ export async function mount(container, ctx = {}) {
       const remove = el("button", { type: "button", class: "vault-mini", text: "Удалить" });
       remove.addEventListener("click", () => {
         void (async () => {
+          /* v5.49: надгробие, иначе облачная копия воскресит документ. */
+          state.docsTombstones = [...state.docsTombstones.filter(item => item.id !== doc.id), { id: doc.id, deleted: true, updatedAt: Date.now() }];
           if (await persistDocs(state.docs.filter(item => item.id !== doc.id))) {
-            for (const file of doc.files || []) { try { await deleteEncryptedFile(file.id); } catch { /* файл уже удалён */ } }
+            const cloud = vaultCloud();
+            const online = cloud && typeof cloud.deleteE2eBlob === "function" && vaultSigned(cloud);
+            for (const file of doc.files || []) {
+              try { await deleteEncryptedFile(file.id); } catch { /* файл уже удалён */ }
+              if (online) { try { await cloud.deleteE2eBlob(file.id, Math.trunc(Number(file.cloudChunks)) || 0); } catch { /* недоступно */ } }
+            }
             paint(); notify("Документ удалён.");
           }
         })();
@@ -1309,6 +1675,27 @@ export async function mount(container, ctx = {}) {
       input.setAttribute("autocomplete", "off");
     }
     const error = el("p", { class: "vault-error", hidden: true });
+    /* v5.49: сейф мог быть создан на другом устройстве. Тогда локального
+       контейнера нет, а в облаке лежит запечатанный сейф — предлагаем его
+       открыть существующим Паролем №2 и не заводим новый пустой. */
+    let cloudOnlyEnvelope = null;
+    const hint = el("p", { class: "vault-hint", text: "Пароль №2 не связан с Паролем №1 из Заметок. Восстановить его нельзя." });
+    if (!hasVault) {
+      void (async () => {
+        const cloud = vaultCloud();
+        if (!cloud || typeof cloud.pullE2eEnvelope !== "function" || !vaultSigned(cloud)) return;
+        try {
+          const envelope = await cloud.pullE2eEnvelope(E2E_DOC_IDS.vaultDocs);
+          if (envelope) {
+            cloudOnlyEnvelope = envelope;
+            hint.textContent = "Найден зашифрованный сейф документов в облаке · введите ваш существующий Пароль №2";
+            hint.dataset.cloud = "found";
+            passInput.placeholder = "Существующий Пароль №2";
+            submit.textContent = "Открыть сейф из облака";
+          }
+        } catch { /* нет сети — обычный локальный сценарий */ }
+      })();
+    }
     const meter = el("div", { class: "vault-strength", "data-level": "0", role: "status", "aria-live": "polite", hidden: hasVault }, el("span", { class: "vault-strength-bar" }), el("span", { class: "vault-strength-label" }));
     if (!hasVault) {
       passInput.addEventListener("input", () => {
@@ -1321,30 +1708,54 @@ export async function mount(container, ctx = {}) {
     submit.addEventListener("click", () => {
       const password = passInput.value || "";
       /* Минимум 8 символов — только при создании: уже созданные сейфы с короткими паролями продолжают открываться. */
-      if (!hasVault && password.length < MIN_VAULT_PASSWORD) { error.textContent = `Пароль должен быть не короче ${MIN_VAULT_PASSWORD} символов.`; error.hidden = false; return; }
+      if (!hasVault && !cloudOnlyEnvelope && password.length < MIN_VAULT_PASSWORD) { error.textContent = `Пароль должен быть не короче ${MIN_VAULT_PASSWORD} символов.`; error.hidden = false; return; }
       if (hasVault && !password) { error.textContent = "Введите пароль."; error.hidden = false; return; }
       if (!hasVault && repeat && repeat.value !== password) { error.textContent = "Пароли не совпадают."; error.hidden = false; return; }
       submit.disabled = true;
       void (async () => {
         try {
+          if (!hasVault && cloudOnlyEnvelope) {
+            const openedCloud = await openE2eEnvelope(cloudOnlyEnvelope, password);
+            if (!Array.isArray(openedCloud)) { error.textContent = "Неверный пароль облачного сейфа."; error.hidden = false; return; }
+            const split = splitDocsPayload(openedCloud);
+            const created = await sealWithPassword([...split.live, ...split.tombstones], password);
+            if (!writeJson(VAULT_LS, created)) { error.textContent = "Не удалось сохранить сейф."; error.hidden = false; return; }
+            state.docsUnlocked = true; state.docsPassword = password;
+            state.docs = split.live.map(normalizeDoc).filter(Boolean);
+            state.docsTombstones = split.tombstones;
+            state.docsCloud = "synced";
+            writeVaultExpiryHints(state.docs);
+            /* v5.49 (addendum): ключи ИИ тянем тем же Паролём №2. */
+            await syncAiKeysFromCloud(password);
+            dialog.close(); paint(); notify("Сейф документов открыт из облака.");
+            return;
+          }
           if (!hasVault) {
             const created = await sealWithPassword([], password);
             if (!writeJson(VAULT_LS, created)) { error.textContent = "Не удалось создать сейф."; error.hidden = false; return; }
             state.docsUnlocked = true; state.docsPassword = password; state.docs = [];
             writeVaultExpiryHints(state.docs);
+            /* v5.49 (addendum): новый сейф сразу подхватывает облачные ключи ИИ. */
+            await syncAiKeysFromCloud(password);
             dialog.close(); paint(); notify("Сейф документов создан.");
             return;
           }
           const opened = await openSealed(readJson(VAULT_LS, null), password);
           if (!Array.isArray(opened)) { error.textContent = "Неверный пароль."; error.hidden = false; return; }
+          const split = splitDocsPayload(opened);
           state.docsUnlocked = true; state.docsPassword = password;
-          state.docs = opened.map(normalizeDoc).filter(Boolean);
+          state.docs = split.live.map(normalizeDoc).filter(Boolean);
+          state.docsTombstones = split.tombstones;
           writeVaultExpiryHints(state.docs);
+          /* v5.49: тянем облачную копию тем же Паролем №2 и сливаем по updatedAt. */
+          await syncDocsFromCloud(password);
+          /* v5.49 (addendum): ключи ИИ — тем же Паролём №2, без второго вопроса. */
+          await syncAiKeysFromCloud(password);
           dialog.close(); paint(); notify("Сейф открыт.");
         } finally { submit.disabled = false; }
       })();
     });
-    dialog.append(headRow, el("p", { class: "vault-hint", text: "Пароль №2 не связан с Паролем №1 из Заметок. Восстановить его нельзя." }), passInput);
+    dialog.append(headRow, hint, passInput);
     if (repeat) dialog.append(repeat);
     dialog.append(meter, error, submit);
     root.append(dialog);
@@ -1721,16 +2132,33 @@ export async function mount(container, ctx = {}) {
         }
         try {
           for (const file of pendingFiles) {
-            const source = compress.checked && /^image\//i.test(file.type) ? await compressImageFile(file) : file;
+            const isImage = /^image\//i.test(file.type || "");
+            /* v5.49: фото до 1 МБ уходят в облако оригиналом, крупнее — мягкое
+               сжатие до 2400px (0.92 → 0.86 → 0.80), затем 1800px/0.82. */
+            const base = compress.checked && isImage ? await compressImageFile(file) : file;
+            const source = isImage ? await prepareCloudImage(base) : base;
+            if (!isImage && (Number(source.size) || 0) > VAULT_CLOUD_MAX_FILE_BYTES) {
+              throw new Error("Файл больше 3 МБ — облако его не примет. Выберите файл поменьше.");
+            }
             const bytes = new Uint8Array(await source.arrayBuffer());
             const mime = source.type || file.type;
-            stored.push(await storeEncryptedFile(bytes, { name: file.name || "файл", mime }));
+            const meta = await storeEncryptedFile(bytes, { name: file.name || "файл", mime });
+            /* Сколько кусков уедет в облако, решает размер шифротекста. */
+            const chunks = await uploadDocFile(meta);
+            if (chunks) meta.cloudChunks = chunks;
+            stored.push(meta);
           }
           draft.files = [...keptFiles, ...stored].slice(0, 12);
           const next = existing ? state.docs.map(item => item.id === draft.id ? draft : item) : [...state.docs, draft];
           if (await persistDocs(next)) {
             const removed = (existing?.files || []).filter(meta => !draft.files.some(item => item.id === meta.id));
-            for (const meta of removed) { try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ } }
+            for (const meta of removed) {
+              try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ }
+              const cloud = vaultCloud();
+              if (cloud && typeof cloud.deleteE2eBlob === "function" && vaultSigned(cloud)) {
+                try { await cloud.deleteE2eBlob(meta.id, Math.trunc(Number(meta.cloudChunks)) || 0); } catch { /* недоступно */ }
+              }
+            }
             dialog.close(); paint(); notify("Документ сохранён.");
           } else {
             for (const meta of stored) { try { await deleteEncryptedFile(meta.id); } catch { /* уже удалён */ } }
@@ -1968,7 +2396,11 @@ export async function mount(container, ctx = {}) {
   /* Полноэкранный просмотр: название документа, файл подзаголовком, зум, поворот, обрезка. */
   async function openViewer(meta, doc = null) {
     let bytes;
-    try { bytes = await loadDecryptedFile(meta); }
+    try {
+      /* v5.49: файл, приехавший с другого устройства, догружаем из облака. */
+      await ensureCloudFile(meta);
+      bytes = await loadDecryptedFile(meta);
+    }
     catch (failure) { notify(String(failure?.message || "Не удалось открыть файл.")); return; }
     const url = makeUrl(bytes, meta.mime);
     let currentUrl = url;
@@ -2310,6 +2742,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

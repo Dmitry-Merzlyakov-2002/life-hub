@@ -1129,6 +1129,8 @@ export function installHub(app, options = {}) {
     try { recordDiagEvent("hub", "module", "leave " + String(moduleId).slice(0, 40)); } catch { /* журнал не критичен */ }
     dispatchModuleLifecycle("hub:module-leave", moduleId);
     if (!activeLifecycleModule || activeLifecycleModule === moduleId) activeLifecycleModule = "";
+    /* v5.49 (addendum): закрытие Новостей — повод сразу отправить дайджест. */
+    if (moduleId === "news") void enqueueNewsSection();
   }
 
   let focusPill = null;
@@ -1401,7 +1403,9 @@ export function installHub(app, options = {}) {
     if (!force && document.hidden) return;
     /* v5.12: только непустые секции и только при изменившейся подписи.
        Пустые массивы/объекты больше не затирают непустое облако. */
-    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs"];
+    /* v5.49 (addendum): "news" — публичный дайджест; ключи ИИ идут отдельным
+       запечатанным каналом и в этот список не попадают. */
+    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs", "news"];
     for (const section of sections) {
       try {
         const payload = await collectLocalSection(section);
@@ -1414,6 +1418,23 @@ export function installHub(app, options = {}) {
     }
   }
   const cloudSectionTimer = setInterval(() => { void enqueueLocalSections(); }, 20000);
+  /* v5.49 (addendum): свежий дайджест Новостей уходит в облако сразу после
+     генерации или правки — сам модуль Новостей для этого менять не нужно. */
+  async function enqueueNewsSection() {
+    if (!cloud.uid || cloud.isPaused?.()) return;
+    try {
+      const payload = await collectLocalSection("news");
+      if (!payload) return;
+      cloud.enqueue("news", payload);
+    } catch { /* один раздел не должен останавливать остальные */ }
+  }
+  const onNewsActivity = event => {
+    if (String(event?.detail?.type || "") !== "news") return;
+    void enqueueNewsSection();
+  };
+  const onNewsJob = () => { void enqueueNewsSection(); };
+  window.addEventListener("hub:activity", onNewsActivity, globalOpts());
+  window.addEventListener("hub:news-job", onNewsJob, globalOpts());
   /* v5.41: уход в фон или закрытие вкладки — сначала собираем локальные правки, затем отправляем. */
   const flushSectionsOnHide = () => {
     void (async () => {
@@ -1806,7 +1827,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.48" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.49" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
