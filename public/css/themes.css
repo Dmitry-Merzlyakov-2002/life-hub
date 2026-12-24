@@ -1,4 +1,5 @@
 
+
 /* Block 9A design system: five author themes + font style switch.
    Legacy variable names are retained so Blocks 3-8 keep their palettes. */
 :root {
@@ -18,6 +19,9 @@
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --surface-strong: var(--surface-raised, var(--surface, #15181e));
 }
+:root { --warn: #e8b85a; }
+:root[data-mode="light"] { --warn: #8a5a00; }
+:root[data-mode="dark"] { --warn: #e8b85a; }
 :root[data-font="literata"] { --font-book: "Literata", Georgia, "Times New Roman", serif; }
 :root[data-font="lora"] { --font-book: "Lora", Georgia, "Times New Roman", serif; }
 :root[data-font="merriweather"] { --font-book: "Merriweather", Georgia, "Times New Roman", serif; }
@@ -198,13 +202,13 @@
 :root:not([data-theme]) { --bg:#000; --surface:#0d0f12; --surface-raised:#15181e; --text:#e6e8ec; --muted:#9aa1ac; --accent:#ff6a2e; --accent-2:#e03a3a; --accent-fill:#ff5a1f; --on-accent:#0a0a0a; --cta-bg:#ff5a1f; --cta-text:#0a0a0a; --border:#2a2e36; --active:#1a1410; --word-active:#5a2a14; --translation:#f0c0a8; --danger:#ff7468; --glow:rgb(255 90 31 / 45%); --radius-control:6px; --radius-card:8px; --radius-pill:6px; --card-shadow:none; --ambient-1:#ff5a1f; --ambient-2:#d92b2b; --scrim:rgb(0 0 0 / 72%); }
 
 /* Theme-specific character */
-:root[data-theme="rammstein"] #app,
-:root[data-theme="rammstein"] .bottom-sheet,
-:root[data-theme="rammstein"] .ielts-dialog,
-:root[data-theme="rammstein"] #dialog-ai-consent,
-:root[data-theme="rammstein"] #night-peek,
-:root[data-theme="rammstein"] #toast { filter: brightness(var(--oled-brightness)); }
-:root[data-theme="rusty-parchment"] body { background-image: radial-gradient(circle at 20% 0%, rgb(255 255 255 / 35%), transparent 45%); }
+:root[data-theme="rammstein"][data-oled-dim="1"] #app,
+:root[data-theme="rammstein"][data-oled-dim="1"] .bottom-sheet,
+:root[data-theme="rammstein"][data-oled-dim="1"] .ielts-dialog,
+:root[data-theme="rammstein"][data-oled-dim="1"] #dialog-ai-consent,
+:root[data-theme="rammstein"][data-oled-dim="1"] #night-peek,
+:root[data-theme="rammstein"][data-oled-dim="1"] #toast { filter: brightness(var(--oled-brightness)); }
+:root[data-theme="rusty-parchment"][data-mode="light"] body { background-image: radial-gradient(circle at 20% 0%, rgb(255 255 255 / 35%), transparent 45%); }
 :root[data-theme="editorial-light"] :is(h1, h2) { letter-spacing: -0.02em; }
 /* v3.3: атмосферная подсветка для всех 6 тем (--glow-intensity 0..100, --glow-size 50..150; по умолчанию 85/115 = на 15% мягче и шире прежнего midnight-glow) */
 :root { --glow-intensity: 85; --glow-size: 115; --glow-a1: 38; --glow-a2: 34; }
@@ -396,7 +400,7 @@
   box-shadow: 0 1px 0 rgb(17 17 17 / 4%), 0 12px 26px rgb(17 17 17 / 7%);
 }
 
-:root[data-theme="editorial-light"] :is(.zone-muted, .zone-phrase-first, .cab-fold-title) { color: #4f545b; }
+:root[data-theme="editorial-light"][data-mode="light"] :is(.zone-muted, .zone-phrase-first, .cab-fold-title) { color: #4f545b; }
 
 :root[data-theme="stalker-pda"][data-mode="dark"] :is(.zone-panel, .zone-artifact, .cabinet-card) {
   background-color: #0d120b;
@@ -689,7 +693,7 @@
 }
 
 /* Архивный пергамент · День: сепия-виньетка и бордовый воск */
-:root[data-theme="rusty-parchment"] body {
+ :root[data-theme="rusty-parchment"][data-mode="light"] body {
   background-image:
     radial-gradient(120% 90% at 50% 50%, transparent 52%, rgb(96 68 40 / 16%) 100%),
     radial-gradient(46% 32% at 12% 4%, rgb(255 252 240 / 60%), transparent 72%);
@@ -719,17 +723,17 @@
 }
 
 /* Журнальный лист · День: графит-кобальт, типографическая рамка и тёплый солнечный блик */
-:root[data-theme="editorial-light"] body {
+:root[data-theme="editorial-light"][data-mode="light"] body {
   background-image:
     radial-gradient(48% 34% at 92% 4%, rgb(217 178 122 / 22%), transparent 70%),
     linear-gradient(180deg, rgb(255 253 248 / 40%), transparent 40%);
 }
-:root[data-theme="editorial-light"] #app::before {
+:root[data-theme="editorial-light"][data-mode="light"] #app::before {
   background-image:
     radial-gradient(70% 38% at 18% 0%, color-mix(in srgb, var(--ambient-1) 14%, transparent), transparent 70%),
     repeating-linear-gradient(90deg, rgb(27 74 143 / 5%) 0 1px, transparent 1px 42px);
 }
-:root[data-theme="editorial-light"] :is(h1, h2) { border-color: rgb(27 74 143 / 18%); }
+:root[data-theme="editorial-light"][data-mode="light"] :is(h1, h2) { border-color: rgb(27 74 143 / 18%); }
 
 /* КПК Зоны · День: оливковая координатная сетка 0.06, янтарная дымка радара, уголки */
 :root[data-theme="stalker-pda"][data-mode="light"] body {
@@ -816,10 +820,12 @@
 /* v5.21: единый luxe-контур 1.5px для карточек, полей, пилюль и модалок во всех 6 палитрах Day/Night.
    v5.44 (AUDIT-W4): :where() вместо :is() — нулевая специфичность, иначе серый
    --border-strong перебивал явные рамки ghost-иконок, CTA и danger-кнопок. */
-:root :where(dialog, .card, .hub-tile, .hub-set-card, .hub-now-pill, .notes-card, .notes-chip,
+:where(dialog, .card, .hub-tile, .hub-set-card, .hub-now-pill, .notes-card, .notes-chip,
     .vault-wallet-card, .vault-card-pass, .habits-card, .habit-cell, .planner-sphere,
     input, select, textarea, button, [class*="pill"], [class*="modal"], [class*="card"]) {
   border-width: 1.5px;
   border-color: var(--border-strong);
 }
+
+
 

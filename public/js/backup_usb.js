@@ -1,5 +1,6 @@
 
 
+
 import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js";
 /* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
@@ -17,7 +18,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.51";
+export const APP_VERSION = "5.52";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -294,7 +295,7 @@ export const VOCAB_TRIAGE_BACKUP_TYPE = "hub_vocab_triage_backup";
 export function exportVocabTriageBackup() {
   return {
     type: VOCAB_TRIAGE_BACKUP_TYPE,
-    version: 5.51,
+    version: 5.52,
     exportedAt: new Date().toISOString(),
     known: readKnownWords(),
     queue: readUnknownQueue()
@@ -349,7 +350,7 @@ function runglishKey(entry) {
 }
 export function exportRunglishBackup() {
   const raw = readJsonLS("hub_runglish_log_v1", []);
-  return { type: RUNGLISH_BACKUP_TYPE, version: 5.51, exportedAt: new Date().toISOString(), entries: runglishEntries(raw) };
+  return { type: RUNGLISH_BACKUP_TYPE, version: 5.52, exportedAt: new Date().toISOString(), entries: runglishEntries(raw) };
 }
 export function importRunglishBackup(payload = {}) {
   const raw = readJsonLS("hub_runglish_log_v1", []);
@@ -379,7 +380,7 @@ function newsCardKey(item) {
 export function exportNewsCoreBackup() {
   return {
     type: NEWS_CORE_BACKUP_TYPE,
-    version: 5.51,
+    version: 5.52,
     exportedAt: new Date().toISOString(),
     digest: readJsonLS("hub_news_digest_v1", []),
     prefs: readJsonLS("hub_news_prefs_v1", {})
@@ -613,6 +614,8 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
+
 
 
 

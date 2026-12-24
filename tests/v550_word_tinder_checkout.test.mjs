@@ -1,5 +1,6 @@
 
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, statSync, readdirSync } from "node:fs";
@@ -233,11 +234,11 @@ test("v5.51 SYNC: vocab_triage объединяет знакомое по union 
   assert.ok(merged2.known.lemmas.includes("delta"), "mergeSyncPayload знает секцию");
 });
 
-test("v5.50 CHECKOUT: мобильный диалог «На кассе» переопределяет UA-умолчания", () => {
+test("v5.51 CHECKOUT: мобильный диалог «На кассе» переопределяет UA-умолчания", () => {
   const css = readSource("css/modules/vault.css");
   const js = readSource("js/modules/vault.js");
-  const block = css.slice(css.indexOf("v5.50"));
-  assert.ok(block.length > 0, "блок v5.50 в vault.css есть");
+  const block = css.slice(css.indexOf("v5.51"));
+  assert.ok(block.length > 0, "блок v5.51 в vault.css есть");
   for (const needle of ["max-width: none", "max-height: none", "100dvw", "100dvh", "grid-template-rows: auto minmax(0, 1fr) auto", "box-sizing: border-box"]) {
     assert.ok(block.includes(needle), `vault.css: ${needle}`);
   }
@@ -271,7 +272,7 @@ test("v5.51 SHELL: 119 путей, library.json последним, без но�
   for (const name of ["srs.css", "modules/vault.css"]) assert.ok(cssFiles.has(name), `${name} на месте`);
 });
 
-test("v5.51 GUARDS: Zero-XSS, CSS-баланс, accent-fill, lookbehind и версии 5.51", () => {
+test("v5.51 GUARDS: Zero-XSS, CSS-баланс, accent-fill, lookbehind и версии", () => {
   const files = [
     "js/srs.js", "js/storage.js", "js/packs.js", "js/cloud_sync.js", "js/sync_merge.js", "js/hub.js",
     "js/profile.js", "js/offline.js", "js/backup_usb.js", "js/guide.js", "js/modules/vault.js", "sw.js"
@@ -288,22 +289,28 @@ test("v5.51 GUARDS: Zero-XSS, CSS-баланс, accent-fill, lookbehind и ве�
     assert.doesNotMatch(css, /(?:button|btn|tab|-tab|chip|pill)[^{}{\n]*\{[^{}]*background(?:-color)?:\s*var\(--accent\)\s*;/i, `${path}: accent-fill`);
     assert.doesNotMatch(css, /accent-contrast/, `${path}: без accent-contrast`);
   }
-  assert.match(readSource("js/profile.js"), /APP_VERSION = "5\.51"/);
-  assert.match(readSource("js/offline.js"), /APP_RELEASE = "5\.51"/);
-  assert.match(readSource("js/offline.js"), /SHELL_CACHE = "ear-shell-v551-1"/);
-  assert.match(readSource("sw.js"), /SHELL_CACHE = "ear-shell-v551-1"/);
-  assert.match(readSource("js/backup_usb.js"), /APP_VERSION = "5\.51"/);
-  assert.match(readSource("js/hub.js"), /MONOLITH v5\.51/);
+  const profile = readSource("js/profile.js");
+  const version = /APP_VERSION = "([^"]+)"/.exec(profile)[1];
+  const offline = readSource("js/offline.js");
+  const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
+  assert.ok(profile.includes(`APP_VERSION = "${version}"`));
+  assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
+  assert.ok(offline.includes(`SHELL_CACHE = "${shell}"`));
+  assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
+  assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
+  assert.ok(readSource("js/hub.js").includes(`MONOLITH v${version}`));
   const guide = readSource("js/guide.js");
-  for (const needle of ["v5.9", "v5.49", "v5.51", "v5.51", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
+  for (const needle of ["v5.9", "v5.49", "v5.51", "v5.52", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
   const spec = readText("CURRENT_SPEC.md");
-  assert.match(spec, /^# CURRENT_SPEC — earApp v5\.51/m);
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v551-1"));
-  assert.ok(spec.includes("APP_RELEASE=5.51"));
+  assert.ok(spec.startsWith(`# CURRENT_SPEC — earApp v${version}`));
+  assert.ok(spec.includes(`SHELL_CACHE=${shell}`));
+  assert.ok(spec.includes(`APP_RELEASE=${version}`));
   assert.ok(spec.includes("(119 путей)"));
   const workflow = readText(".github/workflows/pages.yml");
-  assert.ok(workflow.includes("ear-shell-v551-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.51"'));
-  assert.ok(workflow.includes("MONOLITH v5.51"));
+  assert.ok(workflow.includes(shell));
+  assert.ok(workflow.includes(`APP_VERSION = "${version}"`));
+  assert.ok(workflow.includes(`MONOLITH v${version}`));
 });
+
+
 

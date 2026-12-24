@@ -1,3 +1,4 @@
+
 /* v5.0 MONOLITH — Планнер: тактильные сферы, список и календарь.
    Все цвета — только из токенов темы, чтобы 6 тем × День/Ночь держали WCAG AA. */
 
@@ -738,8 +739,8 @@
 :root[data-mode="dark"] .planner-prism-stop-base { stop-color: #181817; }
 :root[data-mode="dark"] .planner-prism-shape { stroke: #d8b46a; }
 :root[data-mode="dark"] .planner-prism-sheen { fill: rgba(255, 248, 226, .2); }
-:root[data-mode="dark"] .planner-prism-kicker { color: #4c3b19; opacity: .92; }
-:root[data-mode="dark"] .planner-prism-title { color: #16181d; }
+:root[data-mode="dark"] .planner-prism-kicker { color: #f5e7c4; opacity: .92; }
+:root[data-mode="dark"] .planner-prism-title { color: #f8edcf; }
 :root[data-mode="dark"] .planner-prism.is-done { filter: drop-shadow(0 0 15px rgba(216, 180, 106, 0.13)); }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-top { stop-color: #3a3935; }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-mid { stop-color: #292825; }
@@ -805,7 +806,7 @@
   line-height: 1.35;
   white-space: nowrap;
 }
-.planner-sphere-rollover { display: block; color: var(--muted); font-size: 9.5px; line-height: 1.2; letter-spacing: .01em; }
+.planner-sphere-rollover { display: block; color: var(--muted); font-size: 11px; line-height: 1.2; letter-spacing: .01em; }
 @keyframes planner-step-pulse { 0% { transform: scale(1); } 45% { transform: scale(1.035); } 100% { transform: scale(1); } }
 .planner-sphere.is-stepping .planner-sphere-orb { animation: planner-step-pulse 240ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .planner-sphere.is-stepping .planner-sphere-orb { animation: none; } }
@@ -843,3 +844,30 @@
 .planner-en-text { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
 .planner-en-act { min-height: 44px; padding: 8px 14px; border-radius: var(--radius-pill, 999px); border: 1px solid var(--border); background: var(--surface-raised); color: var(--text); font: 600 13.5px var(--font-ui); }
 .planner-en-quiet { color: var(--muted); font-weight: 500; }
+
+
+
+/* v5.52: минимальная тач-зона 44px. */
+.planner-undo, .planner-mini-add, .planner-chip, .planner-row-details-summary, .planner-quiet-row, .planner-toast-actions .planner-undo-btn, .planner-rollover-all, .planner-rollover-today, .planner-rollover-cancel { min-height: 44px; }
+
+/* v5.52: iPadOS Safari не зумит страницу, если текстовые поля не меньше 16px. */
+@media (pointer: coarse) {
+  html body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
+  html body textarea,
+  html body select,
+  html body .srs-triage-text,
+  html body .notes-e2e-conflict input,
+  html body .vault-e2e-conflict input,
+  html body .planner-input,
+  html body .expenses-field input,
+  html body .expenses-field select,
+  html body .habits-field input,
+  html body .habits-field select,
+  html body .rur-search,
+  html body .pron-input,
+  html body .ai-settings input,
+  html body .ai-settings select,
+  html body .ambience-save-input {
+    font-size: 16px !important;
+  }
+}

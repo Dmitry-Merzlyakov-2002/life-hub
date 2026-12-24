@@ -1,3 +1,4 @@
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -246,7 +247,6 @@ body.hub-open { overflow: hidden; }
 .hub-tile-sub { grid-area: sub; font-size: 12px; line-height: 1.35; color: var(--muted); }
 .hub-tile[data-state="active"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
 .hub-tile[data-state="active"] .hub-tile-title { color: var(--accent); }
-.hub-tile[data-state="soon"] { border-style: dashed; }
 @media (min-width: 720px) and (max-width: 960px) {
   .hub-tile { padding: 12px 10px; min-height: 92px; }
 }
@@ -593,13 +593,6 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 
 /* v5.5 BUG-05: на 320–380 px приветствие получает всю ширину листа,
    а иконки остаются в своей правой колонке и не отнимают у текста 4×44 px. */
-@media (max-width: 380px) {
-  .hub-header { position: relative; display: block; padding-right: 0; }
-  .hub-title-block { width: 100%; }
-  .hub-head-actions { position: absolute; top: 0; right: 0; }
-  .hub-greeting { overflow: visible; text-overflow: clip; white-space: nowrap; font-size: 11px; }
-  .hub-title { font-size: 20px; }
-}
 
 /* v4.7: пилюля «Сейчас играет» и тихий индикатор синхронизации. */
 .hub-now-pill {
@@ -838,7 +831,8 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 .hub-usb-compact-btn { min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
 /* v5.2 (LUX-02): «Цитата дня» — спокойная карточка внутри Хаба вместо блокирующего оверлея */
-.hub-quote-card { position: relative; margin: 12px 0 0; padding: 14px 52px 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--text) 11%, transparent); background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 5%, var(--surface-raised, var(--surface))), var(--surface)); }
+.hub-root .hub-quote-card { position: relative; margin: 12px 0 0; padding: 14px 52px 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--text) 11%, transparent); background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 5%, var(--surface-raised, var(--surface))), var(--surface)); }
+.hub-quote-layer .hub-quote-card { margin: auto; padding: 18px 18px 16px; }
 .hub-quote-card-kicker { margin: 0 0 6px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .hub-quote-card-text { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text); font-family: var(--font-book, var(--font-ui)); overflow-wrap: anywhere; }
 .hub-quote-card-meta { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12.5px; color: var(--muted); }
@@ -851,13 +845,6 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 .math-root button,.math-btn{min-height:44px}
 
 /* v5.5 BUG-05 final narrow override: позже общих правил v5.0. */
-@media (max-width: 380px) {
-  .hub-header { position: relative; display: block; padding-right: 0; }
-  .hub-title-block { width: 100%; }
-  .hub-head-actions { position: absolute; top: 0; right: 0; }
-  .hub-greeting { overflow: visible; text-overflow: clip; white-space: nowrap; font-size: 11px; }
-  .hub-title { font-size: 20px; }
-}
 
 
 /* ===== v5.7 (UI-02): симметричные карточки настроек Хаба ===== */
@@ -995,7 +982,7 @@ input[type="checkbox"].hub-switch, .hub-switch {
 .hub-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .hub-head-actions { position: static; display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .hub-head-actions .hub-icon-btn {
-  width: 42px; min-width: 42px; height: 42px; min-height: 42px; padding: 0;
+  width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0;
   display: inline-grid; place-items: center;
 }
 .hub-head-actions .hub-icon-btn svg { width: 22px; height: 22px; }
@@ -1195,11 +1182,6 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .hub-legal-single .hub-legal-rights { margin: 0; font-size: 11.5px; line-height: inherit; letter-spacing: 0; color: inherit; }
 .hub-legal-sep { color: var(--muted); }
 .hub-theme-dots { margin-bottom: 14px; }
-.hub-root .hub-theme-dot.is-active::before,
-.hub-theme-dot.is-active::before {
-  outline: 2px solid var(--accent-fill, var(--accent));
-  outline-offset: 2px;
-}
 .hub-usb-compact.hub-backup-card {
   display: flex;
   align-items: center;
@@ -1713,7 +1695,8 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   gap: 8px;
   margin-top: 12px;
 }
-.hub-techlog-dialog {
+.hub-techlog-dialog:not([open]) { display: none; }
+.hub-techlog-dialog[open] {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1732,3 +1715,10 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   line-height: 1.45;
   resize: vertical;
 }
+
+
+
+/* v5.52: единые тач-зоны 44px в шапке, резервных карточках и корзине. */
+.hub-wordmark, .hub-title .hub-wordmark { min-height: 44px; }
+.hub-backup-card-primary, .hub-backup-card-ghost { min-height: 44px; }
+.hub-trash-chip { min-height: 44px; }

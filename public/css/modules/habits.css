@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.1 Life Hub: модуль «✅ Привычки». Тактильные карточки, теплокарта и фокус дня
    на токенах активной темы; цвет привычки приходит через --habit-color. */
 
@@ -676,7 +677,7 @@
 }
 @media (max-width: 380px) {
   .habits-root .habits-window-segmented .habits-window-btn { font-size: 11.5px; padding-inline: 0; }
-  .habits-cell-label .habits-cell-wd { font-size: 9.5px; }
+  .habits-cell-label .habits-cell-wd { font-size: 11px; }
   .habits-cell-label .habits-cell-n { font-size: 12.5px; }
 }
 @media (forced-colors: active) {
@@ -782,7 +783,7 @@
 .habits-heat-col { display: grid; grid-template-rows: repeat(7, minmax(0, 1fr)); gap: 3px; min-width: 0; }
 .habits-root .habits-heat-cell { width: 100%; min-width: 0; height: auto; min-height: 8px; aspect-ratio: 1; border-color: color-mix(in srgb, var(--border) 88%, transparent); background: color-mix(in srgb, var(--surface) 82%, var(--border) 18%); }
 .habits-root .habits-heat-cell[data-off="true"] { border-style: dotted; opacity: .64; background: color-mix(in srgb, var(--surface) 94%, transparent); }
-.habits-heat-card::before, .habits-heat-card::after, .habits-card::before, .habits-card::after { content: none !important; display: none !important; }
+.habits-heat-card::before, .habits-heat-card::after, .habits-card:not(.is-drop-before)::before, .habits-card:not(.is-drop-after)::after { content: none; display: none; }
 .habits-dialog::backdrop { background: rgb(8 8 10 / 84%); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .habits-dialog-body .habits-field { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 6px; }
 .habits-dialog-body .habits-field > input,
@@ -1379,3 +1380,8 @@
 
 
 
+
+
+
+/* v5.52: минимальная тач-зона 44px. */
+.habits-root .habits-icon-search, .habits-root .habits-icon-chip, .habits-root .habits-color-btn, .habits-root .habits-weekday, .habits-root .habits-window-segmented .habits-window-btn, .habits-root .habits-datemode, .habits-root .habits-icon-open, .habits-root .habits-picker-back, .habits-root .habits-picker-tab, .habits-root .habits-picker-cat, .habits-picker-custom-input, .habits-root .habits-picker-custom-btn { min-height: 44px; }

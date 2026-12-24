@@ -56,7 +56,7 @@ test("v5.44 planner: safe-area в padding", () => {
 
 test("v5.44 themes: :where вместо :root :is", () => {
   const src = css("themes.css");
-  assert.ok(src.includes(":root :where(dialog, .card"), "ожидается :root :where(");
+  assert.ok(src.includes(":where(dialog, .card"), "ожидается :where(");
   assert.ok(!src.includes(":root :is(dialog, .card"), "старый :root :is( должен исчезнуть");
 });
 

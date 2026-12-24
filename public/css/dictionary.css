@@ -1,5 +1,6 @@
 
 
+
 /* Стили Блока 4: палитра полностью наследуется от themes.css. */
 .dictionary-card {
   color: var(--text);
@@ -425,3 +426,8 @@
 .dict-top-meta .pron-bridge-row { flex-basis: 100%; }
 
 
+
+
+
+/* v5.52: минимальная тач-зона 44px. */
+.pk-pill, .pk-mini, .pron-bridge-chip, .pron-bridge-link { min-height: 44px; }

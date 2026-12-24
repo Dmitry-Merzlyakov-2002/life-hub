@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
@@ -156,24 +157,28 @@ test("v5.51 GUARDS: Zero-XSS в сыром тексте, без lookbehind, ве
     assert.doesNotMatch(raw, /innerHTML|outerHTML|insertAdjacentHTML|eval\(|new Function|document\.write/, `${path}: Zero-XSS в сыром тексте`);
     assert.doesNotMatch(raw, /\(\?<[=!]/, `${path}: без lookbehind`);
   }
-  assert.match(readSource("js/profile.js"), /APP_VERSION = "5\.51"/);
-  assert.match(readSource("js/offline.js"), /APP_RELEASE = "5\.51"/);
-  assert.match(readSource("js/offline.js"), /SHELL_CACHE = "ear-shell-v551-1"/);
-  assert.match(readSource("sw.js"), /SHELL_CACHE = "ear-shell-v551-1"/);
-  assert.match(readSource("js/backup_usb.js"), /APP_VERSION = "5\.51"/);
-  assert.ok(readSource("js/hub.js").includes("MONOLITH v5.51"));
+  const profile = readSource("js/profile.js");
+  const version = /APP_VERSION = "([^"]+)"/.exec(profile)[1];
+  const offlineSource = readSource("js/offline.js");
+  const shell = /SHELL_CACHE = "([^"]+)"/.exec(offlineSource)[1];
+  assert.ok(profile.includes(`APP_VERSION = "${version}"`));
+  assert.ok(offlineSource.includes(`APP_RELEASE = "${version}"`));
+  assert.ok(offlineSource.includes(`SHELL_CACHE = "${shell}"`));
+  assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
+  assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
+  assert.ok(readSource("js/hub.js").includes(`MONOLITH v${version}`));
   const guide = readSource("js/guide.js");
-  for (const needle of ["v5.9", "v5.49", "v5.50", "v5.51", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
+  for (const needle of ["v5.9", "v5.49", "v5.50", "v5.51", "v5.52", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
   const spec = readText("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.51"), "CURRENT_SPEC начинается с заголовка на байте 0");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v551-1"));
-  assert.ok(spec.includes("APP_RELEASE=5.51"));
+  assert.ok(spec.startsWith(`# CURRENT_SPEC — earApp v${version}`), "CURRENT_SPEC начинается с заголовка на байте 0");
+  assert.ok(spec.includes(`SHELL_CACHE=${shell}`));
+  assert.ok(spec.includes(`APP_RELEASE=${version}`));
   assert.ok(spec.includes("DATA_CACHE=ear-data-v551-1"));
-  assert.ok(readText("README.md").includes("## MONOLITH v5.51"));
+  assert.ok(readText("README.md").includes(`## MONOLITH v${version}`));
   const workflow = readText(".github/workflows/pages.yml");
-  assert.ok(workflow.includes("ear-shell-v551-1"));
-  assert.ok(workflow.includes('APP_VERSION = "5.51"'));
-  assert.ok(workflow.includes("MONOLITH v5.51"));
+  assert.ok(workflow.includes(shell));
+  assert.ok(workflow.includes(`APP_VERSION = "${version}"`));
+  assert.ok(workflow.includes(`MONOLITH v${version}`));
   const sw = shellPaths(readSource("sw.js"));
   const offline = shellPaths(readSource("js/offline.js"));
   assert.equal(sw.length, 119);
@@ -181,3 +186,5 @@ test("v5.51 GUARDS: Zero-XSS в сыром тексте, без lookbehind, ве
   assert.equal(sw[sw.length - 1], "./data/library.json");
   assert.ok(!sw.includes("./data/freq_consensus.json"), "freq_consensus не в SHELL_PATHS");
 });
+
+

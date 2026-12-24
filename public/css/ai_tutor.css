@@ -1,8 +1,23 @@
+
 /* Release v1.2 — ИИ-репетитор на полях. Использует переменные тем themes.css. */
 :root, :root[data-theme="rammstein"] {
   --ai-grammar: #ff8a4c; --ai-collocation: #6ec8ff; --ai-idiom: #e0b84a; --ai-punctuation: #f2a6ff; --ai-tone: #c58bd6; --ai-culture: #5fc9b4; --ai-false_friend: #ff7f8a;
   --ai-dot-opacity: .78;
 }
+
+/* v5.52: семантические цвета ИИ-репетитора для всех 6 палитр в обеих модах. */
+:root[data-theme="rammstein"][data-mode="dark"] { --ai-grammar:#ff8a4c; --ai-collocation:#6ec8ff; --ai-idiom:#e0b84a; --ai-nuance:#f2a6ff; --ai-punctuation:#f2a6ff; }
+:root[data-theme="rammstein"][data-mode="light"] { --ai-grammar:#8f3a2a; --ai-collocation:#175a7a; --ai-idiom:#7a5a10; --ai-nuance:#7b2f6b; --ai-punctuation:#7b2f6b; }
+:root[data-theme="rusty-parchment"][data-mode="dark"] { --ai-grammar:#ff9a6a; --ai-collocation:#7fd4f0; --ai-idiom:#e8c46a; --ai-nuance:#f2a6ff; --ai-punctuation:#f2a6ff; }
+:root[data-theme="rusty-parchment"][data-mode="light"] { --ai-grammar:#8f3a2a; --ai-collocation:#175a7a; --ai-idiom:#8a6a1c; --ai-nuance:#7b2f6b; --ai-punctuation:#7b2f6b; }
+:root[data-theme="rusty-lake"][data-mode="dark"] { --ai-grammar:#d6894f; --ai-collocation:#8fd4ff; --ai-idiom:#cdb35c; --ai-nuance:#d9a7e8; --ai-punctuation:#d9a7e8; }
+:root[data-theme="rusty-lake"][data-mode="light"] { --ai-grammar:#8a4a20; --ai-collocation:#0b5a78; --ai-idiom:#766010; --ai-nuance:#7b2f6b; --ai-punctuation:#7b2f6b; }
+:root[data-theme="midnight-glow"][data-mode="dark"] { --ai-grammar:#ff9a5a; --ai-collocation:#72d4ff; --ai-idiom:#ffd25a; --ai-nuance:#f0a6ff; --ai-punctuation:#f0a6ff; }
+:root[data-theme="midnight-glow"][data-mode="light"] { --ai-grammar:#8f3a2a; --ai-collocation:#0b5a78; --ai-idiom:#766010; --ai-nuance:#7b2f6b; --ai-punctuation:#7b2f6b; }
+:root[data-theme="editorial-light"][data-mode="dark"] { --ai-grammar:#ff9a6a; --ai-collocation:#7fd4f0; --ai-idiom:#e8c46a; --ai-nuance:#f2a6ff; --ai-punctuation:#f2a6ff; }
+:root[data-theme="editorial-light"][data-mode="light"] { --ai-grammar:#b4421f; --ai-collocation:#085a78; --ai-idiom:#8a6a00; --ai-nuance:#7a2a68; --ai-punctuation:#7a2a68; }
+:root[data-theme="stalker-pda"][data-mode="dark"] { --ai-grammar:#ffb066; --ai-collocation:#7fd8ff; --ai-idiom:#e8c96a; --ai-nuance:#e6a6ff; --ai-punctuation:#e6a6ff; }
+:root[data-theme="stalker-pda"][data-mode="light"] { --ai-grammar:#7a4a10; --ai-collocation:#0b5a78; --ai-idiom:#6b5500; --ai-nuance:#6f2a60; --ai-punctuation:#6f2a60; }
 :root[data-theme="rusty-parchment"] {
   --ai-grammar: #8f3a2a; --ai-collocation: #175a7a; --ai-idiom: #8a6a1c; --ai-punctuation: #7b2f6b; --ai-tone: #6e4a78; --ai-culture: #2c5a4a; --ai-false_friend: #962f3a;
 }
@@ -147,7 +162,7 @@
 .ai-block { padding: var(--space-3) var(--space-4); }
 .ai-note-card { gap: var(--space-3); }
 .ai-phrase-out:empty, .ai-recap-body:empty { min-height: 14px; border-radius: var(--radius-box); background: linear-gradient(90deg, var(--surface) 25%, var(--surface-raised) 37%, var(--surface) 63%); background-size: 400% 100%; animation: skeleton 1.4s ease infinite; }
-:root[data-theme="editorial-light"] .ai-add-ielts, :root[data-theme="editorial-light"] .ai-recap-check { background: #111; color: #fff; border-color: #111; }
+:root[data-theme="editorial-light"][data-mode="light"] .ai-add-ielts, :root[data-theme="editorial-light"][data-mode="light"] .ai-recap-check { background: #111; color: #fff; border-color: #111; }
 @media (prefers-reduced-motion: reduce) { .ai-phrase-out:empty, .ai-recap-body:empty { animation: none; } }
 
 
@@ -342,4 +357,6 @@
   .ai-status-bar { max-width: 100%; font-size: 11px; padding: 6px 9px; }
   .ai-custom-grid { grid-template-columns: 1fr; }
 }
+
+
 

@@ -1,4 +1,5 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -46,7 +47,8 @@ test("v5.45→v5.46: версия релиза синхронна в коде, �
   const version = releaseVersion();
   const shell = releaseShellCache(version);
   const needle = version.replace(".", "\.");
-  assert.ok(["5.45", "5.46", "5.47", "5.48", "5.49", "5.51"].includes(version), "ожидалась версия 5.45–5.50, получена " + version);
+  const [major, minor] = version.split(".").map(Number);
+  assert.ok(major === 5 && minor >= 45, "ожидалась версия 5.45+, получена " + version);
   assert.match(js("profile.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
   assert.match(js("backup_usb.js"), new RegExp('export const APP_VERSION = "' + needle + '";'));
   assert.match(js("offline.js"), new RegExp('export const APP_RELEASE = "' + needle + '";'));
@@ -267,3 +269,5 @@ test("v5.45 TASK 7: дедупликация догрузки Range, тач-зо
   assert.ok(pronJs.includes("General American · разбор"), "метка GA должна быть честной");
   assert.ok(pronJs.includes("PRON_ACCENT_NOTE"), "нужно пояснение про британские эталоны");
 });
+
+

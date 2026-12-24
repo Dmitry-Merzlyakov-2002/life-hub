@@ -1,3 +1,4 @@
+
 import { openInspector } from "./inspector.js";
 import {
   storage,
@@ -870,6 +871,7 @@ async function start() {
     document.documentElement.dataset.highlightUnit = settings.highlightUnit;
     document.documentElement.style.setProperty("--oled-dim-opacity", String(1 - settings.oledDimmer / 100));
     document.documentElement.style.setProperty("--oled-brightness", String(settings.oledDimmer / 100));
+    if (settings.oledDimmer / 100 < 0.99) document.documentElement.dataset.oledDim = "1"; else delete document.documentElement.dataset.oledDim;
     for (const [key, type] of comfortControls) {
       const input = $("setting-" + key);
       if (type === "checkbox") input.checked = settings[key]; else input.value = settings[key];
@@ -2136,3 +2138,5 @@ try {
     } catch { /* журнал не критичен */ }
   });
 } catch { /* среда без DOM */ }
+
+

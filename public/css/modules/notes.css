@@ -1,3 +1,4 @@
+
 /* v4.3 «📝 Заметки» — обычные и секретная папка.
    Все цвета берутся из темы Хаба, поэтому модуль живёт в любой из 6 тем. */
 
@@ -382,3 +383,8 @@
 .notes-e2e-conflict input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-box, 14px); background: var(--surface); color: var(--text); font: 500 15px var(--font-ui); }
 .notes-e2e-conflict-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .notes-e2e-conflict-row button { min-height: 44px; }
+
+
+
+/* v5.52: минимальная тач-зона 44px. */
+.notes-btn, .notes-mini, .notes-chip, .notes-secret-btn, .notes-secondary { min-height: 44px; }

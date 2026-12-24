@@ -1,5 +1,6 @@
 
-# English Audio Reader (`earApp`) · MONOLITH v5.51
+
+# English Audio Reader (`earApp`) · MONOLITH v5.52
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -44,13 +45,29 @@
 ## Быстрый старт
 
 ### Локальный запуск
+
 Не открывай `public/index.html` через `file://` — ES-модули и Service Worker требуют HTTP/HTTPS:
 
 ```bash
 py -3 -m http.server 8080 -d public
 # или
 python3 -m http.server 8080 -d public
-Открой http://localhost:8080. (На локальном HTTP без HTTPS часть функций вроде OPFS и Service Worker работает в сессионном режиме; полноценный офлайн активен на localhost и HTTPS GitHub Pages.)Установка на Android (GitHub Pages)Открой опубликованный сайт в Chrome на Android → меню ⋮ → «Добавить на главный экран».В Полке нажми «+ Добавить книгу (.zip)», затем подключи соответствующий .m4b с устройства.В Настройках → Система и ИИ → Память и офлайн скачай офлайн-словарь (core_files).Для офлайн-озвучки слов установи в Android системный голос «Речевые сервисы Google → Английский (Великобритания)».Для ИИ-репетитора и IELTS Lab добавь один или несколько API-ключей в Настройках → Система и ИИ → ИИ-репетитор и нажми «Проверить ключи и модели».Структура репозитория.
+```
+
+Открой http://localhost:8080. На локальном HTTP без HTTPS часть функций вроде OPFS и Service Worker работает в сессионном режиме; полноценный офлайн активен на localhost и HTTPS GitHub Pages.
+
+### Установка на Android (GitHub Pages)
+
+- Открой опубликованный сайт в Chrome на Android → меню ⋮ → «Добавить на главный экран».
+- В Полке нажми «+ Добавить книгу (.zip)», затем подключи соответствующий `.m4b` с устройства.
+- В Настройках → Система и ИИ → Память и офлайн скачай офлайн-словарь (core_files).
+- Для офлайн-озвучки слов установи в Android системный голос «Речевые сервисы Google → Английский (Великобритания)».
+- Для ИИ-репетитора и IELTS Lab добавь один или несколько API-ключей в Настройках → Система и ИИ → ИИ-репетитор и нажми «Проверить ключи и модели».
+
+### Структура репозитория
+
+```text
+.
 ├── .github/workflows/pages.yml   # CI (Sanity Check, WCAG-контраст, unit-тесты) и деплой GitHub Pages
 ├── CURRENT_SPEC.md               # Актуальная техническая спецификация контрактов и версий
 ├── DATA_CONTRACT.md              # Исторический журнал контрактов релизов
@@ -63,9 +80,25 @@ python3 -m http.server 8080 -d public
     ├── js/                       # 18 ES-модулей (app, storage, audio, reader, reading, dictionary, srs, learning, profile, sound, art, offline, ai_tutor, ielts, zip, icons, library, zone)
     ├── fonts/                    # 18 локальных шрифтов .woff2 (9 семейств)
     └── data/                     # Каталог library.json и открытый словарь v2
-Тесты и CIЛокальный запуск автотестов (требуется Node.js 18+):Bashnode --test tests/core.test.mjs
-При каждом git push в ветку main workflow .github/workflows/pages.yml автоматически проверяет:синхронность SHELL_CACHE и всех путей SHELL_PATHS между sw.js и offline.js;наличие и непустоту всех файлов App Shell и шрифтов из fonts.css;Zero-XSS guard (отсутствие innerHTML / outerHTML / insertAdjacentHTML / eval / new Function в public/js/*.js и public/sw.js);CSS semantic & WCAG Contrast Check по всем 6 темам в themes.css;синхронность CURRENT_SPEC.md и APP_VERSION;синтаксис всех JS-модулей (node --check) и прохождение tests/core.test.mjs.Бэкапы и обновлениеПолный JSON-бэкап (Слова → Управление → Резервные копии): сохраняет настройки, прогресс чтения, закладки, SRS-карточки и профиль; импорт выполняет неразрушающий merge (не затирает более свежие реликвии, историю, senses[]/contexts[] и локальное согласие ИИ).CSV-экспорт: отдельный экспорт для Anki (ear_srs_anki_*.csv) и безопасный для таблиц Excel (ear_srs_excel_safe_*.csv с защитой от формульных инъекций).Обновление PWA: в самом низу Настроек Хаба доступны кнопки «Проверить обновления» и неразрушающее «Обновить принудительно (сброс оболочки)» — кэш словарей, книги OPFS, IndexedDB и ключи ИИ при обновлении не затрагиваются.АвторРазработано Дмитрием Мерзляковым.© 2026 Дмитрий Мерзляков. Все права защищены.
+```
 
+### Тесты и CI
+
+Локальный запуск автотестов (требуется Node.js 18+):
+
+```bash
+node --test tests/core.test.mjs
+```
+
+При каждом git push в ветку main workflow `.github/workflows/pages.yml` автоматически проверяет: синхронность `SHELL_CACHE` и всех путей `SHELL_PATHS` между `sw.js` и `offline.js`; наличие и непустоту всех файлов App Shell и шрифтов из `fonts.css`; Zero-XSS guard; CSS semantic & WCAG Contrast Check по всем 6 темам в `themes.css`; синхронность `CURRENT_SPEC.md` и `APP_VERSION`; синтаксис всех JS-модулей (`node --check`) и прохождение `tests/core.test.mjs`.
+
+### Бэкапы и обновление
+
+Полный JSON-бэкап (Слова → Управление → Резервные копии) сохраняет настройки, прогресс чтения, закладки, SRS-карточки и профиль; импорт выполняет неразрушающий merge (не затирает более свежие реликвии, историю, `senses[]`/`contexts[]` и локальное согласие ИИ). CSV-экспорт: отдельный экспорт для Anki (`ear_srs_anki_*.csv`) и безопасный для таблиц Excel (`ear_srs_excel_safe_*.csv` с защитой от формульных инъекций). Обновление PWA: в самом низу Настроек Хаба доступны кнопки «Проверить обновления» и неразрушающее «Обновить принудительно (сброс оболочки)» — кэш словарей, книги OPFS, IndexedDB и ключи ИИ при обновлении не затрагиваются.
+
+### Автор
+
+Разработано Дмитрием Мерзляковым. © 2026 Дмитрий Мерзляков. Все права защищены.
 
 ## Релиз v3.0 · Rusty Lake × S.T.A.L.K.E.R. (исторический)
 - Шестая тема **«КПК Зоны»** (`stalker-pda`) с WCAG-безопасной палитрой, общими `--r-*`/`--z-*` токенами и тихой текстурой только в карточках кабинета.
@@ -98,6 +131,14 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v33-1`, 66 путей, без миграций БД.
 
 
+
+## MONOLITH v5.52 — 360° Audit Stabilization Wave 2
+- Версии: `APP_VERSION=APP_RELEASE=5.52`, `SHELL_CACHE=ear-shell-v552-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет.
+- Закрытые диалоги «На кассе» и техлога больше не перекрывают экран, а ночной диммер Rammstein включается только при реальном приглушении света — поповеры внутри шторок остаются на месте.
+- Все 12 палитр День/Ночь проходят WCAG AA: чекбоксы Word Tinder, ответы квизов, предупреждения Сейфа и заметок и поверхности ИИ-репетитора читаются без напряжения.
+- Вернулись перетаскивание привычек с линией места и меню книги EN без обрезки; кнопки, чипы и вкладки получили тач-зоны не меньше 44 px.
+- iPadOS Safari больше не увеличивает страницу при фокусе на поле: текстовые поля, списки и `textarea` используют 16 px.
+- Подробности — в `CURRENT_SPEC.md`, раздел «v5.52».
 
 ## MONOLITH v5.51 — 360° Audit Stabilization Wave 1
 - Версии: `APP_VERSION=APP_RELEASE=5.51`, `SHELL_CACHE=ear-shell-v551-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, CSS и секретные модули не изменялись.
@@ -371,6 +412,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 

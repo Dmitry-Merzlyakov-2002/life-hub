@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.3 «🔐 Сейф и Карты» — документы под Паролем №2 и скидочные карты со штрихкодами. */
 
 .vault-root {
@@ -280,7 +281,7 @@
 .vault-crop-box { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgb(0 0 0 / .48); box-sizing: border-box; touch-action: none; }
 /* v5.44 (AUDIT-W4): визуально 28px, но зона нажатия 44×44 — без роста layout. */
 .vault-crop-handle { position: absolute; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid #fff; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); touch-action: none; }
-.vault-crop-handle::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.vault-crop-handle::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; pointer-events: auto; }
 .vault-crop-handle.is-nw { left: -14px; top: -14px; }
 .vault-crop-handle.is-ne { right: -14px; top: -14px; }
 .vault-crop-handle.is-sw { left: -14px; bottom: -14px; }
@@ -358,8 +359,11 @@
 
 
 /* ===== v5.50: «На кассе» — полноэкранный лист в три ряда на телефоне и планшете ===== */
+/* Закрытый диалог не должен перекрывать вьюпорт. */
+.vault-dialog.vault-checkout-pass:not([open]) { display: none; }
+/* v5.51: перекрываем UA-умолчания <dialog> без сжатия, смещения и двойного скролла. */
 /* Перекрываем UA-умолчания <dialog>: никакого сжатия, смещения и двойного скролла. */
-.vault-dialog.vault-checkout-pass {
+.vault-dialog.vault-checkout-pass[open] {
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -540,3 +544,8 @@
   border-radius: 12px;
   cursor: pointer;
 }
+
+
+
+/* v5.52: минимальная тач-зона 44px. */
+.vault-mini, .vault-file-row .vault-mini, .vault-viewer-tools .vault-mini { min-height: 44px; }

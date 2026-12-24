@@ -1,7 +1,8 @@
 
+
 /* v5.51: контракт «нулевое знание в облаке» — строгий валидатор запечатанных
    конвертов, куски файлов до ~1 МБ, склейка заметок и документов с надгробиями,
-   чистый локальный vault_files.js и синхронная версия 5.51.
+   чистый локальный vault_files.js и синхронная версия релиза.
    Только node:test + node:assert/strict, без DOM и сети. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -319,11 +320,11 @@ test("v5.51 Task 4: SHELL_PATHS — 119 одинаковых путей, library
   assert.equal(sw[sw.length - 1], "./data/library.json");
 });
 
-test("v5.51 Task 4: версия 5.51 и оболочка ear-shell-v551-1 синхронны", () => {
+test("v5.51 Task 4: версия и оболочка синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(read("/public/js/profile.js"))[1];
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(read("/public/sw.js"))[1];
-  assert.equal(version, "5.51");
-  assert.equal(shell, "ear-shell-v551-1");
+  assert.match(version, /^\d+\.\d+$/);
+  assert.match(shell, /^ear-shell-v\d+-1$/);
   assert.ok(read("/public/js/offline.js").includes(`APP_RELEASE = "${version}"`));
   assert.ok(read("/public/js/offline.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(read("/public/js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -554,4 +555,6 @@ test("v5.51 Addendum B: секция news собирается, сливаетс
   assert.equal(written.some(card => card.id === "n1"), true);
   assert.equal(JSON.parse(storage.getItem(NEWS_PREFS_LS)).updatedAt, 1200);
 });
+
+
 

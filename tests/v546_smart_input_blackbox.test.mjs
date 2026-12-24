@@ -1,3 +1,4 @@
+
 /* v5.46: контракт «24h чёрный ящик + умный ввод + SMS/чек».
    Только node:test + node:assert/strict: без DOM, без браузера, без сети. */
 import test from "node:test";
@@ -100,10 +101,12 @@ test("v5.46 Task 1: отчёт содержит шапку, версию и ст
   const store = fakeStore();
   const t0 = 1_700_000_000_000;
   recordDiagEvent("nav", "hub", "", t0, store);
-  const report = formatDiagReport({ version: "5.51", shellCache: "ear-shell-v551-1", now: t0 + 1000, store });
+  const version = /APP_VERSION = "([^"]+)"/.exec(read("/public/js/profile.js"))[1];
+  const shell = /SHELL_CACHE = "([^"]+)"/.exec(read("/public/js/offline.js"))[1];
+  const report = formatDiagReport({ version, shellCache: shell, now: t0 + 1000, store });
   assert.match(report, /Техлог MONOLITH · 24 ч/);
   assert.match(report, /Версия 5\.\d+/);
-  assert.match(report, /ear-shell-v551-1/);
+  assert.ok(report.includes(shell));
   assert.match(report, /\[nav\] hub/);
 });
 
@@ -469,3 +472,5 @@ test("v5.46: в public/ не появилось новых JS/CSS файлов �
   const missing = extras.filter(file => !sw.has(file));
   assert.deepEqual((missing).filter(p => !String(p).includes('/vendor/')), [], "вне SHELL_PATHS оказались: " + missing.join(", "));
 });
+
+

@@ -1,5 +1,6 @@
 
 
+
 /* v4.3 «🌍 Новости · 10 сфер» — спокойный дайджест и контекстный ИИ-чат. */
 
 .news-root {
@@ -661,7 +662,7 @@
 .news-root .news-body { padding-bottom: 84px; }
 /* v5.44 (AUDIT-W4): прячем ИИ-пилюлю только внутри Ленты, а не во всём приложении. */
 body:has(dialog[open]) .news-root .ai-status-host,
-body:has(dialog[open]) #ai-status-open {
+body:has(dialog[open]) .news-root #ai-status-open {
   visibility: hidden;
   pointer-events: none;
 }
@@ -740,3 +741,9 @@ body:has(dialog[open]) #ai-status-open {
 
 
 
+
+
+
+/* v5.52: тач-зоны 44px в Ленте. */
+.news-root .news-top .news-back { width: 44px; height: 44px; min-height: 44px; }
+.news-tool, .news-sphere, .news-card-action, .news-card-chat-chip, .news-retry-chip { min-height: 44px; }

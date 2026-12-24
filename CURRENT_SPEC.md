@@ -1,4 +1,17 @@
-# CURRENT_SPEC — earApp v5.51
+# CURRENT_SPEC — earApp v5.52
+
+## v5.52 — 360° Audit Stabilization Wave 2: Critical Dialog/Overlay Fixes, 12-Palette WCAG Contrast, Broken DnD & Book Menu Restored, 44px Touch Targets, iPadOS Safari 16px Inputs, Docs Repair & Dynamic Version Tests
+
+- Версии: `APP_VERSION=APP_RELEASE=5.52`, `SHELL_CACHE=ear-shell-v552-1` (ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`, `PACKS_CACHE=ear-packs-v2`, `EXT_CACHE=ear-dict-ext-v7b-1`; новых JS/CSS файлов в `public/` нет.
+- Диалоги и оверлеи: `.vault-dialog.vault-checkout-pass[open]` и `.hub-techlog-dialog[open]` показываются только открытыми, а `:not([open])` гарантирует `display: none`; закрытый `<dialog>` больше не перекрывает вьюпорт.
+- Rammstein/OLED: `filter: brightness(var(--oled-brightness))` применяется только при `:root[data-theme="rammstein"][data-oled-dim="1"]`; атрибут `data-oled-dim` ставится лишь когда диммер реально ниже `0.99`, поэтому `position: fixed` поповеры внутри шторок не смещаются.
+- Цитата дня, тосты и ИИ-пилюля: полноэкранная `.hub-quote-layer .hub-quote-card` отделена от встроенной карточки Хаба, `#toast` поднят до `z-index: 1600`, а скрытие `#ai-status-open` при открытом диалоге ограничено `.news-root`.
+- WCAG: чекбоксы Word Tinder используют `var(--surface-raised)` и галочку `var(--on-accent)`, ответы квизов — `var(--ai-ok)`/`var(--danger)`, введён токен `--warn` для Дня и Ночи, а светлые переопределения `editorial-light`/`rusty-parchment` привязаны к `[data-mode="light"]`.
+- Тач-зоны и ввод: кнопки, чипы и вкладки в Хабе, Новостях и модулях подняты до 44 px; текстовые `input`, `textarea` и `select` на coarse-pointer используют 16 px, поэтому iPadOS Safari не зумит страницу.
+- Возвращены перетаскивание привычек (линия `.is-drop-before`/`.is-drop-after`) и необрезаемое меню книги EN (`.book-card` `overflow: visible` при `.book-fog` `overflow: hidden`).
+- Документация: `CURRENT_SPEC.md` начинается с заголовка на байте 0, README содержит сбалансированные code fences и раздел `## MONOLITH v5.52`; тесты версий читают `APP_VERSION` и `SHELL_CACHE` из кода.
+- Безопасность: 0 `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`eval(`/`new Function`/`document.write` в сыром тексте, включая комментарии; 0 regex lookbehind; CSS с балансом `{}`, без `system-ui` и без голого `background: var(--accent)` у кнопок, чипов и пилюль.
+
 
 ## v5.51 — 360° Audit Stabilization Wave 1: Clean 15k Frequency Consensus, Word Tinder Touch/UX Fixes, Cross-Module Event Wiring, Seamless SW/Pack Caching, E2E Chunk Generations, iPad Cold-Boot Sign-In & Complete USB Backup
 
@@ -63,7 +76,6 @@
 
 ## v5.46 — 24h Silent Black-Box Diagnostics, Quick Capture 2.0, Offline Bank SMS Parser & AI Receipt Photo
 
-- Версии: `APP_VERSION=APP_RELEASE=5.46`, `SHELL_CACHE=ear-shell-v546-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись; новых JS/CSS файлов в `public/` нет.
 - Чёрный ящик: `storage.js` экспортирует `DIAG_LOG_LS="hub_diag_ring_v1"`, `DIAG_TTL_MS=24ч`, `DIAG_MAX_ENTRIES=250`, `sanitizeDiagDetail`, `recordDiagEvent`, `readDiagLog`, `clearDiagLog`, `formatDiagReport`, `installGlobalDiagHooks`; кольцевая запись с квотой 60 с, редакция `AIza…`/`gsk_…`/`sk-…`/`hf_…`/`Bearer …`/почт/длинных чисел. Ключ `hub_diag_ring_v1` добавлен в `FORBIDDEN_KEYS` (`cloud_sync.js`) и `PRIVATE_LOCAL_KEYS` (`sync_merge.js`): журнал никогда не уходит в облако и не попадает в бэкап.
 - Инструментирование: `app.js` (boot, nav, theme), `hub.js` (hub:module, cloud:sync, sw:update), `sound.js`/`ambient.js` (только переходы audio:music/audio:amb), `ai_tutor.js` (ai:call — провайдер/модель/статус/латентность/plain, без текста). Пять тапов за 2500 мс по `hub-legal-version` или `.ear-app-footer-line` копируют отчёт; в «Диагностике данных и бэкапа» есть тихие кнопки «Скопировать техлог (24ч)» и «Очистить техлог».
 - Quick Capture 2.0: английские валюты и методы в любом порядке, английские категории и даты, анти-ложные срабатывания для времени («tomorrow 10am dentist», «at 5 to doctor» — дела, не расходы); режимы «Привычка» (`listActiveHabitsForQuickCapture`, `stepHabitProgress`, мягкое сопоставление «воду» → «Вода», чип `Вода · 0/2 → 1/2`) и «Слово» (`app.dictionary.lookupWord` офлайн, `★ В словарь (SRS)`, «Открыть в Переводчикe →»). Панель режимов — пять 44px пилюль в горизонтальной прокрутке на 360 px.
@@ -186,7 +198,7 @@
 - Очередь «Сегодня»: `todayQuota = getQuota(weekday, paceMode)` — обычный `1/2/2/2/2/1/0`, нагон `+1` к каждому дню. `doneToday` — только завершённые сегодня; `priorDone` — ранее, `"prior"` и legacy без даты, они не занимают слоты. Список = `doneToday` + первые незакрытые до квоты; при закрытой квоте — «На сегодня всё сделано (N из M). Спокойно закрывайте день.» и «+ Взять ещё 1 урок вперёд» (`todayExtra` только на сегодня). Накопления просрочки нет.
 - Ритм и тексты: переключатель `Обычный (1–2/день)` / `Нагон (+1/день)` на «Сегодня» и «Карте»; русская плюрализация `1 дело / 2 дела / 3 дела / 5 дел`; статус без двойных точек — `Финиш: 1 марта 2027 · нагон 31 дн. · При обычном ритме: 22 марта 2027`. Планнер получает ровно те же оставшиеся дела дня через `roadmapQueuePlannerTasks`.
 - Восстановление: `restoreRoadmapCurriculum` возвращает все 131 урок без потери отметок, `calibrateRoadmapStart(state, N)` помечает первые N как `"prior"`, очищает отметки после N и ставит `#N+1…#N+3` в «Сегодня». В `⚙` Roadmap — блок «Восстановление и точка старта» с пресетом «Первые 4 урока (Дни 1–2: self-assessment + Summary & Multiple Choice)».
-- Карта: вкладки `Сегодня | Карта | Календарь`. `buildRoadmapJourney` собирает все 131 занятие в последовательные недельные главы, ровно одна глава «Вы здесь» с первым незакрытым уроком, завершённые главы свёрнуты и помечены `✓`, будущие — пунктирные `02`, `03`… с диапазоном дат. Заголовок: SVG-компас, `Маршрут IELTS · Band 7.5`, `Пройдено X из 131 · Y%`, `До экзамена: D дн.`, бейдж ритма; пилюли фильтра `Весь путь / Текущая неделя / Пройденные` ниже заголовка без обрезки. Тропа — SVG-сегменты: сплошные для пройденного, светящиеся для активного, пунктирные для будущего. Внутри главы — мини-остановки `#1…` с чекбоксом, названием, `Listening · 60 мин`, датой (`Сегодня`, `Завтра`, `24 дек`, `Пройдено`) и яркой пилюлей `Сегодня`; финал — коронованный «Финиш · Экзамен IELTS Band 7.5».
+- Карта: вкладки `Сегодня | Карта | Календарь`. `buildRoadmapJourney` собирает все 131 занятие в последовательные недельные главы, ровно одна глава «Вы здесь» с первым незакрытым уроком, завершённые главы свёрнуты и помечены `✓`, будущие — пунктирные `02`, `03`… с диапазоном дат. Заголовок: SVG-компас, `Маршрут IELTS`, `Пройдено X из 131 · Y%`, `До экзамена: D дн.`, бейдж ритма; пилюли фильтра `Весь путь / Текущая неделя / Пройденные` ниже заголовка без обрезки. Тропа — SVG-сегменты: сплошные для пройденного, светящиеся для активного, пунктирные для будущего. Внутри главы — мини-остановки `#1…` с чекбоксом, названием, `Listening · 60 мин`, датой (`Сегодня`, `Завтра`, `24 дек`, `Пройдено`) и яркой пилюлей `Сегодня`; финал — коронованный «Финиш · Экзамен IELTS».
 - Тесты: `calibrateRoadmapStart(state, 4)` (131 урок, первые 4 `prior`, `#5–#7` под нагон и `#5–#6` под обычный), стабильность слота после снятия галочки, отсутствие `[×]` в исходниках Roadmap, `3 дела на сегодня`, отсутствие `дн..`, ровно одна активная глава карты, `node --check`, баланс CSS, `node --test`, Python Sanity/WCAG и ограниченный Playwright smoke 360×800.
 
 ## v5.27 — Smart Auto-Shift, Catch-Up Roadmap Queue, чистые Привычки, Atmosphere и иконка
@@ -711,6 +723,8 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+
 
 
 

@@ -1,4 +1,5 @@
 
+
 /* Block 9A layout: contextual top bar, 4-tab navigation, overlay reader chrome. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -76,7 +77,7 @@ button[data-view="srs"][data-srs-count]::after { content: attr(data-srs-count); 
 .book-import-tools { margin-block: 0 16px; }
 .book-import-tools progress { width: 100%; accent-color: var(--accent); }
 .book-import-tools .muted { margin-block: 8px; }
-.book-card { position: relative; background: var(--card-bg); border: var(--card-border, 1px solid var(--border)); box-shadow: var(--card-shadow); border-radius: var(--radius-card); padding: 16px; margin-bottom: 14px; }
+.book-card { position: relative; overflow: visible; background: var(--card-bg); border: var(--card-border, 1px solid var(--border)); box-shadow: var(--card-shadow); border-radius: var(--radius-card); padding: 16px; margin-bottom: 14px; }
 .book-summary { display: flex; gap: 16px; align-items: flex-start; }
 .book-cover { width: 84px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: calc(var(--radius-card) / 2); background: var(--surface-raised); }
 .book-summary h2 { margin: 0 0 8px; font: 700 19px / 1.25 var(--font-heading); }
@@ -239,7 +240,7 @@ summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .tb-shelf .tb-shelf-icon { display: inline-grid; place-items: center; }
 .tb-shelf[data-mode="back"] { color: var(--accent); border-color: var(--accent); }
 .tb-dot { pointer-events: none; position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-fill); box-shadow: 0 0 0 2px var(--bg), 0 0 10px var(--glow); animation: dot-pulse 2.2s ease-in-out infinite; }
-:root[data-theme="editorial-light"] .tb-dot { background: #d4ff00; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #111; }
+:root[data-theme="editorial-light"][data-mode="light"] .tb-dot { background: #d4ff00; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #111; }
 .update-hint { position: absolute; z-index: 36; left: 50%; bottom: calc(var(--nav-h) + var(--space-2)); transform: translateX(-50%); min-height: 36px; padding: 6px 14px; font: 600 12.5px var(--font-ui); border-radius: var(--radius-box); max-width: calc(100% - 24px); text-align: center; border: 1px solid var(--accent); color: var(--accent); background: color-mix(in srgb, var(--surface-raised) 90%, transparent); backdrop-filter: blur(10px); box-shadow: var(--dock-shadow); }
 #app[data-screen="reader"] .update-hint { bottom: calc(var(--nav-h) + var(--player-h) + var(--space-2)); }
 /* v5.5 DIAG-10: на полке нет элементов обновления и пустой полосы. */
@@ -269,7 +270,7 @@ button[data-view="srs"][data-srs-count]::after { top: 4px; left: calc(50% + 8px)
 #mini-player[data-playing="true"] .eq i:nth-child(3) { animation-delay: -600ms; }
 
 /* Swipeable toast */
-#toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h) + 52px); bottom: auto; transform: translate(calc(-50% + var(--toast-dx, 0px)), var(--toast-dy, 0px)); width: max-content; max-width: calc(100% - 32px); padding: 10px 16px; border: var(--card-border); border-radius: var(--dock-radius); background: var(--dock-bg); -webkit-backdrop-filter: blur(var(--dock-blur)); backdrop-filter: blur(var(--dock-blur)); color: var(--text); box-shadow: var(--dock-shadow); font: 500 14px/1.4 var(--font-ui); z-index: 100; touch-action: none; cursor: pointer; user-select: none; animation: toast-in 160ms ease-out; transition: transform 160ms ease, opacity 160ms ease; }
+#toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + var(--topbar-h) + 52px); bottom: auto; transform: translate(calc(-50% + var(--toast-dx, 0px)), var(--toast-dy, 0px)); width: max-content; max-width: calc(100% - 32px); padding: 10px 16px; border: var(--card-border); border-radius: var(--dock-radius); background: var(--dock-bg); -webkit-backdrop-filter: blur(var(--dock-blur)); backdrop-filter: blur(var(--dock-blur)); color: var(--text); box-shadow: var(--dock-shadow); font: 500 14px/1.4 var(--font-ui); z-index: 1600; touch-action: none; cursor: pointer; user-select: none; animation: toast-in 160ms ease-out; transition: transform 160ms ease, opacity 160ms ease; }
 #toast[data-kind="long"] { border-color: var(--accent); }
 #toast.toast-dragging { transition: none; animation: none; }
 #toast.toast-leaving { pointer-events: none; }
@@ -294,8 +295,8 @@ button[data-view="srs"][data-srs-count]::after { top: 4px; left: calc(50% + 8px)
 .settings-body { gap: var(--space-4); padding: var(--space-1) var(--card-pad) var(--card-pad); }
 .book-summary h2, .sheet-heading h2 { font: 700 var(--fs-section) / 1.25 var(--font-heading); }
 .bottom-sheet { background: var(--surface); border-radius: calc(var(--card-radius) + 6px) calc(var(--card-radius) + 6px) 0 0; }
-:root[data-theme="editorial-light"] .cta, :root[data-theme="editorial-light"] .book-actions .cta { background: #111; color: #fff; border-radius: 999px; }
-:root[data-theme="editorial-light"] .tb-add { background: #d4ff00; color: #111; }
+:root[data-theme="editorial-light"][data-mode="light"] .cta, :root[data-theme="editorial-light"] .book-actions .cta { background: #111; color: #fff; border-radius: 999px; }
+:root[data-theme="editorial-light"][data-mode="light"] .tb-add { background: #d4ff00; color: #111; }
 :root[data-theme="rammstein"] .view h1 { text-transform: uppercase; font-size: clamp(24px, 7vw, 32px); }
 :root[data-theme="rammstein"] .book-card, :root[data-theme="rammstein"] .profile-card { border-left: 3px solid #ff5a1f; }
 
@@ -1587,5 +1588,7 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
   justify-content: center;
   text-align: center;
 }
+
+
 
 

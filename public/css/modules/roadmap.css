@@ -1,4 +1,5 @@
 
+
 /* v4.0 Life Hub: модуль «🗺️ Roadmap». Полноэкранный, живёт на theme-токенах. */
 
 .roadmap-root {
@@ -781,3 +782,8 @@
 }
 
 
+
+
+
+/* v5.52: минимальная тач-зона 44px. */
+.roadmap-task-link, .roadmap-start-input, .roadmap-shift, .roadmap-cal-nav, .roadmap-cal-day, .roadmap-root .roadmap-map-pace-btn, .roadmap-root .roadmap-map-pill, .roadmap-map-locate, .roadmap-root .roadmap-check-sm { min-height: 44px; }

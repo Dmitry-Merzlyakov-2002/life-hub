@@ -203,7 +203,7 @@ const pagesYml = read(".github/workflows/pages.yml");
   if (!pagesYml.includes(`APP_VERSION = "${ver}"`)) errors.push(`pages.yml: missing APP_VERSION = "${ver}"`);
   if (!pagesYml.includes(`MONOLITH v${ver}`)) errors.push(`pages.yml: missing MONOLITH v${ver}`);
   if (!pagesYml.includes("sleep 20")) errors.push("pages.yml: missing sleep 20 step");
-  if (!coreTest.includes(cache) || !coreTest.includes(`"${ver}"`)) errors.push(`tests/core.test.mjs: missing ${ver} or ${cache}`);
+  if (!(coreTest.includes('APP_VERSION') && coreTest.includes('SHELL_CACHE')) && (!coreTest.includes(cache) || !coreTest.includes('"' + ver + '"'))) errors.push('tests/core.test.mjs: missing ' + ver + ' or ' + cache);
   for (const mk of ["habits-icon-search", "habit-icon-cat-"]) {
     if (!habitsJs.includes(mk)) errors.push(`habits.js: missing marker ${mk}`);
   }

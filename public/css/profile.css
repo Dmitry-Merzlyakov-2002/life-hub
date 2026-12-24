@@ -1,4 +1,5 @@
 
+
 /* Block 9B: Memory Cabinet, relic engravings, dialogs and sound controls (5 themes). */
 :root {
   --r-ink: #231d16; --r-paper: #efe4c8; --r-white: #f7f4ea; --r-black: #14120f; --r-gold: #b88a2e; --r-red: #9c2f2a; --r-blue: #355f8f; --r-teal: #2f7d78;
@@ -73,12 +74,12 @@
 :root[data-theme="rusty-lake"] .vitrine-title { color: var(--text); }
 :root[data-theme="rusty-parchment"] .shelf-row, :root[data-theme="rusty-lake"] .shelf-row { border-bottom: 6px solid #4a331d; box-shadow: 0 8px 10px -8px rgb(0 0 0 / 60%); }
 :root[data-theme="rusty-parchment"] .relic-cell, :root[data-theme="rusty-lake"] .relic-cell { box-shadow: inset 0 0 0 2px rgb(184 138 46 / 30%), inset 0 -16px 22px -16px rgb(255 214 140 / 28%); }
-:root[data-theme="rusty-parchment"] .relic-cell.is-closed { color: #3b3126; }
+:root[data-theme="rusty-parchment"][data-mode="light"] .relic-cell.is-closed { color: #3b3126; }
 :root[data-theme="midnight-glow"] .vitrine { backdrop-filter: blur(16px); border-color: rgb(255 255 255 / 14%); box-shadow: 0 0 40px color-mix(in srgb, var(--ambient-1) 24%, transparent), 0 0 70px color-mix(in srgb, var(--ambient-2) 16%, transparent); }
 :root[data-theme="midnight-glow"] .relic-cell { backdrop-filter: blur(8px); border-color: rgb(255 255 255 / 12%); }
 :root[data-theme="editorial-light"] .vitrine { border-color: var(--border); }
 :root[data-theme="editorial-light"] .shelf-row { border-bottom: 1px solid var(--border); }
-:root[data-theme="editorial-light"] .relic-cell.is-open { border-color: #111; box-shadow: 0 0 0 3px var(--accent-fill); }
+:root[data-theme="editorial-light"][data-mode="light"] .relic-cell.is-open { border-color: #111; box-shadow: 0 0 0 3px var(--accent-fill); }
 
 /* ----- dialogs ----- */
 .profile-dialog { max-height: 90dvh; }
@@ -109,7 +110,7 @@
 .cab-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 2px; }
 .cab-tab { flex: 1 1 auto; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: transparent; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .cab-tab[aria-selected="true"] { color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill); font-weight: 700; }
-:root[data-theme="rusty-parchment"] .cab-tab:not([aria-selected="true"]), :root[data-theme="rusty-lake"] .cab-tab:not([aria-selected="true"]) { color: var(--r-paper); border-color: rgb(184 138 46 / 55%); background: rgb(0 0 0 / 22%); }
+:root[data-theme="rusty-parchment"] .cab-tab:not([aria-selected="true"]), :root[data-theme="rusty-lake"] .cab-tab:not([aria-selected="true"]) { color: var(--text); border-color: rgb(184 138 46 / 55%); background: rgb(0 0 0 / 22%); }
 .shelf-count { color: var(--muted); font-weight: 400; letter-spacing: 0; }
 .relic-cell { position: relative; }
 .relic-cell.tier-major::after { content: ""; position: absolute; top: 0; right: 0; width: 16px; height: 16px; background: linear-gradient(225deg, var(--r-gold) 0 50%, transparent 50%); pointer-events: none; }
@@ -117,7 +118,7 @@
 .relic-cell.tier-minor { border-color: color-mix(in srgb, var(--border) 55%, transparent); background: color-mix(in srgb, var(--cell-bg) 82%, transparent); }
 .relic-cell.tier-minor.is-open { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 8px var(--glow); }
 .relic-cell.tier-minor .relic-art { width: 50px; height: 50px; }
-:root[data-theme="editorial-light"] .relic-cell.tier-major::after { background: linear-gradient(225deg, #111 0 50%, transparent 50%); }
+:root[data-theme="editorial-light"][data-mode="light"] .relic-cell.tier-major::after { background: linear-gradient(225deg, #111 0 50%, transparent 50%); }
 :root[data-theme="editorial-light"] .relic-cell.tier-minor.is-open { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-fill) 60%, transparent); border-color: var(--border); }
 :root[data-theme="rammstein"] .relic-cell.tier-major::after { background: linear-gradient(225deg, #ff5a1f 0 50%, transparent 50%); }
 :root[data-theme="midnight-glow"] .relic-cell.tier-major::after { background: linear-gradient(225deg, var(--accent) 0 50%, transparent 50%); }
@@ -524,5 +525,7 @@ details.cab-fold[open] > .cab-fold-summary::after { transform: rotate(-135deg); 
 .maintenance-btn-secondary{background:transparent;color:var(--muted)}
 .maintenance-confirm{margin-top:8px}
 .maintenance-actions{display:flex;gap:8px;margin-top:8px}
+
+
 
 

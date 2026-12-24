@@ -1,3 +1,4 @@
+
 /* v4.1 Life Hub: модуль «💳 Расходы». Живёт на токенах активной темы —
    финансовая типографика, крупные суммы, тактильные строки, SVG-пончик без Chart.js. */
 
@@ -725,7 +726,7 @@
 }
 .expenses-row-line {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 38px;
+  grid-template-columns: minmax(0, 1fr) 44px;
   gap: 4px;
   align-items: stretch;
   min-width: 0;
@@ -996,3 +997,5 @@
 .expenses-prefill-textarea[hidden] {
   display: none;
 }
+
+

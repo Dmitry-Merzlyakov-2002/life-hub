@@ -1,4 +1,5 @@
 
+
 #reader-scroll {
   height: 100%;
   overflow-y: auto;
@@ -231,6 +232,9 @@
    проваливались в контраст — задаём поверхности явно. */
 :root[data-reading-surface="paper"] #reader-scroll { background: #f7f3ea; color: #1a1917; --text: #1a1917; --muted: #4d4a45; --accent: #6b3f16; --translation: #3f3c37; --word-active: #eadfc9; --active: #efe5d2; --surface: #efe7d6; --surface-raised: #fffdf7; --card-bg: #efe7d6; --border: #cbbb98; --card-border: 1px solid #cbbb98; }
 :root[data-reading-surface="night"] #reader-scroll { background: #0b0c0e; color: #dde2e6; --text: #dde2e6; --muted: #aab4bc; --accent: #b7c7d6; --translation: #c4ccd3; --word-active: #26313a; --active: #1a2229; --surface: #141820; --surface-raised: #1b212c; --card-bg: #141820; --border: #2a323d; --card-border: 1px solid #2a323d; }
+
+:root[data-reading-surface="paper"] #reader-scroll { --ai-ok:#166534; --danger:#8a2323; --cta-bg:#6b3f16; --cta-text:#fffdf7; --accent-fill:#6b3f16; --on-accent:#fffdf7; --ai-grammar:#8f3a2a; --ai-collocation:#175a7a; --ai-idiom:#7a5a10; --ai-nuance:#7b2f6b; --ai-punctuation:#7b2f6b; }
+:root[data-reading-surface="night"] #reader-scroll { --ai-ok:#7bd693; --danger:#ff8a80; --cta-bg:#b7c7d6; --cta-text:#0b0c0e; --accent-fill:#b7c7d6; --on-accent:#0b0c0e; --ai-grammar:#ff9a6a; --ai-collocation:#7fd4f0; --ai-idiom:#e8c46a; --ai-nuance:#f2a6ff; --ai-punctuation:#f2a6ff; }
 :root[data-reading-surface="paper"] #reader-content,
 :root[data-reading-surface="night"] #reader-content { text-shadow: none; }
 :root[data-reading-surface="paper"] #reader-content .inline-translation,
@@ -300,5 +304,7 @@
 /* v5.20: строки не обрезаются сверху/снизу — запас прокрутки вместо «срезанных» строк. */
 #reader-scroll { scroll-padding-top: 96px; scroll-padding-bottom: calc(var(--nav-h, 84px) + 40px); }
 :root[data-reading-surface="night"] #app::after { display: none; }
+
+
 
 
