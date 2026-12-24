@@ -1671,26 +1671,15 @@ export async function mount(container, ctx = {}) {
     const wrap = el("div", { class: "planner-list" });
     const rollover = rolloverCard();
     if (rollover) wrap.append(rollover);
-    const groups = [
-      ["Сегодня", getPlannerTasksForDate(tasks, todayIso).filter((task) => !task.done)],
-      ["Завтра", getPlannerTasksForDate(tasks, plannerAddDays(todayIso, 1)).filter((task) => !task.done)],
-      ["Скоро", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && task.date && task.date > plannerAddDays(todayIso, 1)))],
-      ["Без даты", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && !task.date))],
-      ["Выполненные", sortPlannerTasks(tasks.filter((task) => !task.deleted && task.done)).slice(0, 40)],
-      /* v5.42 (AUDIT-W2): тихая группа «Прошедшие» — просроченные незакрытые дела
-         остаются доступными, даже если перенос их не тронул. */
-      ["Прошедшие", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && task.date && task.date < todayIso)).slice(0, 40)]
-    ];
-    for (const [label, items] of groups) {
-      if (!items.length && label !== "Сегодня") continue;
+    const appendGroup = (label, items) => {
+      if (!items.length && label !== "Сегодня") return;
       const section = el("section", { class: "planner-group" });
       section.append(el("h3", { class: "planner-group-title", text: label + (items.length ? " · " + items.length : "") }));
       if (!items.length) section.append(el("p", { class: "planner-group-empty", text: "Свободно. Можно добавить дело." }));
       for (const task of items) section.append(taskRow(task, label === "Скоро" || label === "Выполненные"));
       wrap.append(section);
-    }
-    /* v5.10 (ECO-01): компактная секция «Привычки на сегодня» — только если есть привязанные привычки. */
-    /* v5.42 (AUDIT-W2): настройка «показывать привычки» соблюдается и в списке. */
+    };
+    appendGroup("Сегодня", getPlannerTasksForDate(tasks, todayIso).filter((task) => !task.done));
     const habitsToday = prefs.showHabits ? habitsFor(todayIso) : [];
     if (habitsToday.length) {
       const habitSection = el("section", { class: "planner-group planner-habits-today", "data-testid": "planner-habits-today" });
@@ -1700,6 +1689,13 @@ export async function mount(container, ctx = {}) {
     }
     const quietToday = quietRows(todayIso);
     if (quietToday) wrap.append(quietToday);
+    for (const [label, items] of [
+      ["Завтра", getPlannerTasksForDate(tasks, plannerAddDays(todayIso, 1)).filter((task) => !task.done)],
+      ["Скоро", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && task.date && task.date > plannerAddDays(todayIso, 1)))],
+      ["Без даты", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && !task.date))],
+      ["Прошедшие", sortPlannerTasks(tasks.filter((task) => !task.deleted && !task.done && task.date && task.date < todayIso)).slice(0, 40)],
+      ["Выполненные", sortPlannerTasks(tasks.filter((task) => !task.deleted && task.done)).slice(0, 40)]
+    ]) appendGroup(label, items);
 
     /* v5.6 (P1-10): быстрое добавление в зоне большого пальца — без диалога и выбора даты. */
     const quick = el("form", { class: "planner-quick", "data-testid": "planner-quick" });

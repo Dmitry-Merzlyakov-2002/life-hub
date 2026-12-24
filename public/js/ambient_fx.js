@@ -1135,6 +1135,8 @@ function buildSheet() {
   let themeSlug = "";
   try { themeSlug = document.documentElement.dataset.theme || ""; } catch { /* тема недоступна */ }
   const musicTrack = node("p", { class: "ambience-music-track", "data-testid": "ambience-music-track", text: "Тема · " + themeDisplayName(themeSlug) });
+  const syncMusicTrack = () => { musicTrack.textContent = "Тема · " + themeDisplayName(document.documentElement.dataset.theme || themeSlug()); };
+  if (typeof MutationObserver === "function") new MutationObserver(syncMusicTrack).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   musicPane.append(musicTrack, music.node, duck);
   const setPane = pane => {
     const nextPane = pane === "focus" || pane === "music" ? pane : "atmosphere";

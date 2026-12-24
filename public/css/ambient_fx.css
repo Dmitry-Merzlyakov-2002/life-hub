@@ -1251,3 +1251,11 @@ body.ambience-open { overflow: hidden; }
 }
 
 
+
+/* v5.44 (AUDIT-W4-ATM-POLISH): full-width top tabs, clean fav star corner, bottom active bar. */
+.ambience-sheet .ambience-top-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 4px; }
+.ambience-sheet .ambience-top-tabs .ambience-top-tab { width: 100%; min-width: 0; justify-content: center; text-align: center; padding-inline: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ambience-sheet .ambience-channel-grid .ambience-card-fav { top: 0; right: 0; display: flex; align-items: flex-start; justify-content: flex-end; padding: 5px 5px 0 0; background: transparent; }
+.ambience-sheet .ambience-channel-grid .ambience-card-fav svg { width: 14px; height: 14px; }
+.ambience-sheet .ambience-channel-grid .ambience-layer-btn, .ambience-sheet .ambience-channel-grid .ambience-card.is-active .ambience-layer-btn { width: 44px; height: 44px; margin-top: 6px; }
+.ambience-sheet .ambience-category-tabs .ambience-category-tab::after { top: auto; bottom: 2px; }

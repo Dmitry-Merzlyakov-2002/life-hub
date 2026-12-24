@@ -2362,7 +2362,7 @@ export function installHub(app, options = {}) {
     const openAtm = el("button", { type: "button", class: "hub-set-wide", "data-ambience-open": "", "data-testid": "hub-open-atmosphere" });
     openAtm.append(el("span", { class: "hub-set-wide-text", text: "Открыть Atmosphere" }), chevron());
     openAtm.addEventListener("click", () => { settingsDialog?.close(); });
-    const soundHost = el("div", { class: "hub-set-sound-host" }); soundCard.append(music.node, soundHost, openAtm); adopt("sound-settings", soundHost);
+    const soundHost = el("div", { class: "hub-set-sound-host" }); soundCard.append(music.node, soundHost, openAtm); adopt("sound-settings", soundHost); for (const elNode of soundHost.querySelectorAll("h2,h3,h4,label,.setting-row,.sound-row")) { const tx = (elNode.textContent || "").trim(); if (/^(Звук и атмосфера|Фоновая музыка темы|Громкость фона)$/.test(tx) || elNode.querySelector("#sound-ambient,#sound-ambient-vol,#ambient-enabled,#ambient-volume")) { elNode.classList.add("hub-dup-music"); const nx = elNode.nextElementSibling; if (/^Громкость фона$/.test(tx) && nx && (nx.tagName === "INPUT" || nx.querySelector?.("input[type=range]"))) nx.classList.add("hub-dup-music"); } }
 
     /* 3. Облако и бэкапы */
     const cloudCard = card("Память, офлайн и бэкапы", "hub-set-cloud"); cloudCard.dataset.section = "hub-sec-memory";

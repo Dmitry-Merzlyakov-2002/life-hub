@@ -113,7 +113,7 @@ export function ambientPlan(themeId, weather = "theme") {
   ], notes: { scale: [N.D3, N.F3, N.A3, N.C4, N.D4], minGap: 9, maxGap: 22, gain: 0.07, decay: 5.2, reverb: 0.92 } };
   if (theme === "rammstein") return { theme, layers: [
     { kind: "drone", voices: [{ midi: N.E1, wave: "sine", detune: 0 }, { midi: N.E1, wave: "triangle", detune: -4, gain: 0.5 }, { midi: N.B1, wave: "sine", detune: 3, gain: 0.7 }], filter: { type: "lowpass", freq: 160, q: 0.5 }, gain: 0.32, lfo: { rate: 0.03, depth: 0.15 } },
-    { kind: "metal", center: 1180, q: 14, sweep: 420, rate: 0.021, gain: 0.035, source: N.E3 }
+    { kind: "metal", center: 1180, q: 5.5, sweep: 320, rate: 0.021, gain: 0.02, source: N.E3 }
   ], notes: null };
   if (theme === "midnight-glow") return { theme, layers: [
     { kind: "drone", voices: [{ midi: N.A1, wave: "sine", detune: 0 }, { midi: N.A2, wave: "triangle", detune: 3, gain: 0.35 }], filter: { type: "lowpass", freq: 220, q: 0.4 }, gain: 0.18, lfo: { rate: 0.035, depth: 0.2 } },
@@ -168,7 +168,7 @@ export function noiseData(length, color = "pink", random = Math.random) {
     if (color === "white") { data[i] = white * 0.5; continue; }
     b0 = 0.99886 * b0 + white * 0.0555179; b1 = 0.99332 * b1 + white * 0.0750759; b2 = 0.969 * b2 + white * 0.153852;
     b3 = 0.8665 * b3 + white * 0.3104856; b4 = 0.55 * b4 + white * 0.5329522; b5 = -0.7616 * b5 - white * 0.016898;
-    data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11; b6 = white * 0.115926;
+    data[i] = Math.tanh((b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11) * 0.85; b6 = white * 0.115926;
   }
   const seam = Math.min(Math.floor(length / 8), 4096);
   for (let i = 0; i < seam; i++) { const a = i / seam, fadeIn = Math.sin(a * Math.PI / 2), fadeOut = Math.cos(a * Math.PI / 2); data[i] = data[i] * fadeIn + data[length - seam + i] * fadeOut; }
@@ -343,7 +343,7 @@ export class SoundEngine {
     const c = this.ctx;
     this.master = c.createGain(); this.master.gain.value = 0.9;
     this.limiter = c.createDynamicsCompressor();
-    for (const [k, v] of [["threshold", -14], ["knee", 18], ["ratio", 12], ["attack", 0.003], ["release", 0.25]]) if (this.limiter[k]) this.limiter[k].value = v;
+    for (const [k, v] of [["threshold", -16], ["knee", 24], ["ratio", 8], ["attack", 0.003], ["release", 0.25]]) if (this.limiter[k]) this.limiter[k].value = v;
     this.master.connect(this.limiter); this.limiter.connect(c.destination);
     this.uiBus = c.createGain(); this.ambientBus = c.createGain(); this.ambientBus.gain.value = 0;
     this.reverb = c.createConvolver();
@@ -355,7 +355,7 @@ export class SoundEngine {
     this.reverbHigh = c.createBiquadFilter(); this.reverbHigh.type = "highpass"; this.reverbHigh.frequency.value = REVERB_HIGHPASS_HZ; this.reverbHigh.Q.value = 0.5;
     this.reverb.connect(this.reverbHigh); this.reverbHigh.connect(this.reverbLow); this.reverbLow.connect(this.reverbReturn); this.reverbReturn.connect(this.master);
     this.uiBus.connect(this.master); this.ambientBus.connect(this.master); this.ambientConnected = true;
-    this.uiSend = c.createGain(); this.uiSend.connect(this.reverb); this.ambientSend = c.createGain(); this.ambientSend.connect(this.reverb);
+    this.uiSend = c.createGain(); this.uiSend.connect(this.reverb); this.ambientSend = c.createGain(); this.ambientSend.gain.value = 0; this.ambientSend.connect(this.reverb);
     this.noiseBuffers = new Map();
     this.applyUiVolume();
   }
@@ -462,7 +462,7 @@ export class SoundEngine {
   playThemeSwitch() { return this.playUi("theme"); }
   muteMusicBus() {
     if (!this.ctx || !this.ambientBus) return;
-    try { const now = this.ctx.currentTime; this.ambientBus.gain.cancelScheduledValues?.(now); this.ambientBus.gain.setTargetAtTime(0, now, 0.04); } catch { this.ambientBus.gain.value = 0; }
+    try { const now = this.ctx.currentTime; this.ambientBus.gain.cancelScheduledValues?.(now); this.ambientBus.gain.setTargetAtTime(0, now, 0.04); if (this.ambientSend) { this.ambientSend.gain.cancelScheduledValues?.(now); this.ambientSend.gain.setTargetAtTime(0, now, 0.04); } } catch { this.ambientBus.gain.value = 0; }
     const bus = this.ambientBus;
     this.timers.setTimeout(() => { if (this.ambientBus === bus && this.ambientTarget() <= 0 && this.ambientConnected) { try { bus.disconnect(this.master); this.ambientConnected = false; } catch { /* уже отключена */ } } }, 260);
   }
@@ -472,7 +472,7 @@ export class SoundEngine {
   }
   ramp(param, value, seconds) {
     const now = this.ctx.currentTime;
-    try { param.cancelScheduledValues?.(now); param.setValueAtTime(param.value, now); param.linearRampToValueAtTime(value, now + seconds); } catch { param.value = value; }
+    try { if (typeof param.cancelAndHoldAtTime === "function") param.cancelAndHoldAtTime(now); else { param.cancelScheduledValues?.(now); param.setValueAtTime(param.value, now); } param.linearRampToValueAtTime(value, now + seconds); } catch { param.value = value; }
   }
   syncAmbient() {
     if (this.disposed || !this.ctx) return false;
@@ -481,7 +481,7 @@ export class SoundEngine {
       this.muteMusicBus();
       if (this.scene) {
         const soft = this.options.ambientEnabled && !this.hidden;
-        this.ramp(this.ambientBus.gain, 0, soft ? 1.2 : FADE_OUT);
+        this.ramp(this.ambientBus.gain, 0, soft ? 1.2 : FADE_OUT); if (this.ambientSend) this.ramp(this.ambientSend.gain, 0, soft ? 1.2 : FADE_OUT);
         if (!this.teardownTimer) this.teardownTimer = this.timers.setTimeout(() => { this.teardownTimer = null; if (this.ambientTarget() <= 0) this.endScene(); }, (soft ? 1.4 : 1) * 1000);
       }
       return false;
@@ -492,15 +492,15 @@ export class SoundEngine {
     if (this.ctx.state === "suspended") { try { this.ctx.resume?.()?.catch?.(() => {}); } catch { /* ignore */ } }
     if (!this.scene) this.startScene(knownTheme(this.getTheme()), false);
     else if ((this.scene.weather || "theme") !== this.options.weather) this.startScene(knownTheme(this.getTheme()), true, WEATHER_FADE);
-    this.ramp(this.ambientBus.gain, target, this.ctx.currentTime - this.scene.born < 0.2 ? FADE_IN : 1.2);
+    const rt = this.ctx.currentTime - this.scene.born < 0.2 ? FADE_IN : 1.2; this.ramp(this.ambientBus.gain, target, rt); if (this.ambientSend) this.ramp(this.ambientSend.gain, target, rt);
     return true;
   }
   startScene(theme, crossfade, fade = FADE_IN) {
     const c = this.ctx, weather = this.options.weather, plan = ambientPlan(theme, weather), gain = c.createGain(), nodes = [];
     gain.gain.setValueAtTime(0, c.currentTime); gain.gain.linearRampToValueAtTime(1, c.currentTime + fade);
     gain.connect(this.ambientBus);
-    const scene = { theme, weather, gain, nodes, weatherTimeouts: new Set(), musicTimeouts: new Set(), musicStarters: [], plan, stopped: false, eventsPaused: false, born: c.currentTime };
-    const connectSend = (node, amount) => { const s = c.createGain(); s.gain.value = capWet(amount); node.connect(s); s.connect(this.ambientSend); nodes.push(s); };
+    const wet = c.createGain(); wet.gain.setValueAtTime(0, c.currentTime); wet.gain.linearRampToValueAtTime(1, c.currentTime + fade); wet.connect(this.ambientSend); nodes.push(wet); const scene = { theme, weather, gain, wet, nodes, weatherTimeouts: new Set(), musicTimeouts: new Set(), musicStarters: [], plan, stopped: false, eventsPaused: false, born: c.currentTime };
+    const connectSend = (node, amount) => { const s = c.createGain(); s.gain.value = capWet(amount); node.connect(s); s.connect(wet); nodes.push(s); };
     const osc = (type, freq, detune, dest) => { const o = c.createOscillator(); o.type = type; o.frequency.value = freq; o.detune.value = detune || 0; o.connect(dest); o.start(); nodes.push(o); return o; };
     const lfo = (rate, depth, param, base) => { if (!rate) return; const o = c.createOscillator(); o.type = "sine"; o.frequency.value = rate; const g = c.createGain(); g.gain.value = base * depth; o.connect(g); g.connect(param); o.start(); nodes.push(o, g); };
     for (const layer of plan.layers) {
@@ -525,11 +525,11 @@ export class SoundEngine {
         let index = 0;
         const playChord = () => {
           if (scene.stopped) return;
-          const chord = layer.chords[index++ % layer.chords.length], now = c.currentTime;
+          const chord = layer.chords[index++ % layer.chords.length], now = c.currentTime + 0.05;
           for (const midi of chord) for (const d of layer.shimmer ? [0, 7] : [-5, 5]) {
             const vg = c.createGain(), level = 1 / chord.length / 2;
             vg.gain.setValueAtTime(0, now); vg.gain.linearRampToValueAtTime(level, now + 4.5); vg.gain.setValueAtTime(level, now + layer.hold - 4.5); vg.gain.linearRampToValueAtTime(0, now + layer.hold + 2);
-            vg.connect(f); const o = c.createOscillator(); o.type = layer.shimmer ? "sine" : "triangle"; o.frequency.value = hz(midi) * (layer.shimmer && d ? 2 : 1); o.detune.value = layer.shimmer ? 0 : d; o.connect(vg); o.start(now); o.stop(now + layer.hold + 2.1);
+            vg.connect(f); const o = c.createOscillator(); o.type = layer.shimmer ? "sine" : "triangle"; o.frequency.value = hz(midi) * (layer.shimmer && d ? 2 : 1); o.detune.value = layer.shimmer ? 0 : d; o.connect(vg); o.start(now); o.stop(now + layer.hold + 2.25);
             o.onended = () => { try { o.disconnect(); vg.disconnect(); } catch { /* ok */ } };
           }
           const id = this.timers.setTimeout(() => { scene.musicTimeouts.delete(id); playChord(); }, layer.hold * 1000); scene.musicTimeouts.add(id);
@@ -605,14 +605,14 @@ export class SoundEngine {
     }
   }
   ambientNote(scene, n) {
-    const c = this.ctx, midi = n.scale[Math.floor(this.random() * n.scale.length)] + (this.random() < 0.3 ? 12 : 0), start = c.currentTime + 0.02, f = hz(midi);
-    const env = c.createGain(); env.gain.setValueAtTime(EPS, start); env.gain.exponentialRampToValueAtTime(n.gain, start + (n.felt ? 0.03 : 0.012)); env.gain.exponentialRampToValueAtTime(EPS, start + n.decay);
+    const c = this.ctx, midi = n.scale[Math.floor(this.random() * n.scale.length)] + (this.random() < 0.3 ? 12 : 0), start = c.currentTime + 0.04, f = hz(midi);
+    const env = c.createGain(); env.gain.setValueAtTime(EPS, start); env.gain.exponentialRampToValueAtTime(n.gain, start + (n.felt ? 0.03 : 0.012)); env.gain.exponentialRampToValueAtTime(EPS, start + n.decay); env.gain.linearRampToValueAtTime(0, start + n.decay + 0.05);
     const partials = n.felt ? [[1, "triangle", 1], [2, "sine", 0.3]] : [[1, "sine", 1], [2.76, "sine", 0.14], [4.1, "sine", 0.06]];
     const pan = c.createStereoPanner ? c.createStereoPanner() : null; if (pan) pan.pan.value = (this.random() * 2 - 1) * 0.5;
     const out = pan || env; if (pan) env.connect(pan);
     const oscs = [];
     for (const [ratio, wave, level] of partials) { const o = c.createOscillator(); o.type = wave; o.frequency.value = f * ratio; const g = c.createGain(); g.gain.value = level; o.connect(g); g.connect(env); o.start(start); o.stop(start + n.decay + 0.1); oscs.push(o, g); }
-    out.connect(scene.gain); const s = c.createGain(); s.gain.value = capWet(n.reverb); out.connect(s); s.connect(this.ambientSend);
+    out.connect(scene.gain); const s = c.createGain(); s.gain.value = capWet(n.reverb); out.connect(s); s.connect(scene.wet || this.ambientSend);
     oscs[0].onended = () => { try { for (const x of oscs) x.disconnect(); env.disconnect(); pan?.disconnect(); s.disconnect(); } catch { /* ok */ } };
   }
   retire(scene, seconds) {
@@ -620,7 +620,7 @@ export class SoundEngine {
     for (const id of scene.weatherTimeouts) this.timers.clearTimeout(id);
     for (const id of scene.musicTimeouts) this.timers.clearTimeout(id);
     scene.weatherTimeouts.clear(); scene.musicTimeouts.clear();
-    const now = this.ctx.currentTime; try { scene.gain.gain.cancelScheduledValues?.(now); scene.gain.gain.setValueAtTime(scene.gain.gain.value, now); scene.gain.gain.linearRampToValueAtTime(0, now + seconds); } catch { scene.gain.gain.value = 0; }
+    const now = this.ctx.currentTime; try { scene.gain.gain.cancelScheduledValues?.(now); scene.gain.gain.setValueAtTime(scene.gain.gain.value, now); scene.gain.gain.linearRampToValueAtTime(0, now + seconds); if (scene.wet) { scene.wet.gain.cancelScheduledValues?.(now); scene.wet.gain.setValueAtTime(scene.wet.gain.value, now); scene.wet.gain.linearRampToValueAtTime(0, now + seconds); } } catch { scene.gain.gain.value = 0; }
     const cleanup = () => { for (const n of scene.nodes) { try { n.stop?.(); } catch { /* not started */ } try { n.disconnect(); } catch { /* ok */ } } try { scene.gain.disconnect(); } catch { /* ok */ } };
     const id = this.timers.setTimeout(() => { this.retireTimers.delete(id); this.retireJobs.delete(id); cleanup(); }, (seconds + 0.2) * 1000);
     this.retireTimers.add(id); this.retireJobs.set(id, cleanup);
