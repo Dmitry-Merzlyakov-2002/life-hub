@@ -570,8 +570,8 @@ export async function loadPackGroup(keys, loadJson = loadPackJson) {
 export const PACK_GROUPS = Object.freeze([
   { id: "study", label: "Словари IELTS и цитаты", hint: "CEFR, IPA, коллокации, примеры, Part 2, цитаты, индекс картинок (~3 МБ)" },
   { id: "ruen", label: "Словарь RU → EN", hint: "30 шардов и словоформы (~4,4 МБ)" },
-  { id: "pron", label: "Аудио: произношение Kokoro", hint: "98 клипов (~0,7 МБ)" },
-  { id: "listening", label: "Аудио: IELTS Listening Traps", hint: "214 клипов (~2,2 МБ)" },
+  { id: "pron", label: "Аудио: произношение Kokoro", hint: "492 клипов (~3,8 МБ)" },
+  { id: "listening", label: "Аудио: IELTS Listening Traps", hint: "284 клипов (~6,2 МБ)" },
   { id: "thumbs", label: "Миниатюры Dual Coding", hint: "600 картинок (~2,9 МБ)" }
 ]);
 export async function packGroupFiles(groupId, loadJson = loadPackJson) {

@@ -877,7 +877,7 @@ export async function mount(container, ctx = {}) {
       focusText.append(el("p", { class: "pron-dict-focus-label", text: "Из словаря: " + focusWord }));
       if (focusIpa) focusText.append(el("p", { class: "pron-dict-focus-ipa", text: focusIpa }));
       const focusPlay = el("button", { type: "button", class: "pron-dict-focus-play", "data-testid": "pron-dict-focus-play", "aria-label": "Озвучить слово " + focusWord, text: "▶" });
-      focusPlay.addEventListener("click", () => speakBritish(focusWord, badge));
+      focusPlay.addEventListener("click", () => void playStudioWord(focusWord, focusPlay, badge));
       focusCard.append(focusText, focusPlay);
     }
     const art = el("div", { class: "pron-studio-sheet-art", "data-testid": "pron-studio-art" });
@@ -985,7 +985,7 @@ export async function mount(container, ctx = {}) {
       pairs.append(card);
     }
     const phrase = el("button", { type: "button", class: "pron-studio-phrase", "data-testid": "pron-studio-phrase", "aria-label": "Прослушать фразу", text: "▶ " + phoneme.sentence });
-    phrase.addEventListener("click", () => speakBritish(phoneme.sentence, badge));
+    phrase.addEventListener("click", () => void playStudioWord(phoneme.sentence, phrase, badge));
     const drill = el("button", { type: "button", class: "pron-primary pron-studio-drill", "data-testid": "pron-studio-drill", text: "▶ Отработать этот звук" });
     drill.addEventListener("click", () => {
       /* v5.43 (AUDIT-W3): в диагностику уходит фраза выбранного звука. */
@@ -1255,9 +1255,14 @@ export async function mount(container, ctx = {}) {
     if (button) { button.classList.add("is-playing"); button.setAttribute("aria-pressed", "true"); }
     const done = () => { if (button) { button.classList.remove("is-playing"); button.removeAttribute("aria-pressed"); } };
     try {
+      const clip = pronClipFor(pronManifest, clean);
+      if (clip) {
+        const ok = await playClip(clip, button);
+        if (ok) { setStudioBadge("Британская запись", badge); return true; }
+      }
       const cached = await readCachedPronBlob(clean);
       if (cached && await playPronBlob(cached, badge)) return true;
-      const found = await fetchDictionaryWordAudio(clean);
+      const found = /\s/.test(clean) ? {} : await fetchDictionaryWordAudio(clean);
       if (found.blob && await playPronBlob(found.blob, badge)) return true;
       if (found.url) {
         releaseStudioAudio();
@@ -1265,11 +1270,6 @@ export async function mount(container, ctx = {}) {
         studioAudio.addEventListener("ended", () => releaseStudioAudio(), { once: true });
         studioAudio.addEventListener("error", () => releaseStudioAudio(), { once: true });
         try { await studioAudio.play(); setStudioBadge("Британская запись", badge); return true; } catch { releaseStudioAudio(); }
-      }
-      const clip = pronClipFor(pronManifest, clean);
-      if (clip) {
-        const ok = await playClip(clip, button);
-        if (ok) { setStudioBadge("Британская запись", badge); return true; }
       }
       setStudioBadge("Голос устройства", badge);
       speakBritish(clean, badge);
