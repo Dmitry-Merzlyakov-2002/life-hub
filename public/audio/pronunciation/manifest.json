@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-19T17:58:37+00:00",
+  "generated_at": "2026-12-24T15:10:13+00:00",
   "sample_rate": 48000,
   "codec": "aac",
   "bitrate": "64k",
-  "total_bytes": 704874,
+  "total_bytes": 3886179,
   "voices": [
     "bf_emma",
     "bm_george"
@@ -39,6 +39,102 @@
             "text": "tree",
             "file": "th_voiceless_pair2_b.m4a",
             "ms": 490,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "θ vs s",
+          "a": {
+            "text": "mouth",
+            "file": "w_mouth.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "mouse",
+            "file": "w_mouse.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "thank",
+            "file": "w_thank.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "bath",
+            "file": "w_bath.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "author",
+            "file": "w_author.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "healthy",
+            "file": "w_healthy.m4a",
+            "ms": 790,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "then",
+            "file": "w_then.m4a",
+            "ms": 610,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "zen",
+            "file": "w_zen.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "thick",
+            "file": "w_thick.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "sick",
+            "file": "w_sick.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "sank",
+            "file": "w_sank.m4a",
+            "ms": 720,
             "voice": "bf_emma"
           }
         }
@@ -95,6 +191,132 @@
             "ms": 530,
             "voice": "bf_emma"
           }
+        },
+        {
+          "note": "предложение",
+          "a": {
+            "text": "Those three brothers gather together with their mother.",
+            "file": "s_th_voiced.m4a",
+            "ms": 2550,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ð vs d",
+          "a": {
+            "text": "they",
+            "file": "w_they.m4a",
+            "ms": 520,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "that",
+            "file": "w_that.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "those",
+            "file": "w_those.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "mother",
+            "file": "w_mother.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "weather",
+            "file": "w_weather.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "together",
+            "file": "w_together.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "breeze",
+            "file": "w_breeze.m4a",
+            "ms": 790,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "clothe",
+            "file": "w_clothe.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "close",
+            "file": "w_close.m4a",
+            "ms": 800,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "teethe",
+            "file": "w_teethe.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "tease",
+            "file": "w_tease.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "seethe",
+            "file": "w_seethe.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "seize",
+            "file": "w_seize.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
         }
       ],
       "example": {
@@ -147,6 +369,75 @@
             "text": "vest",
             "file": "w_pair2_b.m4a",
             "ms": 600,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "w vs v",
+          "a": {
+            "text": "wet",
+            "file": "w_wet.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "vet",
+            "file": "w_vet.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "worse",
+            "file": "w_worse.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "window",
+            "file": "w_window.m4a",
+            "ms": 780,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "away",
+            "file": "w_away.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "quick",
+            "file": "w_quick.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "one",
+            "file": "w_one.m4a",
+            "ms": 630,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "verse",
+            "file": "w_verse.m4a",
+            "ms": 740,
             "voice": "bf_emma"
           }
         }
@@ -203,6 +494,42 @@
             "ms": 580,
             "voice": "bf_emma"
           }
+        },
+        {
+          "note": "v vs w",
+          "a": {
+            "text": "wary",
+            "file": "w_wary.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "seven",
+            "file": "w_seven.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "vivid",
+            "file": "w_vivid.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "heavy",
+            "file": "w_heavy.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
         }
       ],
       "example": {
@@ -255,6 +582,33 @@
             "text": "load",
             "file": "r_pair2_b.m4a",
             "ms": 550,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "предложение",
+          "a": {
+            "text": "Really rare red roses grow around the road.",
+            "file": "s_r.m4a",
+            "ms": 2580,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "around",
+            "file": "w_around.m4a",
+            "ms": 800,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "sorry",
+            "file": "w_sorry.m4a",
+            "ms": 750,
             "voice": "bf_emma"
           }
         }
@@ -311,6 +665,114 @@
             "ms": 490,
             "voice": "bf_emma"
           }
+        },
+        {
+          "note": "ŋ vs n",
+          "a": {
+            "text": "wing",
+            "file": "w_wing.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "long",
+            "file": "w_long.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "young",
+            "file": "w_young.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "bring",
+            "file": "w_bring.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "strong",
+            "file": "w_strong.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "singer",
+            "file": "w_singer.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "hanging",
+            "file": "w_hanging.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "rang",
+            "file": "w_rang.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "rank",
+            "file": "w_rank.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "wink",
+            "file": "w_wink.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "bang",
+            "file": "w_bang.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "bank",
+            "file": "w_bank.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
         }
       ],
       "example": {
@@ -363,6 +825,69 @@
             "text": "bed",
             "file": "ae_pair2_b.m4a",
             "ms": 450,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "предложение",
+          "a": {
+            "text": "A fat black cat sat on a flat mat.",
+            "file": "s_ae.m4a",
+            "ms": 2320,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "æ vs e",
+          "a": {
+            "text": "men",
+            "file": "w_men.m4a",
+            "ms": 630,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "flat",
+            "file": "w_flat.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "hand",
+            "file": "w_hand.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "apple",
+            "file": "w_apple.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "black",
+            "file": "w_black.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "map",
+            "file": "w_map.m4a",
+            "ms": 670,
             "voice": "bf_emma"
           }
         }
@@ -419,6 +944,51 @@
             "ms": 500,
             "voice": "bf_emma"
           }
+        },
+        {
+          "note": "предложение",
+          "a": {
+            "text": "Ten red hens rested on the fresh bread.",
+            "file": "s_e.m4a",
+            "ms": 2390,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "head",
+            "file": "w_head.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "said",
+            "file": "w_said.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "friend",
+            "file": "w_friend.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "many",
+            "file": "w_many.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
         }
       ],
       "example": {
@@ -471,6 +1041,51 @@
             "text": "seat",
             "file": "ih_pair2_b.m4a",
             "ms": 550,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "bit",
+            "file": "w_bit.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "fill",
+            "file": "w_fill.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "rich",
+            "file": "w_rich.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "hill",
+            "file": "w_hill.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "win",
+            "file": "w_win.m4a",
+            "ms": 620,
             "voice": "bf_emma"
           }
         }
@@ -527,6 +1142,102 @@
             "ms": 465,
             "voice": "bf_emma"
           }
+        },
+        {
+          "note": "предложение",
+          "a": {
+            "text": "Three green sheep sleep near the deep stream.",
+            "file": "s_ii.m4a",
+            "ms": 2350,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ɪ vs iː",
+          "a": {
+            "text": "live",
+            "file": "w_live.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "leave",
+            "file": "w_leave.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "see",
+            "file": "w_see.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "green",
+            "file": "w_green.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "team",
+            "file": "w_team.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "feel",
+            "file": "w_feel.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "need",
+            "file": "w_need.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "beat",
+            "file": "w_beat.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "bead",
+            "file": "w_bead.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "seed",
+            "file": "w_seed.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
         }
       ],
       "example": {
@@ -581,6 +1292,60 @@
             "ms": 525,
             "voice": "bf_emma"
           }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "first",
+            "file": "w_first.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "heard",
+            "file": "w_heard.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "nurse",
+            "file": "w_nurse.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "learn",
+            "file": "w_learn.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "word",
+            "file": "w_word.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "early",
+            "file": "w_early.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
         }
       ],
       "example": {
@@ -633,6 +1398,51 @@
             "text": "eye",
             "file": "h_pair2_b.m4a",
             "ms": 325,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "happy",
+            "file": "w_happy.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "behind",
+            "file": "w_behind.m4a",
+            "ms": 830,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "ahead",
+            "file": "w_ahead.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "hotel",
+            "file": "w_hotel.m4a",
+            "ms": 860,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "perhaps",
+            "file": "w_perhaps.m4a",
+            "ms": 840,
             "voice": "bf_emma"
           }
         }
@@ -743,6 +1553,78 @@
             "ms": 680,
             "voice": "bf_emma"
           }
+        },
+        {
+          "note": "предложение",
+          "a": {
+            "text": "A cup of tea and a piece of cake for the teacher.",
+            "file": "s_schwa.m4a",
+            "ms": 2560,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "конечная шва",
+          "a": {
+            "text": "so-far",
+            "file": "w_so_far.m4a",
+            "ms": 860,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "teacher",
+            "file": "w_teacher.m4a",
+            "ms": 830,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "banana",
+            "file": "w_banana.m4a",
+            "ms": 810,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "problem",
+            "file": "w_problem.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "support",
+            "file": "w_support.m4a",
+            "ms": 860,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "alone",
+            "file": "w_alone.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "colour",
+            "file": "w_colour.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
         }
       ],
       "example": {
@@ -765,6 +1647,2556 @@
       },
       "ipa": "/ə/",
       "title": "Редукция — about"
+    },
+    "uh": {
+      "pairs": [
+        {
+          "note": "ʊ vs uː",
+          "a": {
+            "text": "look",
+            "file": "w_look.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "Luke",
+            "file": "w_luke.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ʊ vs uː",
+          "a": {
+            "text": "fool",
+            "file": "w_fool.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "good",
+            "file": "w_good.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "foot",
+            "file": "w_foot.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "wood",
+            "file": "w_wood.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "pull",
+            "file": "w_pull.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "could",
+            "file": "w_could.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "book",
+        "file": "w_book.m4a",
+        "ms": 680,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "book",
+        "file": "uh_example_male.m4a",
+        "ms": 680,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "A good cook could pull the full wooden hook.",
+        "file": "s_uh.m4a",
+        "ms": 2290,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ʊ/",
+      "title": "Короткий u — book"
+    },
+    "uu": {
+      "pairs": [
+        {
+          "note": "слово",
+          "a": {
+            "text": "blue",
+            "file": "w_blue.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "school",
+            "file": "w_school.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "true",
+            "file": "w_true.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "moon",
+            "file": "w_moon.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "room",
+            "file": "w_room.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "soup",
+            "file": "w_soup.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "move",
+            "file": "w_move.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "food",
+        "file": "w_food.m4a",
+        "ms": 700,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "food",
+        "file": "uu_example_male.m4a",
+        "ms": 760,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The blue moon moves through the cool pool.",
+        "file": "s_uu.m4a",
+        "ms": 2070,
+        "voice": "bf_emma"
+      },
+      "ipa": "/uː/",
+      "title": "Долгий u — food"
+    },
+    "or": {
+      "pairs": [
+        {
+          "note": "ɔː vs əʊ",
+          "a": {
+            "text": "saw",
+            "file": "w_saw.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "sow",
+            "file": "w_sow.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "door",
+            "file": "w_door.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "four",
+            "file": "w_four.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "thought",
+            "file": "w_thought.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "more",
+            "file": "w_more.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "before",
+            "file": "w_before.m4a",
+            "ms": 810,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "law",
+        "file": "w_law.m4a",
+        "ms": 640,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "law",
+        "file": "or_example_male.m4a",
+        "ms": 640,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Four small doors open before the morning walk.",
+        "file": "s_or.m4a",
+        "ms": 2650,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɔː/",
+      "title": "Долгий o — law"
+    },
+    "wedge": {
+      "pairs": [
+        {
+          "note": "ʌ vs æ",
+          "a": {
+            "text": "cap",
+            "file": "w_cap.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ʌ vs æ",
+          "a": {
+            "text": "but",
+            "file": "w_but.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "bat",
+            "file": "w_bat.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "love",
+            "file": "w_love.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "come",
+            "file": "w_come.m4a",
+            "ms": 610,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "money",
+            "file": "w_money.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "blood",
+            "file": "w_blood.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "enough",
+            "file": "w_enough.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "cup",
+        "file": "w_cup.m4a",
+        "ms": 650,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "cup",
+        "file": "wedge_example_male.m4a",
+        "ms": 660,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The young bus driver loves a cup of hot tea.",
+        "file": "s_wedge.m4a",
+        "ms": 2360,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ʌ/",
+      "title": "Краткий ʌ — cup"
+    },
+    "aa": {
+      "pairs": [
+        {
+          "note": "ɑː vs ɒ",
+          "a": {
+            "text": "heart",
+            "file": "w_heart.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ɑː vs ʌ",
+          "a": {
+            "text": "calm",
+            "file": "w_calm.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "father",
+            "file": "w_father.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "park",
+            "file": "w_park.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "start",
+            "file": "w_start.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "farm",
+            "file": "w_farm.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "ask",
+            "file": "w_ask.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "car",
+        "file": "w_car.m4a",
+        "ms": 630,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "car",
+        "file": "aa_example_male.m4a",
+        "ms": 660,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "My father parked the car near the calm farm.",
+        "file": "s_aa.m4a",
+        "ms": 2410,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɑː/",
+      "title": "Долгий a — car"
+    },
+    "o_short": {
+      "pairs": [
+        {
+          "note": "слово",
+          "a": {
+            "text": "box",
+            "file": "w_box.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "lot",
+            "file": "w_lot.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "clock",
+            "file": "w_clock.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "shop",
+            "file": "w_shop.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "stop",
+            "file": "w_stop.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "hot",
+        "file": "w_hot.m4a",
+        "ms": 690,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "hot",
+        "file": "o_short_example_male.m4a",
+        "ms": 700,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The dog stopped by the hot coffee shop.",
+        "file": "s_o_short.m4a",
+        "ms": 2210,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɒ/",
+      "title": "Короткий o — hot"
+    },
+    "ear": {
+      "pairs": [
+        {
+          "note": "ɪə vs eə",
+          "a": {
+            "text": "beer",
+            "file": "w_beer.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "bear",
+            "file": "w_bear.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ɪə vs eə",
+          "a": {
+            "text": "hear",
+            "file": "w_hear.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "clear",
+            "file": "w_clear.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "fear",
+            "file": "w_fear.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "year",
+            "file": "w_year.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "idea",
+            "file": "w_idea.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "serious",
+            "file": "w_serious.m4a",
+            "ms": 870,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "near",
+        "file": "w_near.m4a",
+        "ms": 630,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "near",
+        "file": "ear_example_male.m4a",
+        "ms": 620,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "I can hear the clear bells near the year-old tree.",
+        "file": "s_ear.m4a",
+        "ms": 2540,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɪə/",
+      "title": "Дифтонг ear — near"
+    },
+    "ei": {
+      "pairs": [
+        {
+          "note": "eɪ vs e",
+          "a": {
+            "text": "late",
+            "file": "w_late.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "let",
+            "file": "w_let.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "eɪ vs æ",
+          "a": {
+            "text": "rain",
+            "file": "w_rain.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "ran",
+            "file": "w_ran.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "name",
+            "file": "w_name.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "make",
+            "file": "w_make.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "game",
+            "file": "w_game.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "face",
+            "file": "w_face.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "eight",
+            "file": "w_eight.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "day",
+        "file": "w_day.m4a",
+        "ms": 650,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "day",
+        "file": "ei_example_male.m4a",
+        "ms": 640,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "They came late and waited for the eight o'clock train.",
+        "file": "s_ei.m4a",
+        "ms": 2770,
+        "voice": "bf_emma"
+      },
+      "ipa": "/eɪ/",
+      "title": "Дифтонг ay — day"
+    },
+    "ure": {
+      "pairs": [
+        {
+          "note": "ʊə vs ɔː",
+          "a": {
+            "text": "sure",
+            "file": "w_sure.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "shore",
+            "file": "w_shore.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ʊə vs ɔː",
+          "a": {
+            "text": "poor",
+            "file": "w_poor.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "paw",
+            "file": "w_paw.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "tour",
+            "file": "w_tour.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "pure",
+            "file": "w_pure.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "moor",
+            "file": "w_moor.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "boor",
+            "file": "w_boor.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "endure",
+            "file": "w_endure.m4a",
+            "ms": 820,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "cure",
+        "file": "w_cure.m4a",
+        "ms": 570,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "cure",
+        "file": "ure_example_male.m4a",
+        "ms": 720,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "A pure cure is surely worth the tour.",
+        "file": "s_ure.m4a",
+        "ms": 2160,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ʊə/",
+      "title": "Дифтонг ure — cure"
+    },
+    "oi": {
+      "pairs": [
+        {
+          "note": "ɔɪ vs aɪ",
+          "a": {
+            "text": "boil",
+            "file": "w_boil.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "bile",
+            "file": "w_bile.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ɔɪ vs eɪ",
+          "a": {
+            "text": "chase",
+            "file": "w_chase.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "voice",
+            "file": "w_voice.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "boy",
+            "file": "w_boy.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "toy",
+            "file": "w_toy.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "join",
+            "file": "w_join.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "point",
+            "file": "w_point.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "enjoy",
+            "file": "w_enjoy.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "choice",
+        "file": "w_choice.m4a",
+        "ms": 740,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "choice",
+        "file": "oi_example_male.m4a",
+        "ms": 740,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The boy enjoyed his choice of toys.",
+        "file": "s_oi.m4a",
+        "ms": 2040,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ɔɪ/",
+      "title": "Дифтонг oi — choice"
+    },
+    "ou": {
+      "pairs": [
+        {
+          "note": "əʊ vs ɒ",
+          "a": {
+            "text": "got",
+            "file": "w_got.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "əʊ vs ɒ",
+          "a": {
+            "text": "hope",
+            "file": "w_hope.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "hop",
+            "file": "w_hop.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "home",
+            "file": "w_home.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "open",
+            "file": "w_open.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "show",
+            "file": "w_show.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "know",
+            "file": "w_know.m4a",
+            "ms": 620,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "most",
+            "file": "w_most.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "go",
+        "file": "w_go.m4a",
+        "ms": 600,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "go",
+        "file": "ou_example_male.m4a",
+        "ms": 650,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "I hope you know the road home.",
+        "file": "s_ou.m4a",
+        "ms": 1810,
+        "voice": "bf_emma"
+      },
+      "ipa": "/əʊ/",
+      "title": "Дифтонг o — go"
+    },
+    "air": {
+      "pairs": [
+        {
+          "note": "слово",
+          "a": {
+            "text": "care",
+            "file": "w_care.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "there",
+            "file": "w_there.m4a",
+            "ms": 630,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "wear",
+            "file": "w_wear.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "share",
+            "file": "w_share.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "fair",
+            "file": "w_fair.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "parent",
+            "file": "w_parent.m4a",
+            "ms": 810,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "hair",
+        "file": "w_hair.m4a",
+        "ms": 620,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "hair",
+        "file": "air_example_male.m4a",
+        "ms": 640,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Their fair hair caught the evening air.",
+        "file": "s_air.m4a",
+        "ms": 1990,
+        "voice": "bf_emma"
+      },
+      "ipa": "/eə/",
+      "title": "Дифтонг air — hair"
+    },
+    "ai": {
+      "pairs": [
+        {
+          "note": "aɪ vs eɪ",
+          "a": {
+            "text": "my",
+            "file": "w_my.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "may",
+            "file": "w_may.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "five",
+            "file": "w_five.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "find",
+            "file": "w_find.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "right",
+            "file": "w_right.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "buy",
+            "file": "w_buy.m4a",
+            "ms": 630,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "time",
+        "file": "w_time.m4a",
+        "ms": 720,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "time",
+        "file": "ai_example_male.m4a",
+        "ms": 780,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "I find five bright lights in the night sky.",
+        "file": "s_ai.m4a",
+        "ms": 2420,
+        "voice": "bf_emma"
+      },
+      "ipa": "/aɪ/",
+      "title": "Дифтонг i — time"
+    },
+    "au": {
+      "pairs": [
+        {
+          "note": "aʊ vs əʊ",
+          "a": {
+            "text": "town",
+            "file": "w_town.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "tone",
+            "file": "w_tone.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "how",
+            "file": "w_how.m4a",
+            "ms": 630,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "house",
+            "file": "w_house.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "out",
+            "file": "w_out.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "down",
+            "file": "w_down.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "round",
+            "file": "w_round.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "now",
+        "file": "w_now.m4a",
+        "ms": 610,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "now",
+        "file": "au_example_male.m4a",
+        "ms": 620,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The brown cow walked down to the town.",
+        "file": "s_au.m4a",
+        "ms": 2130,
+        "voice": "bf_emma"
+      },
+      "ipa": "/aʊ/",
+      "title": "Дифтонг ou — now"
+    },
+    "tch": {
+      "pairs": [
+        {
+          "note": "tʃ vs ʃ",
+          "a": {
+            "text": "watch",
+            "file": "w_watch.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "wash",
+            "file": "w_wash.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "cheese",
+            "file": "w_cheese.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "church",
+            "file": "w_church.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "match",
+            "file": "w_match.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "future",
+            "file": "w_future.m4a",
+            "ms": 850,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "question",
+            "file": "w_question.m4a",
+            "ms": 790,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "chair",
+        "file": "w_chair.m4a",
+        "ms": 610,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "chair",
+        "file": "tch_example_male.m4a",
+        "ms": 690,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The cheerful teacher chose a wooden chair.",
+        "file": "s_tch.m4a",
+        "ms": 2360,
+        "voice": "bf_emma"
+      },
+      "ipa": "/tʃ/",
+      "title": "ch — chair"
+    },
+    "dzh": {
+      "pairs": [
+        {
+          "note": "dʒ vs s",
+          "a": {
+            "text": "june",
+            "file": "w_june.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "soon",
+            "file": "w_soon.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "dʒ vs s",
+          "a": {
+            "text": "age",
+            "file": "w_age.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "ace",
+            "file": "w_ace.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "bridge",
+            "file": "w_bridge.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "judge",
+            "file": "w_judge.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "orange",
+            "file": "w_orange.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "magic",
+            "file": "w_magic.m4a",
+            "ms": 800,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "danger",
+            "file": "w_danger.m4a",
+            "ms": 800,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "job",
+        "file": "w_job.m4a",
+        "ms": 700,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "job",
+        "file": "dzh_example_male.m4a",
+        "ms": 740,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The judge in orange opened the bridge just after June.",
+        "file": "s_dzh.m4a",
+        "ms": 3000,
+        "voice": "bf_emma"
+      },
+      "ipa": "/dʒ/",
+      "title": "j — job"
+    },
+    "sh": {
+      "pairs": [
+        {
+          "note": "ʃ vs s",
+          "a": {
+            "text": "sip",
+            "file": "w_sip.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ʃ vs s",
+          "a": {
+            "text": "she",
+            "file": "w_she.m4a",
+            "ms": 620,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "special",
+            "file": "w_special.m4a",
+            "ms": 840,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "nation",
+            "file": "w_nation.m4a",
+            "ms": 800,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "fresh",
+            "file": "w_fresh.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "ocean",
+            "file": "w_ocean.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "ship",
+        "file": "ih_example.m4a",
+        "ms": 450,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "ship",
+        "file": "sh_example_male.m4a",
+        "ms": 680,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "She showed a fresh shiny shell on the ship.",
+        "file": "s_sh.m4a",
+        "ms": 2140,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ʃ/",
+      "title": "sh — ship"
+    },
+    "zh": {
+      "pairs": [
+        {
+          "note": "ʒ vs ʃ",
+          "a": {
+            "text": "mesher",
+            "file": "w_mesher.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "ʒ vs ʃ",
+          "a": {
+            "text": "vision",
+            "file": "w_vision.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "vishun",
+            "file": "w_vishun.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "usual",
+            "file": "w_usual.m4a",
+            "ms": 790,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "pleasure",
+            "file": "w_pleasure.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "beige",
+            "file": "w_beige.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "genre",
+            "file": "w_genre.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "garage",
+            "file": "w_garage.m4a",
+            "ms": 830,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "decision",
+            "file": "w_decision.m4a",
+            "ms": 870,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "measure",
+        "file": "w_measure.m4a",
+        "ms": 720,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "measure",
+        "file": "zh_example_male.m4a",
+        "ms": 790,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "It is unusual to measure pleasure in beige.",
+        "file": "s_zh.m4a",
+        "ms": 2400,
+        "voice": "bf_emma"
+      },
+      "ipa": "/ʒ/",
+      "title": "zh — measure"
+    },
+    "p": {
+      "pairs": [
+        {
+          "note": "p vs b",
+          "a": {
+            "text": "ben",
+            "file": "w_ben.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "p vs b",
+          "a": {
+            "text": "pear",
+            "file": "w_pear.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "paper",
+            "file": "w_paper.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "people",
+            "file": "w_people.m4a",
+            "ms": 810,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "please",
+            "file": "w_please.m4a",
+            "ms": 790,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "pin",
+            "file": "w_pin.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "spin",
+            "file": "w_spin.m4a",
+            "ms": 750,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "top",
+            "file": "w_top.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "scat",
+            "file": "w_scat.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "pen",
+        "file": "e_pair2_a.m4a",
+        "ms": 455,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "pen",
+        "file": "p_example_male.m4a",
+        "ms": 720,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Please put the paper pen on the plain table.",
+        "file": "s_p.m4a",
+        "ms": 2290,
+        "voice": "bf_emma"
+      },
+      "ipa": "/p/",
+      "title": "p — pen"
+    },
+    "b": {
+      "pairs": [
+        {
+          "note": "b vs p",
+          "a": {
+            "text": "pad",
+            "file": "w_pad.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "big",
+            "file": "w_big.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "able",
+            "file": "w_able.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "club",
+            "file": "w_club.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "rob",
+            "file": "w_rob.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "bet",
+            "file": "w_bet.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "cab",
+            "file": "w_cab.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "rib",
+            "file": "w_rib.m4a",
+            "ms": 660,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "rip",
+            "file": "w_rip.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "lab",
+            "file": "w_lab.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "lap",
+            "file": "w_lap.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "bad",
+        "file": "ae_pair2_a.m4a",
+        "ms": 500,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "bad",
+        "file": "b_example_male.m4a",
+        "ms": 710,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "A big brown bear bought a blue book.",
+        "file": "s_b.m4a",
+        "ms": 2110,
+        "voice": "bf_emma"
+      },
+      "ipa": "/b/",
+      "title": "b — bad"
+    },
+    "t": {
+      "pairs": [
+        {
+          "note": "t vs d",
+          "a": {
+            "text": "den",
+            "file": "w_den.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "t vs d",
+          "a": {
+            "text": "dime",
+            "file": "w_dime.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "water",
+            "file": "w_water.m4a",
+            "ms": 820,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "little",
+            "file": "w_little.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "better",
+            "file": "w_better.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "until",
+            "file": "w_until.m4a",
+            "ms": 790,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "ten",
+        "file": "w_ten.m4a",
+        "ms": 630,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "ten",
+        "file": "t_example_male.m4a",
+        "ms": 720,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Ten tiny tea cups sat on the table.",
+        "file": "s_t.m4a",
+        "ms": 2270,
+        "voice": "bf_emma"
+      },
+      "ipa": "/t/",
+      "title": "t — ten"
+    },
+    "d": {
+      "pairs": [
+        {
+          "note": "d vs t",
+          "a": {
+            "text": "tog",
+            "file": "w_tog.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "ladder",
+            "file": "w_ladder.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "under",
+            "file": "w_under.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "контраст",
+          "a": {
+            "text": "ride",
+            "file": "w_ride.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "dog",
+        "file": "w_dog.m4a",
+        "ms": 690,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "dog",
+        "file": "d_example_male.m4a",
+        "ms": 740,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The dog daydreamed under the red door.",
+        "file": "s_d.m4a",
+        "ms": 2150,
+        "voice": "bf_emma"
+      },
+      "ipa": "/d/",
+      "title": "d — dog"
+    },
+    "k": {
+      "pairs": [
+        {
+          "note": "k vs g",
+          "a": {
+            "text": "gat",
+            "file": "w_gat.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "k vs g",
+          "a": {
+            "text": "coat",
+            "file": "w_coat.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "goat",
+            "file": "w_goat.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "key",
+            "file": "w_key.m4a",
+            "ms": 650,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "back",
+            "file": "w_back.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "doctor",
+            "file": "w_doctor.m4a",
+            "ms": 780,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "cat",
+        "file": "ae_example.m4a",
+        "ms": 445,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "cat",
+        "file": "k_example_male.m4a",
+        "ms": 670,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The quick black cat came back to school.",
+        "file": "s_k.m4a",
+        "ms": 2140,
+        "voice": "bf_emma"
+      },
+      "ipa": "/k/",
+      "title": "k — cat"
+    },
+    "g": {
+      "pairs": [
+        {
+          "note": "g vs k",
+          "a": {
+            "text": "came",
+            "file": "w_came.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "bag",
+            "file": "w_bag.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "again",
+            "file": "w_again.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "glass",
+            "file": "w_glass.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "go",
+        "file": "w_go.m4a",
+        "ms": 600,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "go",
+        "file": "g_example_male.m4a",
+        "ms": 650,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "A big green dog goes to the game.",
+        "file": "s_g.m4a",
+        "ms": 2060,
+        "voice": "bf_emma"
+      },
+      "ipa": "/g/",
+      "title": "g — go"
+    },
+    "f": {
+      "pairs": [
+        {
+          "note": "f vs v",
+          "a": {
+            "text": "van",
+            "file": "w_van.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "f vs v",
+          "a": {
+            "text": "safe",
+            "file": "w_safe.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "save",
+            "file": "w_save.m4a",
+            "ms": 740,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "fish",
+            "file": "w_fish.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "coffee",
+            "file": "w_coffee.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "laugh",
+            "file": "w_laugh.m4a",
+            "ms": 720,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "office",
+            "file": "w_office.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "photo",
+            "file": "w_photo.m4a",
+            "ms": 840,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "fan",
+        "file": "w_fan.m4a",
+        "ms": 680,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "fan",
+        "file": "f_example_male.m4a",
+        "ms": 720,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Five fine fish fans found fresh coffee.",
+        "file": "s_f.m4a",
+        "ms": 2520,
+        "voice": "bf_emma"
+      },
+      "ipa": "/f/",
+      "title": "f — fan"
+    },
+    "s": {
+      "pairs": [
+        {
+          "note": "слово",
+          "a": {
+            "text": "six",
+            "file": "w_six.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "class",
+            "file": "w_class.m4a",
+            "ms": 760,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "miss",
+            "file": "w_miss.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "story",
+            "file": "w_story.m4a",
+            "ms": 780,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "small",
+            "file": "w_small.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "sun",
+        "file": "w_sun.m4a",
+        "ms": 640,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "sun",
+        "file": "s_example_male.m4a",
+        "ms": 740,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Six small sunflowers stood beside the glass.",
+        "file": "s_s.m4a",
+        "ms": 2690,
+        "voice": "bf_emma"
+      },
+      "ipa": "/s/",
+      "title": "s — sun"
+    },
+    "z": {
+      "pairs": [
+        {
+          "note": "z vs s",
+          "a": {
+            "text": "eyes",
+            "file": "w_eyes.m4a",
+            "ms": 710,
+            "voice": "bf_emma"
+          },
+          "b": {
+            "text": "ice",
+            "file": "w_ice.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "z vs s",
+          "a": {
+            "text": "sue",
+            "file": "w_sue.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "zero",
+            "file": "w_zero.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "easy",
+            "file": "w_easy.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "music",
+            "file": "w_music.m4a",
+            "ms": 780,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "busy",
+            "file": "w_busy.m4a",
+            "ms": 730,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "rose",
+            "file": "w_rose.m4a",
+            "ms": 770,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "zoo",
+        "file": "w_zoo.m4a",
+        "ms": 640,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "zoo",
+        "file": "z_example_male.m4a",
+        "ms": 620,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The busy bees buzz near the zero rose.",
+        "file": "s_z.m4a",
+        "ms": 2320,
+        "voice": "bf_emma"
+      },
+      "ipa": "/z/",
+      "title": "z — zoo"
+    },
+    "m": {
+      "pairs": [
+        {
+          "note": "m vs b",
+          "a": {
+            "text": "ban",
+            "file": "w_ban.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "m vs n",
+          "a": {
+            "text": "some",
+            "file": "w_some.m4a",
+            "ms": 610,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "summer",
+            "file": "w_summer.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "man",
+        "file": "w_man.m4a",
+        "ms": 660,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "man",
+        "file": "m_example_male.m4a",
+        "ms": 680,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "My mother made a small warm meal.",
+        "file": "s_m.m4a",
+        "ms": 1900,
+        "voice": "bf_emma"
+      },
+      "ipa": "/m/",
+      "title": "m — man"
+    },
+    "n": {
+      "pairs": [
+        {
+          "note": "слово",
+          "a": {
+            "text": "nine",
+            "file": "w_nine.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "dinner",
+            "file": "w_dinner.m4a",
+            "ms": 640,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "no",
+        "file": "w_no.m4a",
+        "ms": 620,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "no",
+        "file": "n_example_male.m4a",
+        "ms": 610,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Nine green trees stand near the northern lane.",
+        "file": "s_n.m4a",
+        "ms": 2560,
+        "voice": "bf_emma"
+      },
+      "ipa": "/n/",
+      "title": "n — no"
+    },
+    "l": {
+      "pairs": [
+        {
+          "note": "слово",
+          "a": {
+            "text": "yellow",
+            "file": "w_yellow.m4a",
+            "ms": 680,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "light",
+        "file": "w_light.m4a",
+        "ms": 680,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "light",
+        "file": "l_example_male.m4a",
+        "ms": 640,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "Little Lily filled a small blue bottle.",
+        "file": "s_l.m4a",
+        "ms": 2270,
+        "voice": "bf_emma"
+      },
+      "ipa": "/l/",
+      "title": "l — light"
+    },
+    "j": {
+      "pairs": [
+        {
+          "note": "j vs dʒ",
+          "a": {
+            "text": "jess",
+            "file": "w_jess.m4a",
+            "ms": 700,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "j vs dʒ",
+          "a": {
+            "text": "jeer",
+            "file": "w_jeer.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "use",
+            "file": "w_use.m4a",
+            "ms": 690,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "few",
+            "file": "w_few.m4a",
+            "ms": 670,
+            "voice": "bf_emma"
+          }
+        },
+        {
+          "note": "слово",
+          "a": {
+            "text": "beyond",
+            "file": "w_beyond.m4a",
+            "ms": 790,
+            "voice": "bf_emma"
+          }
+        }
+      ],
+      "example": {
+        "text": "yes",
+        "file": "w_yes.m4a",
+        "ms": 710,
+        "voice": "bf_emma"
+      },
+      "male": {
+        "text": "yes",
+        "file": "j_example_male.m4a",
+        "ms": 720,
+        "voice": "bm_george"
+      },
+      "twister": {
+        "text": "The young yellow bird used a few new notes.",
+        "file": "s_j.m4a",
+        "ms": 2340,
+        "voice": "bf_emma"
+      },
+      "ipa": "/j/",
+      "title": "y — yes"
     }
   },
   "files": [
@@ -1649,6 +5081,3552 @@
       "bytes": 16129,
       "kind": "twister",
       "sound_id": "schwa"
+    },
+    {
+      "file": "s_ii.m4a",
+      "text": "Three green sheep sleep near the deep stream.",
+      "voice": "bf_emma",
+      "ms": 2350,
+      "bytes": 21003,
+      "kind": "twister",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_book.m4a",
+      "text": "book",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6770,
+      "kind": "example",
+      "sound_id": "uh"
+    },
+    {
+      "file": "uh_example_male.m4a",
+      "text": "book",
+      "voice": "bm_george",
+      "ms": 680,
+      "bytes": 6629,
+      "kind": "male",
+      "sound_id": "uh"
+    },
+    {
+      "file": "s_uh.m4a",
+      "text": "A good cook could pull the full wooden hook.",
+      "voice": "bf_emma",
+      "ms": 2290,
+      "bytes": 20316,
+      "kind": "twister",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_food.m4a",
+      "text": "food",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6676,
+      "kind": "example",
+      "sound_id": "uu"
+    },
+    {
+      "file": "uu_example_male.m4a",
+      "text": "food",
+      "voice": "bm_george",
+      "ms": 760,
+      "bytes": 7284,
+      "kind": "male",
+      "sound_id": "uu"
+    },
+    {
+      "file": "s_uu.m4a",
+      "text": "The blue moon moves through the cool pool.",
+      "voice": "bf_emma",
+      "ms": 2070,
+      "bytes": 18593,
+      "kind": "twister",
+      "sound_id": "uu"
+    },
+    {
+      "file": "s_e.m4a",
+      "text": "Ten red hens rested on the fresh bread.",
+      "voice": "bf_emma",
+      "ms": 2390,
+      "bytes": 21800,
+      "kind": "twister",
+      "sound_id": "e"
+    },
+    {
+      "file": "s_schwa.m4a",
+      "text": "A cup of tea and a piece of cake for the teacher.",
+      "voice": "bf_emma",
+      "ms": 2560,
+      "bytes": 23737,
+      "kind": "twister",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_law.m4a",
+      "text": "law",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6040,
+      "kind": "example",
+      "sound_id": "or"
+    },
+    {
+      "file": "or_example_male.m4a",
+      "text": "law",
+      "voice": "bm_george",
+      "ms": 640,
+      "bytes": 5881,
+      "kind": "male",
+      "sound_id": "or"
+    },
+    {
+      "file": "s_or.m4a",
+      "text": "Four small doors open before the morning walk.",
+      "voice": "bf_emma",
+      "ms": 2650,
+      "bytes": 23810,
+      "kind": "twister",
+      "sound_id": "or"
+    },
+    {
+      "file": "s_ae.m4a",
+      "text": "A fat black cat sat on a flat mat.",
+      "voice": "bf_emma",
+      "ms": 2320,
+      "bytes": 20857,
+      "kind": "twister",
+      "sound_id": "ae"
+    },
+    {
+      "file": "w_cup.m4a",
+      "text": "cup",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6617,
+      "kind": "example",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "wedge_example_male.m4a",
+      "text": "cup",
+      "voice": "bm_george",
+      "ms": 660,
+      "bytes": 6487,
+      "kind": "male",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "s_wedge.m4a",
+      "text": "The young bus driver loves a cup of hot tea.",
+      "voice": "bf_emma",
+      "ms": 2360,
+      "bytes": 21088,
+      "kind": "twister",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_car.m4a",
+      "text": "car",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6824,
+      "kind": "example",
+      "sound_id": "aa"
+    },
+    {
+      "file": "aa_example_male.m4a",
+      "text": "car",
+      "voice": "bm_george",
+      "ms": 660,
+      "bytes": 6337,
+      "kind": "male",
+      "sound_id": "aa"
+    },
+    {
+      "file": "s_aa.m4a",
+      "text": "My father parked the car near the calm farm.",
+      "voice": "bf_emma",
+      "ms": 2410,
+      "bytes": 21581,
+      "kind": "twister",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_hot.m4a",
+      "text": "hot",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6471,
+      "kind": "example",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "o_short_example_male.m4a",
+      "text": "hot",
+      "voice": "bm_george",
+      "ms": 700,
+      "bytes": 6642,
+      "kind": "male",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "s_o_short.m4a",
+      "text": "The dog stopped by the hot coffee shop.",
+      "voice": "bf_emma",
+      "ms": 2210,
+      "bytes": 19924,
+      "kind": "twister",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "w_near.m4a",
+      "text": "near",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6138,
+      "kind": "example",
+      "sound_id": "ear"
+    },
+    {
+      "file": "ear_example_male.m4a",
+      "text": "near",
+      "voice": "bm_george",
+      "ms": 620,
+      "bytes": 6187,
+      "kind": "male",
+      "sound_id": "ear"
+    },
+    {
+      "file": "s_ear.m4a",
+      "text": "I can hear the clear bells near the year-old tree.",
+      "voice": "bf_emma",
+      "ms": 2540,
+      "bytes": 22839,
+      "kind": "twister",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_day.m4a",
+      "text": "day",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6665,
+      "kind": "example",
+      "sound_id": "ei"
+    },
+    {
+      "file": "ei_example_male.m4a",
+      "text": "day",
+      "voice": "bm_george",
+      "ms": 640,
+      "bytes": 6292,
+      "kind": "male",
+      "sound_id": "ei"
+    },
+    {
+      "file": "s_ei.m4a",
+      "text": "They came late and waited for the eight o'clock train.",
+      "voice": "bf_emma",
+      "ms": 2770,
+      "bytes": 24558,
+      "kind": "twister",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_cure.m4a",
+      "text": "cure",
+      "voice": "bf_emma",
+      "ms": 570,
+      "bytes": 5341,
+      "kind": "example",
+      "sound_id": "ure"
+    },
+    {
+      "file": "ure_example_male.m4a",
+      "text": "cure",
+      "voice": "bm_george",
+      "ms": 720,
+      "bytes": 6784,
+      "kind": "male",
+      "sound_id": "ure"
+    },
+    {
+      "file": "s_ure.m4a",
+      "text": "A pure cure is surely worth the tour.",
+      "voice": "bf_emma",
+      "ms": 2160,
+      "bytes": 19169,
+      "kind": "twister",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_choice.m4a",
+      "text": "choice",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7442,
+      "kind": "example",
+      "sound_id": "oi"
+    },
+    {
+      "file": "oi_example_male.m4a",
+      "text": "choice",
+      "voice": "bm_george",
+      "ms": 740,
+      "bytes": 7015,
+      "kind": "male",
+      "sound_id": "oi"
+    },
+    {
+      "file": "s_oi.m4a",
+      "text": "The boy enjoyed his choice of toys.",
+      "voice": "bf_emma",
+      "ms": 2040,
+      "bytes": 18138,
+      "kind": "twister",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_go.m4a",
+      "text": "go",
+      "voice": "bf_emma",
+      "ms": 600,
+      "bytes": 6281,
+      "kind": "example",
+      "sound_id": "ou"
+    },
+    {
+      "file": "ou_example_male.m4a",
+      "text": "go",
+      "voice": "bm_george",
+      "ms": 650,
+      "bytes": 6560,
+      "kind": "male",
+      "sound_id": "ou"
+    },
+    {
+      "file": "s_ou.m4a",
+      "text": "I hope you know the road home.",
+      "voice": "bf_emma",
+      "ms": 1810,
+      "bytes": 16438,
+      "kind": "twister",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_hair.m4a",
+      "text": "hair",
+      "voice": "bf_emma",
+      "ms": 620,
+      "bytes": 5784,
+      "kind": "example",
+      "sound_id": "air"
+    },
+    {
+      "file": "air_example_male.m4a",
+      "text": "hair",
+      "voice": "bm_george",
+      "ms": 640,
+      "bytes": 6075,
+      "kind": "male",
+      "sound_id": "air"
+    },
+    {
+      "file": "s_air.m4a",
+      "text": "Their fair hair caught the evening air.",
+      "voice": "bf_emma",
+      "ms": 1990,
+      "bytes": 17803,
+      "kind": "twister",
+      "sound_id": "air"
+    },
+    {
+      "file": "w_time.m4a",
+      "text": "time",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6513,
+      "kind": "example",
+      "sound_id": "ai"
+    },
+    {
+      "file": "ai_example_male.m4a",
+      "text": "time",
+      "voice": "bm_george",
+      "ms": 780,
+      "bytes": 7769,
+      "kind": "male",
+      "sound_id": "ai"
+    },
+    {
+      "file": "s_ai.m4a",
+      "text": "I find five bright lights in the night sky.",
+      "voice": "bf_emma",
+      "ms": 2420,
+      "bytes": 22060,
+      "kind": "twister",
+      "sound_id": "ai"
+    },
+    {
+      "file": "w_now.m4a",
+      "text": "now",
+      "voice": "bf_emma",
+      "ms": 610,
+      "bytes": 5725,
+      "kind": "example",
+      "sound_id": "au"
+    },
+    {
+      "file": "au_example_male.m4a",
+      "text": "now",
+      "voice": "bm_george",
+      "ms": 620,
+      "bytes": 5743,
+      "kind": "male",
+      "sound_id": "au"
+    },
+    {
+      "file": "s_au.m4a",
+      "text": "The brown cow walked down to the town.",
+      "voice": "bf_emma",
+      "ms": 2130,
+      "bytes": 18738,
+      "kind": "twister",
+      "sound_id": "au"
+    },
+    {
+      "file": "s_th_voiced.m4a",
+      "text": "Those three brothers gather together with their mother.",
+      "voice": "bf_emma",
+      "ms": 2550,
+      "bytes": 23225,
+      "kind": "twister",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "s_r.m4a",
+      "text": "Really rare red roses grow around the road.",
+      "voice": "bf_emma",
+      "ms": 2580,
+      "bytes": 22651,
+      "kind": "twister",
+      "sound_id": "r"
+    },
+    {
+      "file": "w_chair.m4a",
+      "text": "chair",
+      "voice": "bf_emma",
+      "ms": 610,
+      "bytes": 5766,
+      "kind": "example",
+      "sound_id": "tch"
+    },
+    {
+      "file": "tch_example_male.m4a",
+      "text": "chair",
+      "voice": "bm_george",
+      "ms": 690,
+      "bytes": 6737,
+      "kind": "male",
+      "sound_id": "tch"
+    },
+    {
+      "file": "s_tch.m4a",
+      "text": "The cheerful teacher chose a wooden chair.",
+      "voice": "bf_emma",
+      "ms": 2360,
+      "bytes": 21349,
+      "kind": "twister",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_job.m4a",
+      "text": "job",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6834,
+      "kind": "example",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "dzh_example_male.m4a",
+      "text": "job",
+      "voice": "bm_george",
+      "ms": 740,
+      "bytes": 6923,
+      "kind": "male",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "s_dzh.m4a",
+      "text": "The judge in orange opened the bridge just after June.",
+      "voice": "bf_emma",
+      "ms": 3000,
+      "bytes": 26646,
+      "kind": "twister",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "sh_example_male.m4a",
+      "text": "ship",
+      "voice": "bm_george",
+      "ms": 680,
+      "bytes": 6372,
+      "kind": "male",
+      "sound_id": "sh"
+    },
+    {
+      "file": "s_sh.m4a",
+      "text": "She showed a fresh shiny shell on the ship.",
+      "voice": "bf_emma",
+      "ms": 2140,
+      "bytes": 18965,
+      "kind": "twister",
+      "sound_id": "sh"
+    },
+    {
+      "file": "w_measure.m4a",
+      "text": "measure",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6962,
+      "kind": "example",
+      "sound_id": "zh"
+    },
+    {
+      "file": "zh_example_male.m4a",
+      "text": "measure",
+      "voice": "bm_george",
+      "ms": 790,
+      "bytes": 7618,
+      "kind": "male",
+      "sound_id": "zh"
+    },
+    {
+      "file": "s_zh.m4a",
+      "text": "It is unusual to measure pleasure in beige.",
+      "voice": "bf_emma",
+      "ms": 2400,
+      "bytes": 21382,
+      "kind": "twister",
+      "sound_id": "zh"
+    },
+    {
+      "file": "p_example_male.m4a",
+      "text": "pen",
+      "voice": "bm_george",
+      "ms": 720,
+      "bytes": 7226,
+      "kind": "male",
+      "sound_id": "p"
+    },
+    {
+      "file": "s_p.m4a",
+      "text": "Please put the paper pen on the plain table.",
+      "voice": "bf_emma",
+      "ms": 2290,
+      "bytes": 20755,
+      "kind": "twister",
+      "sound_id": "p"
+    },
+    {
+      "file": "b_example_male.m4a",
+      "text": "bad",
+      "voice": "bm_george",
+      "ms": 710,
+      "bytes": 6570,
+      "kind": "male",
+      "sound_id": "b"
+    },
+    {
+      "file": "s_b.m4a",
+      "text": "A big brown bear bought a blue book.",
+      "voice": "bf_emma",
+      "ms": 2110,
+      "bytes": 20248,
+      "kind": "twister",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_ten.m4a",
+      "text": "ten",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6069,
+      "kind": "example",
+      "sound_id": "t"
+    },
+    {
+      "file": "t_example_male.m4a",
+      "text": "ten",
+      "voice": "bm_george",
+      "ms": 720,
+      "bytes": 7188,
+      "kind": "male",
+      "sound_id": "t"
+    },
+    {
+      "file": "s_t.m4a",
+      "text": "Ten tiny tea cups sat on the table.",
+      "voice": "bf_emma",
+      "ms": 2270,
+      "bytes": 20384,
+      "kind": "twister",
+      "sound_id": "t"
+    },
+    {
+      "file": "w_dog.m4a",
+      "text": "dog",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6576,
+      "kind": "example",
+      "sound_id": "d"
+    },
+    {
+      "file": "d_example_male.m4a",
+      "text": "dog",
+      "voice": "bm_george",
+      "ms": 740,
+      "bytes": 7245,
+      "kind": "male",
+      "sound_id": "d"
+    },
+    {
+      "file": "s_d.m4a",
+      "text": "The dog daydreamed under the red door.",
+      "voice": "bf_emma",
+      "ms": 2150,
+      "bytes": 19159,
+      "kind": "twister",
+      "sound_id": "d"
+    },
+    {
+      "file": "k_example_male.m4a",
+      "text": "cat",
+      "voice": "bm_george",
+      "ms": 670,
+      "bytes": 6442,
+      "kind": "male",
+      "sound_id": "k"
+    },
+    {
+      "file": "s_k.m4a",
+      "text": "The quick black cat came back to school.",
+      "voice": "bf_emma",
+      "ms": 2140,
+      "bytes": 19177,
+      "kind": "twister",
+      "sound_id": "k"
+    },
+    {
+      "file": "g_example_male.m4a",
+      "text": "go",
+      "voice": "bm_george",
+      "ms": 650,
+      "bytes": 6475,
+      "kind": "male",
+      "sound_id": "g"
+    },
+    {
+      "file": "s_g.m4a",
+      "text": "A big green dog goes to the game.",
+      "voice": "bf_emma",
+      "ms": 2060,
+      "bytes": 18513,
+      "kind": "twister",
+      "sound_id": "g"
+    },
+    {
+      "file": "w_fan.m4a",
+      "text": "fan",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6281,
+      "kind": "example",
+      "sound_id": "f"
+    },
+    {
+      "file": "f_example_male.m4a",
+      "text": "fan",
+      "voice": "bm_george",
+      "ms": 720,
+      "bytes": 6726,
+      "kind": "male",
+      "sound_id": "f"
+    },
+    {
+      "file": "s_f.m4a",
+      "text": "Five fine fish fans found fresh coffee.",
+      "voice": "bf_emma",
+      "ms": 2520,
+      "bytes": 22067,
+      "kind": "twister",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_sun.m4a",
+      "text": "sun",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5971,
+      "kind": "example",
+      "sound_id": "s"
+    },
+    {
+      "file": "s_example_male.m4a",
+      "text": "sun",
+      "voice": "bm_george",
+      "ms": 740,
+      "bytes": 6854,
+      "kind": "male",
+      "sound_id": "s"
+    },
+    {
+      "file": "s_s.m4a",
+      "text": "Six small sunflowers stood beside the glass.",
+      "voice": "bf_emma",
+      "ms": 2690,
+      "bytes": 23929,
+      "kind": "twister",
+      "sound_id": "s"
+    },
+    {
+      "file": "w_zoo.m4a",
+      "text": "zoo",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5789,
+      "kind": "example",
+      "sound_id": "z"
+    },
+    {
+      "file": "z_example_male.m4a",
+      "text": "zoo",
+      "voice": "bm_george",
+      "ms": 620,
+      "bytes": 6027,
+      "kind": "male",
+      "sound_id": "z"
+    },
+    {
+      "file": "s_z.m4a",
+      "text": "The busy bees buzz near the zero rose.",
+      "voice": "bf_emma",
+      "ms": 2320,
+      "bytes": 21785,
+      "kind": "twister",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_man.m4a",
+      "text": "man",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6289,
+      "kind": "example",
+      "sound_id": "m"
+    },
+    {
+      "file": "m_example_male.m4a",
+      "text": "man",
+      "voice": "bm_george",
+      "ms": 680,
+      "bytes": 6525,
+      "kind": "male",
+      "sound_id": "m"
+    },
+    {
+      "file": "s_m.m4a",
+      "text": "My mother made a small warm meal.",
+      "voice": "bf_emma",
+      "ms": 1900,
+      "bytes": 16586,
+      "kind": "twister",
+      "sound_id": "m"
+    },
+    {
+      "file": "w_no.m4a",
+      "text": "no",
+      "voice": "bf_emma",
+      "ms": 620,
+      "bytes": 5844,
+      "kind": "example",
+      "sound_id": "n"
+    },
+    {
+      "file": "n_example_male.m4a",
+      "text": "no",
+      "voice": "bm_george",
+      "ms": 610,
+      "bytes": 5810,
+      "kind": "male",
+      "sound_id": "n"
+    },
+    {
+      "file": "s_n.m4a",
+      "text": "Nine green trees stand near the northern lane.",
+      "voice": "bf_emma",
+      "ms": 2560,
+      "bytes": 22662,
+      "kind": "twister",
+      "sound_id": "n"
+    },
+    {
+      "file": "w_light.m4a",
+      "text": "light",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6380,
+      "kind": "example",
+      "sound_id": "l"
+    },
+    {
+      "file": "l_example_male.m4a",
+      "text": "light",
+      "voice": "bm_george",
+      "ms": 640,
+      "bytes": 6105,
+      "kind": "male",
+      "sound_id": "l"
+    },
+    {
+      "file": "s_l.m4a",
+      "text": "Little Lily filled a small blue bottle.",
+      "voice": "bf_emma",
+      "ms": 2270,
+      "bytes": 20728,
+      "kind": "twister",
+      "sound_id": "l"
+    },
+    {
+      "file": "w_yes.m4a",
+      "text": "yes",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6809,
+      "kind": "example",
+      "sound_id": "j"
+    },
+    {
+      "file": "j_example_male.m4a",
+      "text": "yes",
+      "voice": "bm_george",
+      "ms": 720,
+      "bytes": 6932,
+      "kind": "male",
+      "sound_id": "j"
+    },
+    {
+      "file": "s_j.m4a",
+      "text": "The young yellow bird used a few new notes.",
+      "voice": "bf_emma",
+      "ms": 2340,
+      "bytes": 21018,
+      "kind": "twister",
+      "sound_id": "j"
+    },
+    {
+      "file": "w_live.m4a",
+      "text": "live",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6587,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_leave.m4a",
+      "text": "leave",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7032,
+      "kind": "pair_b",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_see.m4a",
+      "text": "see",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6050,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_green.m4a",
+      "text": "green",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6810,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_team.m4a",
+      "text": "team",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6665,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_feel.m4a",
+      "text": "feel",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6260,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_need.m4a",
+      "text": "need",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6309,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_bit.m4a",
+      "text": "bit",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6825,
+      "kind": "pair_a",
+      "sound_id": "ih"
+    },
+    {
+      "file": "w_fill.m4a",
+      "text": "fill",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5916,
+      "kind": "pair_a",
+      "sound_id": "ih"
+    },
+    {
+      "file": "w_rich.m4a",
+      "text": "rich",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6421,
+      "kind": "pair_a",
+      "sound_id": "ih"
+    },
+    {
+      "file": "w_hill.m4a",
+      "text": "hill",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6090,
+      "kind": "pair_a",
+      "sound_id": "ih"
+    },
+    {
+      "file": "w_win.m4a",
+      "text": "win",
+      "voice": "bf_emma",
+      "ms": 620,
+      "bytes": 5760,
+      "kind": "pair_a",
+      "sound_id": "ih"
+    },
+    {
+      "file": "w_look.m4a",
+      "text": "look",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6333,
+      "kind": "pair_a",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_luke.m4a",
+      "text": "Luke",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6696,
+      "kind": "pair_b",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_fool.m4a",
+      "text": "fool",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6345,
+      "kind": "pair_a",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_good.m4a",
+      "text": "good",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6860,
+      "kind": "pair_a",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_foot.m4a",
+      "text": "foot",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6412,
+      "kind": "pair_a",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_wood.m4a",
+      "text": "wood",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6235,
+      "kind": "pair_a",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_pull.m4a",
+      "text": "pull",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6140,
+      "kind": "pair_a",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_could.m4a",
+      "text": "could",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6729,
+      "kind": "pair_a",
+      "sound_id": "uh"
+    },
+    {
+      "file": "w_blue.m4a",
+      "text": "blue",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6383,
+      "kind": "pair_a",
+      "sound_id": "uu"
+    },
+    {
+      "file": "w_school.m4a",
+      "text": "school",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7038,
+      "kind": "pair_a",
+      "sound_id": "uu"
+    },
+    {
+      "file": "w_true.m4a",
+      "text": "true",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6922,
+      "kind": "pair_a",
+      "sound_id": "uu"
+    },
+    {
+      "file": "w_moon.m4a",
+      "text": "moon",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6367,
+      "kind": "pair_a",
+      "sound_id": "uu"
+    },
+    {
+      "file": "w_room.m4a",
+      "text": "room",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6301,
+      "kind": "pair_a",
+      "sound_id": "uu"
+    },
+    {
+      "file": "w_soup.m4a",
+      "text": "soup",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 5951,
+      "kind": "pair_a",
+      "sound_id": "uu"
+    },
+    {
+      "file": "w_move.m4a",
+      "text": "move",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6699,
+      "kind": "pair_a",
+      "sound_id": "uu"
+    },
+    {
+      "file": "w_head.m4a",
+      "text": "head",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6066,
+      "kind": "pair_a",
+      "sound_id": "e"
+    },
+    {
+      "file": "w_said.m4a",
+      "text": "said",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6276,
+      "kind": "pair_a",
+      "sound_id": "e"
+    },
+    {
+      "file": "w_friend.m4a",
+      "text": "friend",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6953,
+      "kind": "pair_a",
+      "sound_id": "e"
+    },
+    {
+      "file": "w_many.m4a",
+      "text": "many",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6553,
+      "kind": "pair_a",
+      "sound_id": "e"
+    },
+    {
+      "file": "w_so_far.m4a",
+      "text": "so-far",
+      "voice": "bf_emma",
+      "ms": 860,
+      "bytes": 7849,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_teacher.m4a",
+      "text": "teacher",
+      "voice": "bf_emma",
+      "ms": 830,
+      "bytes": 7715,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_banana.m4a",
+      "text": "banana",
+      "voice": "bf_emma",
+      "ms": 810,
+      "bytes": 7718,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_problem.m4a",
+      "text": "problem",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 6896,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_support.m4a",
+      "text": "support",
+      "voice": "bf_emma",
+      "ms": 860,
+      "bytes": 8085,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_alone.m4a",
+      "text": "alone",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7596,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_colour.m4a",
+      "text": "colour",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6611,
+      "kind": "pair_a",
+      "sound_id": "schwa"
+    },
+    {
+      "file": "w_first.m4a",
+      "text": "first",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 6950,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "w_heard.m4a",
+      "text": "heard",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6542,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "w_nurse.m4a",
+      "text": "nurse",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6539,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "w_learn.m4a",
+      "text": "learn",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6154,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "w_word.m4a",
+      "text": "word",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 7018,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "w_early.m4a",
+      "text": "early",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 7508,
+      "kind": "pair_a",
+      "sound_id": "er"
+    },
+    {
+      "file": "w_saw.m4a",
+      "text": "saw",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6166,
+      "kind": "pair_a",
+      "sound_id": "or"
+    },
+    {
+      "file": "w_sow.m4a",
+      "text": "sow",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5944,
+      "kind": "pair_b",
+      "sound_id": "or"
+    },
+    {
+      "file": "w_door.m4a",
+      "text": "door",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6372,
+      "kind": "pair_a",
+      "sound_id": "or"
+    },
+    {
+      "file": "w_four.m4a",
+      "text": "four",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6063,
+      "kind": "pair_a",
+      "sound_id": "or"
+    },
+    {
+      "file": "w_thought.m4a",
+      "text": "thought",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7067,
+      "kind": "pair_a",
+      "sound_id": "or"
+    },
+    {
+      "file": "w_more.m4a",
+      "text": "more",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6081,
+      "kind": "pair_a",
+      "sound_id": "or"
+    },
+    {
+      "file": "w_before.m4a",
+      "text": "before",
+      "voice": "bf_emma",
+      "ms": 810,
+      "bytes": 7401,
+      "kind": "pair_a",
+      "sound_id": "or"
+    },
+    {
+      "file": "w_men.m4a",
+      "text": "men",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6149,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "w_flat.m4a",
+      "text": "flat",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7082,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "w_hand.m4a",
+      "text": "hand",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6888,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "w_apple.m4a",
+      "text": "apple",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 7649,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "w_black.m4a",
+      "text": "black",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7136,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "w_map.m4a",
+      "text": "map",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6545,
+      "kind": "pair_a",
+      "sound_id": "ae"
+    },
+    {
+      "file": "w_cap.m4a",
+      "text": "cap",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6415,
+      "kind": "pair_a",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_but.m4a",
+      "text": "but",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6591,
+      "kind": "pair_a",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_bat.m4a",
+      "text": "bat",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6636,
+      "kind": "pair_b",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_love.m4a",
+      "text": "love",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6533,
+      "kind": "pair_a",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_come.m4a",
+      "text": "come",
+      "voice": "bf_emma",
+      "ms": 610,
+      "bytes": 6418,
+      "kind": "pair_a",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_money.m4a",
+      "text": "money",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6417,
+      "kind": "pair_a",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_blood.m4a",
+      "text": "blood",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6857,
+      "kind": "pair_a",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_enough.m4a",
+      "text": "enough",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6266,
+      "kind": "pair_a",
+      "sound_id": "wedge"
+    },
+    {
+      "file": "w_heart.m4a",
+      "text": "heart",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6838,
+      "kind": "pair_a",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_calm.m4a",
+      "text": "calm",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6751,
+      "kind": "pair_a",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_father.m4a",
+      "text": "father",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 6924,
+      "kind": "pair_a",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_park.m4a",
+      "text": "park",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 7287,
+      "kind": "pair_a",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_start.m4a",
+      "text": "start",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 7520,
+      "kind": "pair_a",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_farm.m4a",
+      "text": "farm",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6369,
+      "kind": "pair_a",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_ask.m4a",
+      "text": "ask",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 7950,
+      "kind": "pair_a",
+      "sound_id": "aa"
+    },
+    {
+      "file": "w_box.m4a",
+      "text": "box",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 7395,
+      "kind": "pair_a",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "w_lot.m4a",
+      "text": "lot",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6780,
+      "kind": "pair_a",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "w_clock.m4a",
+      "text": "clock",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 7007,
+      "kind": "pair_a",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "w_shop.m4a",
+      "text": "shop",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6209,
+      "kind": "pair_a",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "w_stop.m4a",
+      "text": "stop",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6601,
+      "kind": "pair_a",
+      "sound_id": "o_short"
+    },
+    {
+      "file": "w_beer.m4a",
+      "text": "beer",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6846,
+      "kind": "pair_a",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_bear.m4a",
+      "text": "bear",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6763,
+      "kind": "pair_b",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_hear.m4a",
+      "text": "hear",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6237,
+      "kind": "pair_a",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_clear.m4a",
+      "text": "clear",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6818,
+      "kind": "pair_a",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_fear.m4a",
+      "text": "fear",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6124,
+      "kind": "pair_a",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_year.m4a",
+      "text": "year",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6023,
+      "kind": "pair_a",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_idea.m4a",
+      "text": "idea",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7594,
+      "kind": "pair_a",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_serious.m4a",
+      "text": "serious",
+      "voice": "bf_emma",
+      "ms": 870,
+      "bytes": 8131,
+      "kind": "pair_a",
+      "sound_id": "ear"
+    },
+    {
+      "file": "w_late.m4a",
+      "text": "late",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6710,
+      "kind": "pair_a",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_let.m4a",
+      "text": "let",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6811,
+      "kind": "pair_b",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_rain.m4a",
+      "text": "rain",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6713,
+      "kind": "pair_a",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_ran.m4a",
+      "text": "ran",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 5966,
+      "kind": "pair_b",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_name.m4a",
+      "text": "name",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6284,
+      "kind": "pair_a",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_make.m4a",
+      "text": "make",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6351,
+      "kind": "pair_a",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_game.m4a",
+      "text": "game",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6863,
+      "kind": "pair_a",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_face.m4a",
+      "text": "face",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6882,
+      "kind": "pair_a",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_eight.m4a",
+      "text": "eight",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 7151,
+      "kind": "pair_a",
+      "sound_id": "ei"
+    },
+    {
+      "file": "w_sure.m4a",
+      "text": "sure",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5819,
+      "kind": "pair_a",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_shore.m4a",
+      "text": "shore",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6061,
+      "kind": "pair_b",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_poor.m4a",
+      "text": "poor",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6240,
+      "kind": "pair_a",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_paw.m4a",
+      "text": "paw",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6195,
+      "kind": "pair_b",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_tour.m4a",
+      "text": "tour",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 7100,
+      "kind": "pair_a",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_pure.m4a",
+      "text": "pure",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6759,
+      "kind": "pair_a",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_moor.m4a",
+      "text": "moor",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6126,
+      "kind": "pair_a",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_boor.m4a",
+      "text": "boor",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6517,
+      "kind": "pair_a",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_endure.m4a",
+      "text": "endure",
+      "voice": "bf_emma",
+      "ms": 820,
+      "bytes": 7957,
+      "kind": "pair_a",
+      "sound_id": "ure"
+    },
+    {
+      "file": "w_boil.m4a",
+      "text": "boil",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6778,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_bile.m4a",
+      "text": "bile",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 7161,
+      "kind": "pair_b",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_chase.m4a",
+      "text": "chase",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7318,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_voice.m4a",
+      "text": "voice",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6729,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_boy.m4a",
+      "text": "boy",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6308,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_toy.m4a",
+      "text": "toy",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6487,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_join.m4a",
+      "text": "join",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6568,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_point.m4a",
+      "text": "point",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6981,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_enjoy.m4a",
+      "text": "enjoy",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 7190,
+      "kind": "pair_a",
+      "sound_id": "oi"
+    },
+    {
+      "file": "w_got.m4a",
+      "text": "got",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6889,
+      "kind": "pair_a",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_hope.m4a",
+      "text": "hope",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6318,
+      "kind": "pair_a",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_hop.m4a",
+      "text": "hop",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6279,
+      "kind": "pair_b",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_home.m4a",
+      "text": "home",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6321,
+      "kind": "pair_a",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_open.m4a",
+      "text": "open",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7428,
+      "kind": "pair_a",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_show.m4a",
+      "text": "show",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5893,
+      "kind": "pair_a",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_know.m4a",
+      "text": "know",
+      "voice": "bf_emma",
+      "ms": 620,
+      "bytes": 5957,
+      "kind": "pair_a",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_most.m4a",
+      "text": "most",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7253,
+      "kind": "pair_a",
+      "sound_id": "ou"
+    },
+    {
+      "file": "w_care.m4a",
+      "text": "care",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6278,
+      "kind": "pair_a",
+      "sound_id": "air"
+    },
+    {
+      "file": "w_there.m4a",
+      "text": "there",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6231,
+      "kind": "pair_a",
+      "sound_id": "air"
+    },
+    {
+      "file": "w_wear.m4a",
+      "text": "wear",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6375,
+      "kind": "pair_a",
+      "sound_id": "air"
+    },
+    {
+      "file": "w_share.m4a",
+      "text": "share",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5975,
+      "kind": "pair_a",
+      "sound_id": "air"
+    },
+    {
+      "file": "w_fair.m4a",
+      "text": "fair",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5871,
+      "kind": "pair_a",
+      "sound_id": "air"
+    },
+    {
+      "file": "w_parent.m4a",
+      "text": "parent",
+      "voice": "bf_emma",
+      "ms": 810,
+      "bytes": 7711,
+      "kind": "pair_a",
+      "sound_id": "air"
+    },
+    {
+      "file": "w_my.m4a",
+      "text": "my",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5894,
+      "kind": "pair_a",
+      "sound_id": "ai"
+    },
+    {
+      "file": "w_may.m4a",
+      "text": "may",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5901,
+      "kind": "pair_b",
+      "sound_id": "ai"
+    },
+    {
+      "file": "w_five.m4a",
+      "text": "five",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6679,
+      "kind": "pair_a",
+      "sound_id": "ai"
+    },
+    {
+      "file": "w_find.m4a",
+      "text": "find",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 7059,
+      "kind": "pair_a",
+      "sound_id": "ai"
+    },
+    {
+      "file": "w_right.m4a",
+      "text": "right",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6556,
+      "kind": "pair_a",
+      "sound_id": "ai"
+    },
+    {
+      "file": "w_buy.m4a",
+      "text": "buy",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6303,
+      "kind": "pair_a",
+      "sound_id": "ai"
+    },
+    {
+      "file": "w_town.m4a",
+      "text": "town",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6860,
+      "kind": "pair_a",
+      "sound_id": "au"
+    },
+    {
+      "file": "w_tone.m4a",
+      "text": "tone",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6442,
+      "kind": "pair_b",
+      "sound_id": "au"
+    },
+    {
+      "file": "w_how.m4a",
+      "text": "how",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6033,
+      "kind": "pair_a",
+      "sound_id": "au"
+    },
+    {
+      "file": "w_house.m4a",
+      "text": "house",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6591,
+      "kind": "pair_a",
+      "sound_id": "au"
+    },
+    {
+      "file": "w_out.m4a",
+      "text": "out",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 7068,
+      "kind": "pair_a",
+      "sound_id": "au"
+    },
+    {
+      "file": "w_down.m4a",
+      "text": "down",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6511,
+      "kind": "pair_a",
+      "sound_id": "au"
+    },
+    {
+      "file": "w_round.m4a",
+      "text": "round",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6961,
+      "kind": "pair_a",
+      "sound_id": "au"
+    },
+    {
+      "file": "w_mouth.m4a",
+      "text": "mouth",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6525,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_mouse.m4a",
+      "text": "mouse",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6826,
+      "kind": "pair_b",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_thank.m4a",
+      "text": "thank",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6852,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_bath.m4a",
+      "text": "bath",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6726,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_author.m4a",
+      "text": "author",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 7596,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_healthy.m4a",
+      "text": "healthy",
+      "voice": "bf_emma",
+      "ms": 790,
+      "bytes": 7304,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_they.m4a",
+      "text": "they",
+      "voice": "bf_emma",
+      "ms": 520,
+      "bytes": 5084,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_that.m4a",
+      "text": "that",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6421,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_those.m4a",
+      "text": "those",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7300,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_mother.m4a",
+      "text": "mother",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6467,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_weather.m4a",
+      "text": "weather",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6470,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_together.m4a",
+      "text": "together",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 6940,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_wet.m4a",
+      "text": "wet",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6513,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_vet.m4a",
+      "text": "vet",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6825,
+      "kind": "pair_b",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_worse.m4a",
+      "text": "worse",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7343,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_window.m4a",
+      "text": "window",
+      "voice": "bf_emma",
+      "ms": 780,
+      "bytes": 7184,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_away.m4a",
+      "text": "away",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7203,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_quick.m4a",
+      "text": "quick",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 7028,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_one.m4a",
+      "text": "one",
+      "voice": "bf_emma",
+      "ms": 630,
+      "bytes": 6034,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_wary.m4a",
+      "text": "wary",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 7035,
+      "kind": "pair_a",
+      "sound_id": "v"
+    },
+    {
+      "file": "w_seven.m4a",
+      "text": "seven",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6738,
+      "kind": "pair_a",
+      "sound_id": "v"
+    },
+    {
+      "file": "w_vivid.m4a",
+      "text": "vivid",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6828,
+      "kind": "pair_a",
+      "sound_id": "v"
+    },
+    {
+      "file": "w_heavy.m4a",
+      "text": "heavy",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6321,
+      "kind": "pair_a",
+      "sound_id": "v"
+    },
+    {
+      "file": "w_around.m4a",
+      "text": "around",
+      "voice": "bf_emma",
+      "ms": 800,
+      "bytes": 8183,
+      "kind": "pair_a",
+      "sound_id": "r"
+    },
+    {
+      "file": "w_sorry.m4a",
+      "text": "sorry",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 6842,
+      "kind": "pair_a",
+      "sound_id": "r"
+    },
+    {
+      "file": "w_wing.m4a",
+      "text": "wing",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 5961,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_long.m4a",
+      "text": "long",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6357,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_young.m4a",
+      "text": "young",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6019,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_bring.m4a",
+      "text": "bring",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6329,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_strong.m4a",
+      "text": "strong",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6628,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_singer.m4a",
+      "text": "singer",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6470,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_hanging.m4a",
+      "text": "hanging",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6951,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_happy.m4a",
+      "text": "happy",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6704,
+      "kind": "pair_a",
+      "sound_id": "h"
+    },
+    {
+      "file": "w_behind.m4a",
+      "text": "behind",
+      "voice": "bf_emma",
+      "ms": 830,
+      "bytes": 8003,
+      "kind": "pair_a",
+      "sound_id": "h"
+    },
+    {
+      "file": "w_ahead.m4a",
+      "text": "ahead",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7636,
+      "kind": "pair_a",
+      "sound_id": "h"
+    },
+    {
+      "file": "w_hotel.m4a",
+      "text": "hotel",
+      "voice": "bf_emma",
+      "ms": 860,
+      "bytes": 7926,
+      "kind": "pair_a",
+      "sound_id": "h"
+    },
+    {
+      "file": "w_perhaps.m4a",
+      "text": "perhaps",
+      "voice": "bf_emma",
+      "ms": 840,
+      "bytes": 8142,
+      "kind": "pair_a",
+      "sound_id": "h"
+    },
+    {
+      "file": "w_watch.m4a",
+      "text": "watch",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6588,
+      "kind": "pair_a",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_wash.m4a",
+      "text": "wash",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6313,
+      "kind": "pair_b",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_cheese.m4a",
+      "text": "cheese",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6532,
+      "kind": "pair_a",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_church.m4a",
+      "text": "church",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6350,
+      "kind": "pair_a",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_match.m4a",
+      "text": "match",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6861,
+      "kind": "pair_a",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_future.m4a",
+      "text": "future",
+      "voice": "bf_emma",
+      "ms": 850,
+      "bytes": 7851,
+      "kind": "pair_a",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_question.m4a",
+      "text": "question",
+      "voice": "bf_emma",
+      "ms": 790,
+      "bytes": 7842,
+      "kind": "pair_a",
+      "sound_id": "tch"
+    },
+    {
+      "file": "w_june.m4a",
+      "text": "june",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6608,
+      "kind": "pair_a",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_soon.m4a",
+      "text": "soon",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6419,
+      "kind": "pair_b",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_age.m4a",
+      "text": "age",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6823,
+      "kind": "pair_a",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_ace.m4a",
+      "text": "ace",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 7315,
+      "kind": "pair_b",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_bridge.m4a",
+      "text": "bridge",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7072,
+      "kind": "pair_a",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_judge.m4a",
+      "text": "judge",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6848,
+      "kind": "pair_a",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_orange.m4a",
+      "text": "orange",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7567,
+      "kind": "pair_a",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_magic.m4a",
+      "text": "magic",
+      "voice": "bf_emma",
+      "ms": 800,
+      "bytes": 7892,
+      "kind": "pair_a",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_danger.m4a",
+      "text": "danger",
+      "voice": "bf_emma",
+      "ms": 800,
+      "bytes": 7439,
+      "kind": "pair_a",
+      "sound_id": "dzh"
+    },
+    {
+      "file": "w_sip.m4a",
+      "text": "sip",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6240,
+      "kind": "pair_a",
+      "sound_id": "sh"
+    },
+    {
+      "file": "w_she.m4a",
+      "text": "she",
+      "voice": "bf_emma",
+      "ms": 620,
+      "bytes": 5657,
+      "kind": "pair_a",
+      "sound_id": "sh"
+    },
+    {
+      "file": "w_special.m4a",
+      "text": "special",
+      "voice": "bf_emma",
+      "ms": 840,
+      "bytes": 8008,
+      "kind": "pair_a",
+      "sound_id": "sh"
+    },
+    {
+      "file": "w_nation.m4a",
+      "text": "nation",
+      "voice": "bf_emma",
+      "ms": 800,
+      "bytes": 7464,
+      "kind": "pair_a",
+      "sound_id": "sh"
+    },
+    {
+      "file": "w_fresh.m4a",
+      "text": "fresh",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6876,
+      "kind": "pair_a",
+      "sound_id": "sh"
+    },
+    {
+      "file": "w_ocean.m4a",
+      "text": "ocean",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 7750,
+      "kind": "pair_a",
+      "sound_id": "sh"
+    },
+    {
+      "file": "w_mesher.m4a",
+      "text": "mesher",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6884,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_vision.m4a",
+      "text": "vision",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6602,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_vishun.m4a",
+      "text": "vishun",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7097,
+      "kind": "pair_b",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_usual.m4a",
+      "text": "usual",
+      "voice": "bf_emma",
+      "ms": 790,
+      "bytes": 7214,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_pleasure.m4a",
+      "text": "pleasure",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 7118,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_beige.m4a",
+      "text": "beige",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7258,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_genre.m4a",
+      "text": "genre",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6661,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_garage.m4a",
+      "text": "garage",
+      "voice": "bf_emma",
+      "ms": 830,
+      "bytes": 7743,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_decision.m4a",
+      "text": "decision",
+      "voice": "bf_emma",
+      "ms": 870,
+      "bytes": 8203,
+      "kind": "pair_a",
+      "sound_id": "zh"
+    },
+    {
+      "file": "w_ben.m4a",
+      "text": "ben",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6327,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_pear.m4a",
+      "text": "pear",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6408,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_paper.m4a",
+      "text": "paper",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7374,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_people.m4a",
+      "text": "people",
+      "voice": "bf_emma",
+      "ms": 810,
+      "bytes": 8080,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_please.m4a",
+      "text": "please",
+      "voice": "bf_emma",
+      "ms": 790,
+      "bytes": 7277,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_pad.m4a",
+      "text": "pad",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7261,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_big.m4a",
+      "text": "big",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6688,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_able.m4a",
+      "text": "able",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6981,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_club.m4a",
+      "text": "club",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 6975,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_rob.m4a",
+      "text": "rob",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6554,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_den.m4a",
+      "text": "den",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6607,
+      "kind": "pair_a",
+      "sound_id": "t"
+    },
+    {
+      "file": "w_dime.m4a",
+      "text": "dime",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6879,
+      "kind": "pair_a",
+      "sound_id": "t"
+    },
+    {
+      "file": "w_water.m4a",
+      "text": "water",
+      "voice": "bf_emma",
+      "ms": 820,
+      "bytes": 7690,
+      "kind": "pair_a",
+      "sound_id": "t"
+    },
+    {
+      "file": "w_little.m4a",
+      "text": "little",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6295,
+      "kind": "pair_a",
+      "sound_id": "t"
+    },
+    {
+      "file": "w_better.m4a",
+      "text": "better",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6905,
+      "kind": "pair_a",
+      "sound_id": "t"
+    },
+    {
+      "file": "w_until.m4a",
+      "text": "until",
+      "voice": "bf_emma",
+      "ms": 790,
+      "bytes": 7625,
+      "kind": "pair_a",
+      "sound_id": "t"
+    },
+    {
+      "file": "w_tog.m4a",
+      "text": "tog",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6832,
+      "kind": "pair_a",
+      "sound_id": "d"
+    },
+    {
+      "file": "w_ladder.m4a",
+      "text": "ladder",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6534,
+      "kind": "pair_a",
+      "sound_id": "d"
+    },
+    {
+      "file": "w_under.m4a",
+      "text": "under",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 7494,
+      "kind": "pair_a",
+      "sound_id": "d"
+    },
+    {
+      "file": "w_gat.m4a",
+      "text": "gat",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6854,
+      "kind": "pair_a",
+      "sound_id": "k"
+    },
+    {
+      "file": "w_coat.m4a",
+      "text": "coat",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 7170,
+      "kind": "pair_a",
+      "sound_id": "k"
+    },
+    {
+      "file": "w_goat.m4a",
+      "text": "goat",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 7051,
+      "kind": "pair_b",
+      "sound_id": "k"
+    },
+    {
+      "file": "w_key.m4a",
+      "text": "key",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6674,
+      "kind": "pair_a",
+      "sound_id": "k"
+    },
+    {
+      "file": "w_back.m4a",
+      "text": "back",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 7183,
+      "kind": "pair_a",
+      "sound_id": "k"
+    },
+    {
+      "file": "w_doctor.m4a",
+      "text": "doctor",
+      "voice": "bf_emma",
+      "ms": 780,
+      "bytes": 7819,
+      "kind": "pair_a",
+      "sound_id": "k"
+    },
+    {
+      "file": "w_came.m4a",
+      "text": "came",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6907,
+      "kind": "pair_a",
+      "sound_id": "g"
+    },
+    {
+      "file": "w_bag.m4a",
+      "text": "bag",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 7132,
+      "kind": "pair_a",
+      "sound_id": "g"
+    },
+    {
+      "file": "w_again.m4a",
+      "text": "again",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 7141,
+      "kind": "pair_a",
+      "sound_id": "g"
+    },
+    {
+      "file": "w_glass.m4a",
+      "text": "glass",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7794,
+      "kind": "pair_a",
+      "sound_id": "g"
+    },
+    {
+      "file": "w_van.m4a",
+      "text": "van",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6195,
+      "kind": "pair_a",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_safe.m4a",
+      "text": "safe",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6287,
+      "kind": "pair_a",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_save.m4a",
+      "text": "save",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6853,
+      "kind": "pair_b",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_fish.m4a",
+      "text": "fish",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6260,
+      "kind": "pair_a",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_coffee.m4a",
+      "text": "coffee",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7839,
+      "kind": "pair_a",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_laugh.m4a",
+      "text": "laugh",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6816,
+      "kind": "pair_a",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_office.m4a",
+      "text": "office",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 7401,
+      "kind": "pair_a",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_photo.m4a",
+      "text": "photo",
+      "voice": "bf_emma",
+      "ms": 840,
+      "bytes": 7727,
+      "kind": "pair_a",
+      "sound_id": "f"
+    },
+    {
+      "file": "w_six.m4a",
+      "text": "six",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6603,
+      "kind": "pair_a",
+      "sound_id": "s"
+    },
+    {
+      "file": "w_class.m4a",
+      "text": "class",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7969,
+      "kind": "pair_a",
+      "sound_id": "s"
+    },
+    {
+      "file": "w_miss.m4a",
+      "text": "miss",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6362,
+      "kind": "pair_a",
+      "sound_id": "s"
+    },
+    {
+      "file": "w_story.m4a",
+      "text": "story",
+      "voice": "bf_emma",
+      "ms": 780,
+      "bytes": 7206,
+      "kind": "pair_a",
+      "sound_id": "s"
+    },
+    {
+      "file": "w_small.m4a",
+      "text": "small",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6606,
+      "kind": "pair_a",
+      "sound_id": "s"
+    },
+    {
+      "file": "w_eyes.m4a",
+      "text": "eyes",
+      "voice": "bf_emma",
+      "ms": 710,
+      "bytes": 7288,
+      "kind": "pair_a",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_ice.m4a",
+      "text": "ice",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 7150,
+      "kind": "pair_b",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_sue.m4a",
+      "text": "sue",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5928,
+      "kind": "pair_a",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_zero.m4a",
+      "text": "zero",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 6834,
+      "kind": "pair_a",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_easy.m4a",
+      "text": "easy",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7496,
+      "kind": "pair_a",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_music.m4a",
+      "text": "music",
+      "voice": "bf_emma",
+      "ms": 780,
+      "bytes": 7557,
+      "kind": "pair_a",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_busy.m4a",
+      "text": "busy",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7036,
+      "kind": "pair_a",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_rose.m4a",
+      "text": "rose",
+      "voice": "bf_emma",
+      "ms": 770,
+      "bytes": 6996,
+      "kind": "pair_a",
+      "sound_id": "z"
+    },
+    {
+      "file": "w_ban.m4a",
+      "text": "ban",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6296,
+      "kind": "pair_a",
+      "sound_id": "m"
+    },
+    {
+      "file": "w_some.m4a",
+      "text": "some",
+      "voice": "bf_emma",
+      "ms": 610,
+      "bytes": 5793,
+      "kind": "pair_a",
+      "sound_id": "m"
+    },
+    {
+      "file": "w_summer.m4a",
+      "text": "summer",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 5965,
+      "kind": "pair_a",
+      "sound_id": "m"
+    },
+    {
+      "file": "w_nine.m4a",
+      "text": "nine",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6411,
+      "kind": "pair_a",
+      "sound_id": "n"
+    },
+    {
+      "file": "w_dinner.m4a",
+      "text": "dinner",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6221,
+      "kind": "pair_a",
+      "sound_id": "n"
+    },
+    {
+      "file": "w_yellow.m4a",
+      "text": "yellow",
+      "voice": "bf_emma",
+      "ms": 680,
+      "bytes": 6358,
+      "kind": "pair_a",
+      "sound_id": "l"
+    },
+    {
+      "file": "w_jess.m4a",
+      "text": "jess",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6624,
+      "kind": "pair_a",
+      "sound_id": "j"
+    },
+    {
+      "file": "w_jeer.m4a",
+      "text": "jeer",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6453,
+      "kind": "pair_a",
+      "sound_id": "j"
+    },
+    {
+      "file": "w_use.m4a",
+      "text": "use",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 6437,
+      "kind": "pair_a",
+      "sound_id": "j"
+    },
+    {
+      "file": "w_few.m4a",
+      "text": "few",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6075,
+      "kind": "pair_a",
+      "sound_id": "j"
+    },
+    {
+      "file": "w_beyond.m4a",
+      "text": "beyond",
+      "voice": "bf_emma",
+      "ms": 790,
+      "bytes": 7919,
+      "kind": "pair_a",
+      "sound_id": "j"
+    },
+    {
+      "file": "w_bet.m4a",
+      "text": "bet",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6997,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_cab.m4a",
+      "text": "cab",
+      "voice": "bf_emma",
+      "ms": 690,
+      "bytes": 7031,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_beat.m4a",
+      "text": "beat",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6914,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_bead.m4a",
+      "text": "bead",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7509,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_seed.m4a",
+      "text": "seed",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6980,
+      "kind": "pair_a",
+      "sound_id": "ii"
+    },
+    {
+      "file": "w_pin.m4a",
+      "text": "pin",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6197,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_spin.m4a",
+      "text": "spin",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 6759,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_top.m4a",
+      "text": "top",
+      "voice": "bf_emma",
+      "ms": 650,
+      "bytes": 6823,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_scat.m4a",
+      "text": "scat",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7116,
+      "kind": "pair_a",
+      "sound_id": "p"
+    },
+    {
+      "file": "w_then.m4a",
+      "text": "then",
+      "voice": "bf_emma",
+      "ms": 610,
+      "bytes": 5892,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_zen.m4a",
+      "text": "zen",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6096,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_thick.m4a",
+      "text": "thick",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6236,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_sick.m4a",
+      "text": "sick",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6584,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_sank.m4a",
+      "text": "sank",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6748,
+      "kind": "pair_a",
+      "sound_id": "th_voiceless"
+    },
+    {
+      "file": "w_breeze.m4a",
+      "text": "breeze",
+      "voice": "bf_emma",
+      "ms": 790,
+      "bytes": 7509,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_clothe.m4a",
+      "text": "clothe",
+      "voice": "bf_emma",
+      "ms": 760,
+      "bytes": 7472,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_close.m4a",
+      "text": "close",
+      "voice": "bf_emma",
+      "ms": 800,
+      "bytes": 8104,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_teethe.m4a",
+      "text": "teethe",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7100,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_tease.m4a",
+      "text": "tease",
+      "voice": "bf_emma",
+      "ms": 750,
+      "bytes": 7117,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_seethe.m4a",
+      "text": "seethe",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6812,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_seize.m4a",
+      "text": "seize",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6786,
+      "kind": "pair_a",
+      "sound_id": "th_voiced"
+    },
+    {
+      "file": "w_verse.m4a",
+      "text": "verse",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 6800,
+      "kind": "pair_a",
+      "sound_id": "w"
+    },
+    {
+      "file": "w_rang.m4a",
+      "text": "rang",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6170,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_rank.m4a",
+      "text": "rank",
+      "voice": "bf_emma",
+      "ms": 740,
+      "bytes": 7190,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_wink.m4a",
+      "text": "wink",
+      "voice": "bf_emma",
+      "ms": 720,
+      "bytes": 6773,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_bang.m4a",
+      "text": "bang",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6271,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_bank.m4a",
+      "text": "bank",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6597,
+      "kind": "pair_a",
+      "sound_id": "ng"
+    },
+    {
+      "file": "w_ride.m4a",
+      "text": "ride",
+      "voice": "bf_emma",
+      "ms": 730,
+      "bytes": 7044,
+      "kind": "pair_a",
+      "sound_id": "d"
+    },
+    {
+      "file": "w_rib.m4a",
+      "text": "rib",
+      "voice": "bf_emma",
+      "ms": 660,
+      "bytes": 6249,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_rip.m4a",
+      "text": "rip",
+      "voice": "bf_emma",
+      "ms": 640,
+      "bytes": 6222,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_lab.m4a",
+      "text": "lab",
+      "voice": "bf_emma",
+      "ms": 700,
+      "bytes": 6628,
+      "kind": "pair_a",
+      "sound_id": "b"
+    },
+    {
+      "file": "w_lap.m4a",
+      "text": "lap",
+      "voice": "bf_emma",
+      "ms": 670,
+      "bytes": 6630,
+      "kind": "pair_a",
+      "sound_id": "b"
     }
   ]
 }
