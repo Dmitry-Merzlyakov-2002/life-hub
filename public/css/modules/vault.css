@@ -575,3 +575,14 @@
 
 /* v5.52: минимальная тач-зона 44px. */
 .vault-mini, .vault-file-row .vault-mini, .vault-viewer-tools .vault-mini { min-height: 44px; }
+
+
+
+/* ===== v5.59: рабочая область центрируется редакционной шириной ===== */
+@media (min-width: 760px) {
+  .vault-root {
+    width: 100%;
+    max-width: 1040px;
+    margin-inline: auto;
+  }
+}

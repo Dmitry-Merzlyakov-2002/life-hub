@@ -12,7 +12,7 @@ import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js
 import { icon } from "./icons.js";
 import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "5.58";
+export const APP_VERSION = "5.59";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";
@@ -1220,6 +1220,8 @@ export async function installProfile(app, options = {}) {
 function boot(app) { installProfile(app).catch(error => app.notify?.("Кабинет памяти: " + error.message)); }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
+
+
 
 
 

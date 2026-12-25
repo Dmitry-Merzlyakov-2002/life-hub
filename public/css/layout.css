@@ -1627,3 +1627,61 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 @media (max-width: 380px) {
   #view-reader .reader-chapter-tinder { left: 10px; padding-inline: 12px; gap: 6px; }
 }
+
+
+
+/* ===== v5.59: кросс-девайсный полиш оболочки — 384 / 820 / 1440 ===== */
+
+/* #app больше не переполняется по горизонтали. Причина найдена точно:
+   декоративный #ambient-fog с inset: -12% давал +46px на 384, +98px на 820
+   и +115px на контейнере 960 — ровно те цифры, что показывает аудит. */
+#app {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: clip;
+}
+.topbar { max-width: 100%; box-sizing: border-box; }
+
+/* Пока Хаб активен, панель ридера не участвует в раскладке и не просвечивает. */
+body.hub-open .topbar { display: none; }
+
+/* Полка и читалка: тёплый фон темы во всю ширину, контент по центру — без чёрных боковин. */
+@media (min-width: 760px) {
+  #app { max-width: none; border-inline: 0; }
+  .view { max-width: 1040px; margin-inline: auto; padding-inline: 32px; }
+}
+
+/* Дуга акцента на узком экране уходит из-под подсказки пустой полки. */
+@media (max-width: 480px) {
+  .theme-decor { right: -22px; bottom: calc(var(--nav-h) + 6px); opacity: .05; }
+  .view:has(.empty-state) > .theme-decor { opacity: .04; }
+}
+
+/* Тач-таргеты верхней панели и Хаба — не меньше 44×44. */
+@media (max-width: 900px) {
+  .tb-button, .hub-icon-btn { min-width: 44px; min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .tb-button, .hub-icon-btn { min-width: 44px; min-height: 44px; }
+}
+
+/* v5.59: нативный <select> остаётся в DOM ради value/change, но сворачивается в 1×1
+   и больше не перекрывает собственный триггер. Легаси-блок AUDIT-W4 не тронут. */
+.ui-select-native.ui-select-collapsed {
+  position: absolute !important;
+  inset: auto !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* v5.59-fix: ambient-fog inset 0 */
+#app #ambient-fog, #ambient-fog { inset: 0; max-width: 100%; overflow: hidden; }

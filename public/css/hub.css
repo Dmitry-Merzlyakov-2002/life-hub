@@ -2414,3 +2414,62 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   .hub-search-results { padding-inline: 8px; }
   .hub-search-foot { padding-inline: 12px; font-size: 11px; }
 }
+
+
+
+/* ===== v5.59: кросс-девайсный полиш Хаба — 384 / 820 / 1440 ===== */
+
+/* Дата и «Добрый день» — единый левый край; погодная пилюля остаётся справа. */
+.hub-greeting-stack { align-items: start; justify-items: start; text-align: left; }
+.hub-greeting-date { text-align: left; }
+.hub-greet-meta-row { align-items: center; }
+
+/* Вертикальный ритм: свёрнутый Пульс не подлезает под сетку плиток. */
+.hub-pulse { margin-bottom: clamp(16px, 2.2vw, 24px); }
+.hub-pulse-body[hidden] { display: none !important; }
+
+/* Оболочка Хаба: телефон — 2 колонки, планшет — 2 колонки в 740px, ноутбук — 4 колонки в 1040px. */
+.hub-sheet { max-width: 1040px; }
+@media (max-width: 639px) {
+  .hub-grid { gap: 12px; }
+}
+@media (min-width: 640px) and (max-width: 959px) {
+  .hub-sheet { max-width: 740px; padding-inline: 24px; }
+  .hub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+}
+@media (min-width: 960px) {
+  .hub-sheet { max-width: 1040px; padding-inline: 28px; }
+  .hub-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+}
+
+/* Поиск: кольцо фокуса живёт на скруглённой обёртке, а не на голом поле. */
+.hub-search-bar:focus-within {
+  outline: 2px solid var(--accent-fill, var(--accent));
+  outline-offset: 2px;
+}
+.hub-search-bar .hub-search-input:focus,
+.hub-search-bar .hub-search-input:focus-visible { outline: none; }
+.hub-search-close { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+@media (min-width: 640px) {
+  .hub-search-dialog {
+    width: min(680px, calc(100vw - 32px));
+    max-width: min(680px, calc(100vw - 32px));
+  }
+  .hub-search-ribbon { flex-wrap: wrap; overflow-x: visible; }
+}
+
+/* Тач-таргеты Хаба — не меньше 44×44 на планшете и любого coarse-указателя. */
+@media (max-width: 900px) {
+  .hub-icon-btn { min-width: 44px; min-height: 44px; }
+}
+@media (pointer: coarse) {
+  .hub-icon-btn { min-width: 44px; min-height: 44px; }
+}
+
+/* Телефон: лента категорий остаётся горизонтальной, но у правого края мягко затухает. */
+@media (max-width: 639px) {
+  .hub-search-ribbon {
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
+  }
+}

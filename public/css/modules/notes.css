@@ -451,3 +451,16 @@
 .notes-card-folder, .notes-card-date, .notes-card-tags { min-width: 0; overflow-wrap: anywhere; }
 .notes-card-date { font-variant-numeric: tabular-nums; }
 .notes-card-tags { color: var(--accent); }
+
+
+
+/* ===== v5.59: рабочая область центрируется редакционной шириной ===== */
+@media (min-width: 760px) {
+  .notes-root {
+    width: 100%;
+    max-width: 1040px;
+    margin-inline: auto;
+  }
+  /* v5.59: на широком экране лента папок переносится вместо горизонтальной прокрутки. */
+  .notes-folders { flex-wrap: wrap; overflow-x: visible; }
+}

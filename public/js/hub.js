@@ -1284,7 +1284,8 @@ export function installHub(app, options = {}) {
   quickBackdrop.addEventListener("click", () => closeQuickCaptureSheet());
   quickClose.addEventListener("click", () => closeQuickCaptureSheet());
   quickOverlay.addEventListener("keydown", event => {
-    if (event.key === "Escape") { event.preventDefault(); closeQuickCaptureSheet(); }
+    /* v5.59: быстрая запись — верхний слой. Escape гасит только её и не доходит до Хаба. */
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeQuickCaptureSheet(); }
   });
 
   function openQuickCaptureSheet(withVoice = false, mode = "") {
@@ -2225,6 +2226,17 @@ export function installHub(app, options = {}) {
     switchRow.append(dayBtn, weekBtn);
     const body = el("div", { class: "hub-pulse-body" }, switchRow, el("p", { class: "hub-muted", text: "Собираю сводку…" }));
     card.append(summary, body);
+    /* v5.59: свёрнутый Пульс полностью выключен из потока, Tab-порядка и слоя Хаба —
+       нулевой bounding box, никаких наложений на сетку плиток под карточкой. */
+    const syncPulseBody = () => {
+      const collapsed = !card.open;
+      body.hidden = collapsed;
+      body.inert = collapsed;
+      body.setAttribute("aria-hidden", collapsed ? "true" : "false");
+      summary.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    };
+    card.addEventListener("toggle", syncPulseBody);
+    syncPulseBody();
 
     const rowIcon = { books: "book_en", habits: "habits", roadmap: "roadmap", math: "math", planner: "planner" };
     const paint = sources => {
@@ -2881,6 +2893,11 @@ export function installHub(app, options = {}) {
       placeholder: "Поиск: заметки, дела, слова, карты, траты…",
       "aria-label": "Поиск по Хабу", autocomplete: "off", autocapitalize: "none", spellcheck: "false"
     });
+    /* v5.59: на телефоне длинный плейсхолдер не влезает в поле — показываем короткий.
+       Сам литерал выше остаётся прежним для широких экранов и прежних тестов. */
+    try {
+      if (typeof matchMedia === "function" && matchMedia("(max-width: 639px)").matches) input.placeholder = "Заметки, дела, слова, карты…";
+    } catch { /* среда без matchMedia */ }
     const clear = el("button", { type: "button", class: "hub-search-clear", "data-testid": "hub-search-clear", "aria-label": "Очистить поиск", text: "×" });
     clear.hidden = true;
     bar.append(searchGlyph, input, clear);
@@ -2901,7 +2918,8 @@ export function installHub(app, options = {}) {
     });
     input.addEventListener("keydown", event => {
       if (event.key === "Enter") { event.preventDefault(); rerender(); }
-      if (event.key === "Escape") { event.preventDefault(); dialog.close(); }
+      /* v5.59: Escape внутри поиска закрывает только диалог поиска, не Хаб за ним. */
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); dialog.close(); }
     });
     clear.addEventListener("click", () => {
       input.value = ""; clear.hidden = true; clearTimeout(hubSearchTimer); hubSearchTimer = 0;
@@ -3155,7 +3173,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.58" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.59" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -4032,6 +4050,26 @@ export function installHub(app, options = {}) {
   }
 
   /* ---------- Открытие/закрытие ---------- */
+  /* v5.59: неактивная оболочка ридера не участвует в слое Хаба.
+     Изолируем её целиком (inert + aria-hidden), но НЕ размонтируем:
+     <audio> и текущая позиция чтения продолжают жить как есть. */
+  const READER_SHELL_FLAG = "data-v559-isolated";
+  function setReaderShellIsolated(isolated) {
+    const shell = document.getElementById("app");
+    if (!(shell instanceof HTMLElement)) return;
+    const already = shell.getAttribute(READER_SHELL_FLAG) === "on";
+    if (isolated) {
+      if (already) return;
+      shell.setAttribute(READER_SHELL_FLAG, "on");
+      shell.setAttribute("aria-hidden", "true");
+      shell.inert = true;
+      return;
+    }
+    if (!already) return;
+    shell.removeAttribute(READER_SHELL_FLAG);
+    shell.removeAttribute("aria-hidden");
+    shell.inert = false;
+  }
   function openHub() {
     /* v5.41 (P0): из ярлыка Android Хаб не рисуется поверх открытого модуля — сначала честно закрываем модуль. */
     if (state.moduleId) { void closeModule(); return; }
@@ -4046,6 +4084,8 @@ export function installHub(app, options = {}) {
     backdrop.hidden = false;
     backdrop.setAttribute("aria-hidden", "false");
     document.body.classList.add("hub-open");
+    /* v5.59: Хаб — активный слой, оболочка ридера целиком изолирована. */
+    setReaderShellIsolated(true);
     void animateIn(backdrop.firstElementChild);
     const first = backdrop.querySelector(".hub-tile");
     if (first instanceof HTMLElement) first.focus({ preventScroll: true });
@@ -4064,6 +4104,8 @@ export function installHub(app, options = {}) {
     bannerHost = el("div", { class: "hub-banner-host" });
     usbCompactHost = el("div", { class: "hub-usb-compact-host" });
     document.body.classList.remove("hub-open");
+    /* v5.59: возврат в ридер — оболочка снова живая для фокуса, скринридера и тапов. */
+    setReaderShellIsolated(false);
     applyReaderAppearance();
   }
 
@@ -4094,6 +4136,8 @@ export function installHub(app, options = {}) {
     state.moduleId = moduleId;
     state.lastModuleId = moduleId;
     document.body.classList.remove("hub-open");
+    /* v5.59: модуль рисуется над Хабом — ридер по-прежнему изолирован. */
+    setReaderShellIsolated(true);
     applyTheme(moduleId);
     moduleHost.hidden = false;
     const container = el("div", { class: "hub-module-container", id: "hub-module-" + moduleId });
@@ -4158,6 +4202,7 @@ export function installHub(app, options = {}) {
     backdrop.hidden = false;
     backdrop.setAttribute("aria-hidden", "false");
     document.body.classList.add("hub-open");
+    setReaderShellIsolated(true);
     /* v5.3 (RED-10): возвращаем клавиатурный фокус на плитку закрытого модуля. */
     const tile = state.lastModuleId ? document.getElementById("hub-tile-" + state.lastModuleId) : null;
     if (tile instanceof HTMLElement) tile.focus({ preventScroll: true });
@@ -4273,6 +4318,8 @@ export function installHub(app, options = {}) {
     if (event.key !== "Escape") return;
     /* Открытая модалка внутри модуля закрывается сама: не уводим пользователя из модуля. */
     if (document.querySelector("dialog[open]")) return;
+    /* v5.59: быстрая запись — верхний слой Хаба. Escape гасит только её. */
+    if (!quickOverlay.hidden) { event.preventDefault(); closeQuickCaptureSheet(); return; }
     /* v5.41: Escape сначала гасит поповер синка — и только потом закрывает Хаб. */
     if (syncPopover && !syncPopover.hidden) { event.preventDefault(); closeSyncPopover(); return; }
     if (!quoteLayer.hidden) { event.preventDefault(); closeQuote(true); }
@@ -4412,6 +4459,8 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 
 
 

@@ -220,6 +220,11 @@ export function enhanceUiSelect(select) {
   if (bound?.isConnected) return bound;
   select.dataset[READY] = "true";
   select.classList.add("ui-select-native");
+  /* v5.59: нативный select остаётся в DOM для value/change, но сворачивается в 1×1
+     (см. .ui-select-native.ui-select-collapsed) и уходит из Tab-порядка и скринридера,
+     чтобы не перекрывать собственный триггер. */
+  select.classList.add("ui-select-collapsed");
+  select.setAttribute("aria-hidden", "true");
   select.tabIndex = -1;
 
   const trigger = node("button", {
@@ -288,3 +293,5 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
     if (!event.target?.closest?.(".ui-select-backdrop") && !event.target?.closest?.(".ui-select-trigger")) closeOpen();
   }, true);
 }
+
+

@@ -580,6 +580,8 @@ async function start() {
     button.dataset.mode = onShelf ? "back" : "shelf";
     const slot = button.querySelector(".tb-shelf-icon");
     if (slot) { slot.replaceChildren(icon(onShelf ? "arrow-left" : "shelf", { size: 20 })); }
+    /* v5.59: на пустой полке «← Книга» — мёртвая кнопка: скрываем, пока нет открытой книги. */
+    button.hidden = onShelf && !currentBook;
     syncUpdateIndicator();
   }
   let updateHintDismissed = false, offlineApi = null;
@@ -786,7 +788,7 @@ async function start() {
       $("chapter-title").textContent = "Ночной аудиоридер";
       $("toc-list").replaceChildren(make("p", "Сначала откройте книгу."));
       if (settings.lastBookId === bookId) { settings.lastBookId = null; persistSettings(); }
-      updateUI(true); wake.update();
+      updateUI(true); updateShelfButton(); wake.update();
     },
     notify
   });
@@ -1276,7 +1278,8 @@ async function start() {
   });
 
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !$("night-peek").hidden) closeNight();
+    /* v5.59: ночной просмотр — верхний слой; Escape гасит только его и не идёт дальше в Хаб. */
+    if (event.key === "Escape" && !$("night-peek").hidden) { event.stopPropagation(); closeNight(); }
   });
 
   document.querySelectorAll("[data-view]").forEach(button => {
@@ -2170,6 +2173,8 @@ try {
     } catch { /* журнал не критичен */ }
   });
 } catch { /* среда без DOM */ }
+
+
 
 
 

@@ -941,3 +941,44 @@ body:has(dialog[open]) .news-root #ai-status-open {
   .news-topic-go,
   .news-topic-stop { transition: none; }
 }
+
+
+
+/* ===== v5.59: рабочая область и тач-таргеты Новостей ===== */
+@media (min-width: 760px) {
+  .news-root {
+    width: 100%;
+    max-width: 1040px;
+    margin-inline: auto;
+  }
+}
+@media (pointer: coarse) {
+  .news-sphere, .news-sphere-chip { min-height: 44px; }
+  .news-card-actions .news-card-chat-open,
+  .news-card-actions .news-to-note,
+  .news-card-actions .news-translate { min-height: 44px; }
+}
+@media (max-width: 900px) {
+  .news-sphere, .news-sphere-chip { min-height: 44px; }
+  .news-card-actions .news-card-chat-open,
+  .news-card-actions .news-to-note,
+  .news-card-actions .news-translate { min-height: 44px; }
+}
+
+/* v5.59-fix: news 44px specificity */
+@media (pointer: coarse), (max-width: 900px) {
+  .news-root .news-body .news-spheres .news-sphere,
+  .news-root .news-spheres .news-sphere {
+    height: auto;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+  .news-root .news-card-actions button,
+  .news-root .news-card-actions .news-card-action,
+  .news-root .news-card-actions .news-card-chat-open,
+  .news-root .news-card-actions .news-to-note,
+  .news-root .news-card-actions .news-translate {
+    height: auto;
+    min-height: 44px;
+  }
+}

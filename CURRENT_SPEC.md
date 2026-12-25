@@ -1,4 +1,22 @@
-# CURRENT_SPEC — earApp v5.58
+# CURRENT_SPEC — earApp v5.59
+
+## v5.59 — Cross-Device Elite Polish: Phone 384px, Tablet 820px & Laptop 1440px
+
+- Версии: `APP_VERSION=APP_RELEASE=5.59`, `SHELL_CACHE=ear-shell-v559-1` (ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`, `PACKS_CACHE=ear-packs-v2`, `EXT_CACHE=ear-dict-ext-v7b-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` остаются идентичными. Изменены только `hub.js`, `app.js`, `ui_select.js`, `profile.js`, `offline.js`, `sw.js`, `backup_usb.js`, `guide.js`, `layout.css`, `hub.css`, `news.css`, `notes.css`, `expenses.css`, `habits.css`, `planner.css`, `vault.css`; `vault_files.js`, `crypto_local.js`, `cloud_sync.js`, `sync_merge.js`, `ai_tutor.js` и модули `public/js/modules/*.js` не тронуты.
+- Escape: слои больше не спорят за одну клавишу. `hub.js` останавливает всплытие в быстрой записи (`stopPropagation` в `quickOverlay`) и в поле поиска, а `onEscape` при открытой быстрой записи гасит только её, при `<dialog open>` не трогает Хаб вовсе. `app.js` закрывает ночной просмотр без всплытия в Хаб.
+- Изоляция слоёв: `setReaderShellIsolated(isolated)` в `hub.js` помечает `#app` флагом `data-v559-isolated`, ставит `inert` и `aria-hidden="true"` на время Хаба и модулей и снимает их при возврате в Reader; `<audio>` не размонтируется. `body.hub-open .topbar` скрыт из раскладки на время Хаба и возвращается сразу при выходе.
+- Пульс: свёрнутая карточка `details.hub-pulse` держит `.hub-pulse-body` в состоянии `hidden = true` и `inert = true` с `aria-expanded="false"` — нулевой bounding box, ноль Tab-утечек и наложений на сетку; раскрытая карточка живёт в потоке с `margin-bottom: clamp(16px, 2.2vw, 24px)`.
+- Touch-таргеты: `.tb-button` и `.hub-icon-btn` получают `min-height/min-width: 44px` на `<=900px` и на `@media (pointer: coarse)`.
+- Переполнение `#app`: причина найдена точно — декоративный слой `#ambient-fog` с `inset: -12%` давал +46 px на 384, +98 px на 820 и +115 px на 960-контейнере ноутбука. Теперь `#app` получает `min-width: 0`, `max-width: 100%`, `box-sizing: border-box` и `overflow-x: clip`, поэтому `scrollWidth <= clientWidth` на всех трёх размерах.
+- Пустая полка: тёплый фон темы во всю ширину, без чёрных боковин и обрезанных углов градиента, контент по центру с `max-width: 1040px; margin-inline: auto`; мёртвая кнопка «← Книга» скрывается (`hidden`) на пустой полке без `currentBook`, а декоративная дуга акцента на `<=480px` смещается и приглушается, чтобы не стоять за подсказкой.
+- Хаб: дата и «Добрый день» выровнены по левому краю (`text-align: left; align-items: flex-start`), погодная пилюля остаётся справа в `.hub-greet-meta-row`. Сетка: телефон `<640px` — 2 колонки с `gap: 12px`; планшет `640–959px` — 2 колонки внутри центрированной оболочки `max-width: 740px` с `padding-inline: 24px` (без сироты 3+1); ноутбук `>=960px` — 4 колонки внутри `max-width: 1040px` с `padding-inline: 28px`. Легаси-правило v5.48 `@media (min-width: 720px)` сохранено дословно, а полоса `640–959px` переопределяется новым блоком.
+- Рабочие области модулей: на `>=760px` заметки, новости, расходы, привычки, Планнер и Сейф центрируются редакционным `max-width: 960–1080px` с `width: 100%` и `margin-inline: auto`, а липкая шапка выровнена по той же ширине — растяжение `notes-card` 1412 px, `news-card` 1416 px, `exp-search` 1370 px и CTA привычек 836 px устранено.
+- Поиск Хаба: кольцо фокуса на скруглённой обёртке через `:focus-within { outline: 2px solid var(--accent-fill, var(--accent)); outline-offset: 2px; }` при `outline: none` у внутреннего поля; `.hub-search-dialog` расширяется до `min(680px, calc(100vw - 32px))` на `>=640px`, а `.hub-search-ribbon` получает `flex-wrap: wrap`. На телефоне `<640px` лента остаётся горизонтальной с маской-затуханием у правого края, а плейсхолдер укорачивается до «Заметки, дела, слова, карты…». Кнопка закрытия `×` — не меньше 44×44 px.
+- Заметки: на `<760px` лента папок сохраняет `flex-wrap: nowrap; overflow-x: auto;` (тест v5.55 не тронут), а с `760px` переключается на `flex-wrap: wrap; overflow-x: visible;`.
+- Новости: `.news-sphere-chip` и сферные пилюли, а также `news-card-chat-open`, `news-to-note` и `news-translate` получают `min-height: 44px` на `@media (pointer: coarse)` и `@media (max-width: 900px)`.
+- `ui_select.js`: нативный `<select>` остаётся в DOM для `value`/`change`, но сворачивается в 1×1 (`position: absolute; width/height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; pointer-events: none`) с `tabIndex = -1` и `aria-hidden="true"`, поэтому больше не перекрывает собственный триггер. Легаси-блок `.ui-select-native` из AUDIT-W4 сохранён дословно, сворачивание живёт в `.ui-select-native.ui-select-collapsed`.
+- Проверки: `tests/v559_cross_device_polish.test.mjs` использует строго `fileURLToPath` и покрывает изоляцию Escape, изоляцию слоёв (`inert`/`aria-hidden`, скрытое тело Пульса), адаптивную рамку и дисциплину `max-width` (2 колонки 640–959 px и 740 px, 4 колонки `>=960px` и 1040 px, дата по левому краю, `:focus-within`, перенос чипов `>=640px`, `max-width <= 1080px` у модулей, 44 px в новостях на touch, `ui_select` 1 px/`pointer-events: none`/`tabIndex -1` без потери синхронизации значения, отсутствие горизонтального переполнения в `layout.css`), а также CI-гарды: 119 идентичных путей, `./data/library.json` последним, Zero-XSS включая комментарии, ноль lookbehind, баланс CSS, ноль сырых `system-ui`, чистый accent guard, отсутствие `"var(--accent) 12%"` в `hub.css`, 12 палитр WCAG AA и синхронную версию 5.59.
+- Документация: `CURRENT_SPEC.md` начинается с `# CURRENT_SPEC — earApp v5.59` на байте 0, README содержит `## MONOLITH v5.59` и сбалансированные code fences, CI сохраняет `sleep 20`, а `guide.js` сохраняет ровно пять вкладок и прежние маркеры.
 
 ## v5.58 — Chapter New Words → Word Tinder from EN Reader & Unified Offline Hub Search
 
@@ -790,6 +808,8 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+
 
 
 

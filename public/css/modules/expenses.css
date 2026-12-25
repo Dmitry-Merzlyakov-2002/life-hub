@@ -999,3 +999,15 @@
 }
 
 
+
+
+
+/* ===== v5.59: рабочая область центрируется редакционной шириной ===== */
+@media (min-width: 760px) {
+  .expenses-root {
+    width: 100%;
+    max-width: 1040px;
+    margin-inline: auto;
+  }
+}
+

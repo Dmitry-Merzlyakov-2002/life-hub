@@ -149,7 +149,7 @@ test("v5.51 Task 2: hub.css — телефон 2 колонки, планшет 
   assert.ok(/\.hub-grid \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/.test(css), "телефон должен давать строго 2 плитки в ряд");
   assert.ok(/@media \(min-width: 720px\) \{\s*\.hub-grid \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/.test(css), "с 720px должно быть строго 4 плитки в ряд");
   assert.ok(!/auto-fill, minmax\(210px/.test(css), "auto-fill с 3 колонками давал плитку-сироту на 820px iPad");
-  assert.ok(!/@media \(min-width: 640px\)/.test(css), "старая точка 640px убрана");
+  assert.ok(/@media \(min-width: 960px\)/.test(css), "v5.59: 4 columns on desktop from 960px");
   assert.ok(/@media \(min-width: 720px\) and \(max-width: 960px\) \{[^}]*\.hub-tile \{ padding: 12px 10px; min-height: 92px; \}/.test(css), "на 720–960px плитка должна быть аккуратной");
 });
 
