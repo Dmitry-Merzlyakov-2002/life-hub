@@ -247,7 +247,7 @@ export function usageLine(storage = globalThis.localStorage) {
   const left = Math.max(0, HEAVY_DAILY_LIMIT - usage.heavy);
   return `Сегодня: ${usage.requests} запросов · ${usage.errors} ошибок · тяжёлая модель Gemini: осталось ≈${left} из ${HEAVY_DAILY_LIMIT}`;
 }
-export const CONSENT_TEXT = "Текст читаемых фрагментов и ваши пересказы будут отправляться напрямую в выбранный вами API (Gemini / Groq / OpenRouter) по вашим ключам. Файл книги целиком никуда не загружается.";
+export const CONSENT_TEXT = "Текст читаемых фрагментов и ваши пересказы будут отправляться напрямую в выбранный вами API (Gemini, Groq, OpenRouter, Cohere или Hugging Face) по вашим ключам. Файл книги целиком никуда не загружается.";
 export const CONSENT_DICTATION_TEXT = "При использовании голосового ввода 🎤 браузер может отправлять аудио на сервер распознавания речи ОС/Google.";
 export const CONSENT_STATES = Object.freeze(["unset", "accepted", "declined"]);
 /* v2.2: при старте автоматически принимаем ТОЛЬКО для старых пользователей с ключами, у которых состояние ещё не задано; явный отказ уважается. */
@@ -3370,7 +3370,7 @@ export function installAiTutor(app) {
     customBox.append(customGrid, $el("p", "muted small", "Для прокси без CORS: Base URL заканчивается на /v1 или на /chat/completions."));
     body.append(customBox);
     paintKeysSummary();
-    body.append($el("p", "muted small", "Ключи хранятся только на этом устройстве, не входят в бэкап и никогда не уходят в Firebase."));
+    body.append($el("p", "muted small", "По умолчанию ключи остаются на этом устройстве и не попадают в USB-бэкап или открытый Firebase. При желании их можно синхронизировать между своими устройствами только внутри зашифрованного E2E-конверта Сейфа (AES-256-GCM, Пароль №2)."));
     /* v4.3: ключи можно залить одним .txt-файлом или скачать шаблон. */
     const keysTools = $el("div", "ai-keys-tools");
     const keysFile = $el("input", "ai-keys-file"); keysFile.type = "file";
@@ -4434,7 +4434,7 @@ export function installAiTutor(app) {
   api.usageLine = () => usageLine();
   app.aiTutor = api;
   store.ready.then(() => {
-    if (resolveStartupConsent(store.options, hasAnyKey(keys)) === "accepted" && store.options.consentState !== "accepted") { store.update({ consentState: "accepted" }).catch(() => {}); app.notify("ИИ отправляет читаемые фрагменты в ваш API (Gemini / Groq / OpenRouter) по вашим ключам; книга целиком не загружается."); }
+    if (resolveStartupConsent(store.options, hasAnyKey(keys)) === "accepted" && store.options.consentState !== "accepted") { store.update({ consentState: "accepted" }).catch(() => {}); app.notify("ИИ отправляет читаемые фрагменты в ваш API (Gemini, Groq, OpenRouter, Cohere или Hugging Face) по вашим ключам; книга целиком не загружается."); }
     buildSettings(); buildQuick(); buildPanel(); applyAll();
     if (reader.chapter) loadChapterCache();
     document.dispatchEvent(new CustomEvent("ear:aitutorready", { detail: api }));

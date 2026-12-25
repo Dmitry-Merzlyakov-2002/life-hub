@@ -1342,8 +1342,8 @@ export function installHub(app, options = {}) {
     syncPopover = el("div", { class: "hub-sync-popover", id: "hub-sync-popover", hidden: true, role: "dialog", "aria-label": "Синхронизация", "data-testid": "hub-sync-popover" },
       el("p", { class: "hub-sync-popover-text", text: "Локально" }),
       el("p", { class: "hub-sync-account hub-muted", text: "" }),
-      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-cloud-note", text: "В облаке Firebase: Планнер, Привычки, Заметки (обычные), Расходы, Roadmap, Математика, Словарь SRS, Прогресс и закладки EN/RU, Произношение, Темы и Вдохновение." }),
-      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-usb-note", text: "В USB-бэкапе (всё, кроме тяжёлых файлов): все разделы выше + Сейф (документы и .enc-файлы), Скидочные карты и Секретная папка заметок (в зашифрованном виде). Не входят только тяжёлые файлы книг/аудио (.m4b, .epub, .fb2) и ключи ИИ." }),
+      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-cloud-note", text: "В облаке Firebase: Планнер, Привычки, Заметки (обычные), Расходы, Roadmap, Математика, Словарь SRS, Прогресс и закладки EN/RU, Произношение, Темы и Вдохновение, Новости и Словарная тренировка." }),
+      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-usb-note", text: "В USB-бэкапе (всё, кроме тяжёлых файлов): все разделы выше, знакомые слова и очередь незнакомых, журнал Runglish и новостной дайджест, Сейф (документы и .enc-файлы), Скидочные карты и Секретная папка заметок (в зашифрованном виде). Не входят только тяжёлые файлы книг/аудио (.m4b, .epub, .fb2) и ключи ИИ." }),
       el("button", { type: "button", class: "hub-sync-flush", text: "Синхронизировать сейчас" }),
       pauseRow,
       el("button", { type: "button", class: "hub-sync-auth", "data-testid": "hub-sync-auth", text: "Войти через Google" })
@@ -1848,7 +1848,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.53" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.54" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1922,7 +1922,7 @@ export function installHub(app, options = {}) {
         try { localStorage.setItem("hub_backup_nudge_dismissed_v1", "1"); } catch { /* приватный режим */ }
         line.remove();
       });
-      line.append(el("span", { text: "Сейф и секретные заметки есть только на устройстве. Пора сохранить резервную копию." }), go, hide);
+      line.append(el("span", { text: "Книги, аудио, офлайн-пакеты и локальные данные стоит периодически сохранять на USB. Сейф и секреты без E2E-облака остаются на устройстве, а в архив попадают только зашифрованными." }), go, hide);
       usbCompactHost.append(line);
       return;
     }
@@ -2042,7 +2042,7 @@ export function installHub(app, options = {}) {
       aiKeyCount = countAiKeyValues(JSON.parse(localStorage.getItem("ear_ai_keys_v1") || "{}"));
     } catch { aiKeyCount = 0; }
     const signed = info.status === "signed";
-    /* v5.41: «Облако» честно повторяет SYNC_SECTIONS — Новости живут только на устройстве. */
+    /* v5.54: «Облако» честно повторяет SYNC_SECTIONS — Новости и словарная тренировка синхронизируются. */
     const modules = [
       ["Planner", true, await hubCountFromStore("hub_planner_db", "tasks")],
       ["Habits", true, await hubCountFromStore("hub_habits_db", "habits")],
@@ -2051,7 +2051,7 @@ export function installHub(app, options = {}) {
       ["Roadmap", true, hubLocalCount("hub_roadmap_v1")],
       ["SRS/Dictionary", true, await hubCountFromAppStore("srs_cards")],
       ["Reading progress", true, await hubCountFromAppStore("progress")],
-      ["News", false, hubLocalCount("hub_news_digest_v1")],
+      ["News", true, hubLocalCount("hub_news_digest_v1")],
       ["Pronunciation", true, hubLocalCount("hub_pronunciation_progress_v1")],
       ["Themes", true, hubLocalCount("hub_module_themes_v1")]
     ].map(([name, cloudEnabled, localCount]) => ({
@@ -2378,7 +2378,7 @@ export function installHub(app, options = {}) {
       const usb = card("Локальное хранилище и USB", [
         `Последний USB-бэкап: ${diag.usb.lastLabel}`,
         `В USB: ${diag.usb.includes.join(", ")}`,
-        `Только на устройстве: ${diag.usb.deviceOnly.join(", ")}`,
+        `Вне USB-архива: ${diag.usb.deviceOnly.join(", ")}`,
         `Приблизительно занято: ${formatStorageBytes(diag.storage.usage)} из ${formatStorageBytes(diag.storage.quota)}`,
         `Ключи ИИ: ${diag.ai.keyCount} (только количество)`
       ]);

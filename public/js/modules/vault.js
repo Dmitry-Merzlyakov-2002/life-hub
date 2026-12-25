@@ -6,8 +6,9 @@
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
    - «Скидочные карты» — без пароля, но с локальным штрихкодом (EAN-13 / Code 128).
-   Ни документы, ни карты НИКОГДА не уходят в Firebase и НИКОГДА не отправляются в ИИ.
-   В бэкап на флешку документы попадают строго зашифрованным контейнером.
+   Открытыми документы и карты не уходят в Firebase и не отправляются в ИИ. Документы
+   могут покидать устройство только запечатанным E2E-контейнером под Паролем №2, а карты
+   остаются локальными. В бэкап на флешку документы попадают строго зашифрованным контейнером.
    v4.6: фото и PDF документов шифруются по одному (AES-256-GCM, случайный IV) и лежат в IndexedDB
    hub_vault_db/encrypted_files; ключ файла хранится ТОЛЬКО внутри зашифрованного контейнера.
    Фото скидочных карт — локально в hub_cards_db, без пароля и без сети.
@@ -1518,7 +1519,7 @@ export async function mount(container, ctx = {}) {
   function docsView() {
     const wrap = el("div", { class: "vault-panel" });
     /* v5.49: документы уходят в облако только запечатанными Паролем №2. */
-    wrap.append(el("p", { class: "vault-hint", text: "Документы шифруются Паролем №2 на этом устройстве. В облако уходит только запечатанный сейф, в ИИ — ничего." }));
+    wrap.append(el("p", { class: "vault-hint", text: "Документы шифруются Паролем №2 на этом устройстве. Фото до 1 МБ уходят в облако оригиналом, крупнее — мягко сжимаются; в ИИ не уходит ничего." }));
     wrap.append(docsCloudPill());
     if (!state.docsUnlocked) {
       const open = el("button", { type: "button", class: "vault-primary", text: readJson(VAULT_LS, null) ? "🔓 Открыть сейф · Пароль №2" : "🔒 Задать Пароль №2", "data-testid": "vault-unlock" });
@@ -1691,7 +1692,7 @@ export async function mount(container, ctx = {}) {
 
   function cardsView() {
     const wrap = el("div", { class: "vault-panel" });
-    wrap.append(el("p", { class: "vault-hint", text: "Карты магазинов хранятся только на устройстве. Пароль не нужен — покажите штрихкод на кассе." }));
+    wrap.append(el("p", { class: "vault-hint", text: "Карты магазинов хранятся только на устройстве и не синхронизируются с облаком. Пароль не нужен — покажите штрихкод на кассе." }));
     const search = el("input", { type: "search", class: "vault-card-search", placeholder: "Поиск карты по названию", "aria-label": "Поиск карты по названию", "data-testid": "vault-card-search", autocomplete: "off" });
     wrap.append(search);
     const add = el("button", { type: "button", class: "vault-primary", text: "＋ Карта", "data-testid": "vault-add-card" });

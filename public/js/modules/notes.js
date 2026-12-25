@@ -3,7 +3,8 @@ import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton,
    Две зоны:
    - обычные заметки: живут локально, попадают в облако и в бэкап;
    - «Секретная папка» под Паролем №1: AES-256-GCM (PBKDF2 250 000 итераций),
-     НИКОГДА не уходит в Firebase и НИКОГДА не отправляется в ИИ.
+     не уходит в Firebase открытой и не отправляется в ИИ; в облако может уходить
+     только запечатанный E2E-конверт.
    Чистое ядро (extractNoteTags, toggleNoteCheckbox, stripSecretForCloud, suggestNoteIdeas)
    не трогает DOM; разметка строится только через createElement/textContent. */
 
@@ -194,7 +195,7 @@ export function buildPrivacySafeNoteAiPrompt(question) {
   return String(question ?? "").trim();
 }
 
-/* Секретная папка не покидает устройство: облачный фильтр вырезает её полностью. */
+/* Обычная облачная секция не принимает Секретную папку: для неё есть только E2E-конверт. */
 export function stripSecretForCloud(notes) {
   return (Array.isArray(notes) ? notes : []).filter(note => note && note.folder !== "secret");
 }

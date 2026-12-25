@@ -19,7 +19,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.53";
+export const APP_VERSION = "5.54";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -71,9 +71,10 @@ export function buildDataDiagnostics(input = {}) {
       includes: [
         "Planner", "Habits", "Notes", "Expenses", "Roadmap", "SRS/Dictionary",
         "Reading progress", "News", "Pronunciation", "Themes",
+        "Знакомые слова и очередь незнакомых", "Журнал Runglish",
         "Сейф: документы и карты (зашифровано)", "Секретная папка (зашифровано)"
       ],
-      deviceOnly: ["OPFS: тяжёлые книги и аудио", `Ключи ИИ: ${aiKeyCount} (только количество)`]
+      deviceOnly: ["OPFS: тяжёлые книги и аудио; офлайн-пакеты", `Ключи ИИ: ${aiKeyCount} (только количество, вне USB)`]
     },
     storage: {
       usage: Math.max(0, Number(storage.usage) || 0),
@@ -296,7 +297,7 @@ export const VOCAB_TRIAGE_BACKUP_TYPE = "hub_vocab_triage_backup";
 export function exportVocabTriageBackup() {
   return {
     type: VOCAB_TRIAGE_BACKUP_TYPE,
-    version: 5.53,
+    version: 5.54,
     exportedAt: new Date().toISOString(),
     known: readKnownWords(),
     queue: readUnknownQueue()
@@ -351,7 +352,7 @@ function runglishKey(entry) {
 }
 export function exportRunglishBackup() {
   const raw = readJsonLS("hub_runglish_log_v1", []);
-  return { type: RUNGLISH_BACKUP_TYPE, version: 5.53, exportedAt: new Date().toISOString(), entries: runglishEntries(raw) };
+  return { type: RUNGLISH_BACKUP_TYPE, version: 5.54, exportedAt: new Date().toISOString(), entries: runglishEntries(raw) };
 }
 export function importRunglishBackup(payload = {}) {
   const raw = readJsonLS("hub_runglish_log_v1", []);
@@ -381,7 +382,7 @@ function newsCardKey(item) {
 export function exportNewsCoreBackup() {
   return {
     type: NEWS_CORE_BACKUP_TYPE,
-    version: 5.53,
+    version: 5.54,
     exportedAt: new Date().toISOString(),
     digest: readJsonLS("hub_news_digest_v1", []),
     prefs: readJsonLS("hub_news_prefs_v1", {})

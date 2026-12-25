@@ -4,7 +4,7 @@
 
 import { PACKS_CACHE, PACK_GROUPS, packGroupFiles, precachePackFiles, countPacksCache, packResultMessage } from "./packs.js";
 
-export const SHELL_CACHE = "ear-shell-v553-1";
+export const SHELL_CACHE = "ear-shell-v554-1";
 /* v5.1: учебные пакеты — ленивый кэш, не входит в SHELL_PATHS и не удаляется при обновлении оболочки. */
 export { PACKS_CACHE };
 export const DATA_CACHE = "ear-data-v551-1";
@@ -659,13 +659,13 @@ function mountOffline(app, api) {
   const extraStack = node("div", undefined, "settings-btn-stack"); clear.classList.add("settings-danger-ghost"); extraStack.append(clear); extra.append(extraStack);
   const cancelRow = node("div", undefined, "settings-btn-stack"); cancelRow.append(cancel);
   box.append(status, capacity, progress, results, errorList, actions, cancelRow, extra,
-    node("p", "Системный en-GB устанавливается отдельно. Аудиокниги подключаются на Полке. Скачивайте пакет с включённым экраном: приостановленную загрузку можно продолжить. Очистка данных сайта браузером удаляет и кэши, и локальные данные — храните JSON-бэкап.", "srs-muted"));
+    node("p", "Системный en-GB устанавливается отдельно. Аудиокниги подключаются на Полке. Скачивайте пакет с включённым экраном: приостановленную загрузку можно продолжить. Очистка данных сайта браузером удаляет и кэши, и локальные данные — храните USB-бэкап (.zip).", "srs-muted"));
   host.append(box);
   api.ready.then(() => refresh().catch(error => { status.textContent = error.message; }));
   document.getElementById("settings-open")?.addEventListener("click", () => refresh().catch(error => app.notify(error.message)));
 }
 
-export const APP_RELEASE = "5.53";
+export const APP_RELEASE = "5.54";
 
 function mountPackTools(app) {
   /* v5.1: опциональное фоновое скачивание учебных пакетов; ничего не грузится без нажатия. */
