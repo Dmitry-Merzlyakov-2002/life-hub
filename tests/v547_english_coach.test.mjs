@@ -1,4 +1,4 @@
-/* v5.47: контракт «мягкая практика английского, тихий корректор, журнал Runglish,
+﻿/* v5.47: контракт «мягкая практика английского, тихий корректор, журнал Runglish,
    вечерняя рефлексия и Writing C1–C2». Только node:test + node:assert/strict. */
 import test from "node:test";
 import assert from "node:assert/strict";
