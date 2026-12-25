@@ -1,4 +1,5 @@
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography } from "./module_settings.js";
 /* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
    Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
@@ -596,6 +597,30 @@ export function mergeNewsPrefs(localPrefs, remotePrefs) {
     ? base.autoTranslate
     : typeof l.autoTranslate === "boolean" ? l.autoTranslate : r.autoTranslate;
   if (typeof autoTranslate === "boolean") out.autoTranslate = autoTranslate;
+  /* v5.56: свои темы объединяются по id, свежая настройка задаёт enabled. */
+  const custom = [];
+  const seen = new Set();
+  for (const source of [base.customSpheres, rTime > lTime ? l.customSpheres : r.customSpheres]) {
+    for (const raw of Array.isArray(source) ? source : []) {
+      if (!raw || typeof raw !== "object") continue;
+      const id = String(raw.id || "").trim().replace(/[^a-z0-9_-]/gi, "").slice(0, 56);
+      const label = String(raw.label || "").replace(/\s+/g, " ").trim().slice(0, 36);
+      const query = String(raw.query || "").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (!/^custom_[a-z0-9]/.test(id) || !label || !query || seen.has(id)) continue;
+      seen.add(id);
+      const rssUrls = [];
+      for (const value of Array.isArray(raw.rssUrls) ? raw.rssUrls : []) {
+        const url = String(value || "").trim();
+        if (/^https:\/\//i.test(url) && !rssUrls.includes(url)) rssUrls.push(url.slice(0, 500));
+        if (rssUrls.length >= 12) break;
+      }
+      custom.push({ id, label, query, ...(rssUrls.length ? { rssUrls } : {}), enabled: raw.enabled !== false });
+      if (custom.length >= 8) break;
+    }
+    if (custom.length >= 8) break;
+  }
+  out.customSpheres = custom;
+  if (!out.workerUrl && (l.workerUrl || r.workerUrl)) out.workerUrl = l.workerUrl || r.workerUrl;
   out.updatedAt = Math.max(lTime, rTime);
   return out;
 }
@@ -1194,5 +1219,6 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
+
 
 

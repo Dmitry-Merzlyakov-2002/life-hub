@@ -1,4 +1,5 @@
-# English Audio Reader (`earApp`) · MONOLITH v5.55
+
+# English Audio Reader (`earApp`) · MONOLITH v5.56
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -126,9 +127,18 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **ИИ:** `⚡ Быстро` / `✦ Качественно` с живым статусом; Connected Speech `🎧 Из книги` и `🎙 Вариант ИИ`.
 - **SRS:** `🖼 Визуальный квиз` (Dual Coding).
 - **Темы:** настраиваемая подсветка для всех 6 тем (яркость и площадь), на «Бумаге» скрыта.
-- **Оболочка:** `ear-shell-v555-1`, 119 путей, без миграций БД.
+- **Оболочка:** `ear-shell-v556-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.56 — News 2.0 on Cloudflare Worker, 10×10 Top RSS Outlets, Algorithmic Loudness Clustering, Index-Safe AI Curation, On-Demand Topic Search 1/3/5 & Custom Spheres
+- Версии: `APP_VERSION=APP_RELEASE=5.56`, `SHELL_CACHE=ear-shell-v556-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
+- News Worker: `DEFAULT_NEWS_WORKER_URL=https://monolith-news.dima007r.workers.dev`; для каждой из 10 встроенных сфер заморожены 10 реальных RSS-адресов (100 уникальных https-ссылок). Сбор идёт параллельным `POST /feed` с `{urls, hours, limit:35}`, таймаутом 10 с и `AbortSignal`; своя тема использует RSS или `GET /topic?q=…&hours=…&limit=30&lang=both`. Ошибка, пустой ответ или очищенный Worker мягко возвращают прежние живые ленты и Gemini.
+- Кластеризация: `clusterNewsCandidates` склеивает одно событие с разных доменов по Jaccard ≈0.32 или трём общим значимым словам, выбирает лучшего представителя по полноте и свежести, считает `coverageCount` по уникальным изданиям, хранит до трёх `otherSources` и ранжирует по покрытию; будущие даты всегда ограничиваются `now`.
+- Кураторство: промпт содержит `idx`, сферу, покрытие, источник, заголовок и лид. Ответ `{idx,sphere,title,summary,details}` детерминированно привязывается к исходному кандидату, поэтому URL, источник, дата и покрытие не подменяются; заголовок и URL остаются резервным сопоставлением. `clampNewsPublishedAt` применяется при нормализации, маппинге Worker и `formatNewsDate`.
+- Настройки: значения по умолчанию `horizon:24`, `perSphere:1`, все 10 сфер, пустые свои темы и Worker URL. Появились выбор 1/2/3 карточек на сферу, проверка `/health`, до восьми своих тем `custom_<slug>` с названием 1–36, запросом 1–120 и необязательным https RSS; свои темы входят в ленту, синхронизацию и объединение `sync_merge.js`.
+- Своя тема: поле `data-testid="news-topic-input"` с подсказкой «Своя тема за 24 ч (напр. Белград, SpaceX)…», кнопки 1/3/5 (`news-topic-count-1/3/5`, по умолчанию 3), `Найти` (`news-topic-go`), спокойная отмена `Стоп`, отдельный блок «По теме: «…»», действия карточек, закрепление (`news-topic-pin`) и очистка (`news-topic-clear`).
+- Проверки: `tests/v556_news_worker.test.mjs` фиксирует 100 RSS, Worker-контракт, кластеризацию, `idx`-привязку, даты, динамические лимиты, свои темы, поиск темы, синхронизацию, Zero-XSS, CSS/accent guard, 119 путей, версии и документацию. Подробности — в `CURRENT_SPEC.md`, раздел «v5.56».
 
 ## MONOLITH v5.55 — Hub Ergonomics, Vault Tap-to-Flip Checkout, Compact Notes & Toast Contrast
 - Версии: `APP_VERSION=APP_RELEASE=5.55`, `SHELL_CACHE=ear-shell-v555-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, модули Новостей, ИИ, Планнера, Расходов, SRS, облака, файлов Сейфа и локальной криптографии не менялись.
@@ -433,3 +443,4 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
