@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -172,11 +173,12 @@ test("v5.52 CSS CI: баланс скобок, system-ui, accent guard и Zero-X
 });
 
 test("v5.52 DOCS: README fences сбалансированы, CURRENT_SPEC на байте 0", () => {
+  const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
   const readme = readText("README.md");
   assert.equal((readme.match(/```/g) || []).length % 2, 0, "чётное число ``` в README");
-  assert.ok(readme.includes("## MONOLITH v5.52"));
+  assert.ok(readme.includes(`## MONOLITH v${version}`));
   const spec = readText("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.52"), "CURRENT_SPEC начинается с заголовка");
+  assert.ok(spec.startsWith(`# CURRENT_SPEC — earApp v${version}`), "CURRENT_SPEC начинается с заголовка");
   assert.ok(!spec.includes("ear-shell-v546-1"));
   assert.ok(!spec.includes("Band 7.5"));
 });

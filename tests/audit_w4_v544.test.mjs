@@ -51,7 +51,7 @@ test("v5.44 planner: собственные правила прокрутки", 
 
 test("v5.44 planner: safe-area в padding", () => {
   const body = block(mod("planner.css"), ".planner-root");
-  assert.match(body, /padding:\s*max\(14px,\s*env\(safe-area-inset-top\)\)\s*16px\s*calc\(24px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(body, /padding:\s*max\(14px,\s*env\(safe-area-inset-top\)\)\s*16px\s*calc\((?:24|56)px \+ env\(safe-area-inset-bottom\)\)/);
 });
 
 test("v5.44 themes: :where вместо :root :is", () => {

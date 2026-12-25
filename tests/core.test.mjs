@@ -5763,7 +5763,7 @@ test("v5.20 AI: JSON-кураторство новостей не берёт tra
   assert.equal(links.some(link => /command-a-translate|command-r7b|qwen2\.5-7b/i.test(link.model)), false);
   assert.equal(ai.tierModelsFor("news_json", 1, "cohere").includes("command-a-translate-08-2025"), false);
   assert.equal(ai.tierModelsFor("news_json", 1, "groq").includes("Qwen2.5-7B"), false);
-  assert.equal(ai.NEWS_ATTEMPT_TIMEOUT_MS, 18000);
+  assert.equal(ai.NEWS_ATTEMPT_TIMEOUT_MS, 16000);
   const translate = ai.buildNewsTranslateLinks(keys);
   assert.equal(translate[0].model, "gemini-3-flash-preview");
   assert.equal(translate.some(link => link.model === "command-a-translate-08-2025"), true);
@@ -5784,14 +5784,14 @@ test("v5.20 AI: HTTP 402 сразу уводит пару (провайдер, �
     return fakeResponse(200, { choices: [{ message: { content: "ok" } }] });
   };
   const chain = new ai.ProviderChain({
-    getKeys: () => ({ geminiKey: "AIza-pay\nAIza-also", groqKey: "gsk_one" }),
+    getKeys: () => ({ geminiKey: "AIza-pay\nAIza-also", openrouterKey: "sk-or-one" }),
     getModels: () => ({}),
     fetchImpl,
     now: () => 5000
   });
   const run = () => chain.runTiered({ system: "s", user: "u", profile: "news_json", validate: text => text });
   const out = await run();
-  assert.equal(out.provider, "groq");
+  assert.equal(out.provider, "openrouter");
   assert.deepEqual(used, ["AIza-pay", "AIza-also"]);
   const first = ai.buildNewsCurationLinks({ geminiKey: "AIza-pay\nAIza-also" })[0];
   assert.equal(chain.isPaymentSkipped(first), true);
@@ -7533,7 +7533,7 @@ test("v5.33 AI FAST: быстрые модели принимаются, reasoni
   assert.equal(ai.NEWS_FAST_ATTEMPT_TIMEOUT_MS <= 14000, true);
   assert.equal(ai.NEWS_FAST_MAX_OUTPUT_TOKENS, 1536);
   assert.deepEqual([...ai.NEWS_FAST_PROVIDER_ORDER].slice(0, 2), ["groq", "gemini"]);
-  assert.equal(ai.NEWS_ATTEMPT_TIMEOUT_MS, 18000);
+  assert.equal(ai.NEWS_ATTEMPT_TIMEOUT_MS, 16000);
   const links = ai.buildNewsFastLinks({ groqKey: "g", geminiKey: "m", cohereKey: "c", openrouterKey: "o" });
   assert.equal(links.length > 0, true);
   assert.deepEqual([links[0].provider, links[0].model, links[0].tier], ["groq", "openai/gpt-oss-120b", 1]);

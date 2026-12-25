@@ -1,4 +1,14 @@
-# CURRENT_SPEC — earApp v5.52
+# CURRENT_SPEC — earApp v5.53
+
+## v5.53 — Fast & Resilient Background News Pipeline, Planner Spheres Vertical Scroll & Rollover Card Polish, Quick Capture Voice Diagnostics & Editorial-Light Typography Parity
+
+- Версии: `APP_VERSION=APP_RELEASE=5.53`, `SHELL_CACHE=ear-shell-v553-1` (ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`, `PACKS_CACHE=ear-packs-v2`, `EXT_CACHE=ear-dict-ext-v7b-1`; новых JS/CSS файлов в `public/` нет.
+- Новости: профили `news_json`, `news_fast` и `news_translate` идут с явным `thinkingBudget: 0`; сначала Groq GPT-OSS 120B и быстрые Gemini Flash/Flash-Lite, `NEWS_JOB_CONCURRENCY=3`, попытка 16 с, дедлайн пачки 32 с, полный дайджест 5–10 сфер за 15–25 с. Ссылки сравниваются без `www.`, `utm_*`, хвостового `/` и регистра хоста, а близкий заголовок возвращает точный URL кандидата. Русские карточки принимают бренды и аббревиатуры при реалистичной доле кириллицы, но по-прежнему отбрасывают CJK и английскую прозу. При сбое кураторства остаются `newsJobGroundSphere` или `directLiveCards` с гарантированным переводом, а каждая сохранённая сфера попадает в `okSpheres`. Диагностика `[news]` хранит только метаданные (`start:N`, `feeds:ok/total`, `curate:cards`, `done:ok/total`). Беззвучный WAV удерживает фон только для задания из жеста пользователя, не звучит, останавливается в `finally`, `stopNewsJob` и `pagehide`; при возврате на вкладку один раз дособираются только оставшиеся сферы.
+- Планнер: карточка переноса стала двухстрочной — заголовок и источник сверху, компактные `На сегодня` и `Скрыть` по 44 px справа снизу; шапка `Невыполненные дела (N)` и `Перенести все` помещается в 360 px. Магнитное поле сфер использует `touch-action: pan-y`, вертикальный жест больше 10 px уступает нативной прокрутке, а тап и удержание 3 секунды сохранены. Высота поля пересчитывается по нижней кромке сфер с запасом 44 px, нижний отступ `.planner-root` — `calc(56px + env(safe-area-inset-bottom))`.
+- Быстрый ввод: микрофон остаётся не меньше 44×44, превью не закрывается по blur во время прослушивания, распознавание идёт `ru-RU` с промежуточными результатами, одной альтернативой и без continuous. Перед стартом звук приглушается, сразу видны `Слушаю… скажите трату, дело или заметку`, пульсация и `aria-pressed="true"`. Все ошибки `rec.onerror` переводятся на русский и пишутся в `[voice] err — <code>` только кодом; при отказе доступа один раз прогревается `getUserMedia({audio:true})` с немедленной остановкой дорожек и повтором.
+- Типографика: все правила `editorial-light` используют тот же Inter UI, `--fw-screen: 700` и `--ls-screen: 0`, без отдельных весов, трекинга и сглаживания.
+- Документация: `CURRENT_SPEC.md` начинается с заголовка на байте 0, README содержит сбалансированные code fences и раздел `## MONOLITH v5.53`; тесты версий читают `APP_VERSION` и `SHELL_CACHE` из кода.
+- Безопасность: 0 `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`eval(`/`new Function`/`document.write` в сыром тексте, включая комментарии; 0 regex lookbehind; CSS с балансом `{}`, без `system-ui` и без голого `background: var(--accent)` у кнопок, чипов и пилюль.
 
 ## v5.52 — 360° Audit Stabilization Wave 2: Critical Dialog/Overlay Fixes, 12-Palette WCAG Contrast, Broken DnD & Book Menu Restored, 44px Touch Targets, iPadOS Safari 16px Inputs, Docs Repair & Dynamic Version Tests
 
@@ -723,8 +733,3 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
-
-
-
-
-

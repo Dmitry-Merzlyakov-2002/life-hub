@@ -1,4 +1,5 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
@@ -168,7 +169,7 @@ test("v5.51 GUARDS: Zero-XSS в сыром тексте, без lookbehind, ве
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
   assert.ok(readSource("js/hub.js").includes(`MONOLITH v${version}`));
   const guide = readSource("js/guide.js");
-  for (const needle of ["v5.9", "v5.49", "v5.50", "v5.51", "v5.52", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
+  for (const needle of ["v5.9", "v5.49", "v5.50", "v5.51", "v5.52", "v5.53", "CC0", "CREDITS", "Адаптивное повторение"]) assert.ok(guide.includes(needle), `guide.js: ${needle}`);
   const spec = readText("CURRENT_SPEC.md");
   assert.ok(spec.startsWith(`# CURRENT_SPEC — earApp v${version}`), "CURRENT_SPEC начинается с заголовка на байте 0");
   assert.ok(spec.includes(`SHELL_CACHE=${shell}`));
@@ -186,5 +187,3 @@ test("v5.51 GUARDS: Zero-XSS в сыром тексте, без lookbehind, ве
   assert.equal(sw[sw.length - 1], "./data/library.json");
   assert.ok(!sw.includes("./data/freq_consensus.json"), "freq_consensus не в SHELL_PATHS");
 });
-
-

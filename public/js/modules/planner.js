@@ -1,3 +1,4 @@
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -836,7 +837,9 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
     button.addEventListener("pointerdown", event => {
       if (event.button != null && event.button > 0) return;
       if (button.classList.contains("is-popping")) return;
-      event.preventDefault();
+      /* v5.53: на касании не блокируем нативный вертикальный скролл. */
+      const touchPointer = event.pointerType === "touch" || event.pointerType === "pen";
+      if (!touchPointer) event.preventDefault();
       pointerSeen = true;
       tapCandidate = false;
       cancel();
@@ -856,14 +859,22 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
         if (progress < 1) raf = requestAnimationFrame(tick);
       };
       hold = {
-        x: event.clientX, y: event.clientY, start: Date.now(), startTs, ring, raf,
+        x: event.clientX, y: event.clientY, start: Date.now(), startTs, ring, raf, touch: touchPointer,
         timer: setTimeout(complete, HOLD_POP_MS)
       };
       raf = requestAnimationFrame(tick);
     });
     button.addEventListener("pointermove", event => {
       if (!hold) return;
-      const drag = Math.hypot(event.clientX - hold.x, event.clientY - hold.y);
+      const dx = event.clientX - hold.x, dy = event.clientY - hold.y;
+      /* v5.53: явный вертикальный жест уступает нативной прокрутке сфер. */
+      if (hold.touch && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
+        pointerSeen = true; tapCandidate = false; suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 400);
+        cancel();
+        return;
+      }
+      const drag = Math.hypot(dx, dy);
       if (plannerHoldDecision({ elapsed: Date.now() - hold.start, dragPx: drag }) === "cancel") {
         pointerSeen = true; tapCandidate = false; suppressClick = true;
         setTimeout(() => { suppressClick = false; }, 400);
@@ -911,7 +922,6 @@ function startMagneticField(field) {
   const cols = Math.max(1, Math.min(3, Math.floor((width - padding * 2 + gap) / (cell + gap))));
   const rows = Math.ceil(measured.length / cols);
   const height = Math.max(240, rows * cell + padding * 2 + gap);
-  field.style.height = Math.ceil(height) + "px";
   const items = measured.map((item, index) => {
     const col = index % cols, row = Math.floor(index / cols);
     const x = padding + item.r + col * (width - padding * 2 - item.r * 2) / Math.max(1, cols - 1 || 1);
@@ -937,6 +947,14 @@ function startMagneticField(field) {
   }
   let raf = 0, last = 0, live = true;
   let bounds = { width, height };
+  /* v5.53: высота поля — по нижней кромке сфер плюс запас под палец. */
+  const syncFieldHeight = list => {
+    const maxItemBottom = list.reduce((bottom, item) => Math.max(bottom, item.y + item.r), 0);
+    const nextHeight = Math.ceil(Math.max(240, maxItemBottom + 44));
+    if (field.style.height !== nextHeight + "px") field.style.height = nextHeight + "px";
+    bounds.height = nextHeight;
+  };
+  syncFieldHeight(items);
   const onResize = () => {
     width = Math.max(200, field.clientWidth || width);
     bounds = { width, height };
@@ -952,6 +970,7 @@ function startMagneticField(field) {
       item.el.style.top = (item.y - item.r) + "px";
     });
     items.forEach((item, i) => { item.x = next.items[i].x; item.y = next.items[i].y; item.vx = next.items[i].vx; item.vy = next.items[i].vy; });
+    syncFieldHeight(items);
     raf = requestAnimationFrame(paint);
   };
   raf = requestAnimationFrame(paint);
@@ -1046,12 +1065,15 @@ export async function mount(container, ctx = {}) {
       const row = el("div", { class: "planner-rollover-row" });
       const originBadge = formatRolloverBadge(entry.from, todayIso);
       const originLabel = originBadge ? originBadge.replace("Перенесено · ", "") : entry.from;
-      row.append(el("span", { class: "planner-rollover-title", text: entry.source.title || "Дело" }), el("span", { class: "planner-rollover-from", text: originLabel }));
+      const main = el("div", { class: "planner-rollover-main" });
+      main.append(el("span", { class: "planner-rollover-title", text: entry.source.title || "Дело" }), el("span", { class: "planner-rollover-from", text: originLabel }));
+      const actions = el("div", { class: "planner-rollover-actions" });
       const today = el("button", { type: "button", class: "planner-rollover-today", text: "На сегодня" });
       today.addEventListener("click", () => applyRollover([entry]));
       const cancel = el("button", { type: "button", class: "planner-rollover-cancel", text: "Скрыть", title: "Убрать из предложения на сегодня" });
       cancel.addEventListener("click", () => { dismissedRollover.add(entry.source.id); rerender(); });
-      row.append(today, cancel);
+      actions.append(today, cancel);
+      row.append(main, actions);
       card.append(row);
     }
     return card;

@@ -1,4 +1,5 @@
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -1291,6 +1292,7 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   background: var(--card-bg, var(--surface, rgba(255, 255, 255, 0.03)));
 }
 .hub-quick-preview[hidden] { display: none; }
+.hub-quick-voice-status { margin: 0; padding: 2px 0; color: var(--muted); font: 500 13px/1.4 var(--font-ui); }
 .hub-quick-modes,
 .hub-quick-chips,
 .hub-quick-folders {

@@ -1,6 +1,4 @@
-
-
-# English Audio Reader (`earApp`) · MONOLITH v5.52
+# English Audio Reader (`earApp`) · MONOLITH v5.53
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -131,6 +129,14 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v33-1`, 66 путей, без миграций БД.
 
 
+
+## MONOLITH v5.53 — Fast & Resilient Background News Pipeline
+- Версии: `APP_VERSION=APP_RELEASE=5.53`, `SHELL_CACHE=ear-shell-v553-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет.
+- Новости собираются за 15–25 секунд: все новостные профили идут с нулевым thinking, сначала быстрые Groq/Gemini, три пачки одновременно, попытка 16 с и дедлайн 32 с; ссылки нормализуются, а сохранённые сферы больше не попадают в пропуски.
+- Фоновый сбор переживает уход с экрана: беззвучный WAV не звучит и уступает книге, записи и речи, а возврат на вкладку один раз дособирает только оставшиеся сферы.
+- Планнер: карточка переноса стала двухстрочной с кнопками по 44 px, сферы прокручиваются вертикально, а высота поля считается по нижней кромке с запасом под палец.
+- Быстрый ввод: голос показывает `Слушаю…`, приглушает звук, объясняет каждую ошибку микрофона по-русски и один раз прогревает доступ; `editorial-light` получил те же метрики Inter, что и остальные темы.
+- Подробности — в `CURRENT_SPEC.md`, раздел «v5.53».
 
 ## MONOLITH v5.52 — 360° Audit Stabilization Wave 2
 - Версии: `APP_VERSION=APP_RELEASE=5.52`, `SHELL_CACHE=ear-shell-v552-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет.
@@ -412,8 +418,3 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
-
-
-
-
-

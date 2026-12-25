@@ -1,4 +1,5 @@
 
+
 /* Release v1.3 (расширение v1.2) — выход в актив, Connected Speech 0.80×, культурные сноски, Colab-импорт.
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
@@ -925,9 +926,9 @@ const AI_TRANSLATE_COHERE_TIER1 = Object.freeze(["command-a-translate-08-2025", 
 /* v5.19: новости идут отдельными профилями. JSON-кураторство никогда не берёт
    plain-text translate-модель и 7B-модели: они либо не отдают JSON, либо
    перемешивают русский с английским и CJK. */
-export const NEWS_JSON_PROVIDER_ORDER = Object.freeze(["gemini", "groq", "cohere", "openrouter"]);
+export const NEWS_JSON_PROVIDER_ORDER = Object.freeze(["groq", "gemini", "cohere", "openrouter"]);
 export const NEWS_JSON_TIER1 = Object.freeze({
-  gemini: Object.freeze(["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview"]),
+  gemini: Object.freeze(["gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]),
   groq: Object.freeze(["openai/gpt-oss-120b"]),
   cohere: Object.freeze(["command-a-plus-05-2026", "command-a-03-2025"]),
   openrouter: Object.freeze(["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"])
@@ -952,10 +953,10 @@ export const NEWS_TRANSLATE_MODELS = Object.freeze([
   Object.freeze({ provider: "cohere", model: "command-a-translate-08-2025" })
 ]);
 /* v5.19: жёсткие потолки новостей — одна застрявшая модель не съедает минуты. */
-export const NEWS_ATTEMPT_TIMEOUT_MS = 18000;
+export const NEWS_ATTEMPT_TIMEOUT_MS = 16000;
 /* v5.48: кураторство новостей не может тянуться дольше 22 с на попытку —
    живой лог показывал зависание одного вызова на 118 273 мс. */
-export const NEWS_JSON_ATTEMPT_TIMEOUT_MS = 22000;
+export const NEWS_JSON_ATTEMPT_TIMEOUT_MS = 16000;
 /* v5.33: быстрый новостной профиль обрывает одну попытку за 13 с и всегда
    отменяет реальный fetch, а не только ждёт ответа. */
 export const NEWS_FAST_ATTEMPT_TIMEOUT_MS = 13000;
@@ -1246,9 +1247,11 @@ export function rawApiError(status, bodyText) {
 /* v1.8: thinkingConfig. override: "min" (бюджет 128) или "none" (без поля) — запоминается на сессию после HTTP 400 про thinking. */
 export const isNoThinkingModel = model => /lite|gemma/i.test(String(model || ""));
 export function resolveThinkingConfig(mode = "balanced", override = null, model = "") {
-  if (override === "none" || isNoThinkingModel(model)) return null;
+  if (override === "none") return null;
   if (override === "min") return { thinkingBudget: THINKING_FALLBACK_BUDGET };
+  /* v5.53: fast — это явный zero-thinking, даже для lite-моделей. */
   if (mode === "fast") return { thinkingBudget: THINKING_BUDGETS.fast };
+  if (isNoThinkingModel(model)) return null;
   if (mode === "balanced") return { thinkingBudget: THINKING_BUDGETS.balanced };
   if (mode === "deep") return { thinkingBudget: THINKING_BUDGETS.deep };
   return null;
@@ -1463,8 +1466,9 @@ export class ProviderChain {
       : isNews
         ? Math.min(kind === "news_json" ? newsJsonCap : NEWS_ATTEMPT_TIMEOUT_MS, Math.max(5000, Number(timeoutMs) || NEWS_ATTEMPT_TIMEOUT_MS))
         : timeoutMs;
-    const newsThinking = isFastNews || kind === "news_json" ? "fast" : thinking;
-    const linkProfile = isFastNews || kind === "news_json" ? "fast" : kind === "translate" ? "balanced" : "deep";
+    /* v5.53: любой новостной профиль идёт без скрытых thinking-токенов. */
+    const newsThinking = isNews ? "fast" : thinking;
+    const linkProfile = isNews ? "fast" : kind === "translate" ? "balanced" : "deep";
     const t0 = this.now();
     const emit = (event, kind = "") => {
       const payload = { ...event, kind, seconds: Math.max(0, Math.floor((this.now() - t0) / 1000)) };
@@ -4444,4 +4448,3 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
-

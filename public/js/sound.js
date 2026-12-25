@@ -1,3 +1,4 @@
+
 import { playback } from "./playback_controller.js";
 import { recordDiagEvent } from "./storage.js";
 // Block 9B: procedural sound engine (Web Audio API, zero audio files).
@@ -202,6 +203,42 @@ export function createSilentKeepAliveWavUrl(win = globalThis) {
     if (typeof BlobCtor !== "function" || typeof U?.createObjectURL !== "function") return "";
     return U.createObjectURL(new BlobCtor([buildSilentKeepAliveWavBytes()], { type: "audio/wav" }));
   } catch { return ""; }
+}
+
+/* v5.53: беззвучный keep-alive для фонового сбора новостей. Запускается только
+   из пользовательского жеста, никогда не звучит и уступает книге/записи/речи. */
+let newsKeepAliveAudio = null;
+let newsKeepAliveUrl = "";
+export function startNewsKeepAlive({ win = globalThis, doc = globalThis.document } = {}) {
+  if (newsKeepAliveAudio) return newsKeepAliveAudio;
+  try {
+    if (playback.isBookPlaying() || playback.isRecording()) return null;
+    if (win?.speechSynthesis?.speaking) return null;
+    const audio = doc?.createElement?.("audio");
+    if (!audio) return null;
+    audio.loop = true;
+    audio.playsInline = true;
+    audio.setAttribute("playsinline", "");
+    audio.setAttribute("aria-hidden", "true");
+    audio.setAttribute("data-monolith-news-keepalive", "true");
+    audio.volume = 0.01;
+    audio.muted = false;
+    newsKeepAliveUrl = newsKeepAliveUrl || createSilentKeepAliveWavUrl(win);
+    if (!newsKeepAliveUrl) return null;
+    audio.src = newsKeepAliveUrl;
+    newsKeepAliveAudio = audio;
+    const p = audio.play?.();
+    p?.catch?.(() => {});
+    return audio;
+  } catch { return null; }
+}
+export function stopNewsKeepAlive() {
+  const audio = newsKeepAliveAudio;
+  newsKeepAliveAudio = null;
+  try { audio?.pause?.(); } catch { /* ok */ }
+  try { if (audio) { audio.removeAttribute?.("src"); audio.load?.(); } } catch { /* ok */ }
+  try { if (newsKeepAliveUrl) (globalThis.URL)?.revokeObjectURL?.(newsKeepAliveUrl); } catch { /* ok */ }
+  newsKeepAliveUrl = "";
 }
 
 export class SoundEngine {

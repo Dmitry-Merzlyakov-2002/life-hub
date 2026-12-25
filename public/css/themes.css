@@ -1,5 +1,6 @@
 
 
+
 /* Block 9A design system: five author themes + font style switch.
    Legacy variable names are retained so Blocks 3-8 keep their palettes. */
 :root {
@@ -209,7 +210,6 @@
 :root[data-theme="rammstein"][data-oled-dim="1"] #night-peek,
 :root[data-theme="rammstein"][data-oled-dim="1"] #toast { filter: brightness(var(--oled-brightness)); }
 :root[data-theme="rusty-parchment"][data-mode="light"] body { background-image: radial-gradient(circle at 20% 0%, rgb(255 255 255 / 35%), transparent 45%); }
-:root[data-theme="editorial-light"] :is(h1, h2) { letter-spacing: -0.02em; }
 /* v3.3: атмосферная подсветка для всех 6 тем (--glow-intensity 0..100, --glow-size 50..150; по умолчанию 85/115 = на 15% мягче и шире прежнего midnight-glow) */
 :root { --glow-intensity: 85; --glow-size: 115; --glow-a1: 38; --glow-a2: 34; }
 :root[data-theme="rammstein"] { --glow-a1: 26; --glow-a2: 22; }
@@ -282,7 +282,8 @@
   --dock-radius: 999px; --dock-bg: rgb(252 250 244 / 92%); --dock-border: 1px solid #ddd6c8;
   --dock-shadow: 0 10px 30px rgb(17 17 17 / 14%); --dock-blur: 14px;
   --dock-active-bg: #1b4a8f; --dock-active-fg: #ffffff; --chapter-divider-color: #111111;
-  --fw-screen: 800; --ls-screen: -0.03em;
+  /* v5.53: те же экранные метрики Inter, что и у остальных тем. */
+  --fw-screen: 700; --ls-screen: 0;
   --dock-muted: #5a5e66;
 }
 
@@ -826,6 +827,3 @@
   border-width: 1.5px;
   border-color: var(--border-strong);
 }
-
-
-

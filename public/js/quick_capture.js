@@ -1,3 +1,4 @@
+
 /* v5.34: Quick Capture — «Быстрый ввод за 5 секунд».
    Один текстовый разбор для трёх модулей: Расходы, Планнер, Заметки.
    Никаких side-effects на импорте: файл можно безопасно импортировать в Node (тесты).
@@ -1028,6 +1029,7 @@ export function mountQuickCapture(host, deps = {}) {
   const notify = typeof deps.notify === "function" ? deps.notify : () => {};
   const onSaved = typeof deps.onSaved === "function" ? deps.onSaved : () => {};
   const iconFactory = deps.icon || null;
+  const restingPlaceholder = gentleEnglishOn() ? "450 rsd coffee · tomorrow 10am dentist · word mitigate" : "450 rsd кофе · завтра врач · идея";
 
   const state = {
     text: "",
@@ -1058,13 +1060,13 @@ export function mountQuickCapture(host, deps = {}) {
     class: "hub-quick-input",
     id: "hub-quick-input",
     "data-testid": "hub-quick-input",
-    placeholder: gentleEnglishOn() ? "450 rsd coffee · tomorrow 10am dentist · word mitigate" : "450 rsd кофе · завтра врач · идея",
+    placeholder: restingPlaceholder,
     autocomplete: "off",
     "aria-label": "Быстрый ввод"
   });
   const clearBtn = el("button", { type: "button", class: "hub-quick-clear", "data-testid": "hub-quick-clear", "aria-label": "Очистить", text: "×" });
   clearBtn.hidden = true;
-  const micBtn = el("button", { type: "button", class: "hub-quick-mic", "data-testid": "hub-quick-mic", "aria-label": "Голосовой ввод" });
+  const micBtn = el("button", { type: "button", class: "hub-quick-mic", "data-testid": "hub-quick-mic", "aria-label": "Голосовой ввод", "aria-pressed": "false" });
   const micIcon = iconNode(iconFactory, "mic", 18);
   if (micIcon) micBtn.append(micIcon);
   const row = el("div", { class: "hub-quick-row" }, input, clearBtn, micBtn);
@@ -1421,8 +1423,12 @@ export function mountQuickCapture(host, deps = {}) {
     if (!expanded) { preview.replaceChildren(); return; }
     const children = [];
     if (!hasText) {
-      if (state.forcedMode) children.push(modeButtons());
-      children.push(renderHint());
+      if (state.listening) {
+        children.push(el("p", { class: "hub-quick-voice-status", "data-testid": "hub-quick-voice-status", text: "Слушаю… скажите трату, дело или заметку" }));
+      } else {
+        if (state.forcedMode) children.push(modeButtons());
+        children.push(renderHint());
+      }
     } else {
       const mode = effectiveMode(state.parsed);
       children.push(modeButtons());
@@ -1541,17 +1547,51 @@ export function mountQuickCapture(host, deps = {}) {
       state.rec = null;
     }
     state.listening = false;
+    input.placeholder = restingPlaceholder;
+    micBtn.setAttribute("aria-pressed", "false");
     micBtn.classList.remove("is-listening");
     root.classList.remove("is-listening");
+    render();
   }
 
-  function startVoice() {
+  function voiceDiag(code) {
+    try { deps.diag?.("voice", "err", String(code || "unknown")); } catch { /* журнал не критичен */ }
+  }
+  function voiceErrorMessage(code) {
+    if (code === "not-allowed" || code === "service-not-allowed") return "Нет доступа к микрофону — разрешите его в настройках сайта Chrome";
+    if (code === "audio-capture") return "Микрофон занят или недоступен";
+    if (code === "network") return "Для голосового ввода нужен интернет";
+    if (code === "no-speech") return "Речь не распознана — попробуйте ещё раз";
+    return "Голосовой ввод недоступен (" + code + ")";
+  }
+  function pausePlaybackForVoice() {
+    const pb = deps.playback;
+    if (!pb) return;
+    try { if (typeof pb.duck === "function") pb.duck(true); } catch { /* звук не блокирует голос */ }
+    try {
+      if (typeof pb.pause === "function") pb.pause();
+      else if (typeof pb.pauseAll === "function") pb.pauseAll();
+    } catch { /* звук не блокирует голос */ }
+  }
+  async function warmMicForVoice() {
+    try {
+      const getUserMedia = globalThis.navigator?.mediaDevices?.getUserMedia;
+      if (typeof getUserMedia !== "function") return false;
+      const stream = await getUserMedia.call(globalThis.navigator.mediaDevices, { audio: true });
+      if (!stream) return false;
+      for (const track of stream.getTracks?.() || []) { try { track.stop(); } catch { /* дорожка уже закрыта */ } }
+      return true;
+    } catch { return false; }
+  }
+
+  function startVoice(retry = false) {
     if (!SR) { notify("Голосовой ввод недоступен в этом браузере"); return; }
     if (state.listening) { stopVoice(); return; }
     try {
       const rec = new SR();
       rec.lang = "ru-RU";
       rec.interimResults = true;
+      rec.maxAlternatives = 1;
       rec.continuous = false;
       const base = state.text.trim();
       rec.onresult = event => {
@@ -1568,17 +1608,40 @@ export function mountQuickCapture(host, deps = {}) {
         input.value = spoken;
         render();
       };
-      rec.onerror = () => { stopVoice(); };
+      rec.onerror = event => {
+        const code = String(event?.error || "unknown");
+        voiceDiag(code);
+        const message = voiceErrorMessage(code);
+        stopVoice();
+        if (!retry && (code === "not-allowed" || code === "service-not-allowed")) {
+          void warmMicForVoice().then(ok => {
+            if (ok) startVoice(true);
+            else notify(message);
+          });
+          return;
+        }
+        notify(message);
+      };
       rec.onend = () => { stopVoice(); };
       state.rec = rec;
       state.listening = true;
+      input.placeholder = "Слушаю… скажите трату, дело или заметку";
+      micBtn.setAttribute("aria-pressed", "true");
       micBtn.classList.add("is-listening");
       root.classList.add("is-listening");
-      rec.start();
+      pausePlaybackForVoice();
       render();
+      rec.start();
     } catch {
       stopVoice();
-      notify("Голосовой ввод не запустился");
+      if (!retry) {
+        void warmMicForVoice().then(ok => {
+          if (ok) startVoice(true);
+          else notify("Голосовой ввод не запустился");
+        });
+      } else {
+        notify("Голосовой ввод не запустился");
+      }
     }
   }
 
@@ -1611,7 +1674,10 @@ export function mountQuickCapture(host, deps = {}) {
   const onClear = () => reset(false);
   const onMic = () => startVoice();
   const onFocus = () => { state.open = true; render(); };
-  const onBlur = () => { state.open = false; setTimeout(() => { if (!input.matches(":focus")) render(); }, 120); };
+  const onBlur = () => {
+    state.open = false;
+    setTimeout(() => { if (state.listening) { render(); return; } if (!input.matches(":focus")) render(); }, 120);
+  };
   const onPageHide = () => stopVoice();
 
   input.addEventListener("input", onInput);
