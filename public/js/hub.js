@@ -4,6 +4,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -984,6 +985,272 @@ export function pulseMathScore(storage) {
     if (typeof value === "string" && value.length <= 20000) total += pulseMathLeaf(value);
   }
   return total;
+}
+
+
+/* ================= v5.58: Unified Offline Hub Search =================
+   Семь локальных источников, ноль сети. Поиск читый и предсказуемый:
+   RU/EN-нормализация, все токены запроса, заголовок важнее тела, свежесть
+   решает ничьи. Секретные и служебные хранилища сюда не попадают вовсе. */
+export const HUB_SEARCH_CATEGORIES = Object.freeze([
+  Object.freeze({ id: "notes", label: "Заметки", icon: "notes" }),
+  Object.freeze({ id: "planner", label: "Дела", icon: "planner" }),
+  Object.freeze({ id: "habits", label: "Привычки", icon: "habits" }),
+  Object.freeze({ id: "srs", label: "Слова", icon: "book_open" }),
+  Object.freeze({ id: "cards", label: "Карты", icon: "vault" }),
+  Object.freeze({ id: "expenses", label: "Траты", icon: "expenses" }),
+  Object.freeze({ id: "news", label: "Новости", icon: "news" })
+]);
+export const HUB_SEARCH_CATEGORY_IDS = Object.freeze(HUB_SEARCH_CATEGORIES.map(item => item.id));
+const HUB_SEARCH_CATEGORY_ALIASES = Object.freeze({
+  note: "notes", notes: "notes", заметки: "notes",
+  planner: "planner", plan: "planner", task: "planner", tasks: "planner", дела: "planner",
+  habit: "habits", habits: "habits", привычки: "habits",
+  srs: "srs", word: "srs", words: "srs", vocab: "srs", vocabulary: "srs", слова: "srs",
+  card: "cards", cards: "cards", vault: "cards", loyalty: "cards", карты: "cards",
+  expense: "expenses", expenses: "expenses", money: "expenses", траты: "expenses",
+  news: "news", digest: "news", новости: "news"
+});
+
+export function normalizeHubSearchText(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("ru")
+    .replace(/ё/g, "е")
+    .replace(/[^a-z0-9а-я]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeHubSearchCategory(value) {
+  const key = String(value ?? "").trim().toLocaleLowerCase("ru");
+  if (!key || key === "all" || key === "все") return "all";
+  return HUB_SEARCH_CATEGORY_ALIASES[key] || (HUB_SEARCH_CATEGORY_IDS.includes(key) ? key : "all");
+}
+
+function hubSearchEntryIsPrivate(entry) {
+  if (!entry || typeof entry !== "object") return true;
+  const category = normalizeHubSearchCategory(entry.category || entry.source);
+  if (category === "notes" && String(entry.folder || "").trim().toLocaleLowerCase("en") === "secret") return true;
+  if (entry.secret === true || entry.sealed === true || entry.encrypted === true) return true;
+  if (entry.deleted === true || entry.trashed === true) return true;
+  if (Number.isFinite(Number(entry.deletedAt)) && Number(entry.deletedAt) > 0) return true;
+  return false;
+}
+
+function hubSearchEntryText(entry) {
+  const title = String(entry?.title || entry?.name || entry?.lemma || entry?.headline || "").trim();
+  const body = String(entry?.body || entry?.text || entry?.summary || entry?.subtitle || entry?.description || entry?.note || "").trim();
+  return { title, body };
+}
+
+function hubSearchScore(entry, phrase, tokens) {
+  const { title, body } = hubSearchEntryText(entry);
+  const nTitle = normalizeHubSearchText(title);
+  const nBody = normalizeHubSearchText(body);
+  let score = 0;
+  if (nTitle && nTitle === phrase) score += 520;
+  else if (nTitle.startsWith(phrase)) score += 360;
+  else if (nTitle.includes(phrase)) score += 220;
+  if (nBody.includes(phrase)) score += 70;
+  for (const token of tokens) {
+    if (nTitle.startsWith(token)) score += 42;
+    else if (nTitle.includes(token)) score += 28;
+    if (nBody.includes(token)) score += 8;
+  }
+  return score;
+}
+
+export function searchHubIndex(entries, query, { category = "all", limit = 40 } = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const wantedCategory = normalizeHubSearchCategory(category);
+  const cap = Math.max(0, Math.min(200, Math.floor(Number(limit) || 0)));
+  const countsByCategory = {};
+  for (const id of HUB_SEARCH_CATEGORY_IDS) countsByCategory[id] = 0;
+  const phrase = normalizeHubSearchText(query);
+  const tokens = phrase ? phrase.split(" ").filter(Boolean) : [];
+  if (!tokens.length) return { total: 0, countsByCategory, items: [] };
+  const rows = [];
+  for (const entry of list) {
+    if (hubSearchEntryIsPrivate(entry)) continue;
+    const entryCategory = normalizeHubSearchCategory(entry.category || entry.source);
+    if (!HUB_SEARCH_CATEGORY_IDS.includes(entryCategory)) continue;
+    const { title, body } = hubSearchEntryText(entry);
+    const haystack = normalizeHubSearchText(title + " " + body);
+    if (!haystack || !tokens.every(token => haystack.includes(token))) continue;
+    countsByCategory[entryCategory] += 1;
+    const score = hubSearchScore(entry, phrase, tokens);
+    rows.push({
+      id: String(entry.id || ""),
+      category: entryCategory,
+      title: title || body.slice(0, 80),
+      body,
+      updatedAt: Number(entry.updatedAt || entry.createdAt || entry.date || 0) || 0,
+      score,
+      route: entry.route && typeof entry.route === "object" ? { ...entry.route } : null,
+      source: entry.source || ""
+    });
+  }
+  rows.sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt || a.title.localeCompare(b.title, "ru"));
+  const total = rows.length;
+  const filtered = wantedCategory === "all" ? rows : rows.filter(row => row.category === wantedCategory);
+  return { total, countsByCategory, items: filtered.slice(0, cap) };
+}
+
+function hubSearchJsonArray(env, key) {
+  try {
+    const raw = env?.localStorage?.getItem?.(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.items)) return parsed.items;
+    return [];
+  } catch { return []; }
+}
+
+function hubSearchIdbAll(env, dbName, storeName, timeoutMs = 1800) {
+  return new Promise(resolve => {
+    let settled = false;
+    const done = value => { if (!settled) { settled = true; resolve(Array.isArray(value) ? value : []); } };
+    try {
+      const factory = env?.indexedDB;
+      if (!factory || typeof factory.open !== "function") return done([]);
+      const request = factory.open(dbName);
+      const timer = setTimeout(() => done([]), timeoutMs);
+      request.onerror = () => { clearTimeout(timer); done([]); };
+      request.onblocked = () => { clearTimeout(timer); done([]); };
+      request.onsuccess = () => {
+        clearTimeout(timer);
+        const db = request.result;
+        try {
+          if (!db.objectStoreNames.contains(storeName)) { try { db.close(); } catch { /* уже закрыта */ } return done([]); }
+          const tx = db.transaction(storeName, "readonly");
+          const all = tx.objectStore(storeName).getAll();
+          all.onsuccess = () => { try { db.close(); } catch { /* уже закрыта */ } done(all.result); };
+          all.onerror = () => { try { db.close(); } catch { /* уже закрыта */ } done([]); };
+        } catch { try { db.close(); } catch { /* уже закрыта */ } done([]); }
+      };
+    } catch { done([]); }
+  });
+}
+
+function hubSearchStamp(value) {
+  if (Number.isFinite(Number(value))) return Number(value);
+  const parsed = Date.parse(String(value || ""));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function hubSearchPush(map, entry) {
+  if (!entry || !entry.id || hubSearchEntryIsPrivate(entry)) return;
+  const key = String(entry.category || "") + "|" + String(entry.id);
+  const prev = map.get(key);
+  if (!prev || Number(entry.updatedAt || 0) >= Number(prev.updatedAt || 0)) map.set(key, entry);
+}
+
+/* Собираем только разрешённые семь источников. Секретные заметки,
+   документы Сейфа и ключи ИИ не читаются и не индексируются. */
+export async function collectHubSearchIndex({ env = globalThis, app: appRef = null } = {}) {
+  const runtime = env || globalThis;
+  const application = appRef || runtime?.earApp || null;
+  const map = new Map();
+  const add = entry => hubSearchPush(map, entry);
+  const epoch = value => hubSearchStamp(value);
+
+  try {
+    const notesDb = await hubSearchIdbAll(runtime, "hub_notes_db", "notes");
+    for (const note of notesDb) {
+      if (!note || note.deleted === true || note.deletedAt) continue;
+      if (String(note.folder || "").toLocaleLowerCase("en") === "secret") continue;
+      add({
+        id: "note:" + String(note.id || ""), category: "notes",
+        title: note.title, body: [note.body, ...(Array.isArray(note.tags) ? note.tags : [])].filter(Boolean).join(" "),
+        updatedAt: epoch(note.updatedAt || note.createdAt), route: { moduleId: "notes" }
+      });
+    }
+  } catch { /* заметки могут быть ещё не созданы */ }
+  for (const note of hubSearchJsonArray(runtime, "hub_notes_v1")) {
+    if (!note || note.deleted === true || note.deletedAt) continue;
+    if (String(note.folder || "").toLocaleLowerCase("en") === "secret") continue;
+    add({
+      id: "note:" + String(note.id || ""), category: "notes",
+      title: note.title, body: [note.body, ...(Array.isArray(note.tags) ? note.tags : [])].filter(Boolean).join(" "),
+      updatedAt: epoch(note.updatedAt || note.createdAt), route: { moduleId: "notes" }
+    });
+  }
+
+  const plannerTasks = await hubSearchIdbAll(runtime, "hub_planner_db", "tasks");
+  const plannerMirror = hubSearchJsonArray(runtime, "hub_planner_mirror_v1");
+  for (const task of [...plannerTasks, ...plannerMirror]) {
+    if (!task || task.deleted === true || Number(task.deletedAt) > 0) continue;
+    add({
+      id: "planner:" + String(task.id || ""), category: "planner", title: task.title,
+      body: [task.note, task.tag, task.date].filter(Boolean).join(" "),
+      updatedAt: epoch(task.updatedAt || task.createdAt || task.date), route: { moduleId: "planner" }
+    });
+  }
+
+  const habitRows = await hubSearchIdbAll(runtime, "hub_habits_db", "habits");
+  for (const habit of habitRows) {
+    if (!habit || habit.deleted === true || Number(habit.deletedAt) > 0) continue;
+    add({
+      id: "habit:" + String(habit.id || ""), category: "habits", title: habit.name || habit.title,
+      body: [habit.note, habit.description, habit.keywords, habit.category].filter(Boolean).join(" "),
+      updatedAt: epoch(habit.updatedAt || habit.createdAt),
+      route: { moduleId: "habits", highlightHabitId: String(habit.id || "") }
+    });
+  }
+
+  try {
+    const cards = application?.storage?.all ? await application.storage.all("srs_cards") : [];
+    for (const card of Array.isArray(cards) ? cards : []) {
+      if (!card || card.deleted === true) continue;
+      add({
+        id: "srs:" + String(card.key || card.lemma || ""), category: "srs", title: card.lemma,
+        body: [card.translation, card.ru, card.en_def, card.context, card.example].filter(Boolean).join(" "),
+        updatedAt: epoch(card.updated_at || card.created_at), route: { moduleId: "srs" }
+      });
+    }
+  } catch { /* SRS может быть ещё не смонтирован */ }
+  for (const item of hubSearchJsonArray(runtime, "hub_unknown_queue_v1")) {
+    if (!item || item.deleted === true) continue;
+    add({
+      id: "srsq:" + String(item.lemma || item.word || ""), category: "srs", title: item.lemma || item.word,
+      body: [item.sentence, item.translation].filter(Boolean).join(" "),
+      updatedAt: epoch(item.addedAt || item.updatedAt), route: { moduleId: "srs" }
+    });
+  }
+
+  for (const card of hubSearchJsonArray(runtime, "hub_vault_cards_v1")) {
+    if (!card || card.deleted === true) continue;
+    add({
+      id: "card:" + String(card.id || ""), category: "cards", title: card.title || card.name,
+      body: [card.note, card.holder].filter(Boolean).join(" "),
+      updatedAt: epoch(card.updatedAt || card.createdAt), route: { moduleId: "vault", tab: "cards" }
+    });
+  }
+
+  const expenseRows = await hubSearchIdbAll(runtime, "hub_expenses_db", "expenses");
+  for (const expense of expenseRows) {
+    if (!expense || expense.deleted === true || Number(expense.deletedAt) > 0) continue;
+    add({
+      id: "expense:" + String(expense.id || ""), category: "expenses",
+      title: expense.comment || expense.catId || "Расход",
+      body: [expense.catId, expense.currency, expense.amount, expense.date, expense.type].filter(Boolean).join(" "),
+      updatedAt: epoch(expense.updatedAt || expense.date || expense.createdAtLocal), route: { moduleId: "expenses" }
+    });
+  }
+
+  for (const item of hubSearchJsonArray(runtime, "hub_news_digest_v1")) {
+    if (!item) continue;
+    add({
+      id: "news:" + String(item.id || item.url || ""), category: "news", title: item.title,
+      body: [item.summary, item.details, item.source, item.sphereLabel].filter(Boolean).join(" "),
+      updatedAt: epoch(item.createdAt || item.publishedAt || item.date), route: { moduleId: "news" }
+    });
+  }
+
+  return [...map.values()].sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
 }
 
 export function installHub(app, options = {}) {
@@ -2582,6 +2849,188 @@ export function installHub(app, options = {}) {
     weatherBody.replaceChildren(...nodes);
   }
 
+
+  /* ---------- v5.58: Unified Offline Hub Search UI ---------- */
+  let hubSearchDialog = null, hubSearchInput = null, hubSearchClear = null;
+  let hubSearchRibbon = null, hubSearchStatus = null, hubSearchList = null;
+  let hubSearchCategory = "all", hubSearchTimer = 0;
+  let hubSearchIndex = null, hubSearchLoading = null;
+
+  function hubSearchSnippet(value, max = 132) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    return text.length > max ? text.slice(0, Math.max(0, max - 1)).trimEnd() + "…" : text;
+  }
+
+  function ensureHubSearchDialog() {
+    if (hubSearchDialog) return hubSearchDialog;
+    const dialog = el("dialog", {
+      class: "hub-search-dialog", "data-testid": "hub-search-dialog",
+      "aria-label": "Поиск по Хабу", "aria-modal": "true"
+    });
+    const head = el("div", { class: "hub-search-head" });
+    head.append(
+      el("h2", { class: "hub-search-title", text: "Поиск по Хабу" }),
+      el("button", { type: "button", class: "hub-search-close", "data-testid": "hub-search-close", "aria-label": "Закрыть поиск", text: "×" })
+    );
+    const bar = el("div", { class: "hub-search-bar" });
+    const searchGlyph = el("span", { class: "hub-search-glyph", "aria-hidden": "true" });
+    const glyph = createUiIcon("search", 18);
+    if (glyph) searchGlyph.append(glyph);
+    const input = el("input", {
+      type: "search", class: "hub-search-input", "data-testid": "hub-search-input",
+      placeholder: "Поиск: заметки, дела, слова, карты, траты…",
+      "aria-label": "Поиск по Хабу", autocomplete: "off", autocapitalize: "none", spellcheck: "false"
+    });
+    const clear = el("button", { type: "button", class: "hub-search-clear", "data-testid": "hub-search-clear", "aria-label": "Очистить поиск", text: "×" });
+    clear.hidden = true;
+    bar.append(searchGlyph, input, clear);
+    const ribbon = el("div", { class: "hub-search-ribbon", role: "tablist", "aria-label": "Разделы поиска" });
+    const status = el("p", { class: "hub-search-status", "aria-live": "polite", text: "Введите запрос — поиск идёт только по вашему устройству." });
+    const list = el("div", { class: "hub-search-results", "aria-live": "polite" });
+    const footer = el("p", { class: "hub-search-foot", text: "Офлайн-поиск · Секретные заметки и документы Сейфа скрыты" });
+    dialog.append(head, bar, ribbon, status, list, footer);
+    document.body.append(dialog);
+    hubSearchDialog = dialog; hubSearchInput = input; hubSearchClear = clear;
+    hubSearchRibbon = ribbon; hubSearchStatus = status; hubSearchList = list;
+
+    const rerender = () => { clearTimeout(hubSearchTimer); hubSearchTimer = 0; renderHubSearch(); };
+    input.addEventListener("input", () => {
+      clear.hidden = !input.value;
+      clearTimeout(hubSearchTimer);
+      hubSearchTimer = setTimeout(() => { hubSearchTimer = 0; renderHubSearch(); }, 120);
+    });
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); rerender(); }
+      if (event.key === "Escape") { event.preventDefault(); dialog.close(); }
+    });
+    clear.addEventListener("click", () => {
+      input.value = ""; clear.hidden = true; clearTimeout(hubSearchTimer); hubSearchTimer = 0;
+      renderHubSearch(); input.focus({ preventScroll: true });
+    });
+    dialog.querySelector(".hub-search-close")?.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+    return dialog;
+  }
+
+  async function ensureHubSearchIndex() {
+    if (hubSearchIndex) return hubSearchIndex;
+    if (hubSearchLoading) return hubSearchLoading;
+    if (hubSearchStatus) hubSearchStatus.textContent = "Собираем офлайн-индекс…";
+    hubSearchLoading = collectHubSearchIndex({ env: globalThis, app })
+      .then(rows => { hubSearchIndex = Array.isArray(rows) ? rows : []; return hubSearchIndex; })
+      .catch(() => { hubSearchIndex = []; return hubSearchIndex; })
+      .finally(() => { hubSearchLoading = null; });
+    return hubSearchLoading;
+  }
+
+  function renderHubSearchRibbon(counts = {}, total = 0) {
+    if (!hubSearchRibbon) return;
+    hubSearchRibbon.replaceChildren();
+    const make = (id, label, count, icon) => {
+      const active = hubSearchCategory === id;
+      const button = el("button", {
+        type: "button", class: "hub-search-cat" + (active ? " is-active" : ""),
+        role: "tab", "aria-selected": String(active), "data-search-category": id,
+        "data-testid": "hub-search-category-" + id
+      });
+      button.append(el("span", { class: "hub-search-cat-label", text: label }), el("span", { class: "hub-search-cat-count", text: String(count) }));
+      button.addEventListener("click", () => {
+        hubSearchCategory = id;
+        renderHubSearch();
+      });
+      return button;
+    };
+    hubSearchRibbon.append(make("all", "Все", total, "search"));
+    for (const category of HUB_SEARCH_CATEGORIES) {
+      hubSearchRibbon.append(make(category.id, category.label, Number(counts[category.id]) || 0, category.icon));
+    }
+  }
+
+  function renderHubSearch() {
+    if (!hubSearchDialog || !hubSearchList) return;
+    const query = String(hubSearchInput?.value || "").trim();
+    if (!hubSearchIndex) {
+      renderHubSearchRibbon({}, 0);
+      hubSearchList.replaceChildren();
+      if (hubSearchStatus) hubSearchStatus.textContent = "Собираем офлайн-индекс…";
+      return;
+    }
+    const all = searchHubIndex(hubSearchIndex, query, { category: "all", limit: 1 });
+    const result = hubSearchCategory === "all"
+      ? searchHubIndex(hubSearchIndex, query, { category: "all", limit: 40 })
+      : searchHubIndex(hubSearchIndex, query, { category: hubSearchCategory, limit: 40 });
+    renderHubSearchRibbon(all.countsByCategory, all.total);
+    hubSearchList.replaceChildren();
+    if (!query) {
+      if (hubSearchStatus) hubSearchStatus.textContent = "Введите запрос — поиск идёт только по вашему устройству.";
+      return;
+    }
+    if (!result.items.length) {
+      if (hubSearchStatus) hubSearchStatus.textContent = "Ничего не найдено. Попробуйте другое слово.";
+      return;
+    }
+    if (hubSearchStatus) hubSearchStatus.textContent = `Найдено: ${result.total}` + (hubSearchCategory === "all" ? "" : " · показано до 40");
+    const icons = Object.fromEntries(HUB_SEARCH_CATEGORIES.map(item => [item.id, item.icon]));
+    for (const item of result.items) {
+      const row = el("button", { type: "button", class: "hub-search-result", "data-testid": "hub-search-result" });
+      row.dataset.category = item.category;
+      const iconWrap = el("span", { class: "hub-search-result-icon", "aria-hidden": "true" });
+      const icon = createUiIcon(icons[item.category] || "search", 18);
+      if (icon) iconWrap.append(icon);
+      const text = el("span", { class: "hub-search-result-text" });
+      text.append(el("strong", { class: "hub-search-result-title", text: item.title }));
+      const snippet = hubSearchSnippet(item.body);
+      if (snippet && normalizeHubSearchText(snippet) !== normalizeHubSearchText(item.title)) {
+        text.append(el("span", { class: "hub-search-result-body", text: snippet }));
+      }
+      const label = HUB_SEARCH_CATEGORIES.find(category => category.id === item.category)?.label || "";
+      text.append(el("span", { class: "hub-search-result-meta", text: label }));
+      row.append(iconWrap, text);
+      row.addEventListener("click", () => { void openHubSearchResult(item); });
+      hubSearchList.append(row);
+    }
+  }
+
+  async function openHubSearchResult(item) {
+    if (!item) return;
+    if (hubSearchDialog?.open) hubSearchDialog.close();
+    const route = item.route && typeof item.route === "object" ? item.route : null;
+    if (item.category === "srs") {
+      closeHub();
+      try { app?.navigate?.("srs"); } catch { /* Ридер останется доступен из нижнего меню */ }
+      return;
+    }
+    const moduleId = route?.moduleId || (item.category === "cards" ? "vault" : item.category);
+    if (!moduleId) return;
+    const options = {};
+    if (typeof route?.tab === "string") options.tab = route.tab;
+    if (typeof route?.highlightHabitId === "string") {
+      try { globalThis.localStorage?.setItem?.("hub_habits_highlight_v1", JSON.stringify({ id: route.highlightHabitId, at: Date.now() })); } catch { /* приватный режим */ }
+      options.highlightHabitId = route.highlightHabitId;
+    }
+    if (moduleId === "habits" && !options.highlightHabitId) {
+      const key = String(item.id || "").replace(/^habit:/, "");
+      if (key) {
+        try { globalThis.localStorage?.setItem?.("hub_habits_highlight_v1", JSON.stringify({ id: key, at: Date.now() })); } catch { /* приватный режим */ }
+        options.highlightHabitId = key;
+      }
+    }
+    await openModule(moduleId, options);
+  }
+
+  function openHubSearch() {
+    if (!state.open) return;
+    const dialog = ensureHubSearchDialog();
+    hubSearchCategory = "all";
+    hubSearchClear.hidden = !hubSearchInput.value;
+    renderHubSearchRibbon({}, 0);
+    if (!dialog.open) {
+      try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+    }
+    requestAnimationFrame(() => hubSearchInput?.focus({ preventScroll: true }));
+    void ensureHubSearchIndex().then(() => renderHubSearch()).catch(() => renderHubSearch());
+  }
+
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
     const titleRow = el("div", { class: "hub-title-row" });
@@ -2617,6 +3066,13 @@ export function installHub(app, options = {}) {
       refreshThemeDots();
     });
     const headActions = el("div", { class: "hub-head-actions" });
+    const searchTrigger = el("button", {
+      type: "button", class: "hub-icon-btn hub-search-trigger", "data-testid": "hub-search-trigger",
+      "aria-label": "Поиск по Хабу", title: "Поиск по Хабу"
+    });
+    const searchTriggerIcon = createUiIcon("search", 18);
+    if (searchTriggerIcon) searchTrigger.append(searchTriggerIcon);
+    searchTrigger.addEventListener("click", () => openHubSearch());
     const quickTrigger = el("button", { type: "button", class: "hub-icon-btn hub-quick-trigger", "data-testid": "hub-quick-trigger", "aria-label": "Быстрая запись (удержание — голос)", title: "Быстрая запись · удержание — голос" });
     const quickTriggerIcon = createUiIcon("plus", 18);
     if (quickTriggerIcon) quickTrigger.append(quickTriggerIcon);
@@ -2657,7 +3113,7 @@ export function installHub(app, options = {}) {
     gearDot.hidden = !app?.offline?.waiting;
     settingsBtn.append(gearDot);
     settingsBtn.addEventListener("click", openHubSettings);
-    headActions.append(quickTrigger, syncBtn, chestBtn,  ambienceBtn, modeBtn, settingsBtn);
+    headActions.append(searchTrigger, quickTrigger, syncBtn, chestBtn, ambienceBtn, modeBtn, settingsBtn);
     const titleEl = el("h1", { class: "hub-title" }, wordmark);
     titleRow.append(titleEl, headActions);
     header.append(titleRow, greetingRow);
@@ -2699,7 +3155,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.57" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.58" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -3775,6 +4231,7 @@ export function installHub(app, options = {}) {
     closeDailyQuote: () => closeQuote(true),
     openModule,
     closeModule,
+    openSearch: openHubSearch,
     cloud,
     registerBackupProvider,
     exportBackup: () => runUsbExport(null),
@@ -3793,6 +4250,8 @@ export function installHub(app, options = {}) {
       try { weatherCityAbort?.abort(); } catch { /* уже снято */ }
       try { weatherFetchAbort?.abort(); } catch { /* уже снято */ }
       try { weatherDialog?.remove(); weatherDialog = null; } catch { /* уже снято */ }
+      try { if (hubSearchTimer) clearTimeout(hubSearchTimer); hubSearchTimer = 0; } catch { /* уже снято */ }
+      try { hubSearchDialog?.remove(); hubSearchDialog = null; hubSearchIndex = null; hubSearchLoading = null; } catch { /* уже снято */ }
       try { unsubSyncBus(); } catch { /* уже снято */ }
       /* v5.6 (P1-06): все глобальные слушатели Хаба снимаются одним abort(). */
       try { hubAbort.abort(); } catch { /* окружение без AbortController */ }
@@ -3874,6 +4333,15 @@ export function installHub(app, options = {}) {
   /* v5.7: быстрые переходы между модулями (Беглая речь → Произношение, Профиль → SRS). */
   window.addEventListener("hub:focuschange", event => { focusSnapshot = event?.detail || null; paintFocusPill(); }, globalOpts());
   window.addEventListener("hub:open-settings", event => { openHubSettings(event?.detail?.section || ""); }, globalOpts());
+  /* v5.58: Ctrl+K / Cmd+K открывает единый офлайн-поиск, пока Хаб открыт. */
+  const onHubSearchShortcut = event => {
+    if (!state.open) return;
+    const key = String(event.key || "").toLocaleLowerCase("en");
+    if (!(event.ctrlKey || event.metaKey) || key !== "k" || event.altKey) return;
+    event.preventDefault();
+    openHubSearch();
+  };
+  document.addEventListener("keydown", onHubSearchShortcut, globalOpts());
   window.addEventListener("hub:open-module", event => {
     const detail = event?.detail || {};
     const id = detail.id || detail.moduleId;
@@ -3944,6 +4412,8 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 
 
 

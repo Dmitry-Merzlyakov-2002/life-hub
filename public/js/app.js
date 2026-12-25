@@ -1,4 +1,5 @@
 
+
 import { openInspector } from "./inspector.js";
 import {
   storage,
@@ -17,6 +18,7 @@ import { Library } from "./library.js";
 import { Reader, formatChapterLabel, chapterBarLabel } from "./reader.js";
 import { installHub } from "./hub.js";
 import { BackNavigator } from "./back_nav.js";
+import { createUiIcon } from "./ui_icons.js";
 import {
   THEMES, FONT_STYLES, FONT_FAMILIES, APP_ICONS, fontPicker, icon, setIcon, mountStaticIcons, mountDecor, installEmojiIcons,
   miniPlayerVisible, extractDominantColors, applyAmbient, streakFromHistory, FALLBACK_AMBIENT
@@ -715,6 +717,36 @@ async function start() {
       updateUI(true);
     }
   });
+
+  /* v5.58: «Слова главы» — один тап из Ридера в существующий Word Tinder.
+     Кнопка живёт в области чтения, не в тесной шапке, и не меняет позицию. */
+  const chapterTinderBtn = $("reader-chapter-tinder");
+  if (chapterTinderBtn) {
+    const chapterTinderIcon = createUiIcon("book_open", 18);
+    const iconSlot = chapterTinderBtn.querySelector(".reader-chapter-tinder-icon");
+    if (chapterTinderIcon && iconSlot) iconSlot.append(chapterTinderIcon);
+    chapterTinderBtn.addEventListener("click", async () => {
+      const chapter = reader.chapter;
+      if (!chapter) { notify("Сначала откройте главу книги."); return; }
+      chapterTinderBtn.disabled = true;
+      try {
+        let service = api.srs;
+        if (typeof service?.openChapterTinder !== "function") {
+          const srsModule = await import("./srs.js");
+          service = api.srs || await srsModule.installSRS(api);
+        }
+        if (typeof service?.openChapterTinder !== "function") throw new Error("Word Tinder ещё загружается.");
+        await service.openChapterTinder({
+          chapter,
+          chapterTitle: chapterBarLabel(chapter.m4b_title) || ("Глава " + (chapter.chapter_index + 1))
+        });
+      } catch (error) {
+        notify("Слова главы: " + (error?.message || "не удалось открыть разбор"));
+      } finally {
+        chapterTinderBtn.disabled = false;
+      }
+    });
+  }
 
   async function beforeAudioChange(bookId) {
     if (currentBook?.book_id !== bookId) return;
@@ -2138,5 +2170,7 @@ try {
     } catch { /* журнал не критичен */ }
   });
 } catch { /* среда без DOM */ }
+
+
 
 

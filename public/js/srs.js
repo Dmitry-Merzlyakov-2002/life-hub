@@ -2,6 +2,7 @@
 
 
 
+
 import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
@@ -1142,6 +1143,85 @@ export function hubPlan({ queueLength = 0, overdue = 0, warmN = 0, idleDays = 0 
   return { state: queueLength > 0 ? "ready" : "done", showPortion: overdue > 30, showGentle: overdue > 15 || idleDays >= 5, showWarmup: warmN > 0 };
 }
 
+/* v5.58: чистое извлечение английской прозы главы для Word Tinder.
+   Чанки уже несут настоящие границы предложений; склеиваем их пробелом,
+   аккуратно убираем служебную разметку и не режем слова посередине. */
+export function extractChapterPlainText(chapter = {}) {
+  const source = chapter && typeof chapter === "object" ? chapter : {};
+  const chunks = Array.isArray(source.chunks) ? source.chunks : [];
+  const parts = [];
+  for (const chunk of chunks) {
+    const text = typeof chunk === "string" ? chunk : chunk?.text;
+    if (typeof text !== "string" || !text.trim()) continue;
+    const clean = text
+      .replace(/<[^>]*>/g, " ")
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (clean) parts.push(clean);
+  }
+  if (!parts.length && Array.isArray(source.paragraphs)) {
+    for (const paragraph of source.paragraphs) {
+      const text = typeof paragraph === "string" ? paragraph : paragraph?.text;
+      if (typeof text !== "string" || !text.trim()) continue;
+      const clean = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      if (clean) parts.push(clean);
+    }
+  }
+  return parts.join(" ").replace(/\s+([,.;:!?])/g, "$1").trim();
+}
+
+function chapterLemmaSet(value) {
+  const out = new Set();
+  const add = item => {
+    if (item == null) return;
+    if (typeof item === "string") {
+      const lemma = keyText(item);
+      if (lemma) out.add(lemma);
+      return;
+    }
+    if (typeof item === "object") {
+      const lemma = keyText(item.lemma || item.surface || item.word || item.title);
+      if (lemma) out.add(lemma);
+    }
+  };
+  if (value instanceof Set) for (const item of value) add(item);
+  else if (Array.isArray(value)) for (const item of value) add(item);
+  else if (value && typeof value === "object") {
+    if (Array.isArray(value.lemmas)) for (const item of value.lemmas) add(item);
+    else if (Array.isArray(value.words)) for (const item of value.words) add(item);
+    else for (const item of Object.keys(value)) add(item);
+  }
+  return out;
+}
+
+/* v5.58: новые слова главы тем же движком, что и Word Tinder:
+   токенизация, словоформы, частотный консенсус 15k, CEFR и AWL.
+   Возвращает слова в порядке полезности с настоящим примером из главы. */
+export function extractChapterNewWords({
+  chapter = {},
+  knownWords = [],
+  srsWords = [],
+  freqMap = null,
+  formsMap = null,
+  cefrMap = null,
+  limit = 60
+} = {}) {
+  const text = extractChapterPlainText(chapter);
+  if (!text) return [];
+  const cap = Math.max(0, Math.min(200, Math.floor(Number(limit) || 0)));
+  if (!cap) return [];
+  const candidates = extractUnknownWordsFromText(text, {
+    knownSet: chapterLemmaSet(knownWords),
+    srsSet: chapterLemmaSet(srsWords),
+    formsMap: formsMap && typeof formsMap === "object" ? formsMap : null,
+    freqData: freqMap && typeof freqMap === "object" ? freqMap : null,
+    cefrMap: cefrMap && typeof cefrMap === "object" ? cefrMap : null,
+    awlSet: AWL_WORDS
+  });
+  return candidates.slice(0, cap);
+}
+
 export function createSRSService(app){
   let cards=[],options=normalizeSRSSettings(),writes=Promise.resolve(),revision=0,lastUndo=null,enrichTask=null,enrichChecked=new Set();
   const listeners=new Set();const publish=()=>{for(const cb of listeners)try{cb();}catch(e){report(e);}};
@@ -1366,23 +1446,38 @@ export function mountSRS(container,app,service){
     catch { /* синхронизация догонит позже */ }
   }
 
-  function openTriage() {
+  function openTriage(preload = null) {
     stopAll();
-    const dialog = node("dialog", undefined, "srs-fullscreen srs-triage");
-    dialog.setAttribute("aria-label", "Разбор текста");
+    const chapterMode = Boolean(preload && Array.isArray(preload.candidates));
+    const dialog = node("dialog", undefined, "srs-fullscreen srs-triage" + (chapterMode ? " srs-triage-chapter" : ""));
+    dialog.setAttribute("aria-label", chapterMode ? "Слова главы" : "Разбор текста");
     const head = node("header", undefined, "srs-triage-head");
     const titles = node("div", undefined, "srs-triage-titles");
-    titles.append(node("h2", "📥 Разбор текста", "srs-triage-title"), node("p", "Офлайн, без ИИ: знакомое отсекаем, новое — в очередь", "srs-muted"));
+    titles.append(node("h2", chapterMode ? "Слова главы" : "📥 Разбор текста", "srs-triage-title"));
+    if (chapterMode && preload.sourceLabel) {
+      const source = node("p", preload.sourceLabel, "srs-triage-source");
+      source.setAttribute("data-testid", "srs-chapter-source");
+      titles.append(source);
+    }
+    titles.append(node("p", chapterMode ? "Незнакомые слова главы — в очередь или в SRS" : "Офлайн, без ИИ: знакомое отсекаем, новое — в очередь", "srs-muted"));
     const closeBtn = button("Закрыть", () => { dialog.close(); }, "srs-triage-close");
     const steps = node("div", undefined, "srs-triage-steps");
     const body = node("section", undefined, "srs-triage-body");
-    dialog.append(head, closeBtn, steps, body);
+    head.append(titles, closeBtn);
+    dialog.append(head, steps, body);
     document.body.append(dialog);
 
     const state = {
-      step: 1, text: "", candidates: [], index: 0, filtered: false,
+      step: chapterMode ? 2 : 1, text: chapterMode ? String(preload.text || "") : "",
+      candidates: chapterMode ? preload.candidates.slice() : [], index: 0, filtered: chapterMode,
       knownN: 0, unknownN: 0, skipN: 0, history: [], peek: null,
-      selected: new Set(), takeLimit: 10, busy: false, stats: null
+      selected: new Set(), takeLimit: 10, busy: false, stats: null,
+      chapterMode, chapterSource: chapterMode ? String(preload.sourceLabel || "") : ""
+    };
+    const chapterActivity = () => {
+      if (!state.chapterMode) return;
+      try { window.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "vocab_triage", action: "chapter_triage" } })); }
+      catch { /* синхронизация догонит позже */ }
     };
 
     const STEP_LABELS = [["1", "Текст"], ["2", "Разбор"], ["3", "Очередь"]];
@@ -1586,10 +1681,11 @@ export function mountSRS(container,app,service){
         })();
       }
       const actions = node("div", undefined, "srs-triage-actions");
+      /* v5.58: в главе те же действия называются спокойнее и короче. */
       actions.append(
-        button("← Не знаю", () => void answer("unknown"), "srs-triage-btn srs-triage-no"),
-        button("Пропустить", () => void answer("skip"), "srs-triage-btn srs-triage-skip"),
-        button("Знаю →", () => void answer("know"), "srs-triage-btn srs-triage-yes")
+        button(chapterMode ? "В очередь" : "← Не знаю", () => void answer("unknown"), "srs-triage-btn srs-triage-no"),
+        button(chapterMode ? "Отложить" : "Пропустить", () => void answer("skip"), "srs-triage-btn srs-triage-skip"),
+        button(chapterMode ? "Знаю" : "Знаю →", () => void answer("know"), "srs-triage-btn srs-triage-yes")
       );
       let startX = 0, dx = 0, dragging = false;
       card.addEventListener("pointerdown", event => {
@@ -1620,6 +1716,12 @@ export function mountSRS(container,app,service){
       card.addEventListener("pointercancel", finishDrag);
       card.addEventListener("pointerleave", () => { if (dragging) finishDrag(); });
       wrap.append(card, actions);
+      if (state.chapterMode && total > state.index) {
+        const rest = total - state.index;
+        const allQueue = button(`Вся глава в очередь (${rest})`, () => void enqueueWholeChapter(), "srs-triage-primary srs-triage-all-queue");
+        allQueue.setAttribute("data-testid", "srs-chapter-queue-all");
+        wrap.append(allQueue);
+      }
       body.replaceChildren(wrap);
       /* IPA подтягиваем сразу, чтобы подпись под словом не пустовала. */
       if (ipa.textContent === "…") {
@@ -1632,6 +1734,29 @@ export function mountSRS(container,app,service){
 
     function advance() {
       state.index += 1;
+      renderSteps();
+      renderStep2();
+    }
+
+    async function enqueueWholeChapter() {
+      if (state.busy || !state.chapterMode) return;
+      const remaining = state.candidates.slice(state.index);
+      if (!remaining.length) return;
+      state.busy = true;
+      try {
+        upsertUnknownQueueItems(remaining.map(item => ({
+          lemma: item.lemma, surface: item.surface, sentence: item.sentence, occurrences: item.occurrences,
+          rank: item.rank, zipf: item.zipf, corpusCount: item.corpusCount, flags: item.flags, cefr: item.cefr,
+          score: item.score, addedAt: Date.now()
+        })));
+        state.unknownN += remaining.length;
+        state.index = state.candidates.length;
+        triageSync();
+        chapterActivity();
+        app.notify(`В очередь добавлено слов: ${remaining.length}`);
+      } finally {
+        state.busy = false;
+      }
       renderSteps();
       renderStep2();
     }
@@ -1660,6 +1785,7 @@ export function mountSRS(container,app,service){
           state.history.push({ kind, lemma: item.lemma });
         }
         triageSync();
+        chapterActivity();
       } finally { state.busy = false; }
       advance();
     }
@@ -1792,10 +1918,46 @@ export function mountSRS(container,app,service){
     });
 
     renderSteps();
-    renderStep1();
+    if (chapterMode) renderStep2();
+    else renderStep1();
     try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
-    void ensureTriageData().then(() => { if (state.step === 1) { renderSteps(); renderStep1(); } });
+    if (!chapterMode) void ensureTriageData().then(() => { if (state.step === 1) { renderSteps(); renderStep1(); } });
   }
+
+  /* v5.58: мост «Слова главы» из Ридера в уже существующий Word Tinder.
+     Читаем главу только на устройстве, не трогаем позицию чтения и
+     передаём готовые слова с настоящими примерами предложений. */
+  async function openChapterTinder(payload = {}) {
+    const chapter = payload.chapter && typeof payload.chapter === "object" ? payload.chapter : null;
+    if (!chapter) return { count: 0 };
+    await ensureTriageData();
+    const candidates = extractChapterNewWords({
+      chapter,
+      knownWords: readKnownWords(),
+      srsWords: service.cards,
+      freqMap: triageCache.freq,
+      formsMap: triageCache.forms,
+      cefrMap: triageCache.cefr,
+      limit: 60
+    });
+    if (!candidates.length) {
+      app.notify("Все основные слова этой главы уже знакомы!");
+      return { count: 0 };
+    }
+    const index = Number.isFinite(Number(chapter.chapter_index)) ? Number(chapter.chapter_index) + 1 : 0;
+    const heading = typeof payload.chapterTitle === "string" && payload.chapterTitle.trim()
+      ? payload.chapterTitle.trim()
+      : (index > 0 ? "Глава " + index : "Глава");
+    const mod10 = candidates.length % 10, mod100 = candidates.length % 100;
+    const noun = mod10 === 1 && mod100 !== 11 ? "новое слово" : (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "новых слова" : "новых слов");
+    const sourceLabel = `${heading} · найдено ${candidates.length} ${noun}`;
+    try {
+      window.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "vocab_triage", action: "chapter_triage" } }));
+    } catch { /* синхронизация догонит позже */ }
+    openTriage({ candidates, sourceLabel, text: extractChapterPlainText(chapter) });
+    return { count: candidates.length, sourceLabel };
+  }
+  service.openChapterTinder = openChapterTinder;
 
   function renderHome(){
     if(!alive)return;updateBadge();if(activeView!=="home"||study.open||hfDialog.open||ewaDialog.open)return;
@@ -2789,6 +2951,8 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
+
 
 
 

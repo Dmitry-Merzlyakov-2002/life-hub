@@ -1,5 +1,6 @@
 
 
+
 /* Block 9A layout: contextual top bar, 4-tab navigation, overlay reader chrome. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -1592,3 +1593,37 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
 
 
 
+
+
+
+/* v5.58: «Слова главы» живёт в области чтения, а не в тесной шапке.
+   44px — честная сенсорная цель на 360px, соседняя кнопка возврата не задета. */
+#view-reader .reader-chapter-tinder {
+  position: absolute;
+  left: 14px;
+  bottom: calc(var(--player-h) + 8px);
+  z-index: 33;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  background: color-mix(in srgb, var(--surface) 92%, var(--accent) 8%);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  box-shadow: 0 3px 18px rgb(0 0 0 / 16%);
+  touch-action: manipulation;
+}
+#view-reader .reader-chapter-tinder:hover { background: var(--active); }
+#view-reader .reader-chapter-tinder:active { transform: scale(0.98); }
+#view-reader .reader-chapter-tinder:disabled { opacity: .62; }
+#view-reader .reader-chapter-tinder-icon { display: inline-flex; width: 18px; height: 18px; }
+#view-reader .reader-chapter-tinder-icon svg { width: 18px; height: 18px; display: block; }
+#app.immersive-hidden[data-screen="reader"] #view-reader .reader-chapter-tinder { bottom: 14px; }
+@media (max-width: 380px) {
+  #view-reader .reader-chapter-tinder { left: 10px; padding-inline: 12px; gap: 6px; }
+}

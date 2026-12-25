@@ -1,4 +1,17 @@
-# CURRENT_SPEC — earApp v5.57
+# CURRENT_SPEC — earApp v5.58
+
+## v5.58 — Chapter New Words → Word Tinder from EN Reader & Unified Offline Hub Search
+
+- Версии: `APP_VERSION=APP_RELEASE=5.58`, `SHELL_CACHE=ear-shell-v558-1` (ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`, `PACKS_CACHE=ear-packs-v2`, `EXT_CACHE=ear-dict-ext-v7b-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` остаются идентичными. `news.js`, `ai_tutor.js`, `quick_capture.js`, `cloud_sync.js`, `vault_files.js`, `crypto_local.js`, `audio.js` и `packs.js` не менялись; `notes.js`, `planner.js`, `habits.js`, `vault.js` и `expenses.js` остаются нетронутыми справочниками схем и экспортов.
+- Слова главы: `srs.js` экспортирует `extractChapterPlainText(chapter)` — чистый английский текст из `chapter.chunks[].text` с границами предложений и нормализацией пробелов — и чистую `extractChapterNewWords({ chapter, knownWords, srsWords, freqMap, limit = 60 })`. Она переиспользует ровно ту же токенизацию, лемматизацию и рейтинг частоты 15k, что и Word Tinder, исключает `hub_known_words_v1` и существующие карточки SRS, прикрепляет реальное предложение главы не длиннее `TRIAGE_SENTENCE_MAX` и число вхождений в главе, а затем сортирует по полезности; лимит ограничен 0–200.
+- Кнопка Reader: `Слова главы` с `data-testid="reader-chapter-tinder"`, минимум 44 px и SVG-глифом из `createUiIcon`, стоит в существующей области учебных действий главы и не переполняет верхнюю панель на 360 px. Тап открывает прежний Word Tinder с предзагруженными незнакомыми словами и заголовком источника вида «Глава 3 · найдено 24 новых слова», сохраняя позицию чтения.
+- Триаж главы: `Знаю` обновляет `hub_known_words_v1`; `В очередь` и `Учить` сохраняют слово в `hub_unknown_queue_v1` или SRS с реальным предложением главы; `Отложить` пропускает. Доступна кнопка `Вся глава в очередь (N)`, а событие `new CustomEvent("hub:activity", { detail: { type: "vocab_triage", action: "chapter_triage" } })` уходит после действий. Если незнакомых слов нет, показывается тост «Все основные слова этой главы уже знакомы!». Закрытие возвращает в ту же книгу и позицию главы.
+- Поиск Хаба: в `.hub-head-actions` добавлена `.hub-icon-btn.hub-search-trigger` с `data-testid="hub-search-trigger"`, 44 px, подписью и подсказкой «Поиск по Хабу» и глифом `createUiIcon("search", 18)`; на 360/384 px она помещается без переполнения, а `Ctrl+K` / `Cmd+K` открывает поиск при открытом Хабе.
+- Приватность: поиск никогда не читает, не расшифровывает, не индексирует и не возвращает `hub_notes_secret_v1`, заметки с `folder === "secret"`, `hub_vault_docs_v1`, `hub_vault_db` и `ear_ai_keys_v1`; удалённые и находящиеся в корзине элементы исключаются. Секретные заметки и документы Сейфа скрыты по построению.
+- Ядро поиска: `searchHubIndex(entries, query, { category = "all", limit = 40 } = {})` делает нормализованное RU/EN многословное AND-совпадение, ставит точное и префиксное совпадение заголовка выше тела, разрешает ничьи по свежести, поддерживает фильтр категории и возвращает `{ total, countsByCategory, items }`. `collectHubSearchIndex()` терпимо к отсутствующим хранилищам собирает семь источников: заметки (`hub_notes_v1`), зеркало/БД Планнера, БД Привычек, SRS и очередь, карты лояльности (`hub_vault_cards_v1`), БД Расходов и дайджест Новостей (`hub_news_digest_v1`).
+- Интерфейс поиска: `<dialog class="hub-search-dialog" data-testid="hub-search-dialog">` с полем `data-testid="hub-search-input"` и точным плейсхолдером «Поиск: заметки, дела, слова, карты, траты…», 16 px на coarse-указателе; очистка `×` и закрытие по 44 px; лента категорий 44 px с живыми счётчиками и активным состоянием accent-fill/on-accent; ленивая индексация при открытии, задержка 120 мс и строки результатов `min-height:52px` с `data-testid="hub-search-result"`. Тап закрывает лист и открывает нужный модуль, включая `hub_habits_highlight_v1` и вкладку карт. Подвал: «Офлайн-поиск · Секретные заметки и документы Сейфа скрыты»; закрытие по `×`, Escape и фону.
+- Проверки: `tests/v558_chapter_tinder_search.test.mjs` использует `fileURLToPath` и покрывает извлечение текста и слов, рейтинг, кнопку и событие Reader, ранжирование, категории и счётчики поиска, приватность, 44 px шапки, сочетание клавиш, мобильное поле, 119 путей, Zero-XSS включая комментарии, ноль lookbehind, CSS-баланс, accent guard, 12 палитр WCAG AA и версию 5.58.
+- Документация: `CURRENT_SPEC.md` начинается с `# CURRENT_SPEC — earApp v5.58` на байте 0, README содержит `## MONOLITH v5.58` и сбалансированные code fences, CI сохраняет `sleep 20`, а `guide.js` сохраняет ровно пять вкладок и прежние маркеры.
 
 ## v5.57 — Editorial Weather Pill on Hub & 4-Model Consensus Forecast via Open-Meteo with City Switcher
 
@@ -777,6 +790,8 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+
 
 
 
