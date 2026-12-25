@@ -1,5 +1,6 @@
 
-# English Audio Reader (`earApp`) · MONOLITH v5.56
+
+# English Audio Reader (`earApp`) · MONOLITH v5.57
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -127,9 +128,16 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **ИИ:** `⚡ Быстро` / `✦ Качественно` с живым статусом; Connected Speech `🎧 Из книги` и `🎙 Вариант ИИ`.
 - **SRS:** `🖼 Визуальный квиз` (Dual Coding).
 - **Темы:** настраиваемая подсветка для всех 6 тем (яркость и площадь), на «Бумаге» скрыта.
-- **Оболочка:** `ear-shell-v556-1`, 119 путей, без миграций БД.
+- **Оболочка:** `ear-shell-v557-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.57 — Editorial Weather Pill on Hub & 4-Model Consensus Forecast via Open-Meteo with City Switcher
+- Версии: `APP_VERSION=APP_RELEASE=5.57`, `SHELL_CACHE=ear-shell-v557-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
+- Хаб: редакционная погодная пилюля рядом с приветствием показывает город, тонкий глиф и температуру со знаком; она открывает спокойный лист с текущей погодой, лентой 24 часов, горизонтами 3/7/14 дней и раскрытой карточкой сегодняшнего дня.
+- Модели: один запрос Open-Meteo собирает `best_match`, ECMWF, ICON, GFS и GEM. `buildWeatherConsensus` считает медиану и разброс, честно пишет «Модели едины» или «Спор по осадкам», а раскрытая сетка показывает температуру, осадки и WMO каждой модели.
+- Город и офлайн: поиск по-русски с задержкой 280 мс, кнопка «Вернуть Белград», выбор в `hub_weather_city_v1` синхронизируется как `weatherCity`; прогноз кэшируется на 30 минут в `hub_weather_cache_v1`, показывается сразу и тихо обновляется.
+- Проверки: `tests/v557_weather_consensus.test.mjs` фиксирует город, модели, согласие, WMO, геокодинг, UI, кэш, синхронизацию, Zero-XSS, CSS/accent guard, 119 путей, версии и документацию. Подробности — в `CURRENT_SPEC.md`, раздел «v5.57».
 
 ## MONOLITH v5.56 — News 2.0 on Cloudflare Worker, 10×10 Top RSS Outlets, Algorithmic Loudness Clustering, Index-Safe AI Curation, On-Demand Topic Search 1/3/5 & Custom Spheres
 - Версии: `APP_VERSION=APP_RELEASE=5.56`, `SHELL_CACHE=ear-shell-v556-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
@@ -443,4 +451,6 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 

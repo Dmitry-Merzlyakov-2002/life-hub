@@ -1,4 +1,5 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -193,10 +194,10 @@ test("v5.53 CI: 12 палитр WCAG AA, 119 путей и Zero-XSS", () => {
 
 test("v5.53 DOCS: версия, README fences и CURRENT_SPEC на байте 0", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.56");
+  assert.equal(version, "5.57");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v556-1");
+  assert.equal(shell, "ear-shell-v557-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -212,4 +213,6 @@ test("v5.53 DOCS: версия, README fences и CURRENT_SPEC на байте 0"
   assert.ok(spec.includes(`APP_RELEASE=${version}`));
   assert.ok(spec.includes("DATA_CACHE=ear-data-v551-1"));
 });
+
+
 

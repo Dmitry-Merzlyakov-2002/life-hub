@@ -1,5 +1,6 @@
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography } from "./module_settings.js";
 /* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
    Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
@@ -452,6 +453,8 @@ function mergeMath(local, remote, now) {
 const HUB_PREFS_FIELDS = Object.freeze([
   "typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration",
   "focusLog", "focusAutoplay", "ambientFavs",
+  /* v5.57: выбранный город погоды синхронизируется вместе с Хабом. */
+  "weatherCity",
   /* v5.47: «мягкая практика английского» — часть настроек Хаба. */
   "gentleEnglish"
 ]);
@@ -989,6 +992,7 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
         if (merged.moduleModes !== undefined) mark(writeLS(store, "hub_module_modes_v1", merged.moduleModes));
         if (merged.dailyQuotePref !== undefined) mark(writeLS(store, "hub_daily_quote_pref", merged.dailyQuotePref));
         if (merged.inspiration !== undefined) mark(writeLS(store, "hub_inspiration_board_v1", merged.inspiration));
+        if (merged.weatherCity !== undefined) mark(writeLS(store, "hub_weather_city_v1", merged.weatherCity));
         if (plain(merged.ambience)) {
           for (const [key, target] of [["presets", "hub_ambience_presets_v1"], ["mix", "hub_ambience_mix_v1"], ["volume", "hub_ambience_volume_v1"], ["duck", "hub_ambience_duck_v1"], ["layerGain", "hub_ambience_layer_gain_v1"], ["customMixes", "hub_ambient_custom_mixes_v1"], ["studioMix", "hub_ambient_studio_mix_v1"]]) {
             if (merged.ambience[key] !== undefined) mark(writeLS(store, target, merged.ambience[key]));
@@ -1133,6 +1137,7 @@ export async function collectLocalSection(section, { storage = null } = {}) {
       moduleModes: readLS(store, "hub_module_modes_v1", null),
       dailyQuotePref: readLS(store, "hub_daily_quote_pref", null),
       inspiration: readLS(store, "hub_inspiration_board_v1", null),
+      weatherCity: readLS(store, "hub_weather_city_v1", null),
       ambience: {
         presets: readLS(store, "hub_ambience_presets_v1", null),
         mix: readLS(store, "hub_ambience_mix_v1", null),
@@ -1219,6 +1224,8 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
+
+
 
 
 

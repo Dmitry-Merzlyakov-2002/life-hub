@@ -3,6 +3,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -95,6 +96,364 @@ export function hubGreetingDisplay(date = new Date()) {
 /* v5.11 (POL-01): дата для правой части приветствия — та же короткая форма, но без переносов. */
 export function hubShortDateDisplay(date = new Date()) {
   return hubShortDate(date).replace(/ (\d{1,2}) (\S+)$/, " $1\u00A0$2");
+}
+
+/* ================= v5.57: Editorial Weather & Open-Meteo Consensus =================
+   Четыре глобальные модели, локальный кэш на 30 минут и бережное слияние.
+   Все расчёты чистые; сеть и DOM подключаются только в installHub(). */
+export const WEATHER_CITY_LS = "hub_weather_city_v1";
+export const WEATHER_CACHE_LS = "hub_weather_cache_v1";
+export const WEATHER_CACHE_TTL_MS = 30 * 60 * 1000;
+export const WEATHER_FETCH_TIMEOUT_MS = 10000;
+
+export const DEFAULT_WEATHER_CITY = Object.freeze({
+  name: "Белград", country: "Сербия", admin1: "Белград",
+  latitude: 44.804, longitude: 20.4651, timezone: "Europe/Belgrade"
+});
+
+export const WEATHER_MODELS = Object.freeze([
+  Object.freeze({ id: "ecmwf_ifs025", label: "ECMWF", region: "Европа" }),
+  Object.freeze({ id: "icon_seamless", label: "ICON", region: "Германия" }),
+  Object.freeze({ id: "gfs_seamless", label: "GFS", region: "США" }),
+  Object.freeze({ id: "gem_seamless", label: "GEM", region: "Канада" })
+]);
+
+const weatherFinite = value => {
+  if (value == null || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+const weatherRound = (value, digits = 0) => {
+  const number = weatherFinite(value);
+  if (number == null) return null;
+  const factor = 10 ** digits;
+  return Math.round(number * factor) / factor;
+};
+const weatherMedian = values => {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+const weatherMean = values => {
+  const clean = values.filter(Number.isFinite);
+  return clean.length ? clean.reduce((sum, value) => sum + value, 0) / clean.length : null;
+};
+const weatherMode = values => {
+  const counts = new Map();
+  for (const value of values.filter(Number.isFinite)) counts.set(value, (counts.get(value) || 0) + 1);
+  let best = null, count = 0;
+  for (const [value, seen] of counts) if (seen > count) { best = value; count = seen; }
+  return best;
+};
+const weatherText = (value, limit = 80) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+const weatherLocalStore = storage => {
+  try { return storage || globalThis.localStorage || null; } catch { return null; }
+};
+
+/* WMO -> короткая русская подпись и имя тонкой SVG-иконки. */
+export function describeWmoCode(code, isDay = 1) {
+  const value = Math.max(0, Math.floor(Number(code) || 0));
+  let label = "Облачно", icon = "cloud";
+  if (value === 0) { label = "Ясно"; icon = Number(isDay) === 0 ? "moon" : "sun"; }
+  else if (value === 1 || value === 2) { label = "Малооблачно"; icon = "partly-cloudy"; }
+  else if (value === 3) { label = "Облачно"; icon = "cloud"; }
+  else if (value === 45 || value === 48) { label = "Туман"; icon = "fog"; }
+  else if (value >= 51 && value <= 57) { label = "Морось"; icon = "rain"; }
+  else if ((value >= 61 && value <= 67) || (value >= 80 && value <= 82)) { label = value >= 80 ? "Ливень" : "Дождь"; icon = "rain"; }
+  else if ((value >= 71 && value <= 77) || value === 85 || value === 86) { label = "Снег"; icon = "snow"; }
+  else if (value >= 95 && value <= 99) { label = "Гроза"; icon = "storm"; }
+  return Object.freeze({ label, icon, key: icon, text: label });
+}
+
+export function normalizeWeatherCity(input) {
+  if (!input || typeof input !== "object") return null;
+  const name = weatherText(input.name, 80);
+  const latitude = weatherFinite(input.latitude);
+  const longitude = weatherFinite(input.longitude);
+  if (!name || latitude == null || longitude == null) return null;
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+  return Object.freeze({
+    name,
+    country: weatherText(input.country, 80),
+    admin1: weatherText(input.admin1 ?? input.region, 80),
+    latitude: Math.round(latitude * 10000) / 10000,
+    longitude: Math.round(longitude * 10000) / 10000,
+    timezone: weatherText(input.timezone, 80) || "auto"
+  });
+}
+
+export function weatherCacheKey(city) {
+  const safe = normalizeWeatherCity(city);
+  if (!safe) return "";
+  return `${safe.latitude.toFixed(3)},${safe.longitude.toFixed(3)}`;
+}
+export function readWeatherCityPreference({ storage = null } = {}) {
+  const store = weatherLocalStore(storage);
+  if (!store) return DEFAULT_WEATHER_CITY;
+  try {
+    const city = normalizeWeatherCity(JSON.parse(store.getItem(WEATHER_CITY_LS) || "null"));
+    return city || DEFAULT_WEATHER_CITY;
+  } catch { return DEFAULT_WEATHER_CITY; }
+}
+
+export function writeWeatherCityPreference(city, { storage = null } = {}) {
+  const safe = normalizeWeatherCity(city);
+  const store = weatherLocalStore(storage);
+  if (!safe || !store) return false;
+  try { store.setItem(WEATHER_CITY_LS, JSON.stringify(safe)); return true; } catch { return false; }
+}
+
+export function readWeatherCache(city, { nowMs = Date.now(), storage = null } = {}) {
+  const key = weatherCacheKey(city);
+  const store = weatherLocalStore(storage);
+  if (!key || !store) return null;
+  try {
+    const data = JSON.parse(store.getItem(WEATHER_CACHE_LS) || "{}");
+    const entry = data && typeof data === "object" ? data[key] : null;
+    if (!entry || !entry.payload || !Number.isFinite(Number(entry.savedAt))) return null;
+    const savedAt = Number(entry.savedAt);
+    return { payload: entry.payload, savedAt, stale: Date.now() - savedAt > WEATHER_CACHE_TTL_MS, city: normalizeWeatherCity(entry.city) };
+  } catch { return null; }
+}
+
+export function writeWeatherCache(city, payload, { nowMs = Date.now(), storage = null } = {}) {
+  const key = weatherCacheKey(city);
+  const store = weatherLocalStore(storage);
+  if (!key || !store || !payload) return false;
+  try {
+    let data = {};
+    try { data = JSON.parse(store.getItem(WEATHER_CACHE_LS) || "{}") || {}; } catch { data = {}; }
+    if (typeof data !== "object" || Array.isArray(data)) data = {};
+    data[key] = { savedAt: Number(nowMs) || Date.now(), city: normalizeWeatherCity(city), payload };
+    store.setItem(WEATHER_CACHE_LS, JSON.stringify(data));
+    return true;
+  } catch { return false; }
+}
+
+function weatherSeries(container, field, modelId, multi) {
+  if (!container || typeof container !== "object") return null;
+  const exact = container[`${field}_${modelId}`];
+  if (exact != null) return exact;
+  return multi ? null : container[field];
+}
+function weatherHour(container, field, index, multi) {
+  for (const id of ["best_match", "ecmwf_ifs025"]) {
+    const series = container?.[`${field}_${id}`];
+    if (Array.isArray(series)) return series[index];
+  }
+  if (multi) return null;
+  const plain = container?.[field];
+  return Array.isArray(plain) ? plain[index] : null;
+}
+
+/* Чистое ядро: current, ближайшие 24 часа и 14 дней согласия четырёх моделей. */
+export function buildWeatherConsensus(payload, models = WEATHER_MODELS) {
+  const data = payload && typeof payload === "object" ? payload : {};
+  const modelList = Array.isArray(models) && models.length ? models : WEATHER_MODELS;
+  const daily = data.daily && typeof data.daily === "object" ? data.daily : {};
+  const currentRaw = data.current && typeof data.current === "object" ? data.current : {};
+  const hourlyRaw = data.hourly && typeof data.hourly === "object" ? data.hourly : {};
+  const multi = modelList.some(model => model && (
+    Object.hasOwn(daily, `temperature_2m_max_${model.id}`) || Object.hasOwn(daily, `weather_code_${model.id}`)
+  ));
+  const effective = multi ? modelList : [{ id: "best_match", label: "Open-Meteo", region: "Сводка" }];
+  const readCurrent = field => {
+    for (const id of ["best_match", "ecmwf_ifs025"]) {
+      const value = currentRaw[`${field}_${id}`];
+      if (value != null) return value;
+    }
+    return currentRaw[field];
+  };
+  const wmoCode = weatherFinite(readCurrent("weather_code"));
+  const isDay = Number(readCurrent("is_day")) === 0 ? 0 : 1;
+  const fetchedAt = weatherFinite(data.fetchedAt) ?? Date.now();
+  const current = {
+    temperature: weatherRound(readCurrent("temperature_2m"), 1),
+    feelsLike: weatherRound(readCurrent("apparent_temperature"), 1),
+    humidity: weatherRound(readCurrent("relative_humidity_2m")),
+    windMs: weatherRound(readCurrent("wind_speed_10m"), 1),
+    precipitation: weatherRound(readCurrent("precipitation"), 1),
+    wmoCode: wmoCode == null ? null : Math.round(wmoCode),
+    isDay,
+    weather: describeWmoCode(wmoCode ?? 3, isDay),
+    fetchedAt
+  };
+
+  const hourlyTimes = Array.isArray(hourlyRaw.time) ? hourlyRaw.time : [];
+  const currentTime = Date.parse(String(currentRaw.time || ""));
+  const nowTime = Number.isFinite(currentTime) ? currentTime : Date.now();
+  let start = hourlyTimes.findIndex(value => {
+    const time = Date.parse(String(value || ""));
+    return Number.isFinite(time) && time >= nowTime - 30 * 60000;
+  });
+  if (start < 0) start = 0;
+  const hourly = [];
+  for (let index = start; index < hourlyTimes.length && hourly.length < 8; index += 3) {
+    const temperature = weatherRound(weatherHour(hourlyRaw, "temperature_2m", index, multi), 1);
+    if (temperature == null) continue;
+    const rawCode = weatherFinite(weatherHour(hourlyRaw, "weather_code", index, multi));
+    const rawTime = String(hourlyTimes[index] || "");
+    hourly.push({
+      time: rawTime,
+      label: (rawTime.split("T")[1] || "").slice(0, 5),
+      temperature,
+      precipProb: weatherRound(weatherHour(hourlyRaw, "precipitation_probability", index, multi)),
+      precipMm: weatherRound(weatherHour(hourlyRaw, "precipitation", index, multi), 1),
+      windMs: weatherRound(weatherHour(hourlyRaw, "wind_speed_10m", index, multi), 1),
+      wmoCode: rawCode == null ? null : Math.round(rawCode),
+      weather: describeWmoCode(rawCode ?? 3, 1)
+    });
+  }
+
+  const dailyTimes = Array.isArray(daily.time) ? daily.time : [];
+  const days = [];
+  const dayCount = Math.min(14, dailyTimes.length);
+  for (let index = 0; index < dayCount; index += 1) {
+    const entries = [];
+    for (const model of effective) {
+      const tempMax = weatherFinite(weatherSeries(daily, "temperature_2m_max", model.id, multi) instanceof Array
+        ? weatherSeries(daily, "temperature_2m_max", model.id, multi)[index]
+        : null);
+      const tempMin = weatherFinite(weatherSeries(daily, "temperature_2m_min", model.id, multi) instanceof Array
+        ? weatherSeries(daily, "temperature_2m_min", model.id, multi)[index]
+        : null);
+      if (tempMax == null || tempMin == null) continue;
+      const codeRaw = weatherSeries(daily, "weather_code", model.id, multi);
+      const rainRaw = weatherSeries(daily, "precipitation_sum", model.id, multi);
+      const probRaw = weatherSeries(daily, "precipitation_probability_max", model.id, multi);
+      const windRaw = weatherSeries(daily, "wind_speed_10m_max", model.id, multi);
+      const codeValue = Array.isArray(codeRaw) ? weatherFinite(codeRaw[index]) : null;
+      entries.push({
+        id: model.id, label: model.label, region: model.region,
+        tempMin: weatherRound(tempMin, 1), tempMax: weatherRound(tempMax, 1),
+        precipMm: weatherRound(Array.isArray(rainRaw) ? rainRaw[index] : null, 1),
+        precipProb: weatherRound(Array.isArray(probRaw) ? probRaw[index] : null),
+        windMax: weatherRound(Array.isArray(windRaw) ? windRaw[index] : null, 1),
+        wmoCode: codeValue == null ? null : Math.round(codeValue),
+        summary: describeWmoCode(codeValue ?? 3, 1).label
+      });
+    }
+    if (!entries.length) continue;
+    const highs = entries.map(item => item.tempMax);
+    const lows = entries.map(item => item.tempMin);
+    const tempMax = weatherRound(weatherMedian(highs), 1);
+    const tempMin = weatherRound(weatherMedian(lows), 1);
+    const precipMm = weatherRound(weatherMean(entries.map(item => item.precipMm).filter(value => value != null)), 1) ?? 0;
+    const precipProbValues = entries.map(item => item.precipProb).filter(value => value != null);
+    const precipProb = precipProbValues.length ? Math.round(Math.max(...precipProbValues)) : 0;
+    const windMax = weatherRound(weatherMean(entries.map(item => item.windMax).filter(value => value != null)), 1);
+    const wmoCodeDay = weatherMode(entries.map(item => item.wmoCode).filter(value => value != null));
+    const spreadRaw = Math.max(
+      Math.max(...highs) - Math.min(...highs),
+      Math.max(...lows) - Math.min(...lows)
+    );
+    const spreadC = weatherRound(spreadRaw, 1) ?? 0;
+    const wetModelsCount = entries.filter(item => (item.precipMm != null && item.precipMm >= 0.4) || (item.precipProb != null && item.precipProb >= 45)).length;
+    const wetSplit = wetModelsCount > 0 && wetModelsCount < entries.length;
+    const status = spreadC > 2.5 || wetSplit ? "mixed" : "agree";
+    const label = wetSplit ? `Спор по осадкам (${wetModelsCount} из ${entries.length})`
+      : status === "mixed" ? `Разброс ±${Math.round(spreadC)}°` : "Модели едины";
+    const weather = describeWmoCode(wmoCodeDay ?? 3, 1);
+    days.push({
+      index,
+      date: String(dailyTimes[index] || ""),
+      tempMax,
+      tempMin,
+      precipMm,
+      precipProb,
+      windMax,
+      wmoCode: wmoCodeDay == null ? null : Math.round(wmoCodeDay),
+      weather,
+      icon: weather.icon,
+      description: weather.label,
+      modelCount: entries.length,
+      spreadC,
+      wetModelsCount,
+      status,
+      label,
+      agreementLabel: label,
+      agreement: Object.freeze({ status, label }),
+      byModel: entries
+    });
+  }
+
+  return { current, hourly, days, models: effective, multiModel: multi, fetchedAt };
+}
+
+export function weatherForecastUrl(city) {
+  const safe = normalizeWeatherCity(city) || DEFAULT_WEATHER_CITY;
+  const params = new URLSearchParams({
+    latitude: String(safe.latitude), longitude: String(safe.longitude),
+    timezone: "auto", forecast_days: "14", wind_speed_unit: "ms",
+    models: ["best_match", ...WEATHER_MODELS.map(model => model.id)].join(","),
+    current: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,is_day",
+    hourly: "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max"
+  });
+  return `https://api.open-meteo.com/v1/forecast?${params.toString()}`;
+}
+
+export async function fetchWeatherForecast(city, { signal, fetchImpl, timeoutMs = WEATHER_FETCH_TIMEOUT_MS } = {}) {
+  const doFetch = fetchImpl || (typeof fetch === "function" ? fetch.bind(globalThis) : null);
+  if (!doFetch) throw new Error("fetch недоступен");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, Number(timeoutMs) || WEATHER_FETCH_TIMEOUT_MS));
+  const relay = () => controller.abort();
+  try {
+    signal?.addEventListener?.("abort", relay, { once: true });
+    if (signal?.aborted) controller.abort();
+    const read = async url => {
+      const response = await doFetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+      if (response?.status === 400) return { badModel: true, response };
+      if (!response?.ok) throw new Error("Open-Meteo ответил " + (response?.status || "ошибкой"));
+      return { data: await response.json() };
+    };
+    let result = await read(weatherForecastUrl(city));
+    if (result.badModel) {
+      const safe = normalizeWeatherCity(city) || DEFAULT_WEATHER_CITY;
+      const fallback = new URLSearchParams({
+        latitude: String(safe.latitude), longitude: String(safe.longitude), timezone: "auto",
+        forecast_days: "14", wind_speed_unit: "ms",
+        current: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,is_day",
+        hourly: "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m",
+        daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max"
+      });
+      result = await read(`https://api.open-meteo.com/v1/forecast?${fallback.toString()}`);
+      if (result.badModel) throw new Error("Open-Meteo 400");
+    }
+    const data = result.data;
+    if (!data || typeof data !== "object") throw new Error("Пустой прогноз");
+    return { ...data, fetchedAt: Number(data.fetchedAt) || Date.now() };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener?.("abort", relay);
+  }
+}
+
+export async function searchWeatherCities(query, { signal, fetchImpl } = {}) {
+  const text = weatherText(query, 120);
+  if (text.length < 2) return [];
+  const doFetch = fetchImpl || (typeof fetch === "function" ? fetch.bind(globalThis) : null);
+  if (!doFetch) return [];
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(text)}&count=6&language=ru&format=json`;
+  const response = await doFetch(url, { signal, headers: { Accept: "application/json" } });
+  if (!response?.ok) throw new Error("Геокодинг недоступен");
+  const data = await response.json();
+  const out = [], seen = new Set();
+  for (const row of Array.isArray(data?.results) ? data.results : []) {
+    const city = normalizeWeatherCity({
+      name: row?.name, country: row?.country, admin1: row?.admin1,
+      latitude: row?.latitude, longitude: row?.longitude, timezone: row?.timezone
+    });
+    if (!city) continue;
+    const key = [city.name, city.admin1, city.country].map(value => value.toLowerCase()).join("|");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(city);
+    if (out.length >= 6) break;
+  }
+  return out;
 }
 
 export const HUB_GROUPS = Object.freeze([
@@ -694,6 +1053,33 @@ export function installHub(app, options = {}) {
   let pulseNode = null;
   let vaultBannerNode = null;
   let dayWatcher = null;
+  /* v5.57: погодный слой Хаба — город, кэш и четыре модели Open-Meteo. */
+  let weatherCity = readWeatherCityPreference();
+  const initialWeatherCache = readWeatherCache(weatherCity);
+  let weatherConsensus = initialWeatherCache?.payload ? buildWeatherConsensus(initialWeatherCache.payload) : null;
+  let weatherSavedAt = Number(initialWeatherCache?.savedAt) || 0;
+  let weatherFromCache = Boolean(initialWeatherCache);
+  let weatherStale = initialWeatherCache ? Boolean(initialWeatherCache.stale) : true;
+  let weatherLoading = false;
+  let weatherError = "";
+  let weatherSeq = 0;
+  let weatherFetchAbort = null;
+  let weatherPillNode = null;
+  let weatherDialog = null;
+  let weatherBody = null;
+  let weatherTitle = null;
+  let weatherRegion = null;
+  let weatherRefreshBtn = null;
+  let weatherToggleBtn = null;
+  let weatherCityDrawer = null;
+  let weatherCityInput = null;
+  let weatherCityResults = null;
+  let weatherCityMessage = null;
+  let weatherCityTimer = 0;
+  let weatherCityAbort = null;
+  let weatherCitySeq = 0;
+  let weatherHorizon = 7;
+  let weatherExpandedDay = 0;
 
   const cloud = createCloudSync(app);
   let settingsDialog = null;
@@ -1807,14 +2193,407 @@ export function installHub(app, options = {}) {
     }
   }
 
+  function weatherTempText(value) {
+    if (value == null || !Number.isFinite(Number(value))) return "—";
+    const rounded = Math.round(Number(value));
+    if (rounded === 0) return "0°";
+    return (rounded > 0 ? "+" : "−") + Math.abs(rounded) + "°";
+  }
+  function weatherNumberText(value, digits = 0) {
+    if (value == null || !Number.isFinite(Number(value))) return "—";
+    return Number(value).toFixed(digits).replace(".", ",");
+  }
+  function weatherIconFor(key) {
+    if (key === "partly-cloudy") return "weather-partly";
+    return "weather-" + String(key || "cloud");
+  }
+  function weatherCityRegion(city) {
+    const source = city || weatherCity;
+    const parts = [];
+    for (const value of [source?.admin1, source?.country]) {
+      const text = String(value || "").trim();
+      if (!text || text === source?.name || parts.includes(text)) continue;
+      parts.push(text);
+    }
+    return parts.join(", ");
+  }
+  function weatherDayTitle(day, index) {
+    if (index === 0) return "Сегодня";
+    const parsed = new Date(`${day?.date || ""}T12:00:00`);
+    if (!Number.isFinite(parsed.getTime())) return "День " + (index + 1);
+    try { return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(parsed); }
+    catch { return "День " + (index + 1); }
+  }
+  function weatherTimeText(stamp) {
+    const date = new Date(Number(stamp) || Date.now());
+    if (!Number.isFinite(date.getTime())) return "";
+    try { return date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }); }
+    catch { return ""; }
+  }
+
+  function paintWeatherPill() {
+    if (!weatherPillNode) return;
+    const current = weatherConsensus?.current;
+    const cityName = weatherCity?.name || DEFAULT_WEATHER_CITY.name;
+    weatherPillNode.setAttribute("aria-label", "Погода: " + cityName);
+    const icon = createUiIcon(weatherIconFor(current?.weather?.icon), 16);
+    const city = el("span", { class: "hub-weather-pill-city", text: cityName });
+    const dot = el("span", { class: "hub-weather-pill-dot", "aria-hidden": "true", text: "·" });
+    const temp = el("span", { class: "hub-weather-pill-temp", text: current ? weatherTempText(current.temperature) : "—" });
+    if (icon) icon.setAttribute("aria-hidden", "true");
+    weatherPillNode.replaceChildren(...[icon, city, dot, temp].filter(Boolean));
+    weatherPillNode.title = current
+      ? `${current.weather?.label || "Погода"} · ${weatherTempText(current.temperature)} · ${cityName}`
+      : "Погода · " + cityName;
+  }
+
+  function buildWeatherPill() {
+    const pill = el("button", {
+      type: "button", class: "hub-weather-pill", "data-testid": "hub-weather-pill",
+      "aria-label": "Погода: " + weatherCity.name, "aria-haspopup": "dialog"
+    });
+    weatherPillNode = pill;
+    paintWeatherPill();
+    pill.addEventListener("click", () => openWeatherDialog());
+    return pill;
+  }
+
+  function ensureWeatherDialog() {
+    if (weatherDialog) return weatherDialog;
+    weatherDialog = el("dialog", {
+      class: "hub-weather-dialog", "data-testid": "hub-weather-dialog",
+      "aria-label": "Погода и прогноз четырёх моделей"
+    });
+    weatherTitle = el("h2", { class: "hub-weather-title", text: weatherCity.name });
+    weatherRegion = el("p", { class: "hub-weather-region", text: weatherCityRegion(weatherCity) });
+    weatherToggleBtn = el("button", {
+      type: "button", class: "hub-weather-action", "data-testid": "weather-city-toggle",
+      "aria-expanded": "false", "aria-controls": "hub-weather-city-drawer", text: "Сменить город"
+    });
+    weatherRefreshBtn = el("button", {
+      type: "button", class: "hub-weather-action hub-weather-refresh",
+      "data-testid": "weather-refresh", "aria-label": "Обновить прогноз"
+    });
+    const refreshIcon = createUiIcon("refresh", 17);
+    if (refreshIcon) weatherRefreshBtn.append(refreshIcon);
+    weatherRefreshBtn.append(el("span", { text: "Обновить" }));
+    const closeBtn = el("button", {
+      type: "button", class: "hub-weather-close", "data-testid": "weather-close",
+      "aria-label": "Закрыть прогноз", text: "×"
+    });
+    const headMain = el("div", { class: "hub-weather-head-main" },
+      el("div", { class: "hub-weather-heading" }, weatherTitle, weatherRegion),
+      el("div", { class: "hub-weather-head-actions" }, weatherToggleBtn, weatherRefreshBtn, closeBtn)
+    );
+    const head = el("div", { class: "hub-weather-head" }, headMain);
+
+    weatherCityInput = el("input", {
+      type: "search", class: "hub-weather-city-input", id: "hub-weather-city-input",
+      "data-testid": "weather-city-input", placeholder: "Найти город (напр. Вена, Рим, Токио)…",
+      autocomplete: "off", spellcheck: "false", "aria-label": "Поиск города"
+    });
+    weatherCityResults = el("div", {
+      class: "hub-weather-city-results", "data-testid": "weather-city-results",
+      role: "list", "aria-live": "polite"
+    });
+    weatherCityMessage = el("p", { class: "hub-weather-city-message", text: "Введите минимум два символа." });
+    const resetCity = el("button", {
+      type: "button", class: "hub-weather-city-reset", "data-testid": "weather-city-reset",
+      text: "Вернуть Белград"
+    });
+    weatherCityDrawer = el("div", {
+      class: "hub-weather-city-drawer", id: "hub-weather-city-drawer",
+      "data-testid": "weather-city-drawer", hidden: true
+    }, weatherCityInput, weatherCityMessage, weatherCityResults, resetCity);
+    weatherBody = el("div", { class: "hub-weather-body", "data-testid": "weather-body" });
+    weatherDialog.append(head, weatherCityDrawer, weatherBody);
+
+    weatherDialog.addEventListener("click", event => {
+      if (event.target === weatherDialog) closeWeatherDialog();
+    });
+    weatherDialog.addEventListener("cancel", event => {
+      event.preventDefault();
+      closeWeatherDialog();
+    });
+    closeBtn.addEventListener("click", () => closeWeatherDialog());
+    weatherToggleBtn.addEventListener("click", () => setWeatherCityDrawer(weatherCityDrawer.hidden));
+    weatherRefreshBtn.addEventListener("click", () => { void refreshWeather(true); });
+    resetCity.addEventListener("click", () => selectWeatherCity(DEFAULT_WEATHER_CITY));
+    weatherCityInput.addEventListener("input", () => {
+      const query = weatherCityInput.value.trim();
+      if (weatherCityTimer) clearTimeout(weatherCityTimer);
+      weatherCityTimer = 0;
+      weatherCityAbort?.abort();
+      if (query.length < 2) {
+        weatherCitySeq += 1;
+        weatherCityResults.replaceChildren();
+        weatherCityMessage.textContent = "Введите минимум два символа.";
+        return;
+      }
+      weatherCityMessage.textContent = "Ищем город…";
+      weatherCityTimer = setTimeout(() => { void runWeatherCitySearch(query); }, 280);
+    });
+    document.body.append(weatherDialog);
+    return weatherDialog;
+  }
+
+  function setWeatherCityDrawer(open) {
+    if (!weatherCityDrawer || !weatherToggleBtn) return;
+    weatherCityDrawer.hidden = !open;
+    weatherToggleBtn.setAttribute("aria-expanded", String(open));
+    weatherToggleBtn.textContent = open ? "Скрыть поиск" : "Сменить город";
+    if (open) {
+      weatherCityMessage.textContent = "Введите минимум два символа.";
+      weatherCityResults.replaceChildren();
+      try { weatherCityInput.focus({ preventScroll: true }); } catch { /* фокус не критичен */ }
+    }
+  }
+
+  async function runWeatherCitySearch(query) {
+    const seq = ++weatherCitySeq;
+    weatherCityAbort?.abort();
+    const controller = new AbortController();
+    weatherCityAbort = controller;
+    try {
+      const cities = await searchWeatherCities(query, { signal: controller.signal });
+      if (seq !== weatherCitySeq) return;
+      weatherCityResults.replaceChildren();
+      if (!cities.length) {
+        weatherCityMessage.textContent = "Город не найден. Попробуйте другое название.";
+        return;
+      }
+      weatherCityMessage.textContent = "";
+      for (const city of cities) {
+        const region = weatherCityRegion(city);
+        const button = el("button", {
+          type: "button", class: "hub-weather-city-result",
+          "data-testid": "weather-city-result", role: "listitem",
+          "aria-label": [city.name, region].filter(Boolean).join(", ")
+        },
+          el("span", { class: "hub-weather-city-name", text: city.name }),
+          el("span", { class: "hub-weather-city-region", text: region || "Город" })
+        );
+        button.addEventListener("click", () => selectWeatherCity(city));
+        weatherCityResults.append(button);
+      }
+    } catch (error) {
+      if (error?.name === "AbortError" || seq !== weatherCitySeq) return;
+      weatherCityMessage.textContent = "Не удалось найти город. Проверьте соединение.";
+    }
+  }
+
+  function selectWeatherCity(city) {
+    const safe = normalizeWeatherCity(city);
+    if (!safe) return;
+    weatherCity = safe;
+    writeWeatherCityPreference(safe);
+    const cached = readWeatherCache(safe);
+    weatherConsensus = cached?.payload ? buildWeatherConsensus(cached.payload) : null;
+    weatherSavedAt = Number(cached?.savedAt) || 0;
+    weatherFromCache = Boolean(cached);
+    weatherStale = cached ? Boolean(cached.stale) : true;
+    weatherError = "";
+    weatherHorizon = 7;
+    weatherExpandedDay = 0;
+    setWeatherCityDrawer(false);
+    if (weatherTitle) weatherTitle.textContent = safe.name;
+    if (weatherRegion) weatherRegion.textContent = weatherCityRegion(safe);
+    paintWeatherPill();
+    renderWeatherSheet();
+    void refreshWeather(true);
+  }
+
+  async function refreshWeather(manual = false) {
+    if (weatherLoading) weatherFetchAbort?.abort();
+    const seq = ++weatherSeq;
+    weatherFetchAbort?.abort();
+    const controller = new AbortController();
+    weatherFetchAbort = controller;
+    weatherLoading = true;
+    weatherError = "";
+    renderWeatherSheet();
+    try {
+      const payload = await fetchWeatherForecast(weatherCity, { signal: controller.signal });
+      if (seq !== weatherSeq) return;
+      weatherConsensus = buildWeatherConsensus(payload);
+      weatherSavedAt = Number(payload?.fetchedAt) || Date.now();
+      weatherFromCache = false;
+      weatherStale = false;
+      writeWeatherCache(weatherCity, payload);
+      paintWeatherPill();
+    } catch (error) {
+      if (error?.name === "AbortError" || seq !== weatherSeq) return;
+      weatherError = navigator.onLine === false
+        ? "Нет соединения. Показан сохранённый прогноз."
+        : "Не удалось обновить прогноз. Попробуйте ещё раз.";
+      if (manual && !weatherConsensus) notify(weatherError);
+    } finally {
+      if (seq === weatherSeq) {
+        weatherLoading = false;
+        renderWeatherSheet();
+      }
+    }
+  }
+
+  function openWeatherDialog() {
+    ensureWeatherDialog();
+    if (weatherTitle) weatherTitle.textContent = weatherCity.name;
+    if (weatherRegion) weatherRegion.textContent = weatherCityRegion(weatherCity);
+    setWeatherCityDrawer(false);
+    renderWeatherSheet();
+    if (!weatherDialog.open) weatherDialog.showModal();
+    paintWeatherPill();
+    if (!weatherConsensus || weatherStale) void refreshWeather(false);
+  }
+
+  function closeWeatherDialog() {
+    if (!weatherDialog) return;
+    if (weatherCityTimer) clearTimeout(weatherCityTimer);
+    weatherCityTimer = 0;
+    weatherCityAbort?.abort();
+    if (weatherDialog.open) weatherDialog.close();
+  }
+
+  function renderWeatherSheet() {
+    if (!weatherBody || !weatherDialog?.open) return;
+    if (weatherRefreshBtn) {
+      weatherRefreshBtn.disabled = weatherLoading;
+      weatherRefreshBtn.setAttribute("aria-busy", String(weatherLoading));
+    }
+    const nodes = [];
+    if (!weatherConsensus) {
+      nodes.push(el("section", { class: "hub-weather-empty" },
+        el("p", { class: "hub-weather-empty-title", text: weatherLoading ? "Собираем прогноз четырёх моделей…" : "Прогноз пока недоступен" }),
+        el("p", { class: "hub-weather-muted", text: weatherError || "Open-Meteo ответит при первом подключении." })
+      ));
+      if (weatherError && !weatherLoading) {
+        const retry = el("button", { type: "button", class: "hub-weather-retry", text: "Попробовать снова" });
+        retry.addEventListener("click", () => { void refreshWeather(true); });
+        nodes.push(retry);
+      }
+      weatherBody.replaceChildren(...nodes);
+      return;
+    }
+    const current = weatherConsensus.current;
+    const days = Array.isArray(weatherConsensus.days) ? weatherConsensus.days : [];
+    const today = days[0];
+    const heroIcon = createUiIcon(weatherIconFor(current?.weather?.icon), 48);
+    if (heroIcon) heroIcon.setAttribute("aria-hidden", "true");
+    const consensusPill = today ? el("span", {
+      class: "hub-weather-consensus is-" + today.status,
+      "data-testid": "weather-consensus-pill", text: today.label
+    }) : null;
+    nodes.push(el("section", { class: "hub-weather-hero", "data-testid": "weather-current" },
+      el("div", { class: "hub-weather-hero-top" },
+        el("div", { class: "hub-weather-hero-icon" }, heroIcon),
+        el("div", { class: "hub-weather-hero-temp" },
+          el("p", { class: "hub-weather-temp", text: weatherTempText(current?.temperature) }),
+          el("p", { class: "hub-weather-condition", text: current?.weather?.label || "Погода" })
+        ),
+        consensusPill
+      ),
+      el("div", { class: "hub-weather-facts" },
+        el("span", { text: "Ощущается " + weatherTempText(current?.feelsLike) }),
+        el("span", { text: "Ветер " + weatherNumberText(current?.windMs, 1) + " м/с" }),
+        el("span", { text: "Влажность " + weatherNumberText(current?.humidity) + "%" }),
+        el("span", { text: "Осадки " + weatherNumberText(current?.precipitation, 1) + " мм" })
+      )
+    ));
+
+    if (weatherConsensus.hourly?.length) {
+      const ribbon = el("div", { class: "hub-weather-hourly", "data-testid": "weather-hourly-ribbon", "aria-label": "Ближайшие 24 часа" });
+      for (const hour of weatherConsensus.hourly) {
+        const icon = createUiIcon(weatherIconFor(hour.weather?.icon), 20);
+        if (icon) icon.setAttribute("aria-hidden", "true");
+        ribbon.append(el("div", { class: "hub-weather-hour", "data-testid": "weather-hour" },
+          el("span", { class: "hub-weather-hour-time", text: hour.label || "—" }),
+          icon,
+          el("span", { class: "hub-weather-hour-temp", text: weatherTempText(hour.temperature) }),
+          el("span", { class: "hub-weather-hour-rain", text: weatherNumberText(hour.precipProb) + "%" })
+        ));
+      }
+      nodes.push(ribbon);
+    }
+
+    const horizons = el("div", { class: "hub-weather-horizons", role: "group", "aria-label": "Горизонт прогноза" });
+    for (const value of [3, 7, 14]) {
+      const active = weatherHorizon === value;
+      const button = el("button", {
+        type: "button", class: "hub-weather-horizon" + (active ? " is-active" : ""),
+        "data-testid": "weather-horizon-" + value, "aria-pressed": String(active),
+        text: value + " дней"
+      });
+      button.addEventListener("click", () => {
+        weatherHorizon = value;
+        weatherExpandedDay = 0;
+        renderWeatherSheet();
+      });
+      horizons.append(button);
+    }
+    nodes.push(horizons);
+
+    const list = el("div", { class: "hub-weather-days", "aria-label": "Прогноз по дням" });
+    days.slice(0, weatherHorizon).forEach((day, index) => {
+      const expanded = index === weatherExpandedDay;
+      const icon = createUiIcon(weatherIconFor(day.weather?.icon), 24);
+      if (icon) icon.setAttribute("aria-hidden", "true");
+      const headBtn = el("button", {
+        type: "button", class: "hub-weather-day-head",
+        "aria-expanded": String(expanded), "aria-label": weatherDayTitle(day, index) + ", " + day.description
+      },
+        el("span", { class: "hub-weather-day-name", text: weatherDayTitle(day, index) }),
+        icon,
+        el("span", { class: "hub-weather-day-range", text: weatherTempText(day.tempMax) + " / " + weatherTempText(day.tempMin) }),
+        el("span", { class: "hub-weather-day-rain", text: weatherNumberText(day.precipProb) + "%" }),
+        el("span", { class: "hub-weather-day-status is-" + day.status, text: day.label })
+      );
+      headBtn.addEventListener("click", () => {
+        weatherExpandedDay = expanded ? -1 : index;
+        renderWeatherSheet();
+      });
+      const card = el("section", { class: "weather-day-row" + (expanded ? " is-expanded" : ""), "data-testid": "weather-day-row" }, headBtn);
+      if (expanded) {
+        const models = el("div", { class: "hub-weather-models", "data-testid": "weather-model-grid", "aria-label": "Согласие моделей" });
+        for (const model of day.byModel || []) {
+          models.append(el("div", { class: "hub-weather-model", "data-testid": "weather-model-row" },
+            el("span", { class: "hub-weather-model-label", text: model.label }),
+            el("span", { class: "hub-weather-model-region", text: model.region }),
+            el("span", { class: "hub-weather-model-temp", text: weatherTempText(model.tempMax) + " / " + weatherTempText(model.tempMin) }),
+            el("span", { class: "hub-weather-model-rain", text: weatherNumberText(model.precipProb) + "%" }),
+            el("span", { class: "hub-weather-model-summary", text: model.summary })
+          ));
+        }
+        const note = el("p", { class: "hub-weather-model-note" },
+          "Медиана по " + (day.modelCount || 0) + " моделям · разброс ±" + weatherNumberText(day.spreadC, 1) + "°"
+        );
+        card.append(models, note);
+      }
+      list.append(card);
+    });
+    nodes.push(list);
+
+    if (weatherError) nodes.push(el("p", { class: "hub-weather-inline-note", text: weatherError }));
+    const stamp = weatherSavedAt || weatherConsensus.fetchedAt;
+    nodes.push(el("footer", { class: "hub-weather-footer", "data-testid": "weather-footer" },
+      el("span", { text: "Обновлено в " + weatherTimeText(stamp) + " · Open-Meteo" }),
+      weatherFromCache ? el("span", { text: "Локальный кэш" }) : null,
+      navigator.onLine === false ? el("span", { class: "hub-weather-offline", text: "Офлайн: сохранённый прогноз" }) : null
+    ));
+    weatherBody.replaceChildren(...nodes);
+  }
+
   function buildLauncher() {
     const header = el("div", { class: "hub-header" });
     const titleRow = el("div", { class: "hub-title-row" });
     const wordmark = el("button", { type: "button", class: "hub-wordmark", "data-testid": "hub-wordmark", "aria-label": "MONOLITH", text: "MONOLITH" });
-    /* v5.11 (POL-01): редакционная строка приветствия на всю ширину — слева время, справа дата. */
-    const greetingRow = el("div", { class: "hub-greeting-row", "data-testid": "hub-greeting-row" },
+    /* v5.57: слева приветствие и дата, справа редакционная погодная пилюля. */
+    const greetingStack = el("div", { class: "hub-greeting-stack" },
       el("p", { class: "hub-greeting hub-greeting-time", "data-testid": "hub-greeting-time", text: hubGreetingPart(new Date()) }),
       el("p", { class: "hub-greeting hub-greeting-date", "data-testid": "hub-greeting-date", text: hubShortDateDisplay() })
+    );
+    const greetingRow = el("div", { class: "hub-greeting-row hub-greet-meta-row", "data-testid": "hub-greeting-row" },
+      greetingStack,
+      buildWeatherPill()
     );
     wordmark.addEventListener("click", () => openMonolith());
     const modeBtn = el("button", { type: "button", class: "hub-icon-btn hub-mode-btn", id: "hub-mode-toggle", "aria-label": "Переключить день/ночь", title: "День / Ночь" });
@@ -1920,7 +2699,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.56" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.57" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1939,6 +2718,8 @@ export function installHub(app, options = {}) {
     root.append(inspirationStrip, footer);
     backdrop.replaceChildren(root);
     refreshThemeDots();
+    /* Кэш показывается сразу; устаревший прогноз тихо обновляется в фоне. */
+    if (!weatherConsensus || weatherStale) void refreshWeather(false);
     return root;
   }
 
@@ -3007,6 +3788,11 @@ export function installHub(app, options = {}) {
       settingsDialog?.remove();
       try { unsubNow(); clearInterval(nowTimer); clearInterval(syncTimer); clearInterval(cloudSectionTimer); } catch { /* уже снято */ }
       try { dayWatcher?.stop(); dayWatcher = null; } catch { /* уже снято */ }
+      /* v5.57: погодный лист, поиск и сетевые запросы снимаются вместе с Хабом. */
+      try { if (weatherCityTimer) clearTimeout(weatherCityTimer); weatherCityTimer = 0; } catch { /* уже снято */ }
+      try { weatherCityAbort?.abort(); } catch { /* уже снято */ }
+      try { weatherFetchAbort?.abort(); } catch { /* уже снято */ }
+      try { weatherDialog?.remove(); weatherDialog = null; } catch { /* уже снято */ }
       try { unsubSyncBus(); } catch { /* уже снято */ }
       /* v5.6 (P1-06): все глобальные слушатели Хаба снимаются одним abort(). */
       try { hubAbort.abort(); } catch { /* окружение без AbortController */ }
@@ -3158,4 +3944,6 @@ if (typeof document !== "undefined") {
   applyTypography(readPreference(TYPOGRAPHY_LS));
   globalThis.addEventListener?.("storage", e => { if (e.key === TYPOGRAPHY_LS) applyTypography(readPreference(TYPOGRAPHY_LS)); });
 }
+
+
 

@@ -1,3 +1,4 @@
+
 /* v4.8 MONOLITH: единый набор тонких монохромных SVG-иконок.
    Инварианты:
    - только контурные иконки 24×24, fill="none", stroke="currentColor", stroke-width 1.75;
@@ -42,7 +43,7 @@ export const UI_SHARED_SHAPES = Object.freeze({
   home: Object.freeze(HOME_PATHS.map((d, i) => Object.freeze(["path", Object.freeze(i === HOME_SMOKE_INDEX ? { d, "stroke-width": "1.2" } : { d })]))),
   chest: Object.freeze(CHEST_PATHS.map(d => Object.freeze(["path", Object.freeze({ d, "stroke-width": "1.7" })])))
 });
-export const UI_ICON_STROKE = Object.freeze({ settings: "1.7", home: "1.6", chest: "1.7" });
+export const UI_ICON_STROKE = Object.freeze({ settings: "1.7", home: "1.6", chest: "1.7", "weather-sun": "1.6", "weather-moon": "1.6", "weather-partly": "1.6", "weather-cloud": "1.6", "weather-fog": "1.6", "weather-rain": "1.6", "weather-snow": "1.6", "weather-storm": "1.6" });
 export const UI_DEFAULT_STROKE = "1.75";
 export function uiIconStrokeWidth(name) { return UI_ICON_STROKE[String(name)] || UI_DEFAULT_STROKE; }
 export function uiIconShapes(name) {
@@ -73,6 +74,15 @@ export const UI_ICON_PATHS = Object.freeze({
   /* v5.41: settings и chest больше не дублируются — канона живёт в UI_SHARED_SHAPES. */
   sun: ["M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z", "M12 3v2M12 19v2M3 12h2M19 12h2", "M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"],
   moon: ["M15.5 4.5a7.5 7.5 0 1 0 4 12.5A8.5 8.5 0 0 1 15.5 4.5z"],
+  /* v5.57: тонкие погодные глифы без цветных эмодзи. */
+  "weather-sun": ["M12 7.4a4.6 4.6 0 1 0 0 9.2 4.6 4.6 0 0 0 0-9.2z", "M12 2.6v2M12 19.4v2M2.6 12h2M19.4 12h2", "M5.4 5.4 6.8 6.8M17.2 17.2l1.4 1.4M18.6 5.4 17.2 6.8M6.8 17.2l-1.4 1.4"],
+  "weather-moon": ["M16 4.2a8 8 0 1 0 3.8 13.5A8.8 8.8 0 0 1 16 4.2z", "M18.3 5.2l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z"],
+  "weather-partly": ["M8.2 8.8a3.4 3.4 0 1 0 0 6.8", "M8.2 3.8v1.7M3.2 8.8h1.7M4.7 5.3l1.2 1.2", "M9.4 17.3a3.5 3.5 0 0 1 .5-6.9 4.4 4.4 0 0 1 8.3 1.9 3 3 0 0 1 .5 5.9H9.4z"],
+  "weather-cloud": ["M6.8 18.2a4 4 0 0 1 .6-7.9 5 5 0 0 1 9.4.2 3.4 3.4 0 0 1 .6 7.7z"],
+  "weather-fog": ["M5.8 13.2a3.8 3.8 0 0 1 .5-7.5 4.8 4.8 0 0 1 9 .2 3.3 3.3 0 0 1 .6 7.3H5.8z", "M5 17h14", "M7.5 20h9"],
+  "weather-rain": ["M6.8 13.2a4 4 0 0 1 .6-7.9A5 5 0 0 1 17 5.5a3.4 3.4 0 0 1 .6 7.7z", "M8.4 16.5l-1 2.6", "M12 16.5l-1 2.6", "M15.6 16.5l-1 2.6"],
+  "weather-snow": ["M6.8 12.8a4 4 0 0 1 .6-7.9A5 5 0 0 1 17 5.1a3.4 3.4 0 0 1 .6 7.7z", "M8.5 16.5v3", "M7.2 17.2l2.6 1.6", "M9.8 17.2l-2.6 1.6", "M15.5 16.5v3", "M14.2 17.2l2.6 1.6", "M16.8 17.2l-2.6 1.6"],
+  "weather-storm": ["M6.8 12.8a4 4 0 0 1 .6-7.9A5 5 0 0 1 17 5.1a3.4 3.4 0 0 1 .6 7.7z", "M12.8 14.8 10 18.4h3l-1.4 3.2 4.2-4.6h-2.8l1-2.2z"],
   leaf_ambience: ["M5 19c0-8 5-13 14-13 0 9-5 14-13 14", "M5 19c3.5-4.5 7-7 11-9"],
   mic: ["M12 4.2a2.6 2.6 0 0 0-2.6 2.6v4.6a2.6 2.6 0 0 0 5.2 0V6.8A2.6 2.6 0 0 0 12 4.2z", "M6.4 11.4a5.6 5.6 0 0 0 11.2 0", "M12 17v3", "M9.2 20h5.6"],
   search: ["M10.8 4.5a6.3 6.3 0 1 0 0 12.6 6.3 6.3 0 0 0 0-12.6z", "M15.4 15.4 20 20"],
@@ -258,3 +268,5 @@ export function createUiIcon(name, size = 20) {
   }
   return svg;
 }
+
+

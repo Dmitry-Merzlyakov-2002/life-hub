@@ -1,4 +1,16 @@
-# CURRENT_SPEC — earApp v5.56
+# CURRENT_SPEC — earApp v5.57
+
+## v5.57 — Editorial Weather Pill on Hub & 4-Model Consensus Forecast via Open-Meteo with City Switcher
+
+- Версии: `APP_VERSION=APP_RELEASE=5.57`, `SHELL_CACHE=ear-shell-v557-1` (ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`, `PACKS_CACHE=ear-packs-v2`, `EXT_CACHE=ear-dict-ext-v7b-1`; новых JS/CSS файлов в `public/` нет, `news.js`, `vault.js`, `notes.js`, `planner.js`, `expenses.js`, `srs.js`, `quick_capture.js`, `ai_tutor.js`, `vault_files.js` и `crypto_local.js` не менялись.
+- Город и кэш: `hub.js` экспортирует `DEFAULT_WEATHER_CITY` (Белград, Сербия, 44.804, 20.4651, `Europe/Belgrade`) и `WEATHER_MODELS` — ECMWF/Европа, ICON/Германия, GFS/США, GEM/Канада. Выбор хранится в `hub_weather_city_v1`, нормализуется `normalizeWeatherCity` и синхронизируется как `weatherCity`; прогноз лежит в `hub_weather_cache_v1` по округлённым координатам с TTL 30 минут, показывается сразу из кэша и тихо обновляется при устаревании.
+- Open-Meteo: один запрос `/v1/forecast` с `timezone=auto`, `forecast_days=14`, `wind_speed_unit=ms`, `models=best_match,ecmwf_ifs025,icon_seamless,gfs_seamless,gem_seamless`, текущими, почасовыми и дневными полями; таймаут 10 с и `AbortController`. Только при HTTP 400 повторяется простой `best_match` без `models=`.
+- Согласие: `buildWeatherConsensus(payload, models)` понимает суффиксные поля четырёх моделей и обычный одиночный ответ, даёт текущую погоду, восемь ближайших слотов с шагом 3 часа и 14 дней с медианой, средним, разбросом, доминирующим WMO, `modelCount`, `wetModelsCount` и `byModel`. Статус `agree` с подписью «Модели едины» ставится при разбросе не выше 2.5° и согласии по осадкам; иначе `mixed` с «Разброс ±N°» или «Спор по осадкам (k из m)». `describeWmoCode(code, isDay)` переводит все коды WMO на русский и выбирает глиф `sun`, `moon`, `partly-cloudy`, `cloud`, `fog`, `rain`, `snow`, `storm`.
+- Интерфейс: рядом с приветствием и датой стоит `hub-weather-pill` с `data-testid="hub-weather-pill"`, подписью «Погода: Белград», городом, точкой и температурой со знаком; 44 px, радиус 999 px, полупрозрачная поверхность `color-mix`, волосяная граница, 13 px/500 и табличные цифры, безопасный перенос на 360 px. Лист `hub-weather-dialog` закрывается `×`, Escape и фоном, показывает город и регион, `weather-city-toggle`, `weather-refresh`, текущую карточку, согласие, ленту 24 часов, горизонты `weather-horizon-3/-7/-14` (по умолчанию 7), карточки `weather-day-row` с раскрытой сегодняшней и сеткой четырёх моделей, тихий подвал с временем, Open-Meteo и офлайн-пометкой.
+- Поиск города: `searchWeatherCities(query, {signal, fetchImpl})` начинается с двух символов, использует геокодинг Open-Meteo `count=6&language=ru`, нормализует и убирает дубли; поле `weather-city-input` с подсказкой «Найти город (напр. Вена, Рим, Токио)…», задержкой 280 мс, результатами 44 px и кнопкой «Вернуть Белград».
+- Иконки и стили: восемь новых тонких глифов `weather-sun`, `weather-moon`, `weather-partly`, `weather-cloud`, `weather-fog`, `weather-rain`, `weather-snow`, `weather-storm` нарисованы в `ui_icons.js` штрихом 1.6 px через `currentColor`; вся погодная типографика и адаптивность живут в `hub.css` без новых файлов и без голого `background: var(--accent)` на интерактивных элементах.
+- Проверки: `tests/v557_weather_consensus.test.mjs` покрывает город и модели, текущие/часовые/дневные данные, пустые короткие горизонты, разброс, согласие, одиночный fallback, WMO, геокодинг, UI-маркеры, кэш, синхронизацию, CI-инварианты, Zero-XSS включая комментарии, ноль lookbehind, CSS-баланс, accent guard, 119 одинаковых shell-путей и версию 5.57.
+- Документация: `CURRENT_SPEC.md` начинается с `# CURRENT_SPEC — earApp v5.57` на байте 0, README содержит `## MONOLITH v5.57` и сбалансированные code fences, CI сохраняет `sleep 20`.
 
 ## v5.56 — News 2.0 on Cloudflare Worker, 10×10 Top RSS Outlets, Algorithmic Loudness Clustering, Index-Safe AI Curation, On-Demand Topic Search 1/3/5 & Custom Spheres
 
@@ -765,4 +777,6 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+
 
