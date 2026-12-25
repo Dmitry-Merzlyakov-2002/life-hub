@@ -1724,3 +1724,90 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .hub-wordmark, .hub-title .hub-wordmark { min-height: 44px; }
 .hub-backup-card-primary, .hub-backup-card-ghost { min-height: 44px; }
 .hub-trash-chip { min-height: 44px; }
+
+/* ===== v5.55: спокойный Хаб — «+» в шапке и отдельный лист быстрой записи ===== */
+.hub-head-actions .hub-quick-trigger {
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+  touch-action: manipulation;
+}
+.hub-quick-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 145;
+  display: grid;
+  place-items: start center;
+  padding: max(56px, calc(env(safe-area-inset-top, 0px) + 46px)) 14px max(18px, env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.hub-quick-overlay[hidden] { display: none !important; }
+.hub-quick-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.58);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.hub-quick-sheet {
+  position: relative;
+  z-index: 1;
+  width: min(560px, 100%);
+  max-height: min(82dvh, 680px);
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.36);
+}
+.hub-quick-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 10px;
+}
+.hub-quick-sheet-title {
+  margin: 0;
+  font: 650 18px/1.2 var(--font-heading);
+  letter-spacing: -0.01em;
+}
+.hub-quick-sheet .hub-quick-sheet-close {
+  flex: 0 0 auto;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+  text-align: center;
+}
+.hub-quick-sheet .hub-quick-wrap { margin: 0; }
+.hub-quick-open { overflow: hidden; }
+@media (max-width: 380px) {
+  .hub-quick-overlay { padding-left: 8px; padding-right: 8px; }
+  .hub-quick-sheet { padding: 12px; border-radius: 16px; }
+  .hub-head-actions .hub-quick-trigger { width: 44px; min-width: 44px; }
+}
+
+
+/* v5.55: тост Хаба в светлых темах больше не выцветает — та же непрозрачная
+   высококонтрастная пара токенов, что и у глобального #toast. */
+#hub-toast, .hub-toast {
+  background: var(--toast-bg, #181A19) !important;
+  color: var(--toast-fg, #FFFFFF) !important;
+  border: 1px solid color-mix(in srgb, var(--toast-fg, #FFFFFF) 22%, var(--toast-bg, #181A19)) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  text-shadow: none !important;
+}
+#hub-toast *, .hub-toast * { color: inherit !important; }

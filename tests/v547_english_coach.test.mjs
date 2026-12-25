@@ -229,7 +229,7 @@ test("v5.47 Task 2: мягкие плейсхолдеры и пилюля → EN
   const capture = read("/public/js/quick_capture.js");
   const planner = read("/public/js/modules/planner.js");
   const notes = read("/public/js/modules/notes.js");
-  assert.ok(capture.includes("450 rsd coffee · tomorrow 10am dentist · word mitigate"), "плейсхолдер быстрого ввода");
+  assert.ok(capture.includes("Трата, дело, заметка или слово"), "плейсхолдер быстрого ввода");
   assert.ok(planner.includes("Quick task for today (EN or RU)…"), "плейсхолдер планнера");
   assert.ok(notes.includes("Заголовок на английском (или по-русски)…"), "плейсхолдер заголовка заметки");
   assert.ok(notes.includes("→ EN") && planner.includes("→ EN"), "пилюля → EN");

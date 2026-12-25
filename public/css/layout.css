@@ -1073,14 +1073,14 @@ h1, h2, h3, h4, .topbar-title, .topbar-screen, .book-summary h2, .sheet-heading 
 
 /* ===== v5.0.1: тосты — жёсткая высококонтрастная пара фон/текст во всех 6 темах (День + Ночь) =====
    Токены --toast-bg / --toast-fg заданы в themes.css (≥ 7:1, проверяются WCAG-скриптом). !important — чтобы ни один модуль не перебил color. */
-#toast, .toast, .snackbar, .exp-toast, .expenses-toast, .bottom-sheet .sheet-banner, #toast-banner {
+#toast, .toast, .snackbar, .exp-toast, .expenses-toast, .bottom-sheet .sheet-banner, #toast-banner, #hub-toast, .hub-toast {
   background: var(--toast-bg, #181A19) !important;
   color: var(--toast-fg, #FFFFFF) !important;
   border: 1px solid color-mix(in srgb, var(--toast-fg, #FFFFFF) 22%, var(--toast-bg, #181A19)) !important;
   -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
   text-shadow: none !important;
 }
-#toast *, .toast *, .snackbar *, .exp-toast *, .expenses-toast span, .bottom-sheet .sheet-banner * { color: inherit !important; }
+#toast *, .toast *, .snackbar *, .exp-toast *, .expenses-toast span, .bottom-sheet .sheet-banner *, #hub-toast *, .hub-toast * { color: inherit !important; }
 #toast[data-kind="long"] { border-color: var(--accent) !important; }
 
 

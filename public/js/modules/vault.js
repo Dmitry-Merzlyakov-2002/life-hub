@@ -1016,13 +1016,8 @@ export function buildBarcodeSvg(code, format) {
     svg.append(rect);
     index += run;
   }
-  const label = document.createElementNS(SVG_NS, "text");
-  label.setAttribute("x", String((bits.length * moduleWidth) / 2));
-  label.setAttribute("y", "57");
-  label.setAttribute("text-anchor", "middle");
-  label.setAttribute("class", "vault-barcode-label");
-  label.textContent = code;
-  svg.append(label);
+  /* v5.55: номер карты живёт только в .vault-scan-number под полосами.
+     Внутри SVG текста нет — цифры больше не наезжают на чёрные штрихи. */
   return svg;
 }
 
@@ -1463,8 +1458,11 @@ export async function mount(container, ctx = {}) {
   function docsCloudLabel() {
     if (state.docsCloud === "synced") return `${DOCS_CLOUD_SYNCED} ${state.docs.length} док.`;
     if (state.docsCloud === "pending" || readDocsFlag(DOCS_DIRTY_LS)) return "🔒 Офлайн · ждёт сети";
-    if (state.docsCloud === "local") return "🔒 Только локально";
-    return readDocsFlag(DOCS_LAST_LS) ? `${DOCS_CLOUD_SYNCED} ${state.docs.length} док.` : "🔒 Только локально";
+    const cloud = vaultCloud();
+    const signed = Boolean(cloud && vaultSigned(cloud));
+    /* v5.55: прошлая E2E-синхронизация при живом входе — это облако, не «локально». */
+    if (signed && readDocsFlag(DOCS_LAST_LS)) return `${DOCS_CLOUD_SYNCED} ${state.docs.length} док.`;
+    return "🔒 Только локально";
   }
 
   function docsCloudPill() {
@@ -1638,23 +1636,48 @@ export async function mount(container, ctx = {}) {
 
     const stage = el("div", { class: "vault-checkout-stage" });
     const scan = el("div", { class: "vault-scan-card", "data-testid": "vault-scan-card" });
-    scan.append(el("span", { class: "vault-scan-kicker", text: formatCardLabel(card.format) }));
+    const codeView = el("div", { class: "vault-scan-code" });
+    codeView.append(el("span", { class: "vault-scan-kicker", text: formatCardLabel(card.format) }));
     const plate = el("div", { class: "vault-scan-plate", "data-testid": "vault-scan-plate" }, buildScanCode(card));
     const number = el("p", { class: "vault-scan-number", "data-testid": "vault-scan-number", text: String(card.code || "").replace(/(.{4})/g, "$1 ").trim() });
-    scan.append(plate, number);
-    if (card.expires) scan.append(el("p", { class: "vault-scan-meta", text: `Действует до ${card.expires}` }));
-    if (card.note) scan.append(el("p", { class: "vault-scan-meta", text: card.note }));
+    codeView.append(plate, number);
+    if (card.note) codeView.append(el("p", { class: "vault-scan-holder", text: card.note }));
+    scan.append(codeView);
 
-    /* v5.42 (AUDIT-W2): фото карты в режиме показа — локально и с освобождением blob. */
+    /* v5.42/v5.55: фото карты — локально, с освобождением blob и тихим переключением. */
     let photoUrl = "";
+    let photoImg = null;
     if (card.photo) {
       try {
         const record = await getCardImage(card.id);
         if (record?.bytes) {
           photoUrl = makeUrl(record.bytes, record.mime || "image/jpeg");
-          scan.append(el("img", { class: "vault-scan-photo", src: photoUrl, alt: `Фото карты ${card.title}` }));
+          photoImg = el("img", { class: "vault-scan-photo", src: photoUrl, alt: `Фото карты ${card.title}`, hidden: true });
+          scan.append(photoImg);
         }
       } catch { /* без фото карта всё равно работает */ }
+    }
+    if (photoImg) {
+      const hint = el("p", { class: "vault-scan-flip-hint", "data-testid": "vault-scan-hint", text: "Нажмите на карту — оригинал" });
+      scan.append(hint);
+      scan.classList.add("is-flippable");
+      scan.setAttribute("role", "button");
+      scan.setAttribute("tabindex", "0");
+      scan.setAttribute("aria-label", "Переключить штрихкод и оригинал");
+      let showingPhoto = false;
+      const flip = () => {
+        showingPhoto = !showingPhoto;
+        scan.classList.toggle("is-photo", showingPhoto);
+        codeView.hidden = showingPhoto;
+        photoImg.hidden = !showingPhoto;
+        hint.textContent = showingPhoto ? "Нажмите на карту — штрихкод" : "Нажмите на карту — оригинал";
+      };
+      scan.addEventListener("click", flip);
+      scan.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        flip();
+      });
     }
     stage.append(scan);
 
@@ -2504,6 +2527,9 @@ export async function mount(container, ctx = {}) {
     let image = null;
     const zoomLabel = el("span", { class: "vault-zoom-label", "data-testid": "vault-viewer-zoom", text: "100%" });
     const tools = el("div", { class: "vault-actions vault-viewer-tools" });
+    const zoomRow = el("div", { class: "vault-viewer-zoom", "data-testid": "vault-viewer-zoom-row" });
+    const actionRow = el("div", { class: "vault-viewer-actions", "data-testid": "vault-viewer-actions-row" });
+    tools.append(zoomRow, actionRow);
     const applyZoom = () => {
       zoom = Math.max(1, Math.min(5, zoom));
       if (image) {
@@ -2553,7 +2579,8 @@ export async function mount(container, ctx = {}) {
         });
       });
       stage.append(image);
-      tools.append(zoomOut, zoomLabel, zoomIn, rotate, crop);
+      zoomRow.append(zoomOut, zoomLabel, zoomIn);
+      actionRow.append(rotate, crop);
       /* Pinch и перетаскивание без внешних библиотек. */
       const points = new Map();
       let pinchStart = 0;
@@ -2634,7 +2661,8 @@ export async function mount(container, ctx = {}) {
         }
       })();
     });
-    tools.append(download, saveEdits);
+    actionRow.append(download, saveEdits);
+    if (!zoomRow.childElementCount) zoomRow.hidden = true;
     dialog.append(headRow, tools, stage);
     root.append(dialog);
     openViewers.add(dialog);

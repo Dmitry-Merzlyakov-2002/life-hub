@@ -141,7 +141,7 @@ test("planner.js: rolloverCard в обоих видах, шаг подключё
 
 test("quick_capture.js: короткий плейсхолдер", () => {
   const source = read("/public/js/quick_capture.js");
-  assert.ok((source.includes('450 rsd кофе') || source.includes('450 rsd coffee')));
+  assert.ok((source.includes('Трата, дело, заметка или слово') || source.includes('450 rsd')));
 });
 
 test("Zero-XSS в изменённых JS и сохранённые маркеры habits.js", () => {

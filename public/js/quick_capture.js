@@ -1029,7 +1029,7 @@ export function mountQuickCapture(host, deps = {}) {
   const notify = typeof deps.notify === "function" ? deps.notify : () => {};
   const onSaved = typeof deps.onSaved === "function" ? deps.onSaved : () => {};
   const iconFactory = deps.icon || null;
-  const restingPlaceholder = gentleEnglishOn() ? "450 rsd coffee · tomorrow 10am dentist · word mitigate" : "450 rsd кофе · завтра врач · идея";
+  const restingPlaceholder = "Трата, дело, заметка или слово…";
 
   const state = {
     text: "",
@@ -1442,7 +1442,8 @@ export function mountQuickCapture(host, deps = {}) {
     preview.replaceChildren(...children);
   }
 
-  function reset(blur = false) {
+  /* v5.55: сохранение и «Отмена» могут закрыть внешний лист, а очистка поля — нет. */
+  function reset(blur = false, requestClose = true) {
     state.text = "";
     state.forcedMode = "";
     state.mode = "";
@@ -1457,6 +1458,7 @@ export function mountQuickCapture(host, deps = {}) {
     input.value = "";
     if (blur) input.blur();
     render();
+    if (requestClose) { try { deps.onClose?.(); } catch { /* закрытие не критично */ } }
   }
 
   function focus() {
@@ -1671,7 +1673,7 @@ export function mountQuickCapture(host, deps = {}) {
       reset(true);
     }
   };
-  const onClear = () => reset(false);
+  const onClear = () => reset(false, false);
   const onMic = () => startVoice();
   const onFocus = () => { state.open = true; render(); };
   const onBlur = () => {
@@ -1696,6 +1698,7 @@ export function mountQuickCapture(host, deps = {}) {
     close: () => reset(true),
     refresh: render,
     stopVoice,
+    startVoice,
     get mode() { return state.forcedMode || ""; },
     destroy() {
       stopVoice();

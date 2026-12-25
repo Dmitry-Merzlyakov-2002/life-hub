@@ -644,6 +644,52 @@ export function installHub(app, options = {}) {
   const launchAction = parseLaunchAction(typeof window !== "undefined" ? window.location.search : "");
   const quickHost = el("div", { class: "hub-quick-wrap", "data-testid": "hub-quick-wrap" });
   let quickApi = null;
+  let quickReturnFocus = null;
+  const quickOverlay = el("div", { class: "hub-quick-overlay", "data-testid": "hub-quick-overlay", hidden: true, "aria-hidden": "true" });
+  const quickBackdrop = el("div", { class: "hub-quick-backdrop", "aria-hidden": "true" });
+  const quickSheet = el("section", { class: "hub-quick-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Быстрая запись" });
+  const quickSheetHead = el("div", { class: "hub-quick-sheet-head" });
+  const quickClose = el("button", { type: "button", class: "hub-quick-sheet-close", "data-testid": "hub-quick-close", "aria-label": "Закрыть быструю запись", text: "×" });
+  quickSheetHead.append(el("h2", { class: "hub-quick-sheet-title", text: "Быстрая запись" }), quickClose);
+  quickSheet.append(quickSheetHead, quickHost);
+  quickOverlay.append(quickBackdrop, quickSheet);
+  document.body.append(quickOverlay);
+  quickBackdrop.addEventListener("click", () => closeQuickCaptureSheet());
+  quickClose.addEventListener("click", () => closeQuickCaptureSheet());
+  quickOverlay.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); closeQuickCaptureSheet(); }
+  });
+
+  function openQuickCaptureSheet(withVoice = false, mode = "") {
+    if (!quickOverlay.hidden) {
+      if (mode) quickApi?.open?.(mode); else quickApi?.focus?.();
+      if (withVoice) quickApi?.startVoice?.();
+      return;
+    }
+    quickReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    quickOverlay.hidden = false;
+    quickOverlay.setAttribute("aria-hidden", "false");
+    document.body.classList.add("hub-quick-open");
+    if (mode) quickApi?.open?.(mode); else quickApi?.focus?.();
+    if (withVoice) { try { quickApi?.startVoice?.(); } catch { /* голос не блокирует лист */ } }
+  }
+
+  function hideQuickCaptureSheet() {
+    if (quickOverlay.hidden) return;
+    quickOverlay.hidden = true;
+    quickOverlay.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("hub-quick-open");
+    try { quickReturnFocus?.focus?.({ preventScroll: true }); } catch { /* фокус вернётся сам */ }
+    quickReturnFocus = null;
+  }
+
+  function closeQuickCaptureSheet() {
+    if (quickOverlay.hidden) return;
+    try { quickApi?.stopVoice?.(); } catch { /* распознавание уже остановлено */ }
+    /* v5.55: закрытие по фону, Escape или «×» очищает черновик — лист открывается чистым. */
+    try { quickApi?.close?.(); } catch { /* очистка не критична */ }
+    hideQuickCaptureSheet();
+  }
   let pulseNode = null;
   let vaultBannerNode = null;
   let dayWatcher = null;
@@ -1791,6 +1837,31 @@ export function installHub(app, options = {}) {
       refreshThemeDots();
     });
     const headActions = el("div", { class: "hub-head-actions" });
+    const quickTrigger = el("button", { type: "button", class: "hub-icon-btn hub-quick-trigger", "data-testid": "hub-quick-trigger", "aria-label": "Быстрая запись (удержание — голос)", title: "Быстрая запись · удержание — голос" });
+    const quickTriggerIcon = createUiIcon("plus", 18);
+    if (quickTriggerIcon) quickTrigger.append(quickTriggerIcon);
+    let quickPressTimer = 0;
+    let suppressClick = false;
+    const clearQuickPress = () => { if (quickPressTimer) clearTimeout(quickPressTimer); quickPressTimer = 0; };
+    quickTrigger.addEventListener("pointerdown", event => {
+      if (event.button != null && event.button !== 0) return;
+      suppressClick = false;
+      clearQuickPress();
+      quickPressTimer = setTimeout(() => {
+        quickPressTimer = 0;
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 700);
+        try { if (app?.settings?.muted !== true) navigator.vibrate?.(18); } catch { /* вибрация не обязательна */ }
+        openQuickCaptureSheet(true);
+      }, 450);
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) quickTrigger.addEventListener(type, clearQuickPress);
+    quickTrigger.addEventListener("contextmenu", event => event.preventDefault());
+    quickTrigger.addEventListener("click", () => {
+      if (suppressClick) { suppressClick = false; return; }
+      clearQuickPress();
+      openQuickCaptureSheet(false);
+    });
     const syncBtn = buildSyncChip();
     const chestBtn = el("button", { type: "button", class: "hub-icon-btn hub-chest-btn-open", id: "hub-chest-open", "data-testid": "hub-chest-open", "aria-label": "Сундучок дня: цитата и фраза", title: "Сундучок дня" });
         const chestIcon = createHubIcon("chest", 24);
@@ -1806,7 +1877,7 @@ export function installHub(app, options = {}) {
     gearDot.hidden = !app?.offline?.waiting;
     settingsBtn.append(gearDot);
     settingsBtn.addEventListener("click", openHubSettings);
-    headActions.append(syncBtn, chestBtn,  ambienceBtn, modeBtn, settingsBtn);
+    headActions.append(quickTrigger, syncBtn, chestBtn,  ambienceBtn, modeBtn, settingsBtn);
     const titleEl = el("h1", { class: "hub-title" }, wordmark);
     titleRow.append(titleEl, headActions);
     header.append(titleRow, greetingRow);
@@ -1848,7 +1919,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.54" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.55" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -1860,11 +1931,11 @@ export function installHub(app, options = {}) {
     const vaultBanner = buildVaultBanner();
     vaultBannerNode = vaultBanner;
     /* v5.34: быстрый ввод живёт сразу под строкой приветствия и над «Пульсом дня». */
-    root.append(header, quickHost, buildFocusPill(), buildNowPill(), syncPopover, bannerHost);
+    root.append(header, buildFocusPill(), buildNowPill(), syncPopover, bannerHost);
     if (pulseCard) root.append(pulseCard);
     /* v5.36: тихая полоса Сейфа — ниже «Пульса дня» и выше групп. */
     root.append(vaultBanner, groups);
-    root.append(inspirationStrip, usbCompactHost, footer);
+    root.append(inspirationStrip, footer);
     backdrop.replaceChildren(root);
     refreshThemeDots();
     return root;
@@ -1904,55 +1975,9 @@ export function installHub(app, options = {}) {
 
   function renderBackupBanner() {
     bannerHost.replaceChildren();
-    usbCompactHost.replaceChildren();
-    const snapshot = readUsbBackupState();
-    /* v5.12: отдельное напоминание только для приватных данных, которых нет в Firebase. */
-    let nudgeDismissed = false;
-    try { nudgeDismissed = localStorage.getItem("hub_backup_nudge_dismissed_v1") === "1"; } catch { nudgeDismissed = false; }
-    const vaultHasData = Boolean(readJsonLS("hub_vault_docs_v1", null)) || (readJsonLS("hub_vault_cards_v1", []) || []).length > 0;
-    const secretHasData = Boolean(readJsonLS("hub_notes_secret_v1", null));
-    let lastBackupAt = Number(snapshot.lastAt) || 0;
-    try { lastBackupAt = Math.max(lastBackupAt, Number(localStorage.getItem(LAST_BACKUP_LS)) || 0); } catch { /* приватный режим */ }
-    if (!nudgeDismissed && backupNudgeDue({ vaultHasData, secretHasData, lastBackupAt, now: Date.now() })) {
-      const line = el("div", { class: "hub-usb-compact hub-backup-card", role: "status", "data-testid": "hub-backup-nudge" });
-      const go = el("button", { type: "button", class: "hub-backup-card-primary", text: "Резервная копия" });
-      go.addEventListener("click", () => { void runUsbExport(go); });
-      const hide = el("button", { type: "button", class: "hub-backup-card-ghost", text: "Скрыть" });
-      hide.addEventListener("click", () => {
-        try { localStorage.setItem("hub_backup_nudge_dismissed_v1", "1"); } catch { /* приватный режим */ }
-        line.remove();
-      });
-      line.append(el("span", { text: "Книги, аудио, офлайн-пакеты и локальные данные стоит периодически сохранять на USB. Сейф и секреты без E2E-облака остаются на устройстве, а в архив попадают только зашифрованными." }), go, hide);
-      usbCompactHost.append(line);
-      return;
-    }
-    if (!usbBackupDue(snapshot, Date.now())) return;
-    let firstSeen = 0;
-    try {
-      firstSeen = Number(localStorage.getItem("hub_first_seen_v1")) || 0;
-      if (!firstSeen) { firstSeen = Date.now(); localStorage.setItem("hub_first_seen_v1", String(firstSeen)); }
-    } catch { firstSeen = 0; }
-    const placement = usbBannerPlacement({ lastAt: snapshot.lastAt, firstSeenAt: firstSeen, now: Date.now() });
-    if (placement === "compact") {
-      const line = el("div", { class: "hub-usb-compact hub-backup-card", role: "status", "data-testid": "hub-usb-compact" });
-      const goCompact = el("button", { type: "button", class: "hub-backup-card-primary", text: "Резервная копия" });
-      goCompact.addEventListener("click", () => { void runUsbExport(goCompact); });
-      line.append(el("span", { text: "Резервной копии ещё не было." }), goCompact);
-      usbCompactHost.append(line);
-      return;
-    }
-    const days = snapshot.lastAt ? Math.floor((Date.now() - snapshot.lastAt) / 86400000) : null;
-    const text = days == null ? "Флешка ещё ни разу не получала копию." : `Пора сохранить копию на флешку (прошло ${days} дн.).`;
-    const banner = el("div", { class: "hub-banner", role: "status" });
-    const go = el("button", { type: "button", class: "hub-banner-primary", text: "Экспортировать" });
-    go.addEventListener("click", () => { void runUsbExport(go); });
-    const later = el("button", { type: "button", class: "hub-banner-ghost", text: "Через 3 дня" });
-    later.addEventListener("click", () => {
-      writeUsbBackupState({ snoozeUntil: Date.now() + USB_SNOOZE_MS });
-      banner.remove();
-    });
-    banner.append(el("p", { text }), go, later);
-    bannerHost.append(banner);
+    /* v5.55: напоминание о USB живёт только в Настройках → Резервная копия.
+       На главном экране Хаба нет нижней карточки и баннера, чтобы не шуметь. */
+    if (usbCompactHost.isConnected) usbCompactHost.remove();
   }
 
   async function runUsbExport(trigger) {
@@ -2540,7 +2565,7 @@ export function installHub(app, options = {}) {
     fileInput.addEventListener("change", () => { void previewBackupImport(fileInput.files?.[0]); });
     const pair = el("div", { class: "hub-set-pair settings-btn-grid" });
     pair.append(backupNow, importBtn, fileInput);
-    cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), pair, el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает все 13 модулей и зашифрованные сейфы." }));
+    cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), pair, el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает все 13 модулей и зашифрованные сейфы. Сейф и секреты без E2E-облака остаются на устройстве, а в архив попадают только зашифрованными." }));
 
     cloudCard.append(
       (() => { const f = fold("Офлайн-пакеты и авиарежим", "hub-set-offline"); f.dataset.section = "hub-sec-offline"; adopt("offline-panel", f); adopt("settings-packs", f); return f; })(),
@@ -2912,6 +2937,7 @@ export function installHub(app, options = {}) {
   /* v5.34: контроллер быстрого ввода. Модули подтягиваются только по клику «Записать». */
   quickApi = mountQuickCapture(quickHost, {
     notify,
+    onClose: hideQuickCaptureSheet,
     icon: (name, size) => createUiIcon(name, size),
     playback,
     diag: recordDiagEvent,
@@ -3094,7 +3120,7 @@ export function installHub(app, options = {}) {
     try { window.history.replaceState(null, "", window.location.pathname + window.location.hash); } catch { /* старый браузер */ }
     if (launchAction.type === "quick") {
       openHub();
-      setTimeout(() => { try { quickApi?.open(launchAction.mode); } catch { /* ввод откроется вручную */ } }, 0);
+      setTimeout(() => { try { openQuickCaptureSheet(false, launchAction.mode); } catch { /* ввод откроется вручную */ } }, 0);
     } else if (launchAction.type === "module") {
       if (launchAction.moduleId === "vault" && launchAction.tab === "cards") {
         try { globalThis.__hubVaultTab = "cards"; } catch { /* глобальный флаг не критичен */ }

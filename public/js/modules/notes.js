@@ -903,14 +903,12 @@ export async function mount(container, ctx = {}) {
       chips.append(chip);
     }
 
-    /* v4.4 (P0-2.1): строка папок с живыми счётчиками. */
+    /* v5.55: одна горизонтальная лента папок. «Все · N» первая, секретная — последняя. */
     const counts = folderCounts(notes);
     const folderRow = el("div", { class: "notes-folders", role: "group", "aria-label": "Папки заметок", "data-testid": "notes-folders" });
     const allFolders = el("button", { type: "button", class: "notes-chip notes-folder notes-folder-all", "aria-pressed": String(state.folder === "all"), "data-testid": "notes-folder-all", text: `Все · ${notes.filter(note => note.folder !== "secret").length}` });
     allFolders.addEventListener("click", () => { state.folder = "all"; paint(); });
-    const totalNotes = notes.filter(note => note.folder !== "secret").length;
-    /* v4.8: дубль «Все · 0» в пустом состоянии не нужен. */
-    if (totalNotes > 0) folderRow.append(allFolders);
+    folderRow.append(allFolders);
     for (const folder of NOTE_USER_FOLDERS) {
       const chip = el("button", { type: "button", class: "notes-chip notes-folder", "aria-pressed": String(state.folder === folder.id), "data-testid": "notes-folder-" + folder.id, "aria-label": folder.title });
       const folderIcon = createUiIcon(folder.icon, 16);
@@ -919,40 +917,48 @@ export async function mount(container, ctx = {}) {
       chip.addEventListener("click", () => { state.folder = state.folder === folder.id ? "all" : folder.id; paint(); });
       folderRow.append(chip);
     }
-
-    const secretRow = el("div", { class: "notes-secret-row" });
-    const secretBtn = el("button", { type: "button", class: "notes-secret-btn", "data-testid": "notes-secret" });
-    const secretIcon = createUiIcon(state.secretUnlocked ? "eye" : "secret_lock", 20);
-    if (secretIcon) secretBtn.append(secretIcon);
-    secretBtn.append(el("span", { text: state.secretUnlocked ? "Секретная папка открыта" : "Секретная папка · Пароль №1" }));
-    secretBtn.addEventListener("click", () => {
-      if (state.secretUnlocked) { state.secretUnlocked = false; state.secretPassword = ""; state.secretNotes = []; paint(); return; }
-      openSecretDialog();
+    const secretActive = state.folder === "secret";
+    const secretChip = el("button", { type: "button", class: "notes-chip notes-folder notes-folder-secret", "aria-pressed": String(secretActive), "data-testid": "notes-folder-secret", text: `🔒 Секретная · ${counts.secret || 0}` });
+    secretChip.addEventListener("click", () => {
+      if (secretActive && state.secretUnlocked) return;
+      if (!state.secretUnlocked) { openSecretDialog(); return; }
+      state.folder = "secret";
+      paint();
     });
-    /* v5.49: честный статус канала. Секретные заметки уходят в облако ТОЛЬКО
-       запечатанными паролем №1 — открытого текста там нет. */
-    secretRow.append(secretBtn, el("p", { class: "notes-hint", text: "Секретные заметки шифруются на устройстве. В облако уходит только запечатанный сейф под вашим Паролем №1." }), secretCloudPill());
+    folderRow.append(secretChip);
 
     const list = buildList(notes);
+    const secretPanel = el("section", { class: "notes-secret-panel", "data-testid": "notes-secret-panel", hidden: !secretActive });
+    if (secretActive) {
+      /* v5.49/v5.55: приватность и E2E-статус видны только внутри выбранной Секретной. */
+      secretPanel.append(el("p", { class: "notes-hint notes-secret-privacy", text: "Секретные заметки шифруются на устройстве. В облако уходит только запечатанный сейф под вашим Паролем №1." }), secretCloudPill());
+      if (!state.secretUnlocked) {
+        const unlock = el("button", { type: "button", class: "notes-primary notes-secret-unlock", "data-testid": "notes-secret-unlock", text: "🔒 Открыть секретную папку" });
+        unlock.addEventListener("click", () => openSecretDialog());
+        secretPanel.append(unlock);
+      } else {
+        const secretAdd = el("button", { type: "button", class: "notes-primary notes-secret-add", text: "＋ Секретная заметка", "data-testid": "notes-secret-add" });
+        secretAdd.addEventListener("click", () => openEditor(null, true));
+        secretPanel.append(secretAdd);
+        const secretList = el("div", { class: "notes-list notes-secret-list", "data-testid": "notes-secret-list" });
+        if (!state.secretNotes.length) secretList.append(el("p", { class: "notes-empty", text: "В секретной папке пока нет заметок." }));
+        for (const note of state.secretNotes) secretList.append(noteCard(note, true));
+        const conflict = secretConflictBanner();
+        if (conflict) secretPanel.append(conflict);
+        secretPanel.append(el("h3", { class: "notes-section", text: "Секретная папка" }), secretList);
+      }
+    }
 
-    body.replaceChildren(...(tags.length ? [toolbar, folderRow, chips, secretRow] : [toolbar, folderRow, secretRow]));
+    body.replaceChildren(toolbar, folderRow);
+    if (tags.length) body.append(chips);
     const archiveHint = notesArchiveHint(notes.length);
     if (archiveHint) body.append(el("p", { class: "notes-hint", "data-testid": "notes-archive-hint", text: archiveHint }));
-    if (state.secretUnlocked) {
-      const secretAdd = el("button", { type: "button", class: "notes-primary notes-secret-add", text: "＋ Секретная заметка", "data-testid": "notes-secret-add" });
-      secretAdd.addEventListener("click", () => openEditor(null, true));
-      body.append(secretAdd);
-      const secretList = el("div", { class: "notes-list notes-secret-list", "data-testid": "notes-secret-list" });
-      if (!state.secretNotes.length) secretList.append(el("p", { class: "notes-empty", text: "В секретной папке пока нет заметок." }));
-      for (const note of state.secretNotes) secretList.append(noteCard(note, true));
-      body.append(el("h3", { class: "notes-section", text: "Секретная папка" }));
-      const conflict = secretConflictBanner();
-      if (conflict) body.append(conflict);
-      body.append(secretList);
+    if (secretActive) body.append(secretPanel);
+    else {
+      body.append(list);
+      /* v5.47/v5.55: «2 мин на английском» — ниже списка, только для обычных заметок. */
+      if (readGentleEnglish()) body.append(buildReflectionStrip());
     }
-    /* v5.47: тихая вечерняя рефлексия — только в обычном списке и только при мягкой практике. */
-    if (readGentleEnglish()) body.append(buildReflectionStrip());
-    body.append(list);
   }
 
   /* ===== v5.47: «2 мин на английском» — вечерняя рефлексия =====
@@ -1075,54 +1081,30 @@ export async function mount(container, ctx = {}) {
   }
 
   function noteCard(note, secret) {
-    const card = el("article", { class: "notes-card", "data-testid": secret ? "notes-secret-card" : "notes-card" });
+    /* v5.55: компактная строка-карточка. Вся редактура, чек-лист и закрепление
+       живут в openEditor — на карточке только заголовок, прогресс и метаданные. */
+    const card = el("article", { class: "notes-card", "data-testid": secret ? "notes-secret-card" : "notes-card", role: "button", tabindex: "0", "aria-label": `Открыть заметку: ${note.title}` });
     const titleRow = el("div", { class: "notes-card-head" });
     titleRow.append(el("h3", { class: "notes-card-title", text: note.title }));
     if (note.pinned) titleRow.append(el("span", { class: "notes-pin", text: "★", "aria-label": "Закреплено" }));
-    const meta = el("p", { class: "notes-meta", text: new Date(note.updatedAt).toLocaleDateString("ru-RU") + (note.tags.length ? " · " + note.tags.map(tag => `#${tag}`).join(" ") : "") });
-    const preview = el("p", { class: "notes-preview", text: notePreview(note.body, 140) });
-    card.append(titleRow, meta, preview);
-
-    const checklist = parseNoteChecklist(note.body)
-      .filter(item => cleanNoteChecklistItemText(item.text));
-    let checklistBody = note.body;
+    const checklist = parseNoteChecklist(note.body).filter(item => cleanNoteChecklistItemText(item.text));
     if (checklist.length) {
-      const checklistList = el("div", { class: "notes-checklist", "data-testid": "notes-card-checklist" });
-      for (const item of checklist) {
-        const row = el("label", { class: "notes-checklist-item" });
-        const box = el("input", { type: "checkbox", "aria-label": item.text || "Пункт чек-листа" });
-        box.checked = item.checked;
-        box.addEventListener("change", () => {
-          checklistBody = toggleNoteCheckbox(checklistBody, item.index);
-          if (secret) {
-            const next = state.secretNotes.map(entry => entry.id === note.id ? { ...entry, body: checklistBody, updatedAt: Date.now() } : entry);
-            void persistSecretNotes(next).then(ok => { if (ok) paint(); });
-          } else {
-            const next = getNotes().map(entry => entry.id === note.id ? { ...entry, body: checklistBody, updatedAt: Date.now() } : entry);
-            void saveAll(next).then(ok => { if (ok) paint(); });
-          }
-        });
-        row.append(box, el("span", { text: item.text }));
-        checklistList.append(row);
-      }
-      card.append(checklistList);
+      const done = checklist.filter(item => item.checked).length;
+      titleRow.append(el("span", { class: "notes-card-progress", "data-testid": "notes-card-progress", text: `✓ ${done}/${checklist.length}` }));
     }
-
-    const actions = el("div", { class: "notes-card-actions" });
-    const edit = el("button", { type: "button", class: "notes-mini", text: "Изменить" });
-    edit.addEventListener("click", () => openEditor(note, secret));
-    actions.append(edit);
-    if (!secret) {
-      const pin = el("button", { type: "button", class: "notes-mini", text: note.pinned ? "Открепить" : "Закрепить" });
-      pin.addEventListener("click", () => {
-        void (async () => {
-          const notes = getNotes().map(item => item.id === note.id ? { ...item, pinned: !item.pinned } : item);
-          if (await saveAll(notes)) paint();
-        })();
-      });
-      actions.append(pin);
-    }
-    card.append(actions);
+    const tags = Array.isArray(note.tags) && note.tags.length ? note.tags.map(tag => `#${tag}`).join(" ") : "";
+    const date = new Date(note.updatedAt).toLocaleDateString("ru-RU");
+    const meta = el("p", { class: "notes-card-meta" });
+    meta.append(el("span", { class: "notes-card-folder", text: folderTitle(note.folder) }), el("span", { class: "notes-card-date", text: date }));
+    if (tags) meta.append(el("span", { class: "notes-card-tags", text: tags }));
+    card.append(titleRow, meta);
+    const open = () => openEditor(note, secret);
+    card.addEventListener("click", open);
+    card.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      open();
+    });
     return card;
   }
 
@@ -1410,6 +1392,22 @@ export async function mount(container, ctx = {}) {
       })();
     });
 
+    let pinnedNow = Boolean(existing?.pinned);
+    const pinToggle = existing && !secret ? el("button", { type: "button", class: "notes-mini notes-pin-toggle", "data-testid": "notes-pin-toggle", text: pinnedNow ? "★ Открепить" : "☆ Закрепить" }) : null;
+    if (pinToggle) {
+      pinToggle.addEventListener("click", () => {
+        void (async () => {
+          const nextPinned = !pinnedNow;
+          const notes = getNotes().map(note => note.id === existing.id ? { ...note, pinned: nextPinned } : note);
+          if (await saveAll(notes)) {
+            pinnedNow = nextPinned;
+            pinToggle.textContent = pinnedNow ? "★ Открепить" : "☆ Закрепить";
+            notify(pinnedNow ? "Заметка закреплена." : "Заметка откреплена.");
+          }
+        })();
+      });
+    }
+
     const remove = existing ? el("button", { type: "button", class: "notes-danger", text: "Удалить" }) : null;
     if (remove) {
       remove.addEventListener("click", () => {
@@ -1572,6 +1570,7 @@ export async function mount(container, ctx = {}) {
     if (!secret) dialogBody.append(coachBar, enPill, enPanel, coachCheck, coachReview);
     if (secretToggle) dialogBody.append(secretToggle);
     dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, checklistEditor, error, save);
+    if (pinToggle) dialogBody.append(pinToggle);
     if (remove) dialogBody.append(remove);
     dialog.append(headRow, dialogBody);
     root.append(dialog);
@@ -1584,8 +1583,11 @@ export async function mount(container, ctx = {}) {
   function secretCloudLabel() {
     if (state.secretCloud === "synced") return SECRET_CLOUD_SYNCED;
     if (state.secretCloud === "pending" || readE2eFlag(E2E_NOTES_DIRTY_LS)) return SECRET_CLOUD_PENDING;
-    if (state.secretCloud === "local") return SECRET_CLOUD_LOCAL;
-    return readE2eFlag(E2E_NOTES_LAST_LS) ? SECRET_CLOUD_SYNCED : SECRET_CLOUD_LOCAL;
+    /* v5.55: вход в Google + прошлый E2E-обмен — это облако, даже если сейчас офлайн. */
+    const cloud = notesCloudApi(ctx);
+    const signed = Boolean(cloud && notesCloudSigned(cloud));
+    if (signed && readE2eFlag(E2E_NOTES_LAST_LS)) return SECRET_CLOUD_SYNCED;
+    return SECRET_CLOUD_LOCAL;
   }
 
   function secretCloudPill() {
@@ -1694,6 +1696,7 @@ export async function mount(container, ctx = {}) {
               const created = await sealWithPassword(cloudOpened, password);
               if (!writeSecretContainer(created)) { error.textContent = "Не удалось открыть сейф из облака."; error.hidden = false; return; }
               state.secretUnlocked = true;
+              state.folder = "secret";
               state.secretPassword = password;
               state.secretNotes = split.live.map(normalizeNote).filter(Boolean);
               state.secretTombstones = split.tombstones;
@@ -1707,6 +1710,7 @@ export async function mount(container, ctx = {}) {
             const created = await sealWithPassword([], password);
             if (!writeSecretContainer(created)) { error.textContent = "Не удалось создать папку."; error.hidden = false; return; }
             state.secretUnlocked = true;
+            state.folder = "secret";
             state.secretPassword = password;
             state.secretNotes = [];
             state.secretTombstones = [];
@@ -1724,6 +1728,7 @@ export async function mount(container, ctx = {}) {
           if (!Array.isArray(opened)) { error.textContent = "Неверный пароль."; error.hidden = false; return; }
           const split = splitSecretPayload(opened);
           state.secretUnlocked = true;
+          state.folder = "secret";
           state.secretPassword = password;
           state.secretNotes = split.live.map(normalizeNote).filter(Boolean);
           state.secretTombstones = split.tombstones;
