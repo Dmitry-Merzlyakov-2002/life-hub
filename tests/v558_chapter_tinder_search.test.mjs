@@ -1,3 +1,4 @@
+
 import { fileURLToPath } from "node:url";
 /* v5.58: слова главы в Word Tinder и единый офлайн-поиск Хаба. */
 import test from "node:test";
@@ -288,10 +289,10 @@ test("v5.58 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.58 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.59");
+  assert.equal(version, "5.60");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v559-1");
+  assert.equal(shell, "ear-shell-v560-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -302,7 +303,7 @@ test("v5.58 VERSION: profile, offline, sw, backup, hub, guide, docs и CI син
   assert.ok(pages.includes(`APP_VERSION = "${version}"`));
   assert.ok(pages.includes(`MONOLITH v${version}`));
   assert.ok(pages.includes("sleep 20"));
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.59"));
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.60"));
   assert.ok(readText("README.md").includes("## MONOLITH v5.59"));
   assert.equal((readText("README.md").match(/```/g) || []).length % 2, 0);
 });
@@ -315,5 +316,7 @@ test("v5.58 GUIDE: ровно пять вкладок и маркеры v5.58", 
     assert.ok(guide.includes(marker), `guide.js потерял ${marker}`);
   }
 });
+
+
 
 

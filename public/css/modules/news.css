@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.3 «🌍 Новости · 10 сфер» — спокойный дайджест и контекстный ИИ-чат. */
 
 .news-root {
@@ -981,4 +982,120 @@ body:has(dialog[open]) .news-root #ai-status-open {
     height: auto;
     min-height: 44px;
   }
+}
+
+
+
+/* ===== v5.60: понятный дайджест, симметричный селектор и спокойный ИИ-чат ===== */
+/* Счётчики на пилюлях сфер: цифра приходит из data-count, DOM-текст не меняется. */
+.news-spheres .news-sphere[data-count]::after {
+  content: " · " attr(data-count);
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: 0.72;
+  pointer-events: none;
+}
+.news-digest-meta {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 2px;
+}
+.news-digest-meta[hidden] { display: none; }
+.news-digest-line {
+  margin: 0;
+  font: 600 12.5px/1.4 var(--font-ui);
+  color: var(--text-secondary, var(--text));
+  overflow-wrap: anywhere;
+}
+.news-digest-translated {
+  margin: 0;
+  font: 600 12px/1.4 var(--font-ui);
+  color: var(--ai-ok, var(--accent));
+}
+.news-digest-info { margin: 0; }
+.news-digest-info-summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-alt, var(--surface));
+  color: var(--text-secondary, var(--text));
+  font: 600 11.5px/1 var(--font-ui);
+  cursor: pointer;
+  list-style: none;
+}
+.news-digest-info-summary::-webkit-details-marker { display: none; }
+.news-digest-info-body {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt, var(--surface));
+  font: 500 12px/1.45 var(--font-ui);
+  color: var(--text-secondary, var(--text));
+}
+/* Подпись «Карточек:» — 1 · 3 · 5 больше не читается как число новостей. */
+.news-topic-count-label {
+  flex: 0 0 auto;
+  align-self: center;
+  font: 600 12px/1 var(--font-ui);
+  color: var(--text-secondary, var(--text));
+  white-space: nowrap;
+}
+/* Симметричный трёхколоночный селектор вместо сжатой единицы слева. */
+.news-topic-counts,
+.news-topic-count {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(44px, 1fr));
+  padding: 3px;
+  gap: 2px;
+  border-radius: 999px;
+  align-items: center;
+  justify-items: stretch;
+}
+.news-topic-counts .news-topic-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: auto;
+  min-width: 44px;
+  min-height: 38px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  text-align: center;
+  line-height: 1;
+}
+@media (pointer: coarse) {
+  .news-topic-counts .news-topic-count { min-height: 44px; }
+}
+/* ИИ-чат по карточке: без ручки ресайза и без зелёной рамки у ошибки. */
+.news-card-chat textarea,
+.news-card-chat .news-chat-input {
+  resize: none;
+}
+.news-bubble-ai.news-bubble-error {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color: var(--text);
+}
+.news-bubble-ai.news-bubble-error::before {
+  background: var(--danger);
+}
+/* Один нижний тост: пока висит новостной статус, плавающая ИИ-пилюля скрыта. */
+html[data-news-toast="1"] .ai-status-host,
+html[data-news-toast="1"] #ai-status-open {
+  display: none !important;
+}
+.ai-status-host {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+html[data-news-toast="1"] #hub-toast,
+html[data-news-toast="1"] .hub-toast {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }

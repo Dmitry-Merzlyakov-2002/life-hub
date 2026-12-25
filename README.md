@@ -1,7 +1,8 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.59
+
+# English Audio Reader (`earApp`) · MONOLITH v5.60
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -129,9 +130,17 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **ИИ:** `⚡ Быстро` / `✦ Качественно` с живым статусом; Connected Speech `🎧 Из книги` и `🎙 Вариант ИИ`.
 - **SRS:** `🖼 Визуальный квиз` (Dual Coding).
 - **Темы:** настраиваемая подсветка для всех 6 тем (яркость и площадь), на «Бумаге» скрыта.
-- **Оболочка:** `ear-shell-v559-1`, 119 путей, без миграций БД.
+- **Оболочка:** `ear-shell-v560-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.60 — News Dedupe, AI Card Chat Fix, Digest Clarity & Quick Capture Voice/UI Polish
+- Версии: `APP_VERSION=APP_RELEASE=5.60`, `SHELL_CACHE=ear-shell-v560-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
+- Новости без дублей: `canonicalNewsUrl` срезает `www.`, хэш, хвостовые слэши, `utm_*` и трекинг и уравнивает http/https, а `dedupeNewsItems` склеивает карточки по ссылке, по домену с исходным заголовком и по домену с временем публикации ±15 минут и пересечением слов (Jaccard >= 0.45). Одна история в трёх переводах становится одной самой полной карточкой, источники суммируются, дубли вычищаются уже при первом открытии.
+- ИИ-чат по карточке: thinking-модели больше не отдают «пустой ответ» — рассуждения (`part.thought`) не считаются текстом, пустой ответ один раз повторяется без thinking с расширенным лимитом, а ошибка называет настоящую причину (`finishReason`, HTTP-код, лимит или квота) вместо ложного «проверьте интернет и ключ». Источник подписан коротким доменом, у ошибки приглушённая рамка, поле ввода без ручки ресайза.
+- Дайджест понятен: у сфер живые счётчики, над лентой строка `14 новостей · 10 сфер · RSS/Worker · обновлено 12:49` и `Переведено 9 из 14`, справка «Откуда новости?», подпись «Карточек:» у `1 · 3 · 5` и симметричный трёхколоночный селектор без сжатой единицы.
+- Быстрая запись: «1.500» читается как 1500 RSD (как и `12.500`, `1.200.000`, `1,500`, `1,5 к`), обычные десятичные `1.5` и `45.90` не ломаются, «в 5 к врачу» остаётся предлогом; фокус подсвечивает всю строку, пять типов переносятся целиком, а серая полоса прокрутки у папок скрыта.
+- Проверки: `tests/v560_news_quick_polish.test.mjs` фиксирует канонизацию и дедупликацию, поведение ИИ-чата с thinking-моделями и честные причины, CSS новостей и быстрой записи, разбор сумм, а также Zero-XSS, отсутствие lookbehind, баланс CSS, accent guard, WCAG, 119 путей, версии и документацию. Подробности — в `CURRENT_SPEC.md`, раздел «v5.60».
 
 ## MONOLITH v5.59 — Cross-Device Elite Polish: Phone 384px, Tablet 820px & Laptop 1440px
 - Версии: `APP_VERSION=APP_RELEASE=5.59`, `SHELL_CACHE=ear-shell-v559-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
@@ -468,6 +477,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 

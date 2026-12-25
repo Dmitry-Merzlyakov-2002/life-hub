@@ -1,5 +1,6 @@
 
 
+
 /* Release v1.3 (расширение v1.2) — выход в актив, Connected Speech 0.80×, культурные сноски, Colab-импорт.
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
@@ -278,10 +279,12 @@ export function quoteInChunk(quote, chunkText) {
   return words.filter(w => set.has(w)).length / words.length >= 0.6;
 }
 export const MAX_NOTES_PER_BLOCK = 6;
+/* v5.60: новостной журналистике нужен нейтральный порог — BLOCK_ONLY_HIGH
+   не глушит фактические объяснения мировых событий пустым телом ответа. */
 export const GEMINI_SAFETY = Object.freeze([
   "HARM_CATEGORY_HARASSMENT", "HARM_CATEGORY_HATE_SPEECH",
   "HARM_CATEGORY_SEXUALLY_EXPLICIT", "HARM_CATEGORY_DANGEROUS_CONTENT"
-].map(category => Object.freeze({ category, threshold: "BLOCK_NONE" })));
+].map(category => Object.freeze({ category, threshold: "BLOCK_ONLY_HIGH" })));
 
 const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const isObj = v => v && typeof v === "object" && !Array.isArray(v);
@@ -1327,11 +1330,24 @@ export function buildRequest(link, system, user, opts = {}) {
 }
 
 export const isMaxTokens = (link, data) => link?.provider === "gemini" && data?.candidates?.[0]?.finishReason === "MAX_TOKENS";
+/* v5.60: у thinking-моделей (Gemini 2.5 / 3 Preview) часть ответа — внутренние
+   рассуждения с флагом thought. Они не являются видимым текстом и не должны
+   ни подменять ответ, ни обнулять его. */
+export function geminiVisibleParts(data) {
+  const parts = data?.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return [];
+  return parts.filter(part => part && part.thought !== true && typeof part.text === "string" && part.text !== "");
+}
+export function hasVisibleGeminiText(data) {
+  return geminiVisibleParts(data).some(part => String(part.text).trim() !== "");
+}
 export function extractText(link, data) {
   if (link.provider === "gemini") {
-    const parts = data?.candidates?.[0]?.content?.parts;
-    const text = Array.isArray(parts) ? parts.map(p => p?.text || "").join("") : "";
-    if (!text) throw new AiError("Пустой ответ Gemini" + (isMaxTokens(link, data) ? ": MAX_TOKENS" : data?.promptFeedback?.blockReason ? ": " + data.promptFeedback.blockReason : ""), 0, link.id);
+    const text = geminiVisibleParts(data).map(part => part.text).join("");
+    if (!text) {
+      const finish = String(data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || "");
+      throw new AiError("Пустой ответ Gemini" + (finish ? ": " + finish : ""), 0, link.id);
+    }
     return text;
   }
   if (link.provider === "cohere") {
@@ -1403,9 +1419,10 @@ export class ProviderChain {
     if (signal) { if (signal.aborted) controller.abort(); else signal.addEventListener("abort", onAbort, { once: true }); }
     try {
       let override = link.provider === "gemini" ? (this.noThinkingModels.has(link.model) ? "none" : (this.thinkingOverride.get(link.model) || null)) : null;
-      let probing = false, truncRetried = false;
+      let probing = false, truncRetried = false, emptyRetried = false;
+      let maxOutput = opts.maxOutputTokens;
       for (let attempt = 0; ; attempt++) {
-        const { url, init } = buildRequest(link, system, user, { thinking: mode, thinkingOverride: override, maxOutputTokens: opts.maxOutputTokens, temperature: opts.temperature, plain: opts.plain });
+        const { url, init } = buildRequest(link, system, user, { thinking: mode, thinkingOverride: override, maxOutputTokens: maxOutput, temperature: opts.temperature, plain: opts.plain });
         const response = await this.fetchImpl(url, { ...init, signal: controller.signal });
         /* Модель запоминается как «без thinking» только после того, как повтор без thinkingConfig не вернул HTTP 400. */
         if (probing) {
@@ -1417,6 +1434,15 @@ export class ProviderChain {
           /* v2.8.1: обрезка по MAX_TOKENS при включённом thinking — один повтор на той же модели с меньшим бюджетом. */
           if (!truncRetried && isMaxTokens(link, data) && (resolveThinkingConfig(mode, override, link.model)?.thinkingBudget || 0) > 0) {
             truncRetried = true; override = override === "min" ? "none" : "min"; continue;
+          }
+          /* v5.60: thinking-модель потратила весь бюджет на рассуждения и не
+             оставила видимого текста. Один честный повтор: без thinking и с
+             расширенным потолком, чтобы ответ гарантированно поместился. */
+          if (!emptyRetried && link.provider === "gemini" && !hasVisibleGeminiText(data)) {
+            emptyRetried = true;
+            override = "none";
+            maxOutput = Math.max(2048, Math.floor(Number(opts.maxOutputTokens) || 0));
+            continue;
           }
           return extractText(link, data);
         }
@@ -4448,3 +4474,5 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
+

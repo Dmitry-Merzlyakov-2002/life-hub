@@ -2,6 +2,7 @@
 
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «🌍 Новости · 10 сфер».
    Спокойный дайджест: десять сфер, ручные заметки и разбор ответа ИИ.
@@ -474,6 +475,145 @@ export function newsSourceDomain(url) {
   if (!clean) return "";
   const match = clean.match(/^https?:\/\/([^/?#]+)/i);
   return match ? match[1].replace(/^www\./i, "").slice(0, 80) : "";
+}
+
+/* ================= v5.60: пуленепробиваемая дедупликация =================
+   Живой дефект: одна и та же история ScienceDaily приходила трижды с тремя
+   разными переводами. Причина — сравнение только сырого url. Здесь канонизация
+   ссылки, заголовка и времени публикации сводит такие карточки в одну. */
+const NEWS_URL_NOISE_PARAMS = new Set(["fbclid", "gclid", "ref", "source", "ncid", "ocid", "cmp", "s", "share"]);
+export function canonicalNewsUrl(url) {
+  const raw = String(url ?? "").trim();
+  if (!raw) return "";
+  let parsed = null;
+  try { parsed = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`); } catch { parsed = null; }
+  if (!parsed) {
+    return raw.toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/^www\./, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
+  }
+  const host = String(parsed.hostname || "").toLowerCase().replace(/^www\./, "");
+  const params = [];
+  for (const [key, value] of parsed.searchParams) {
+    const low = key.toLowerCase();
+    if (low.startsWith("utm_") || NEWS_URL_NOISE_PARAMS.has(low)) continue;
+    params.push([low, value]);
+  }
+  params.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+  const search = params.length ? "?" + params.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join("&") : "";
+  const path = String(parsed.pathname || "").replace(/\/+$/, "");
+  return host + path + search;
+}
+function newsDedupeTokens(value) {
+  const set = new Set();
+  for (const token of String(value ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").split(" ")) {
+    if (token.length > 2) set.add(token);
+  }
+  return set;
+}
+function newsDedupeOverlap(left, right) {
+  if (!left.size || !right.size) return 0;
+  let shared = 0;
+  for (const token of left) if (right.has(token)) shared += 1;
+  return shared / (left.size + right.size - shared);
+}
+function newsDedupeTitle(item) {
+  return String(item?.origTitle || item?.rawTitle || item?.title || "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+function newsDedupeDomain(item) {
+  const direct = String(item?.domain || item?.sourceDomain || "").trim().toLowerCase().replace(/^www\./, "");
+  return direct || String(newsSourceDomain(item?.url || "") || "").toLowerCase();
+}
+function newsDedupeTime(item) {
+  const time = newsParseTime(item?.publishedAt || item?.date || item?.pubDate || "");
+  return Number.isFinite(time) ? time : null;
+}
+/* Насколько карточка «богатая»: русский текст, полное описание, охват изданий. */
+function newsDedupeScore(item) {
+  const summary = String(item?.summary || "");
+  const details = String(item?.details || "");
+  let score = 0;
+  if (String(item?.title || "").trim() && !needsNewsTranslation(item)) score += 40;
+  score += Math.min(summary.length, 600) / 20;
+  score += Math.min(details.length, 2000) / 100;
+  score += Math.min(20, Math.max(0, Number(item?.coverageCount) || 0)) * 2;
+  if (item?.origin === "live-feed") score += 3;
+  if (item?.direct === true) score += 1;
+  return score;
+}
+/* Слияние дублей: остаётся самая полная карточка, источники суммируются без повторов. */
+function mergeNewsDuplicates(base, extra) {
+  const rich = newsDedupeScore(extra) > newsDedupeScore(base) ? extra : base;
+  const poor = rich === base ? extra : base;
+  const merged = { ...rich };
+  for (const field of ["summary", "details", "url", "publishedAt", "date"]) {
+    if (!String(merged[field] ?? "").trim() && String(poor[field] ?? "").trim()) merged[field] = poor[field];
+  }
+  const sources = [];
+  const pushSource = value => {
+    const src = String(value || "").trim();
+    if (src && !sources.some(existing => existing.toLowerCase() === src.toLowerCase())) sources.push(src);
+  };
+  for (const value of Array.isArray(rich.otherSources) ? rich.otherSources : []) pushSource(value);
+  for (const value of Array.isArray(poor.otherSources) ? poor.otherSources : []) pushSource(value);
+  pushSource(poor.source);
+  merged.otherSources = sources.slice(0, 6);
+  merged.coverageCount = Math.max(
+    Number(rich.coverageCount) || 0,
+    Number(poor.coverageCount) || 0,
+    sources.length + 1
+  );
+  return merged;
+}
+/* Дедупликация: (1) канонический URL, (2) домен + нормализованный исходный
+   заголовок, (3) домен + время в пределах ±15 минут + пересечение ключевых
+   слов >= 0.45 — именно этот случай ловит одну новость в трёх переводах. */
+export function dedupeNewsItems(items) {
+  const list = (Array.isArray(items) ? items : []).filter(item => item && typeof item === "object");
+  const out = [];
+  for (const item of list) {
+    const urlKey = canonicalNewsUrl(item.url);
+    const domain = newsDedupeDomain(item);
+    const title = newsDedupeTitle(item);
+    const tokens = newsDedupeTokens(title);
+    const time = newsDedupeTime(item);
+    let matched = -1;
+    for (let index = 0; index < out.length; index += 1) {
+      const entry = out[index];
+      const entryKey = canonicalNewsUrl(entry.url);
+      if (urlKey && entryKey && urlKey === entryKey) { matched = index; break; }
+      const entryDomain = newsDedupeDomain(entry);
+      if (!domain || !entryDomain || domain !== entryDomain) continue;
+      if (title && title === newsDedupeTitle(entry)) { matched = index; break; }
+      const entryTime = newsDedupeTime(entry);
+      if (time != null && entryTime != null && Math.abs(time - entryTime) <= 15 * 60000
+        && newsDedupeOverlap(tokens, newsDedupeTokens(newsDedupeTitle(entry))) >= 0.45) {
+        matched = index;
+        break;
+      }
+    }
+    if (matched < 0) { out.push(item); continue; }
+    out[matched] = mergeNewsDuplicates(out[matched], item);
+  }
+  return out;
+}
+
+/* v5.60: человеческие числа для строки дайджеста. */
+export function newsPlural(count, one, few, many) {
+  const value = Math.abs(Number(count) || 0) % 100;
+  const last = value % 10;
+  if (value > 10 && value < 20) return many;
+  if (last > 1 && last < 5) return few;
+  if (last === 1) return one;
+  return many;
+}
+export function newsDigestStamp(items) {
+  let latest = 0;
+  for (const item of Array.isArray(items) ? items : []) {
+    const time = newsParseTime(item?.updatedAt || item?.createdAt || item?.publishedAt || item?.date || "");
+    if (Number.isFinite(time) && time > latest) latest = time;
+  }
+  if (!latest) return "";
+  const date = new Date(latest);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 export function newsSphereId(value) {
@@ -1531,6 +1671,29 @@ export function buildNewsCardChatSystemPrompt() {
   return NEWS_CARD_CHAT_SYSTEM_PROMPT;
 }
 
+/* v5.60: короткое имя источника — домен вместо длинного RSS-слогана. */
+export function newsChatSourceLabel(item) {
+  const domain = String(newsSourceDomain(item?.url || "") || "").trim();
+  const fallback = String(item?.source || item?.sourceTitle || "").trim();
+  const raw = domain || fallback;
+  if (!raw) return "";
+  const short = (raw.replace(/\s*[-–—|:]\s.*$/u, "").replace(/\s+/gu, " ").trim() || raw);
+  return short.length > 48 ? short.slice(0, 47).trimEnd() + "…" : short;
+}
+/* v5.60: честная причина вместо ложного «проверьте интернет и ключ», если
+   ключ рабочий, а модель просто не вернула видимый текст. */
+export function newsChatErrorReason(error) {
+  const message = String(error?.message || "").trim();
+  if (error?.name === "AbortError") return "ИИ не ответил за 25 секунд — попробуйте ещё раз";
+  if (/MAX_TOKENS/u.test(message)) return "Модель обрезала ответ по лимиту длины";
+  if (/SAFETY|PROHIBITED|blockReason|BLOCK_/u.test(message)) return "Модель не вернула текст (ограничение безопасности или квоты)";
+  if (/пустой ответ модели|Пустой ответ/u.test(message)) return "Модель не вернула текст (ограничение безопасности или квоты)";
+  if (/RESOURCE_EXHAUSTED|quota|квот|\b429\b/iu.test(message)) return "Исчерпана квота ИИ-модели — попробуйте позже";
+  if (/PERMISSION|API key|ключ|\b401\b|\b403\b/iu.test(message)) return "Ключ ИИ не принят — проверьте его в настройках";
+  if (/Failed to fetch|NetworkError|network|сеть|offline/iu.test(message)) return "Сеть недоступна — проверьте подключение";
+  return message ? message.slice(0, 160).replace(/\.$/, "") : "нет ответа модели";
+}
+
 export function normalizeNewsChatAnswer(value) {
   if (typeof value === "string") return value.replace(/\s+$/g, "").trim();
   if (!value || typeof value !== "object") return "";
@@ -2158,10 +2321,28 @@ export function ensureNewsJobHooks() {
 
 export async function mount(container, ctx = {}) {
   unmount();
-  const notify = message => { try { ctx.notify?.(message); } catch { /* уведомление не критично */ } };
+  /* v5.60: пока висит новостной тост, плавающая ИИ-пилюля скрыта —
+     два всплывающих блока больше никогда не наезжают друг на друга. */
+  let newsToastTimer = 0;
+  const notify = message => {
+    try { ctx.notify?.(message); } catch { /* уведомление не критично */ }
+    try {
+      const doc = root?.ownerDocument || globalThis.document;
+      if (!doc?.documentElement) return;
+      doc.documentElement.dataset.newsToast = "1";
+      clearTimeout(newsToastTimer);
+      newsToastTimer = setTimeout(() => { try { delete doc.documentElement.dataset.newsToast; } catch { /* уже снят */ } }, 3600);
+    } catch { /* среда без DOM */ }
+  };
   let prefs = normalizeModulePrefs("news", readPreference(NEWS_PREFS_LS));
+  /* v5.60: дубли, уже лежащие на телефоне, вычищаются при первом открытии. */
+  const storedNewsRaw = (readJson(NEWS_LS, []) || []).map(normalizeNewsItem).filter(Boolean);
+  const storedNewsItems = dedupeNewsItems(storedNewsRaw);
+  if (storedNewsItems.length !== storedNewsRaw.length) {
+    try { writeJson(NEWS_LS, storedNewsItems); } catch { /* чистка не критична */ }
+  }
   const state = {
-    items: (readJson(NEWS_LS, []) || []).map(normalizeNewsItem).filter(Boolean),
+    items: storedNewsItems,
     spheres: (() => {
       const stored = readJson(NEWS_PREFS_LS, null);
       const valid = new Set(activeNewsSphereIds(prefs));
@@ -2210,7 +2391,7 @@ export async function mount(container, ctx = {}) {
   function onCloudDigest() {
     try {
       const stored = readJson(NEWS_LS, []);
-      state.items = (Array.isArray(stored) ? stored : []).map(normalizeNewsItem).filter(Boolean);
+      state.items = dedupeNewsItems((Array.isArray(stored) ? stored : []).map(normalizeNewsItem).filter(Boolean));
       prefs = normalizeModulePrefs("news", readPreference(NEWS_PREFS_LS));
       applyModulePrefs("news", prefs, root);
       const sphereStore = readJson(NEWS_PREFS_LS, null);
@@ -2241,8 +2422,8 @@ export async function mount(container, ctx = {}) {
   function visibleDigestItems(items = state.items) {
     const active = new Set(activeNewsSphereIds(prefs));
     const selected = state.spheres.filter(id => active.has(id));
-    return filterNews(items, { sphereIds: selected, query: state.query })
-      .filter(item => active.has(item.sphereId) && (!isAutoNewsItem(item) || isFreshNews(item.publishedAt, prefs.horizon)));
+    return dedupeNewsItems(filterNews(items, { sphereIds: selected, query: state.query })
+      .filter(item => active.has(item.sphereId) && (!isAutoNewsItem(item) || isFreshNews(item.publishedAt, prefs.horizon))));
   }
   function visibleDigestStats(items = state.items) {
     const visible = visibleDigestItems(items);
@@ -2250,7 +2431,8 @@ export async function mount(container, ctx = {}) {
   }
 
   function saveItems(next) {
-    state.items = next.slice(0, NEWS_MAX_ITEMS);
+    /* v5.60: ни один путь сохранения не оставляет дублей одной истории. */
+    state.items = dedupeNewsItems(next).slice(0, NEWS_MAX_ITEMS);
     if (!writeJson(NEWS_LS, state.items)) notify("Не удалось сохранить заметку.");
     /* v5.42 (AUDIT-W2): Хаб узнаёт о новостной активности, как у заметок и расходов. */
     try {
@@ -2623,11 +2805,14 @@ export async function mount(container, ctx = {}) {
     const seen = new Set();
     const out = [];
     for (const article of Array.isArray(articles) ? articles : []) {
-      if (!article || !article.url || seen.has(article.url)) continue;
-      seen.add(article.url);
+      if (!article || !article.url) continue;
+      /* v5.60: сравниваем канонические ссылки — трекинг, www и http/https больше не дубли. */
+      const key = canonicalNewsUrl(article.url);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
       out.push(article);
     }
-    return out.sort((a, b) => (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0));
+    return dedupeNewsItems(out).sort((a, b) => (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0));
   }
   async function fetchSphereArticles(sphereId, feeds, signal) {
     const out = [];
@@ -3036,11 +3221,19 @@ export async function mount(container, ctx = {}) {
   }
 
   function paint() {
+    /* v5.60: живые счётчики сфер — видно, сколько карточек в каждой. */
+    const digestCounts = new Map();
+    for (const entry of state.items) {
+      const sphereKey = entry?.sphereId || entry?.sphere;
+      if (!sphereKey) continue;
+      digestCounts.set(sphereKey, (digestCounts.get(sphereKey) || 0) + 1);
+    }
     const sphereRow = el("div", { class: "news-spheres", role: "group", "aria-label": "Сферы" });
     const active = activeNewsSphereIds(prefs);
     const allOn = active.length > 0 && active.every(id=>state.spheres.includes(id));
     const allChip = el("button", { type: "button", class: "news-sphere", text: "Все", "aria-pressed": String(allOn), "data-testid": "news-sphere-all" });
     allChip.addEventListener("click", () => { state.spheres = toggleNewsSphere(state.spheres, "all", active); writeJson(NEWS_PREFS_LS, { ...prefs, spheres: state.spheres, updatedAt: Date.now() }); paint(); });
+    if (state.items.length) allChip.dataset.count = String(state.items.length);
     sphereRow.append(allChip);
     for (const sphere of DEFAULT_NEWS_SPHERES.filter(s=>active.includes(s.id))) {
       const on = !allOn && state.spheres.includes(sphere.id);
@@ -3049,6 +3242,8 @@ export async function mount(container, ctx = {}) {
         "aria-pressed": String(on), "aria-label": `${sphere.title}: ${sphere.hint}`,
         "data-testid": `news-sphere-${sphere.id}`
       });
+      const sphereCount = digestCounts.get(sphere.id) || 0;
+      if (sphereCount) chip.dataset.count = String(sphereCount);
       chip.addEventListener("click", () => {
         state.spheres = toggleNewsSphere(state.spheres, sphere.id, active);
         writeJson(NEWS_PREFS_LS, { ...prefs, spheres: state.spheres, updatedAt: Date.now() });
@@ -3063,6 +3258,8 @@ export async function mount(container, ctx = {}) {
         "aria-pressed": String(on), "aria-label": `Своя тема: ${custom.label}`,
         "data-testid": `news-sphere-${custom.id}`
       });
+      const customCount = digestCounts.get(custom.id) || 0;
+      if (customCount) chip.dataset.count = String(customCount);
       chip.addEventListener("click", () => {
         state.spheres = toggleNewsSphere(state.spheres, custom.id, active);
         writeJson(NEWS_PREFS_LS, { ...prefs, spheres: state.spheres, updatedAt: Date.now() });
@@ -3116,8 +3313,10 @@ export async function mount(container, ctx = {}) {
     }
     const topicGo = el("button", { type: "button", class: "news-topic-go", text: "Найти", "data-testid": "news-topic-go" });
     topicGo.addEventListener("click", () => { void runTopicSearch(topicInput.value, state.topicCount); });
+    /* v5.60: явная подпись — 1/3/5 это карточки по теме, а не число сфер. */
+    const topicCountLabel = el("span", { class: "news-topic-count-label", text: "Карточек:" });
     const topicRow = el("div", { class: "news-topic-row" });
-    topicRow.append(topicInput, topicCounts, topicGo);
+    topicRow.append(topicInput, topicCountLabel, topicCounts, topicGo);
     if (state.topicBusy) {
       const topicStop = el("button", { type: "button", class: "news-topic-stop", text: "Стоп", "data-testid": "news-topic-stop" });
       topicStop.addEventListener("click", () => { topicAbort?.abort(); topicAbort = null; state.topicBusy = false; state.topicStatus = ""; paint(); });
@@ -3238,7 +3437,40 @@ export async function mount(container, ctx = {}) {
     }
     if (!retryRow.childNodes.length) retryRow.hidden = true;
 
-    body.replaceChildren(sphereRow, toolbar, topicBar, statusCard, progress, topicResults, list, retryRow);
+    /* v5.60: понятная строка дайджеста — сколько новостей, сфер, откуда и когда. */
+    const digestMeta = el("div", { class: "news-digest-meta" });
+    const digestSource = visible.length ? visible : state.items;
+    if (digestSource.length) {
+      const newsTotal = digestSource.length;
+      const sphereTotal = new Set(digestSource.map(entry => entry?.sphereId || entry?.sphere).filter(Boolean)).size;
+      const stamp = newsDigestStamp(digestSource);
+      const translatedCount = digestSource.filter(entry => !needsNewsTranslation(entry)).length;
+      const metaParts = [
+        `${newsTotal} ${newsPlural(newsTotal, "новость", "новости", "новостей")}`,
+        `${sphereTotal} ${newsPlural(sphereTotal, "сфера", "сферы", "сфер")}`,
+        "RSS/Worker"
+      ];
+      if (stamp) metaParts.push(`обновлено ${stamp}`);
+      digestMeta.append(el("p", { class: "news-digest-line", "data-testid": "news-digest-line", text: metaParts.join(" · ") }));
+      if (translatedCount && translatedCount < newsTotal) {
+        digestMeta.append(el("p", {
+          class: "news-digest-translated", "data-testid": "news-digest-translated",
+          text: `Переведено ${translatedCount} из ${newsTotal}`
+        }));
+      }
+      const digestInfo = el("details", { class: "news-digest-info" });
+      digestInfo.append(
+        el("summary", { class: "news-digest-info-summary", text: "Откуда новости?" }),
+        el("p", {
+          class: "news-digest-info-body",
+          text: "Карточки собираются из курируемых мировых и локальных RSS-лент через News Worker и кэшируются офлайн."
+        })
+      );
+      digestMeta.append(digestInfo);
+    } else {
+      digestMeta.hidden = true;
+    }
+    body.replaceChildren(sphereRow, toolbar, topicBar, digestMeta, statusCard, progress, topicResults, list, retryRow);
   }
 
   /* v5.19: ИИ-чат по ОДНОЙ карточке — контекст этой новости уже загружен. */
@@ -3252,7 +3484,7 @@ export async function mount(container, ctx = {}) {
     const context = el("div", { class: "news-card-chat-context" });
     context.append(
       el("p", { class: "news-card-chat-title", text: item.title, "data-testid": "news-card-chat-title" }),
-      el("p", { class: "news-hint", text: [NEWS_SPHERE_SHORT[item.sphereId] || sphereTitle(item.sphereId), item.source || newsSourceDomain(item.url)].filter(Boolean).join(" · ") })
+      el("p", { class: "news-hint", "data-testid": "news-card-chat-source", text: [NEWS_SPHERE_SHORT[item.sphereId] || sphereTitle(item.sphereId), newsChatSourceLabel(item)].filter(Boolean).join(" · ") })
     );
     const log = el("div", { class: "news-chat-log", "data-testid": "news-card-chat-log" });
     const input = el("textarea", { rows: 2, placeholder: "Свой вопрос по этой новости", "aria-label": "Вопрос по карточке", "data-testid": "news-card-chat-input" });
@@ -3301,6 +3533,14 @@ export async function mount(container, ctx = {}) {
               raw = normalizeNewsChatAnswer(out?.text);
             } catch { raw = ""; }
           }
+          /* v5.60: третий заход — обычный текст без JSON-контракта. Thinking-модель
+             иногда отдаёт только рассуждения, и строгая схема режет валидный ответ. */
+          if (!raw && !controller.signal.aborted && typeof ai.callText === "function") {
+            try {
+              const out = await ai.callText({ system, user, plain: true, profile: "news_fast", maxTokens: 1536, signal: controller.signal, timeoutMs: 25000 });
+              raw = normalizeNewsChatAnswer(out?.text);
+            } catch { raw = ""; }
+          }
           if (!raw) throw new Error("пустой ответ модели");
           answer.textContent = trimToCompleteSentence(raw, 4000);
         } catch (error) {
@@ -3309,8 +3549,10 @@ export async function mount(container, ctx = {}) {
             if (answer.isConnected && answer.textContent === "Думаю…") answer.textContent = "Вопрос отменён — вы задали новый.";
             return;
           }
-          const reason = error?.name === "AbortError" ? "ИИ не ответил за 25 секунд" : (error?.message || "нет сети или ключа");
-          answer.textContent = "Не удалось получить ответ: " + reason.replace(/\.$/, "") + ". Проверьте интернет и ключ ИИ, затем повторите вопрос.";
+          /* v5.60: говорим правду о причине — молчание модели не равно
+             «проверьте интернет и ключ ИИ». */
+          answer.classList.add("news-bubble-error");
+          answer.textContent = "Не удалось получить ответ: " + newsChatErrorReason(error) + ".";
         } finally {
           clearTimeout(timer);
           if (chatAbort === controller) chatAbort = null;
@@ -3468,4 +3710,6 @@ export function buildWikimediaFeaturedUrl(lang = "en", now = new Date()) {
 }
 
 export function isNewsJobRunning() { return newsJob.running === true; }
+
+
 

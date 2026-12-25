@@ -1,4 +1,5 @@
 
+
 /* v5.34: Quick Capture — «Быстрый ввод за 5 секунд».
    Один текстовый разбор для трёх модулей: Расходы, Планнер, Заметки.
    Никаких side-effects на импорте: файл можно безопасно импортировать в Node (тесты).
@@ -185,13 +186,21 @@ const TIME_GUARD_WORDS = new Set([
 const DATE_CUE_WORDS = new Set(["день", "дня", "дней", "неделю", "утра", "вечера", "ночи"]);
 
 function expandShorthand(text) {
+  /* v5.60: «1,5 к» с пробелом — тоже тысячи, но только при явной дроби.
+     Целое число + предлог «к» («в 5 к врачу») остаётся предлогом. */
+  let value = String(text || "").replace(/(\d+[.,]\d+)\s+[кk](?![а-яёa-z])/giu, (match, number) => {
+    const num = Number(String(number).replace(",", "."));
+    if (!Number.isFinite(num)) return match;
+    return String(Math.round(num * 1000 * 100) / 100);
+  });
   /* v5.41: «к» — тысячное сокращение только вплотную к числу; «в 5 к врачу» — это предлог. */
-  return String(text || "").replace(/(\d+(?:[.,]\d+)?)[кk](?![а-яёa-z])/giu, (match, value) => {
-    const num = Number(String(value).replace(",", "."));
+  value = value.replace(/(\d+(?:[.,]\d+)?)[кk](?![а-яёa-z])/giu, (match, number) => {
+    const num = Number(String(number).replace(",", "."));
     if (!Number.isFinite(num)) return match;
     const scaled = Math.round(num * 1000 * 100) / 100;
     return String(scaled);
   });
+  return value;
 }
 
 function tokenNumber(token) {
@@ -284,6 +293,15 @@ export function normalizeSpokenNumbers(text) {
 
 function mergeThousands(text) {
   let value = String(text || "");
+  /* v5.60: европейские разделители тысяч из голосового ввода —
+     «1.500» → 1500, «12.500» → 12500, «1.200.000» → 1200000,
+     «1.500,50» → 1500.50. Группы строго по три цифры, поэтому
+     десятичные «1.5», «12.50», даты «25.12» и суммы «45,90» не трогаются. */
+  value = value.replace(/(^|[^\d.,])(\d{1,3}(?:\.\d{3})+)(?:,(\d{1,2}))?(?!\d)/gu,
+    (match, lead, group, cents) => lead + group.replace(/\./g, "") + (cents ? "." + cents : ""));
+  /* v5.60: то же для запятой-разделителя тысяч — «1,500» → 1500, «12,500.50» → 12500.50. */
+  value = value.replace(/(^|[^\d.,])(\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?(?!\d)/gu,
+    (match, lead, group, cents) => lead + group.replace(/,/g, "") + (cents ? "." + cents : ""));
   for (let i = 0; i < 3; i += 1) value = value.replace(/(\d)[ \u00a0](?=\d{3}(?!\d))/g, "$1");
   return value;
 }
@@ -317,7 +335,8 @@ function numberCandidates(text) {
     );
     const value = Number(raw.replace(",", "."));
     let trap = "";
-    if (!currencyAdjacent && /^\d{1,2}\.\d{1,2}$/u.test(raw)) {
+    /* v5.60: датой считаем только двузначную пару «25.12»; «1.5» — это сумма. */
+    if (!currencyAdjacent && /^\d{2}\.\d{2}$/u.test(raw)) {
       const [dayPart, monthPart] = raw.split(".").map(Number);
       if (dayPart >= 1 && dayPart <= 31 && monthPart >= 1 && monthPart <= 12) trap = "date";
     }
@@ -1713,3 +1732,5 @@ export function mountQuickCapture(host, deps = {}) {
     }
   };
 }
+
+

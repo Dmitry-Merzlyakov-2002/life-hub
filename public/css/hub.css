@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -2472,4 +2473,50 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
     -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
     mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 26px), transparent 100%);
   }
+}
+
+
+
+/* ===== v5.60: Quick Capture — рамка на строке, читаемые режимы, чистые папки ===== */
+/* Фокус живёт на всей строке: внутри скруглённого поля больше нет квадратной рамки. */
+.hub-quick-input:focus,
+.hub-quick-input:focus-visible,
+.hub-quick-input:focus-within {
+  outline: none;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.hub-quick-row:focus-within {
+  border-color: var(--accent-fill, var(--accent));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+/* Пять типов переносятся по строкам — ни одна подпись не обрезается на 360px. */
+.hub-quick-modes,
+.hub-quick-tabs,
+.hub-quick-kinds {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  overflow-x: visible;
+  overflow-y: visible;
+}
+.hub-quick-modes .hub-quick-mode,
+.hub-quick-tabs .hub-quick-mode,
+.hub-quick-kinds .hub-quick-mode {
+  flex: 0 0 auto;
+  min-height: 44px;
+  max-width: 100%;
+}
+/* Папки: нативная серая полоса прокрутки скрыта, остаётся мягкое затухание. */
+.hub-quick-folders {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 14px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 14px), transparent 100%);
+}
+.hub-quick-folders::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
