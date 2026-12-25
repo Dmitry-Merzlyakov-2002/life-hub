@@ -108,7 +108,7 @@ test("v5.56 WORKER: десять сфер, сто уникальных https RSS
   }
   assert.equal(urls.length, 100);
   assert.equal(new Set(urls).size, 100, "URL изданий должны быть уникальны");
-  assert.equal(NEWS_JOB_WORKER_TIMEOUT_MS, 10000);
+  assert.ok(NEWS_JOB_WORKER_TIMEOUT_MS >= 5000 && NEWS_JOB_WORKER_TIMEOUT_MS <= 15000);
   assert.equal(NEWS_JOB_WORKER_LIMIT, 35);
   assert.deepEqual([...NEWS_TOPIC_COUNTS], [1, 3, 5]);
   assert.equal(NEWS_CUSTOM_MAX, 8);

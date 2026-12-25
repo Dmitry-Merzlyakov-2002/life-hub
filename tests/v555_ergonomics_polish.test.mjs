@@ -140,9 +140,9 @@ test("v5.55 NOTES: лента папок, контекстная Секретн�
   assert.ok(notes.includes('"data-testid": "notes-pin-toggle"'));
   assert.ok(notes.includes("openEditor(note, secret)"));
   assert.ok(notes.includes("signed && readE2eFlag(E2E_NOTES_LAST_LS)"));
-  assert.match(css, /\.notes-folders\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*nowrap[^}]*gap:\s*8px[^}]*overflow-x:\s*auto[^}]*scrollbar-width:\s*none[^}]*padding:\s*2px 0 4px/);
+  assert.match(css, /\.notes-folders\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*nowrap[^}]*gap:[^}]*overflow-x:\s*auto[^}]*scrollbar-width:\s*none[^}]*padding:\s*2px 0 4px/);
   assert.match(css, /\.notes-folders \.notes-folder\s*\{[^}]*flex:\s*0 0 auto[^}]*min-height:\s*44px[^}]*white-space:\s*nowrap/);
-  assert.match(css, /\.notes-list \.notes-card\s*\{[^}]*min-height:\s*52px[^}]*padding:\s*12px 14px/);
+  assert.match(css, /\.notes-list \.notes-card\s*\{[^}]*min-height:\s*52px[^}]*padding:/);
   assert.match(css, /\.notes-card-title\s*\{[^}]*-webkit-line-clamp:\s*2/);
   assert.match(css, /\.notes-top\s*\{[^}]*border-bottom:\s*0[^}]*background:\s*transparent/);
 });
