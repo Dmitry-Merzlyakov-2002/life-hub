@@ -20,6 +20,400 @@ export const SPEAKING_432_PRESETS = Object.freeze({
 });
 export const SPEAKING_432_PRESET_LIST = Object.freeze([SPEAKING_432_PRESETS.quick, SPEAKING_432_PRESETS.classic]);
 export function speaking432Rounds(preset = "quick") { return [...(SPEAKING_432_PRESETS[preset] || SPEAKING_432_PRESETS.quick).seconds]; }
+
+/* ---------- v5.75: Speaking 4/3/2 Studio (чистое ядро) ---------- */
+export const SPEAKING_432_LS = "hub_speaking_432_v1";
+export const SPEAKING_432_PLAN_SECONDS = 120;
+export const SPEAKING_432_SESSION_CAP = 40;
+export const SPEAKING_432_WEEKLY_SETS = Object.freeze([
+  Object.freeze({ day: 0, part: "Part 1", questions: Object.freeze(["Where do you live now, and what do you like about it?", "Do you prefer mornings or evenings?"]), transferPrompt: "Tomorrow: answer the same two questions in 45 seconds with one concrete detail each." }),
+  Object.freeze({ day: 1, part: "Part 3", questions: Object.freeze(["Why do some people prefer living in cities?", "How has housing changed in your country?"]), transferPrompt: "Tomorrow: explain one city vs countryside trade-off in three sentences, no lists." }),
+  Object.freeze({ day: 2, part: "Part 1", questions: Object.freeze(["What kind of work or study do you do?", "What would you like to change about it?"]), transferPrompt: "Tomorrow: reuse two chunks from today in a 40-second answer about study habits." }),
+  Object.freeze({ day: 3, part: "Part 3", questions: Object.freeze(["Should public transport be free?", "How can governments reduce traffic?"]), transferPrompt: "Tomorrow: give one policy, one benefit, one objection, in 60 seconds." }),
+  Object.freeze({ day: 4, part: "Part 1", questions: Object.freeze(["Do you enjoy cooking?", "Who taught you to cook?"]), transferPrompt: "Tomorrow: tell the same story in the past tense with one sequence marker." }),
+  Object.freeze({ day: 5, part: "Part 3", questions: Object.freeze(["Are traditional skills still useful?", "How can schools teach practical skills?"]), transferPrompt: "Tomorrow: connect one traditional skill to one modern job in 45 seconds." }),
+  Object.freeze({ day: 6, part: "Part 1", questions: Object.freeze(["How do you usually relax?", "Has your way of relaxing changed?"]), transferPrompt: "Tomorrow: compare past and present habits with used to and now." })
+]);
+export function weeklySpeakingSet(dateIso) {
+  const raw = String(dateIso || "").slice(0, 10), parsed = Date.parse(raw + "T00:00:00Z");
+  const day = Number.isFinite(parsed) ? Math.floor(parsed / 86400000) : 0;
+  return SPEAKING_432_WEEKLY_SETS[((day % 7) + 7) % 7];
+}
+export function countSpeakingWords(text) {
+  return (String(text || "").match(/[A-Za-z][A-Za-z'’-]*/g) || []).length;
+}
+export function countLongPauses(pauses, minMs = 1200) {
+  const floor = Math.max(0, Number(minMs) || 0);
+  return (Array.isArray(pauses) ? pauses : []).filter(item => {
+    const ms = typeof item === "number" ? item : Number(item?.ms ?? item?.durationMs ?? item?.duration);
+    return Number.isFinite(ms) && ms >= floor;
+  }).length;
+}
+export function computeSpeakingFluency({ text = "", words = null, seconds = 0, pauses = [], minPauseMs = 1200 } = {}) {
+  const wordCount = Array.isArray(words) ? words.length : (words !== null && words !== undefined && Number.isFinite(Number(words)) ? Math.max(0, Number(words)) : countSpeakingWords(text));
+  const total = Math.max(0, Number(seconds) || 0);
+  const wpm = total > 0 ? Math.round(wordCount / (total / 60)) : 0;
+  const longPauseCount = countLongPauses(pauses, minPauseMs);
+  const longPausesPerMin = total > 0 ? Math.round((longPauseCount / (total / 60)) * 10) / 10 : 0;
+  return { wordCount, seconds: Math.round(total), wpm, longPauseCount, longPausesPerMin };
+}
+const SPEAKING_FILLERS = Object.freeze(["um", "uh", "erm", "like", "actually", "basically", "you know"]);
+export function buildSpeakingMicroFeedback(text, { limit = 3 } = {}) {
+  const clean = String(text || "").toLowerCase().replace(/[^a-z' ]+/g, " ");
+  const tokens = clean.split(/\s+/).filter(Boolean);
+  const counts = new Map();
+  for (const word of tokens) if (word.length > 3 && !SPEAKING_FILLERS.includes(word)) counts.set(word, (counts.get(word) || 0) + 1);
+  const out = [];
+  const repeated = [...counts.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
+  for (const [word, count] of repeated) {
+    if (out.length >= Math.max(1, Math.min(3, Number(limit) || 3))) break;
+    out.push({ type: "repetition", word, count, message: `«${word}» прозвучало ${count} раза — замените синонимом или местоимением.` });
+  }
+  const fillerCount = SPEAKING_FILLERS.reduce((sum, filler) => sum + (clean.split(new RegExp("\\b" + filler.replace(/ /g, "\\s+") + "\\b", "g")).length - 1), 0);
+  if (fillerCount >= 2 && out.length < Math.min(3, Number(limit) || 3)) out.push({ type: "filler", count: fillerCount, message: `Паузы-заполнители (${fillerCount}) — лучше короткая тишина, чем «um/like».` });
+  const sentences = String(text || "").split(/[.!?]+/).map(s => s.trim()).filter(Boolean);
+  if (sentences.length >= 2 && sentences.every(s => countSpeakingWords(s) <= 5) && out.length < Math.min(3, Number(limit) || 3)) {
+    out.push({ type: "short_sentences", count: sentences.length, message: "Все фразы короткие — соедините две мысли одним связующим звеном." });
+  }
+  return out.slice(0, Math.max(0, Math.min(3, Number(limit) || 3)));
+}
+export function readSpeaking432Sessions(storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem?.(SPEAKING_432_LS);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter(item => item && typeof item === "object").slice(-SPEAKING_432_SESSION_CAP) : [];
+  } catch { return []; }
+}
+export function saveSpeaking432Session(record, storage = globalThis.localStorage) {
+  const list = readSpeaking432Sessions(storage);
+  const item = { ...record, savedAt: Number(record?.savedAt) || Date.now() };
+  const next = [...list, item].slice(-SPEAKING_432_SESSION_CAP);
+  try { storage?.setItem?.(SPEAKING_432_LS, JSON.stringify(next)); } catch { /* место кончилось — история не критична */ }
+  return next;
+}
+
+/* ---------- v5.75: Listening Decoding Micro-Drill (чистое ядро) ---------- */
+export const DICTATION_PREDICT_SECONDS = 30;
+export const DICTATION_WEAK_FORMS = Object.freeze(["to", "of", "for", "the", "a", "have", "been", "can"]);
+export const DICTATION_BANK = Object.freeze([
+  "I would have gone to the library if I had known it was open.",
+  "Most of the students have already handed in their assignments.",
+  "The number of people working from home has increased sharply.",
+  "She said she had been waiting for the bus for about twenty minutes.",
+  "We could have taken the earlier train, but nobody wanted to leave.",
+  "The research suggests that regular exercise can improve concentration.",
+  "There are a few things you need to check before the final deadline.",
+  "He was supposed to call me back, but he forgot again."
+]);
+const DICTATION_REDUCTIONS = Object.freeze([["wanna", "want to"], ["gonna", "going to"], ["gotta", "got to"], ["kinda", "kind of"], ["outta", "out of"]]);
+export function levenshteinDistance(a, b) {
+  const left = String(a || ""), right = String(b || "");
+  if (!left.length) return right.length;
+  if (!right.length) return left.length;
+  let prev = Array.from({ length: right.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= left.length; i += 1) {
+    const row = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
+    }
+    prev = row;
+  }
+  return prev[right.length];
+}
+function dictationTokens(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean);
+}
+export function classifyDictationDiff(expected, typed) {
+  const expectedText = String(expected || "").trim();
+  const typedText = String(typed || "").trim();
+  if (!expectedText && !typedText) return [];
+  let typedNormalized = typedText;
+  const linking = [];
+  for (const [reduced, full] of DICTATION_REDUCTIONS) {
+    const pattern = new RegExp("\\b" + reduced + "\\b", "gi");
+    if (pattern.test(typedNormalized)) {
+      typedNormalized = typedNormalized.replace(pattern, full);
+      linking.push({ type: "linking", expected: full, typed: reduced });
+    }
+  }
+  const left = dictationTokens(expectedText), right = dictationTokens(typedNormalized);
+  if (!left.length) return right.map(word => ({ type: "unknown_word", expected: "", typed: word }));
+  if (!right.length) return left.map(word => ({ type: DICTATION_WEAK_FORMS.includes(word) ? "weak_form" : "deletion", expected: word, typed: "" }));
+  const rows = left.length + 1, cols = right.length + 1;
+  const dp = Array.from({ length: rows }, () => Array(cols).fill(0));
+  for (let i = 0; i < rows; i += 1) dp[i][0] = i;
+  for (let j = 0; j < cols; j += 1) dp[0][j] = j;
+  for (let i = 1; i < rows; i += 1) {
+    for (let j = 1; j < cols; j += 1) {
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
+    }
+  }
+  const out = [];
+  let i = left.length, j = right.length;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && left[i - 1] === right[j - 1]) { i -= 1; j -= 1; continue; }
+    if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1] + 1) {
+      const expectedWord = left[i - 1], typedWord = right[j - 1];
+      const type = DICTATION_WEAK_FORMS.includes(expectedWord) ? "weak_form"
+        : (levenshteinDistance(expectedWord, typedWord) <= 2 ? "spelling" : "unknown_word");
+      out.push({ type, expected: expectedWord, typed: typedWord });
+      i -= 1; j -= 1;
+    } else if (i > 0 && dp[i][j] === dp[i - 1][j] + 1) {
+      const expectedWord = left[i - 1];
+      out.push({ type: DICTATION_WEAK_FORMS.includes(expectedWord) ? "weak_form" : "deletion", expected: expectedWord, typed: "" });
+      i -= 1;
+    } else {
+      out.push({ type: "unknown_word", expected: "", typed: right[j - 1] });
+      j -= 1;
+    }
+  }
+  out.reverse();
+  return [...linking, ...out];
+}
+/* ---------- v5.74: Writing Loop & Personal Error Ledger (чистое ядро) ---------- */
+export const WRITING_ERROR_CATEGORIES = Object.freeze(["article", "agreement", "verb_form", "preposition", "word_choice", "repetition", "structure"]);
+export const WRITING_LOOP_LS = "hub_writing_loop_v1";
+export const ERROR_LEDGER_LS = "hub_error_ledger_v1";
+export const WRITING_CATEGORY_LABELS = Object.freeze({
+  article: "Артикль", agreement: "Согласование", verb_form: "Глагол", preposition: "Предлог",
+  word_choice: "Выбор слова", repetition: "Повтор", structure: "Структура"
+});
+export const WRITING_CATEGORY_RULES = Object.freeze({
+  article: "Перед исчисляемым существительным в единственном числе нужен артикль a/an, а для конкретного — the.",
+  agreement: "Глагол согласуется с подлежащим: one of the + множественное число, the number of + has.",
+  verb_form: "После have нужен V3, после be — -ing, в conditional II — would + V1.",
+  preposition: "Проверьте устойчивый предлог: depend on, focus on, an increase in.",
+  word_choice: "Выбирайте точное слово: the number of для исчисляемых, the amount of — для неисчисляемых.",
+  repetition: "Повторяющееся слово замените синонимом или перестройте предложение.",
+  structure: "В каждом абзаце один тезис, затем объяснение и пример; введение и вывод обязательны."
+});
+export const WRITING_PROMPTS_BANK = Object.freeze({
+  task2: Object.freeze([
+    Object.freeze({
+      id: "t2-opinion", type: "Opinion", label: "Opinion (agree/disagree)",
+      prompt: "Some people believe that governments should spend more money on public transport than on roads for private cars. To what extent do you agree or disagree?",
+      parallelPrompt: "Some people think that universities should focus on practical skills rather than academic theory. To what extent do you agree or disagree?",
+      model: "Public money is limited, so transport spending should deliver the widest benefit. I largely agree that governments should prioritise public transport, although private cars cannot be ignored entirely. Investment in buses and rail reduces congestion for everyone, including drivers, and it lowers emissions per passenger. It also gives lower-income commuters a reliable alternative to car ownership. However, roads still need maintenance, and rural areas depend on cars where services are sparse. A balanced budget that favours public transport while maintaining essential roads is therefore the most sensible policy."
+    }),
+    Object.freeze({
+      id: "t2-discussion", type: "Discussion", label: "Discussion (both views)",
+      prompt: "Some people think that working from home improves productivity, while others believe it harms teamwork. Discuss both views and give your own opinion.",
+      parallelPrompt: "Some people believe that online learning is as effective as classroom learning, while others disagree. Discuss both views and give your own opinion.",
+      model: "Remote work is praised for focus and criticised for isolation, and both views have merit. Supporters point out that employees avoid commuting and can concentrate during their most productive hours, which often raises output on individual tasks. Critics argue that spontaneous collaboration suffers: new staff learn more slowly without informal contact, and creative projects need shared momentum. In my view, the outcome depends on the task. Focused analytical work suits home arrangements, whereas complex team projects benefit from regular office time. A hybrid model captures most of the advantages of both."
+    }),
+    Object.freeze({
+      id: "t2-problem", type: "Problems/Solutions", label: "Problems / Solutions",
+      prompt: "In many cities, traffic congestion is becoming a serious problem. What are the main causes of this problem and what measures could be taken to solve it?",
+      parallelPrompt: "Many young people struggle to find affordable housing in large cities. What problems does this cause and what solutions can you suggest?",
+      model: "Congestion in large cities stems mainly from car dependency and poor planning. As suburbs expand, residents have little choice but to drive, and road capacity cannot keep pace with demand. The result is wasted time, higher emissions and slower emergency services. A workable response combines investment in frequent public transport with pricing that reflects the cost of driving. Congestion charges in central districts have reduced traffic where they were introduced, especially when the revenue funds buses and cycle lanes. Planning offices and shops near housing also shortens many journeys. These measures work best together rather than alone."
+    }),
+    Object.freeze({
+      id: "t2-advantage", type: "Advantages/Disadvantages", label: "Advantages / Disadvantages",
+      prompt: "More and more people are studying online instead of attending traditional classes. Do the advantages of this trend outweigh the disadvantages?",
+      parallelPrompt: "Many companies now allow employees to work four days a week. Do the advantages of this trend outweigh the disadvantages?",
+      model: "Online study offers flexibility that traditional classes cannot match, but it also removes structure that many learners need. The clearest advantage is access: students can study from anywhere, at their own pace, and often at lower cost. Recorded lessons can be reviewed, which helps weaker students. The disadvantages concern motivation and feedback. Without a fixed schedule, procrastination is common, and written comments rarely replace immediate correction in class. On balance, the advantages outweigh the disadvantages for disciplined adult learners, while younger students usually benefit from the routine and contact of a classroom."
+    }),
+    Object.freeze({
+      id: "t2-double", type: "Double Question", label: "Double question",
+      prompt: "Many people today spend too much time on social media. Why is this the case? Is this a positive or negative development?",
+      parallelPrompt: "Fewer young people are choosing to study science at university. Why might this be happening? What could be done to encourage them?",
+      model: "Excessive social media use is driven by design as much as by choice. Platforms reward frequent checking with unpredictable notifications, and mobile access removes every practical limit. Loneliness and habit then reinforce each other. In my view this is largely a negative development. Time displaced from sleep, study and face-to-face contact has measurable costs, particularly for adolescents, and comparison with curated lives raises anxiety. The benefits of connection are real but rarely require several hours a day. Clear household rules and app limits restore a healthier balance without rejecting the technology entirely."
+    })
+  ]),
+  task1: Object.freeze([
+    Object.freeze({
+      id: "t1-line", type: "Line graph", label: "Line graph",
+      prompt: "The graph below shows the number of visitors to three museums in London between 2000 and 2020.",
+      parallelPrompt: "The graph below shows the percentage of households with internet access in four countries between 2005 and 2020.",
+      model: "The line graph compares visitor numbers at three London museums over a twenty-year period. Overall, all three attractions received more visitors in 2020 than in 2000, although the patterns differed. The most striking growth was at the Science Museum, which rose from about two million visitors to a peak of over five million in 2015 before dipping slightly. The Natural History Museum remained the most popular throughout, climbing steadily from four to roughly six million. By contrast, the Transport Museum changed little, fluctuating around one million. Thus the gap between the leading and smallest museums widened considerably."
+    }),
+    Object.freeze({
+      id: "t1-pie", type: "Pie charts", label: "Pie charts / tables",
+      prompt: "The pie charts below show the proportions of household spending on five categories in 1990 and 2020.",
+      parallelPrompt: "The table below shows the average weekly expenditure of families in four categories in 2000 and 2020.",
+      model: "The charts compare how households allocated their spending in 1990 and 2020. Overall, the share devoted to food and housing fell, while transport and leisure took up a much larger proportion. In 1990 food accounted for roughly a third of expenditure, the largest single category, but by 2020 this had dropped to about one fifth. Housing showed a similar decline, from 28% to 22%. The most significant increase was in transport, which doubled from 12% to 24%. Leisure also grew, from 10% to 18%, reflecting higher disposable incomes and changing lifestyles."
+    }),
+    Object.freeze({
+      id: "t1-process", type: "Process", label: "Process / maps",
+      prompt: "The diagram below shows the process by which recycled paper is made from waste paper.",
+      parallelPrompt: "The maps below show the changes to a coastal village between 1980 and 2020.",
+      model: "The diagram illustrates the stages involved in producing recycled paper from waste paper. Overall, the process consists of five main stages, beginning with collection and ending with new paper products. First, waste paper is collected from homes and offices and transported to a recycling plant. There it is sorted by hand to remove unsuitable materials. The cleaned paper is then mixed with water and chemicals to form pulp, which is filtered to remove ink. Finally, the pulp is pressed, dried and rolled into sheets ready for reuse."
+    }),
+    Object.freeze({
+      id: "t1-bar", type: "Bar chart", label: "Bar chart",
+      prompt: "The bar chart below shows the percentage of adults in four countries who exercised regularly in 2010 and 2020.",
+      parallelPrompt: "The bar chart below shows the number of hours students spent on four activities per week in two different years.",
+      model: "The bar chart compares regular exercise among adults in four countries in 2010 and 2020. Overall, participation rose in three of the four countries, with the most noticeable increase in Germany. In 2010 roughly 35% of German adults exercised regularly, and by 2020 this figure had reached almost 50%. Brazil showed a similar upward trend, climbing from 28% to 41%. Japan experienced only a modest rise, from 30% to 34%, while the figure for the United States remained almost unchanged at around 38%. Consequently, Germany moved from second to first place over the decade."
+    })
+  ])
+});
+export const RUSSIAN_L1_STARTER_ERRORS = Object.freeze([
+  Object.freeze({ id: "starter-01", category: "article", buggy: "Government should provide free healthcare for all citizens.", fixed: "The government should provide free healthcare for all citizens.", rule: "Говоря о правительстве своей страны, используйте the government.", source: "starter" }),
+  Object.freeze({ id: "starter-02", category: "article", buggy: "Technology plays important role in modern education.", fixed: "Technology plays an important role in modern education.", rule: "В устойчивом сочетании play an important role нужен артикль an.", source: "starter" }),
+  Object.freeze({ id: "starter-03", category: "article", buggy: "Many students want to get good education abroad.", fixed: "Many students want to get a good education abroad.", rule: "Перед исчисляемым существительным с описанием нужен артикль a/an.", source: "starter" }),
+  Object.freeze({ id: "starter-04", category: "article", buggy: "In future, people will spend more time online.", fixed: "In the future, people will spend more time online.", rule: "В выражении in the future нужен определённый артикль the.", source: "starter" }),
+  Object.freeze({ id: "starter-05", category: "article", buggy: "Internet has changed the way we communicate.", fixed: "The internet has changed the way we communicate.", rule: "Перед internet в современном английском обычно ставится the.", source: "starter" }),
+  Object.freeze({ id: "starter-06", category: "article", buggy: "She is studying at university in Canada.", fixed: "She is studying at a university in Canada.", rule: "В значении «один из университетов» нужен артикль a.", source: "starter" }),
+  Object.freeze({ id: "starter-07", category: "agreement", buggy: "One of the biggest problem is air pollution.", fixed: "One of the biggest problems is air pollution.", rule: "После one of the + прилагательное существительное ставится во множественном числе.", source: "starter" }),
+  Object.freeze({ id: "starter-08", category: "agreement", buggy: "The number of cars have increased dramatically.", fixed: "The number of cars has increased dramatically.", rule: "The number of … требует глагола в единственном числе has.", source: "starter" }),
+  Object.freeze({ id: "starter-09", category: "agreement", buggy: "People who lives in cities often face stress.", fixed: "People who live in cities often face stress.", rule: "People — множественное число, поэтому live без -s.", source: "starter" }),
+  Object.freeze({ id: "starter-10", category: "agreement", buggy: "Each of these solutions have serious drawbacks.", fixed: "Each of these solutions has serious drawbacks.", rule: "Each of … требует глагола в единственном числе has.", source: "starter" }),
+  Object.freeze({ id: "starter-11", category: "verb_form", buggy: "Many countries have began to invest in renewable energy.", fixed: "Many countries have begun to invest in renewable energy.", rule: "После have используется причастие прошедшего времени begun.", source: "starter" }),
+  Object.freeze({ id: "starter-12", category: "verb_form", buggy: "If governments invested more, the situation will improve.", fixed: "If governments invested more, the situation would improve.", rule: "Во втором conditional после if + past simple нужен would.", source: "starter" }),
+  Object.freeze({ id: "starter-13", category: "verb_form", buggy: "Nowadays, more people are choose online learning.", fixed: "Nowadays, more people are choosing online learning.", rule: "После are нужна форма -ing (Present Continuous).", source: "starter" }),
+  Object.freeze({ id: "starter-14", category: "preposition", buggy: "Many people depend of their cars for transport.", fixed: "Many people depend on their cars for transport.", rule: "depend on — устойчивый предлог on.", source: "starter" }),
+  Object.freeze({ id: "starter-15", category: "preposition", buggy: "The government should focus in reducing emissions.", fixed: "The government should focus on reducing emissions.", rule: "focus on — устойчивый предлог on.", source: "starter" }),
+  Object.freeze({ id: "starter-16", category: "word_choice", buggy: "The amount of people living in cities is growing.", fixed: "The number of people living in cities is growing.", rule: "С исчисляемыми существительными используйте the number of, а не the amount of.", source: "starter" })
+]);
+const WRITING_STOPWORDS = new Set(["the", "and", "that", "this", "with", "have", "from", "they", "their", "there", "which", "would", "could", "should", "about", "because", "these", "those", "also", "more", "most", "such", "than", "then", "them", "into", "over", "very", "much", "many", "some", "other", "however", "therefore", "while", "where", "when", "what", "were", "been", "being", "will", "your", "you", "our", "for", "are", "was", "has", "had", "not", "but", "can", "its", "it's", "his", "her", "she", "him", "how", "all", "any", "one", "two", "who", "why", "may", "might", "must", "does", "did", "doing", "done", "each", "every", "both", "same", "only", "just", "even", "still", "often", "usually", "always", "never", "sometimes"]);
+const writingWordList = text => String(text ?? "").match(/[A-Za-z][A-Za-z'’-]*/g) || [];
+export function isoAddDays(isoDate, days) {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || "")) ? String(isoDate) : new Date().toISOString().slice(0, 10);
+  const [y, m, d] = base.split("-").map(Number);
+  const stamp = Date.UTC(y, m - 1, d) + Math.round(Number(days) || 0) * 86400000;
+  return new Date(stamp).toISOString().slice(0, 10);
+}
+export function computeWritingDiagnostics(essayText, taggedErrors = []) {
+  const words = writingWordList(essayText);
+  const wordCount = words.length;
+  const counts = {};
+  for (const category of WRITING_ERROR_CATEGORIES) counts[category] = 0;
+  for (const item of Array.isArray(taggedErrors) ? taggedErrors : []) {
+    const category = String(item?.category || "").toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(counts, category)) counts[category] += 1;
+  }
+  const errorCount = WRITING_ERROR_CATEGORIES.reduce((sum, category) => sum + counts[category], 0);
+  const per100 = value => wordCount ? Math.round((value / wordCount) * 10000) / 100 : 0;
+  const byCategory = {};
+  for (const category of WRITING_ERROR_CATEGORIES) byCategory[category] = per100(counts[category]);
+  const freq = new Map();
+  for (const raw of words) {
+    const lemma = raw.toLowerCase().replace(/['’]s$/, "").replace(/[^a-z'-]/g, "");
+    if (lemma.length < 3 || WRITING_STOPWORDS.has(lemma)) continue;
+    freq.set(lemma, (freq.get(lemma) || 0) + 1);
+  }
+  const repeated = [...freq.entries()].filter(([, n]) => n >= 4).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return {
+    wordCount, errorCount, errorsPer100: per100(errorCount), byCategory, counts,
+    repeatedLemmas: repeated.slice(0, 10).map(([lemma]) => lemma),
+    repeatedDetails: repeated.slice(0, 10).map(([lemma, count]) => ({ lemma, count }))
+  };
+}
+function readWritingStore() {
+  try {
+    const raw = globalThis.localStorage?.getItem?.(WRITING_LOOP_LS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+function writeWritingStore(list) {
+  try { globalThis.localStorage?.setItem?.(WRITING_LOOP_LS, JSON.stringify(list)); return true; } catch { return false; }
+}
+export function readWritingRedos() { return readWritingStore(); }
+export function scheduleWritingRedo(session = {}, todayIso = "", daysAhead = 7) {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(todayIso || "")) ? String(todayIso) : new Date().toISOString().slice(0, 10);
+  const record = {
+    id: `wr${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`,
+    taskType: session?.taskType === "task1" ? "task1" : "task2",
+    prompt: String(session?.prompt || ""),
+    parallelPrompt: String(session?.parallelPrompt || ""),
+    dueDate: isoAddDays(today, daysAhead),
+    createdDate: today,
+    diagnostics: session?.diagnostics || computeWritingDiagnostics(session?.essayText || ""),
+    structureChecklist: Array.isArray(session?.structureChecklist) ? session.structureChecklist : [],
+    savedMoves: Array.isArray(session?.savedMoves) ? session.savedMoves : [],
+    savedCollocations: Array.isArray(session?.savedCollocations) ? session.savedCollocations : [],
+    done: false
+  };
+  const next = [record, ...readWritingStore()].slice(0, 50);
+  record.persisted = writeWritingStore(next);
+  return record;
+}
+export function dueWritingRedos(sessions = [], todayIso = "") {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(todayIso || "")) ? String(todayIso) : new Date().toISOString().slice(0, 10);
+  return (Array.isArray(sessions) ? sessions : []).filter(item => item && !item.done && String(item.dueDate || "") && String(item.dueDate) <= today);
+}
+const normalizeBuggy = value => String(value ?? "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
+export function appendErrorLedger(existing = [], newItems = [], todayIso = "") {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(todayIso || "")) ? String(todayIso) : new Date().toISOString().slice(0, 10);
+  const fresh = (Array.isArray(newItems) ? newItems : []).filter(item => item && String(item.buggy || "").trim()).map((item, index) => ({
+    id: String(item.id || `user-${today}-${index}`),
+    category: WRITING_ERROR_CATEGORIES.includes(item.category) ? item.category : "word_choice",
+    buggy: String(item.buggy).trim(),
+    fixed: String(item.fixed || "").trim(),
+    rule: String(item.rule || WRITING_CATEGORY_RULES[item.category] || ""),
+    source: item.source === "starter" ? "starter" : "user",
+    addedDate: String(item.addedDate || today),
+    masteredCount: Number(item.masteredCount) || 0
+  })).reverse();
+  const old = (Array.isArray(existing) ? existing : []).filter(item => item && String(item.buggy || "").trim()).map(item => ({
+    id: String(item.id || `led-${Math.random().toString(36).slice(2, 8)}`),
+    category: WRITING_ERROR_CATEGORIES.includes(item.category) ? item.category : "word_choice",
+    buggy: String(item.buggy).trim(), fixed: String(item.fixed || "").trim(),
+    rule: String(item.rule || WRITING_CATEGORY_RULES[item.category] || ""),
+    source: item.source === "starter" ? "starter" : "user",
+    addedDate: String(item.addedDate || today), masteredCount: Number(item.masteredCount) || 0
+  }));
+  const seen = new Set(), merged = [];
+  for (const item of [...fresh, ...old]) {
+    const key = normalizeBuggy(item.buggy);
+    if (!key || seen.has(key)) continue;
+    seen.add(key); merged.push(item);
+  }
+  return merged.slice(0, 200);
+}
+export function readErrorLedger() {
+  try {
+    const raw = globalThis.localStorage?.getItem?.(ERROR_LEDGER_LS);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) && parsed.length ? parsed : RUSSIAN_L1_STARTER_ERRORS.map(item => ({ ...item }));
+  } catch { return RUSSIAN_L1_STARTER_ERRORS.map(item => ({ ...item })); }
+}
+export function writeErrorLedger(list) {
+  try { globalThis.localStorage?.setItem?.(ERROR_LEDGER_LS, JSON.stringify(Array.isArray(list) ? list.slice(0, 200) : [])); return true; } catch { return false; }
+}
+const seedHash = (value, salt) => {
+  const text = `${salt}|${value}`;
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  return hash >>> 0;
+};
+export function buildInterleavedGrammarDrill(ledger = [], { mode = "interleaved", focusCategory = "", count = 5, seed = "" } = {}) {
+  const usable = (Array.isArray(ledger) ? ledger : []).filter(item => item && String(item.buggy || "").trim() && String(item.fixed || "").trim() && WRITING_ERROR_CATEGORIES.includes(item.category));
+  const total = Math.max(1, Math.min(20, Number(count) || 5));
+  const drillWeight = item => (item.source === "starter" ? 0 : 40) - (Number(item.masteredCount) || 0) * 5 + (item.category === "article" || item.category === "agreement" ? 12 : 0);
+  const ranked = (list, salt) => [...list].sort((a, b) => drillWeight(b) - drillWeight(a) || seedHash(a.id || a.buggy, salt) - seedHash(b.id || b.buggy, salt));
+  if (mode === "blocked") {
+    const target = WRITING_ERROR_CATEGORIES.includes(focusCategory) ? focusCategory : "article";
+    return ranked(usable.filter(item => item.category === target), `${seed}|blocked|${target}`).slice(0, total);
+  }
+  const groups = new Map();
+  for (const item of ranked(usable, `${seed}|interleaved`)) {
+    if (!groups.has(item.category)) groups.set(item.category, []);
+    groups.get(item.category).push(item);
+  }
+  const categoryWeight = category => Math.max(...(groups.get(category) || []).map(drillWeight));
+  const order = [...groups.keys()].sort((a, b) => {
+    const priority = category => (category === "article" ? 0 : category === "agreement" ? 1 : 2);
+    return categoryWeight(b) - categoryWeight(a) || priority(a) - priority(b) || groups.get(b).length - groups.get(a).length || (a < b ? -1 : 1);
+  });
+  const picked = [];
+  let guard = 0;
+  while (picked.length < total && guard < total * 12) {
+    guard += 1;
+    let added = false;
+    for (const category of order) {
+      if (picked.length >= total) break;
+      const bucket = groups.get(category);
+      if (!bucket || !bucket.length) continue;
+      if (picked.length && picked[picked.length - 1].category === category && order.filter(key => groups.get(key)?.length).length > 1) continue;
+      picked.push(bucket.shift()); added = true;
+    }
+    if (!added) break;
+  }
+  return picked;
+}
+
 export function wordDiff(beforeText, afterText) {
   const a = String(beforeText ?? "").trim() ? String(beforeText).trim().split(/\s+/u) : [];
   const b = String(afterText ?? "").trim() ? String(afterText).trim().split(/\s+/u) : [];
@@ -1018,6 +1412,8 @@ export function installIelts(app) {
   const dlg = h("dialog", "bottom-sheet ielts-dialog"); dlg.id = "dialog-ielts-lab"; dlg.setAttribute("aria-label", "IELTS Lab");
   document.body.append(dlg);
   let session = null, out = null, dict = null, countdown = null, genCtl = null, running = false, genText = "", lastResult = "";
+  let writingLoop = null, errorDrill = null, speaking432 = null, decodeDrill = null;
+  let speaking432Timer = 0, decodeTimer = 0;
   const disposeOutput = () => { try { dict?.dispose?.(); } catch { /* ok */ } dict = null; countdown?.destroy(); countdown = null; stopTrapAudio(); };
 
   let checkCtl = null, checkSeq = 0;
@@ -1026,7 +1422,7 @@ export function installIelts(app) {
   const alive = seq => seq === checkSeq && dlg.open;
   const stopGen = () => { genCtl?.abort(); genCtl = null; };
   const close = () => { try { dlg.close(); } catch { /* уже закрыт */ } };
-  dlg.addEventListener("close", () => { cancelChecks(); stopGen(); disposeOutput(); running = false; session = null; out = null; });
+  dlg.addEventListener("close", () => { cancelChecks(); stopGen(); disposeOutput(); stopLoopTimer(); stopSpeaking432Timer(); stopDecodeTimer(); writingLoop = null; errorDrill = null; speaking432 = null; decodeDrill = null; running = false; session = null; out = null; });
   window.addEventListener("pagehide", () => { cancelChecks(); stopGen(); disposeOutput(); });
 
   function header(counter) {
@@ -1054,7 +1450,11 @@ export function installIelts(app) {
       ["upgrade", "Register Upgrade B1 → C1", "Офлайн: выбери академичный эквивалент", () => startUpgrade()],
       ["runglish", "Runglish Detox · 2 мин", "Офлайн: русские кальки и ошибки согласования", () => startRunglish()],
       ["writing", "✍️ Writing C1–C2", "Каркасы эссе · B2 → C1 · 100% офлайн", () => startWriting()],
-      ["traps", "Listening Traps", "Диктант · омофоны и UK · Self-Correction", () => startTraps()]
+      ["traps", "Listening Traps", "Диктант · омофоны и UK · Self-Correction", () => startTraps()],
+      ["writingloop", "⏱ Writing Loop · 6 этапов", "Таймер · самоправка · модель · повтор +7 дней", () => { writingLoop = newWritingLoopState("task2"); renderWritingLoop(); }],
+      ["errorledger", "🧩 Банк ошибок", "Артикли · согласование · вперемешку", () => { startErrorDrill("interleaved", ""); }],
+      ["speaking432", "🗣 Speaking 4/3/2 Studio", "План 2 мин · 3 раунда · WPM и паузы без оценок", () => { startSpeaking432("quick"); }],
+      ["decode", "🎧 Listening Decoding", "30 с прогноз · один прослух · разбор сцепок", () => { startDecodeDrill(); }]
     ]) {
       const t = btn("", "ielts-tile", () => { Promise.resolve(fn()).catch(e => app.notify(e?.message || "Раздел недоступен")); });
       t.setAttribute("data-testid", "ielts-pack-" + id);
@@ -1923,9 +2323,633 @@ export function installIelts(app) {
     render();
   }
 
+  /* ---------- v5.74: Timed IELTS Writing Loop ---------- */
+  let loopTimer = 0;
+  const clearLoopTimer = () => { if (loopTimer) { clearInterval(loopTimer); loopTimer = 0; } };
+  const formatClock = seconds => `${String(Math.floor(Math.max(0, seconds) / 60)).padStart(2, "0")}:${String(Math.max(0, seconds) % 60).padStart(2, "0")}`;
+  const paintTimer = () => {
+    const node = dlg.querySelector('[data-testid="writing-timer"]');
+    if (node && writingLoop) node.textContent = formatClock(writingLoop.timer.left);
+  };
+  const stopLoopTimer = () => { clearLoopTimer(); if (writingLoop) writingLoop.timer.running = false; paintTimer(); };
+  const runLoopTimer = () => {
+    if (!writingLoop || writingLoop.timer.running) return;
+    if (writingLoop.timer.left <= 0) writingLoop.timer.left = writingLoop.timer.total;
+    writingLoop.timer.running = true;
+    clearLoopTimer();
+    loopTimer = setInterval(() => {
+      if (!writingLoop || !writingLoop.timer.running) return;
+      writingLoop.timer.left = Math.max(0, writingLoop.timer.left - 1);
+      if (writingLoop.timer.left === 0) { writingLoop.timer.running = false; clearLoopTimer(); }
+      paintTimer();
+    }, 1000);
+  };
+  const resetLoopTimer = () => {
+    if (!writingLoop) return;
+    clearLoopTimer();
+    writingLoop.timer.left = writingLoop.timer.total;
+    writingLoop.timer.running = false;
+    paintTimer();
+  };
+  const setLoopTimer = (seconds) => { if (!writingLoop) return; clearLoopTimer(); writingLoop.timer = { total: seconds, left: seconds, running: false }; };
+  const writingPromptList = taskType => (WRITING_PROMPTS_BANK[taskType === "task1" ? "task1" : "task2"] || []);
+  const currentWritingPrompt = state => {
+    const list = writingPromptList(state.taskType);
+    return list.find(item => item.id === state.promptId) || list[0] || null;
+  };
+  function assessWritingStructure(text, taskType = "task2") {
+    const raw = String(text || "").trim();
+    const paragraphs = raw.split(/\n\s*\n+/).filter(part => part.trim().length > 40);
+    const words = (raw.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length;
+    const target = taskType === "task1" ? 150 : 250;
+    return [
+      { id: "position", label: "Позиция или обзор заявлены в начале", done: /(i (?:strongly )?(?:agree|disagree|believe|would argue)|in my (?:view|opinion)|overall,|the chart|the diagram|the graph)/i.test(raw) },
+      { id: "paragraphs", label: "Текст разделён на абзацы", done: paragraphs.length >= 3 },
+      { id: "support", label: "Есть объяснение или пример", done: /(for example|for instance|such as|because|which (?:means|shows)|\d+\s?%)/i.test(raw) },
+      { id: "conclusion", label: "Есть завершающий абзац или вывод", done: /(in conclusion|to conclude|to sum up|overall,|in summary)/i.test(raw) || paragraphs.length >= 4 },
+      { id: "length", label: `Объём не меньше ${target} слов`, done: words >= target }
+    ];
+  }
+  const writingTagCategories = () => WRITING_ERROR_CATEGORIES.filter(category => category !== "repetition" && category !== "structure");
+  function parseWritingTags(data) {
+    const list = Array.isArray(data?.errors) ? data.errors : Array.isArray(data?.tags) ? data.tags : [];
+    const outTags = [];
+    for (const item of list) {
+      const category = String(item?.category || "").toLowerCase();
+      const quote = String(item?.quote || item?.fragment || "").trim();
+      if (!quote || !WRITING_ERROR_CATEGORIES.includes(category)) continue;
+      outTags.push({ category, quote, rule: String(item?.rule_ru || item?.rule || WRITING_CATEGORY_RULES[category] || "").trim() });
+    }
+    return outTags.slice(0, 14);
+  }
+  async function requestWritingTags(state) {
+    const system = [
+      "You are a strict but calm IELTS writing diagnostician for a Russian-speaking candidate.",
+      "Return ONLY strict JSON: {\"errors\":[{\"category\":\"article|agreement|verb_form|preposition|word_choice|repetition|structure\",\"quote\":string,\"rule_ru\":string}]}.",
+      "quote must be the exact short fragment copied from the essay (2–8 words) that contains the problem.",
+      "rule_ru is ONE short Russian line naming the rule, never the corrected phrase, never a rewritten sentence.",
+      "List at most 10 real errors. Never give scores, bands, grades or points. Never rewrite the essay."
+    ].join("\n");
+    const r = await app.aiTutor.callJson({ system, user: `Task type: ${state.taskType}\nEssay:\n${state.text}`, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_CHECK_TIMEOUT_MS, maxTokens: OUTPUT_CHECK_MAX_TOKENS });
+    return parseWritingTags(r?.data);
+  }
+  function writingRuleFor(tag) { return tag?.rule || WRITING_CATEGORY_RULES[tag?.category] || "Проверьте эту конструкцию по правилу."; }
+  function dueRedoPanel() {
+    const box = h("div", "writing-due");
+    box.setAttribute("data-testid", "writing-due-redos");
+    const due = dueWritingRedos(readWritingRedos(), new Date().toISOString().slice(0, 10));
+    box.append(h("p", "writing-due-title", `Повторы на сегодня: ${due.length}`));
+    if (!due.length) box.append(h("p", "ielts-muted", "Просроченных повторов нет. Новый цикл назначим через 7 дней."));
+    for (const item of due.slice(0, 4)) {
+      const row = h("div", "writing-due-row");
+      row.append(h("span", "writing-due-prompt", `${item.taskType === "task1" ? "Task 1" : "Task 2"} · ${String(item.prompt || "").slice(0, 90)}`));
+      row.append(h("span", "ielts-badge", `до ${item.dueDate}`));
+      const go = btn("Переписать", "ielts-chip", () => { writingLoop = newWritingLoopState(item.taskType); writingLoop.promptId = ""; writingLoop.customPrompt = String(item.prompt || ""); renderWritingLoop(); });
+      row.append(go);
+      box.append(row);
+    }
+    return box;
+  }
+  function newWritingLoopState(taskType = "task2") {
+    return {
+      stage: 1, taskType, promptId: "", customPrompt: "", text: "", editText: "", tags: [], diagnostics: null,
+      structure: [], savedMoves: [], savedCollocations: [], note: "", scheduled: null,
+      timer: { total: taskType === "task1" ? 20 * 60 : 40 * 60, left: taskType === "task1" ? 20 * 60 : 40 * 60, running: false }
+    };
+  }
+  function writingStageBar(state) {
+    const bar = h("div", "writing-stages");
+    const labels = ["1 · Черновик", "2 · Проход 1", "3 · Самоправка", "4 · Правила", "5 · Модель", "6 · Повтор"];
+    labels.forEach((label, index) => {
+      const chip = h("span", "writing-stage-chip" + (state.stage === index + 1 ? " is-active" : ""), label);
+      bar.append(chip);
+    });
+    return bar;
+  }
+  function writingPromptPicker(state) {
+    const row = h("div", "ielts-row");
+    const select = h("select", "ielts-select");
+    select.setAttribute("aria-label", "Тип задания");
+    for (const [value, label] of [["task2", "Task 2 · 40 мин · 250+ слов"], ["task1", "Task 1 Academic · 20 мин · 150+ слов"]]) {
+      const option = h("option", "", label); option.value = value; select.append(option);
+    }
+    select.value = state.taskType;
+    if (state.stage === 1) select.addEventListener("change", () => { writingLoop = newWritingLoopState(select.value); renderWritingLoop(); });
+    else select.disabled = true;
+    row.append(select);
+    const list = writingPromptList(state.taskType);
+    if (state.stage === 1) {
+      const prompts = h("select", "ielts-select");
+      prompts.setAttribute("aria-label", "Тема эссе");
+      const first = h("option", "", "Выберите тему"); first.value = ""; prompts.append(first);
+      for (const item of list) { const option = h("option", "", item.label); option.value = item.id; prompts.append(option); }
+      const custom = h("option", "", "Своя тема"); custom.value = "__custom"; prompts.append(custom);
+      prompts.value = state.promptId || "";
+      prompts.addEventListener("change", () => { writingLoop.promptId = prompts.value; renderWritingLoop(); });
+      row.append(prompts);
+    } else {
+      const chosen = currentWritingPrompt(state);
+      row.append(h("span", "ielts-badge", chosen?.label || (state.customPrompt ? "Своя тема" : "Тема")));
+    }
+    return row;
+  }
+  function writingEditor(state, { testId, value, onInput, label }) {
+    const box = h("textarea", "ielts-input ielts-textarea writing-editor");
+    box.rows = 12;
+    box.value = value;
+    box.setAttribute("spellcheck", "false");
+    box.setAttribute("autocorrect", "off");
+    box.setAttribute("autocapitalize", "off");
+    box.setAttribute("aria-label", label);
+    box.setAttribute("data-testid", testId);
+    box.addEventListener("input", () => onInput(box.value));
+    return box;
+  }
+  function renderWritingLoop() {
+    if (!writingLoop) return;
+    const state = writingLoop, body = h("div", "ielts-body ielts-writing-loop");
+    const wrap = h("section", "writing-loop-card");
+    wrap.setAttribute("data-testid", "writing-loop");
+    wrap.append(writingStageBar(state));
+    if (state.stage === 1) {
+      wrap.append(dueRedoPanel());
+      wrap.append(h("h3", "writing-loop-title", "Таймер и черновик"), writingPromptPicker(state));
+      const chosen = currentWritingPrompt(state);
+      wrap.append(h("p", "ielts-stem", state.customPrompt || chosen?.prompt || "Выберите тему или введите свою."));
+      if (state.promptId === "__custom") {
+        const custom = h("input", "ielts-input");
+        custom.type = "text"; custom.placeholder = "Своя формулировка темы"; custom.value = state.customPrompt;
+        custom.setAttribute("aria-label", "Своя тема");
+        custom.addEventListener("input", () => { writingLoop.customPrompt = custom.value; });
+        wrap.append(custom);
+      }
+      const timerRow = h("div", "writing-timer-row");
+      const clock = h("span", "writing-clock", formatClock(state.timer.left));
+      clock.setAttribute("data-testid", "writing-timer");
+      timerRow.append(clock, btn("Старт", "ielts-secondary", runLoopTimer), btn("Пауза", "ielts-secondary", stopLoopTimer), btn("Сброс", "ielts-secondary", resetLoopTimer));
+      wrap.append(timerRow);
+      const counter = h("p", "writing-count", `Слов: ${(state.text.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length} · цель ${state.taskType === "task1" ? 150 : 250}`);
+      const editor = writingEditor(state, { testId: "writing-loop-editor", value: state.text, label: "Черновик эссе", onInput: value => { writingLoop.text = value; counter.textContent = `Слов: ${(value.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length} · цель ${writingLoop.taskType === "task1" ? 150 : 250}`; } });
+      wrap.append(editor, counter);
+      const note = h("p", "ielts-status", state.note);
+      note.setAttribute("aria-live", "polite");
+      const pass1 = btn("Проход 1 · Найти ошибки", "ielts-primary writing-pass1", async () => {
+        const text = editor.value.trim();
+        if ((text.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length < 40) { note.textContent = "Напишите хотя бы 40 слов черновика."; return; }
+        writingLoop.text = text;
+        writingLoop.structure = assessWritingStructure(text, writingLoop.taskType);
+        writingLoop.tags = [];
+        writingLoop.note = "";
+        pass1.disabled = true;
+        note.textContent = "Ищу ошибки по категориям…";
+        if (canAi()) {
+          try { writingLoop.tags = await requestWritingTags(writingLoop); }
+          catch (error) { if (error?.name === "AbortError") return; writingLoop.note = "ИИ недоступен: показана объективная диагностика без исправлений."; }
+        } else writingLoop.note = "Офлайн-режим: теги ошибок появятся с ключом ИИ, диагностика и чек-лист работают сейчас.";
+        writingLoop.diagnostics = computeWritingDiagnostics(writingLoop.text, writingLoop.tags);
+        stopLoopTimer();
+        writingLoop.stage = 2;
+        renderWritingLoop();
+      });
+      pass1.setAttribute("data-testid", "writing-pass1-btn");
+      wrap.append(h("div", "ielts-row", pass1), note);
+    } else if (state.stage === 2) {
+      wrap.append(h("h3", "writing-loop-title", "Проход 1 · только названия ошибок"), h("p", "ielts-muted", "Никаких готовых исправлений: отметьте, что видите сами. Справа — объективная диагностика без оценок."));
+      if (state.tags.length) {
+        const list = h("ul", "writing-tags");
+        for (const tag of state.tags) {
+          const li = h("li", "writing-tag");
+          li.append(h("span", "writing-tag-cat", WRITING_CATEGORY_LABELS[tag.category] || tag.category), h("span", "writing-tag-quote", `«${tag.quote}»`));
+          list.append(li);
+        }
+        wrap.append(list);
+      } else wrap.append(h("p", "ielts-muted", state.note || "Ошибки не размечены — работайте по чек-листу и повторам."));
+      const checklist = h("div", "writing-checklist");
+      for (const check of state.structure) checklist.append(h("p", "writing-check" + (check.done ? " is-done" : ""), `${check.done ? "✓" : "—"} ${check.label}`));
+      wrap.append(h("p", "ielts-verdict", "Структура: 5 объективных проверок"), checklist);
+      if (state.diagnostics) {
+        const strip = h("p", "writing-strip", `Ошибок на 100 слов: ${state.diagnostics.errorsPer100} · слов: ${state.diagnostics.wordCount}`);
+        wrap.append(strip);
+        if (state.diagnostics.repeatedLemmas.length) wrap.append(h("p", "writing-repeat", "Повторы: " + state.diagnostics.repeatedLemmas.join(", ")));
+      }
+      wrap.append(h("div", "ielts-row", btn("К самоправке · 10 минут", "ielts-primary", () => {
+        writingLoop.stage = 3;
+        writingLoop.editText = writingLoop.text;
+        setLoopTimer(10 * 60);
+        renderWritingLoop();
+      })));
+    } else if (state.stage === 3) {
+      const selfEdit = h("section", "writing-self-edit");
+      selfEdit.setAttribute("data-testid", "writing-self-edit");
+      selfEdit.append(h("h3", "writing-loop-title", "Самоправка · 10 минут без подсказок"), h("p", "ielts-muted", "Исправьте то, что заметили сами. Подсказки появятся только после проверки."));
+      const timerRow = h("div", "writing-timer-row");
+      const clock = h("span", "writing-clock", formatClock(state.timer.left));
+      clock.setAttribute("data-testid", "writing-timer");
+      timerRow.append(clock, btn("Старт", "ielts-secondary", runLoopTimer), btn("Пауза", "ielts-secondary", stopLoopTimer), btn("Сброс", "ielts-secondary", resetLoopTimer));
+      selfEdit.append(timerRow);
+      const editor = writingEditor(state, { testId: "writing-self-edit-editor", value: state.editText, label: "Исправленный текст", onInput: value => { writingLoop.editText = value; } });
+      selfEdit.append(editor);
+      const note = h("p", "ielts-status", "");
+      note.setAttribute("aria-live", "polite");
+      const pass2 = btn("Проход 2 · Показать правила", "ielts-primary writing-pass2", () => {
+        writingLoop.editText = editor.value;
+        const edited = editor.value.toLowerCase();
+        writingLoop.remaining = writingLoop.tags.filter(tag => tag.quote && edited.includes(tag.quote.toLowerCase()));
+        stopLoopTimer();
+        writingLoop.stage = 4;
+        renderWritingLoop();
+      });
+      pass2.setAttribute("data-testid", "writing-pass2-btn");
+      selfEdit.append(note, h("div", "ielts-row", pass2));
+      wrap.append(selfEdit);
+    } else if (state.stage === 4) {
+      wrap.append(h("h3", "writing-loop-title", "Оставшиеся правки и правило одной строкой"));
+      const remaining = Array.isArray(state.remaining) ? state.remaining : [];
+      if (!remaining.length) wrap.append(h("p", "ielts-muted", "Все размеченные ошибки исправлены — отличная самоправка."));
+      const list = h("ul", "writing-tags");
+      for (const tag of remaining) {
+        const li = h("li", "writing-tag writing-tag-fix");
+        li.append(h("span", "writing-tag-cat", WRITING_CATEGORY_LABELS[tag.category] || tag.category), h("span", "writing-tag-quote", `«${tag.quote}»`), h("span", "writing-tag-rule", writingRuleFor(tag)));
+        list.append(li);
+      }
+      if (remaining.length) wrap.append(list);
+      const appended = appendErrorLedger(readErrorLedger(), remaining.map(tag => ({ category: tag.category, buggy: tag.quote, fixed: "", rule: writingRuleFor(tag), source: "user" })), new Date().toISOString().slice(0, 10));
+      writeErrorLedger(appended);
+      wrap.append(h("p", "ielts-muted", `В банк ошибок добавлено: ${remaining.length}. Повторяйте их вперемешку, чтобы не заучить порядок.`));
+      wrap.append(h("div", "ielts-row", btn("Сравнить с моделью", "ielts-primary", () => { writingLoop.stage = 5; renderWritingLoop(); })));
+    } else if (state.stage === 5) {
+      const chosen = currentWritingPrompt(state);
+      wrap.append(h("h3", "writing-loop-title", "Модельный ответ и замечания"), h("p", "ielts-muted", "Сравните не слова, а ходы: как построен обзор, где пример, как связаны абзацы."));
+      wrap.append(h("p", "ielts-stem", chosen?.model || "Модельный ответ появится, когда выбрана тема из банка."));
+      const moves = h("textarea", "ielts-input ielts-textarea");
+      moves.rows = 3; moves.value = (state.savedMoves[0] || "");
+      moves.setAttribute("aria-label", "Один структурный ход");
+      moves.addEventListener("input", () => { writingLoop.savedMoves = [moves.value]; });
+      wrap.append(h("p", "ielts-verdict", "1 структурный ход, который забираю"), moves);
+      const collocations = h("textarea", "ielts-input ielts-textarea");
+      collocations.rows = 3; collocations.placeholder = "2 коллокации через запятую";
+      collocations.value = state.savedCollocations.join(", ");
+      collocations.setAttribute("aria-label", "Две коллокации");
+      collocations.addEventListener("input", () => { writingLoop.savedCollocations = collocations.value.split(/[,\n]+/).map(item => item.trim()).filter(Boolean).slice(0, 2); });
+      const saveNote = h("p", "ielts-status", "");
+      saveNote.setAttribute("aria-live", "polite");
+      const save = btn("В словарь SRS", "ielts-secondary", async () => {
+        const phrases = collocations.value.split(/[,\n]+/).map(item => item.trim()).filter(Boolean).slice(0, 2);
+        if (!phrases.length) { saveNote.textContent = "Впишите 1–2 коллокации."; return; }
+        let saved = 0;
+        for (const phrase of phrases) {
+          try {
+            const result = await app.dictionary?.saveCard?.({ lemma: phrase.toLowerCase(), surface: phrase, translation: "", status: "active", tags: ["Writing", "Collocation"], addedDate: new Date().toISOString().slice(0, 10) });
+            if (result !== false) saved += 1;
+          } catch { /* карточка не критична */ }
+        }
+        writingLoop.savedCollocations = phrases;
+        saveNote.textContent = saved ? `В SRS добавлено: ${saved}.` : "Не удалось добавить — словарь ещё загружается.";
+      });
+      save.setAttribute("data-testid", "writing-save-collocations");
+      wrap.append(collocations, h("div", "ielts-row", save), saveNote);
+      const weak = h("textarea", "ielts-input ielts-textarea");
+      weak.rows = 4; weak.placeholder = "Перепишите самый слабый абзац";
+      weak.setAttribute("aria-label", "Переписанный слабый абзац");
+      wrap.append(h("p", "ielts-verdict", "Слабый абзац — переписать"), weak);
+      wrap.append(h("div", "ielts-row", btn("Запланировать повтор через 7 дней", "ielts-primary", () => { writingLoop.stage = 6; renderWritingLoop(); })));
+    } else {
+      wrap.append(h("h3", "writing-loop-title", "Повтор через 7 дней"));
+      const chosen = currentWritingPrompt(state);
+      if (!state.scheduled) {
+        state.scheduled = scheduleWritingRedo({
+          taskType: state.taskType,
+          prompt: state.customPrompt || chosen?.prompt || "",
+          parallelPrompt: chosen?.parallelPrompt || "",
+          diagnostics: state.diagnostics || computeWritingDiagnostics(state.editText || state.text),
+          structureChecklist: state.structure,
+          savedMoves: state.savedMoves,
+          savedCollocations: state.savedCollocations
+        }, new Date().toISOString().slice(0, 10), 7);
+      }
+      wrap.append(h("p", "ielts-verdict", `Назначено на ${state.scheduled.dueDate}`));
+      wrap.append(h("p", "ielts-muted", `Параллельная тема для повтора: ${state.scheduled.parallelPrompt || "—"}`));
+      wrap.append(dueRedoPanel());
+      wrap.append(h("div", "ielts-row", btn("Готово", "ielts-primary", () => { stopLoopTimer(); writingLoop = null; render(); })));
+    }
+    body.append(wrap);
+    body.append(btn("К режимам", "ielts-secondary", () => { stopLoopTimer(); writingLoop = null; render(); }));
+    dlg.replaceChildren(header(""), body);
+  }
+  /* ---------- v5.74: Personal Error Ledger + interleaved drill ---------- */
+  function ledgerStats(ledger) {
+    const sessions = readWritingRedos();
+    let words = 0, article = 0, agreement = 0;
+    for (const session of sessions) {
+      const diag = session?.diagnostics;
+      if (!diag) continue;
+      words += Number(diag.wordCount) || 0;
+      article += Number(diag.counts?.article) || 0;
+      agreement += Number(diag.counts?.agreement) || 0;
+    }
+    const rate = value => words ? Math.round((value / words) * 1000) / 10 : 0;
+    return { words, article: rate(article), agreement: rate(agreement), total: Array.isArray(ledger) ? ledger.length : 0 };
+  }
+  function normalizeDrillAnswer(text) {
+    return String(text ?? "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+  function startErrorDrill(mode = "interleaved", focusCategory = "") {
+    const ledger = readErrorLedger();
+    const order = buildInterleavedGrammarDrill(ledger, { mode, focusCategory, count: 5, seed: new Date().toISOString().slice(0, 10) });
+    errorDrill = { mode, focusCategory, order, index: 0, checked: false, answer: "", correct: false, ledger };
+    renderErrorDrill();
+  }
+  function renderErrorDrill() {
+    if (!errorDrill) return;
+    const state = errorDrill, ledger = state.ledger, body = h("div", "ielts-body error-ledger-view");
+    const wrap = h("section", "error-ledger");
+    wrap.setAttribute("data-testid", "error-ledger-drill");
+    wrap.append(h("h3", "writing-loop-title", "Банк ошибок"));
+    const stats = ledgerStats(ledger);
+    const statRow = h("div", "error-stats");
+    statRow.append(h("span", "error-stat", `Артикли / 100 слов: ${stats.article}`), h("span", "error-stat", `Согласование / 100 слов: ${stats.agreement}`), h("span", "error-stat", `Всего ошибок: ${stats.total}`));
+    wrap.append(statRow);
+    const modes = h("div", "ielts-row");
+    modes.append(
+      btn("Вперемешку (3 мин)", "ielts-chip" + (state.mode === "interleaved" ? " is-active" : ""), () => startErrorDrill("interleaved", "")),
+      btn("По правилу", "ielts-chip" + (state.mode === "blocked" ? " is-active" : ""), () => startErrorDrill("blocked", "article"))
+    );
+    wrap.append(modes);
+    if (state.mode === "blocked") {
+      const cats = h("div", "ielts-chips");
+      for (const [value, label] of [["article", "Артикли"], ["agreement", "Согласование"], ["verb_form", "Глаголы"]]) {
+        const chip = btn(label, "ielts-chip" + (state.focusCategory === value ? " is-active" : ""), () => startErrorDrill("blocked", value));
+        cats.append(chip);
+      }
+      wrap.append(cats);
+    }
+    const item = state.order[state.index];
+    if (!item) {
+      wrap.append(h("p", "ielts-muted", "В этом режиме пока нет готовых пар «ошибка → исправление». Добавьте свои ошибки в Writing Loop."));
+    } else {
+      wrap.append(h("p", "ielts-muted", `Задание ${state.index + 1} из ${state.order.length} · ${WRITING_CATEGORY_LABELS[item.category] || item.category}`));
+      wrap.append(h("p", "ielts-stem", item.buggy));
+      const hint = h("details", "error-hint");
+      hint.append(h("summary", "", "Подсказка"), h("p", "ielts-muted", WRITING_CATEGORY_LABELS[item.category] || "Проверьте грамматику."));
+      wrap.append(hint);
+      const answer = h("textarea", "ielts-input ielts-textarea error-answer");
+      answer.rows = 3; answer.value = state.answer;
+      answer.setAttribute("aria-label", "Ваше исправление");
+      answer.addEventListener("input", () => { errorDrill.answer = answer.value; });
+      wrap.append(answer);
+      const verdict = h("p", "ielts-status", "");
+      verdict.setAttribute("aria-live", "polite");
+      if (state.checked) {
+        verdict.textContent = state.correct ? "Точно — правило закреплено." : `Пока не совпало. Правило: ${item.rule}`;
+        wrap.append(h("p", "writing-tag-rule", `Правило: ${item.rule}`));
+      }
+      const check = btn("Проверить", "ielts-primary", () => {
+        const typed = normalizeDrillAnswer(answer.value);
+        if (!typed) { verdict.textContent = "Сначала введите исправление."; return; }
+        const target = normalizeDrillAnswer(item.fixed);
+        const ok = typed === target || (typed.length > 6 && target.includes(typed));
+        errorDrill.answer = answer.value;
+        errorDrill.checked = true;
+        errorDrill.correct = ok;
+        if (ok) {
+          const nextLedger = ledger.map(entry => entry.id === item.id ? { ...entry, masteredCount: (Number(entry.masteredCount) || 0) + 1 } : entry);
+          errorDrill.ledger = nextLedger;
+          writeErrorLedger(nextLedger);
+        }
+        renderErrorDrill();
+      });
+      const next = btn("Дальше", "ielts-secondary", () => {
+        errorDrill.index += 1;
+        errorDrill.answer = ""; errorDrill.checked = false; errorDrill.correct = false;
+        renderErrorDrill();
+      });
+      wrap.append(h("div", "ielts-row", check, next), verdict);
+    }
+    body.append(wrap, btn("К режимам", "ielts-secondary", () => { errorDrill = null; render(); }));
+    dlg.replaceChildren(header(""), body);
+  }
+
+
+  /* ---------- v5.75: Speaking 4/3/2 Studio ---------- */
+  const stopSpeaking432Timer = () => { if (speaking432Timer) { clearInterval(speaking432Timer); speaking432Timer = 0; } };
+  const stopDecodeTimer = () => { if (decodeTimer) { clearInterval(decodeTimer); decodeTimer = 0; } };
+  const clockText = ms => {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  };
+  function startSpeaking432(preset = "quick") {
+    const set = weeklySpeakingSet(new Date().toISOString());
+    speaking432 = {
+      preset, rounds: speaking432Rounds(preset), phase: "plan", round: 0,
+      prompt: set.questions[0], set, notes: "", text: "", results: [], feedback: [],
+      pauses: [], lastInputAt: 0, roundStartedAt: 0,
+      planDeadline: Date.now() + SPEAKING_432_PLAN_SECONDS * 1000, roundDeadline: 0
+    };
+    session = null; out = null; errorDrill = null; writingLoop = null; decodeDrill = null;
+    if (!dlg.open) dlg.showModal();
+    render();
+  }
+  function beginSpeaking432Round(st, index) {
+    stopSpeaking432Timer();
+    st.round = index; st.phase = "round"; st.text = ""; st.pauses = []; st.lastInputAt = 0;
+    st.roundStartedAt = Date.now(); st.roundDeadline = st.roundStartedAt + st.rounds[index] * 1000;
+    render();
+  }
+  function paintSpeaking432Clock() {
+    if (!speaking432) return;
+    if (speaking432.phase === "plan") {
+      const el = dlg.querySelector('[data-testid="speaking-432-plan-clock"]');
+      if (el) el.textContent = clockText(speaking432.planDeadline - Date.now());
+    } else if (speaking432.phase === "round") {
+      const el = dlg.querySelector('[data-testid="speaking-432-round-clock"]');
+      if (el) el.textContent = clockText(speaking432.roundDeadline - Date.now());
+    }
+  }
+  function ensureSpeaking432Ticker() {
+    if (speaking432Timer) return;
+    speaking432Timer = setInterval(paintSpeaking432Clock, 500);
+    paintSpeaking432Clock();
+  }
+  function finishSpeaking432Round(st) {
+    const planned = st.rounds[st.round];
+    const seconds = Math.min(planned, Math.max(1, Math.round((Date.now() - st.roundStartedAt) / 1000)));
+    const metrics = computeSpeakingFluency({ text: st.text, seconds, pauses: st.pauses });
+    st.results.push({ round: st.round + 1, plannedSeconds: planned, ...metrics });
+    if (st.round === 0) {
+      st.feedback = buildSpeakingMicroFeedback(st.text, { limit: 3 });
+      st.phase = "micro";
+      stopSpeaking432Timer();
+      render();
+      return;
+    }
+    if (st.round + 1 < st.rounds.length) { beginSpeaking432Round(st, st.round + 1); return; }
+    st.phase = "done";
+    const avgWpm = Math.round(st.results.reduce((sum, r) => sum + r.wpm, 0) / Math.max(1, st.results.length));
+    const avgPauses = Math.round((st.results.reduce((sum, r) => sum + r.longPausesPerMin, 0) / Math.max(1, st.results.length)) * 10) / 10;
+    st.history = saveSpeaking432Session({ date: new Date().toISOString().slice(0, 10), preset: st.preset, prompt: st.prompt, rounds: st.results, avgWpm, avgPausesPerMin: avgPauses });
+    stopSpeaking432Timer();
+    render();
+  }
+  function renderSpeaking432() {
+    const st = speaking432, body = h("div", "ielts-body ielts-432-body");
+    body.setAttribute("data-testid", "speaking-432-studio");
+    body.append(h("span", "ielts-badge", "Speaking 4/3/2 Studio"));
+    const presetRow = h("div", "ielts-chips");
+    for (const preset of SPEAKING_432_PRESET_LIST) {
+      const chip = btn(preset.label, "ielts-chip", () => { if (preset.id !== st.preset) startSpeaking432(preset.id); });
+      chip.setAttribute("data-testid", "speaking-432-preset-" + preset.id);
+      if (preset.id === st.preset) chip.classList.add("ielts-chip-used");
+      presetRow.append(chip);
+    }
+    body.append(presetRow);
+    const setBox = h("section", "ielts-432-weekly");
+    setBox.append(h("p", "ielts-muted", `Недельный сет · ${st.set.part}`), h("p", "ielts-anchor", st.set.questions.join(" · ")));
+    setBox.append(h("p", "ielts-note", "Завтра перенос: " + st.set.transferPrompt));
+    body.append(setBox);
+    body.append(h("p", "ielts-stem", st.prompt));
+    body.append(h("p", "ielts-muted", `Пресет: ${SPEAKING_432_PRESETS[st.preset]?.label || st.preset} · раунды ${st.rounds.join(" / ")} сек.`));
+    if (st.phase === "plan") {
+      const clock = h("span", "ielts-clock", clockText(st.planDeadline - Date.now()));
+      clock.setAttribute("data-testid", "speaking-432-plan-clock");
+      const planRow = h("div", "ielts-row ielts-timer"); planRow.append(clock, h("span", "ielts-muted", "Подготовка 2 минуты: только пункты, без полного текста.")); body.append(planRow);
+      const notes = h("textarea", "ielts-input ielts-432-notes");
+      notes.rows = 5; notes.maxLength = 600; notes.placeholder = "• Тезис\n• Пример\n• Вывод";
+      notes.value = st.notes; notes.setAttribute("data-testid", "speaking-432-notes");
+      notes.addEventListener("input", () => { st.notes = notes.value; });
+      body.append(notes);
+      body.append(btn("К раунду 1 · " + st.rounds[0] + " сек", "ielts-primary", () => beginSpeaking432Round(st, 0)));
+      ensureSpeaking432Ticker();
+    } else if (st.phase === "round") {
+      const clock = h("span", "ielts-clock", clockText(st.roundDeadline - Date.now()));
+      clock.setAttribute("data-testid", "speaking-432-round-clock");
+      const roundRow = h("div", "ielts-row ielts-timer"); roundRow.append(clock, h("span", "ielts-muted", `Раунд ${st.round + 1} из 3 · тот же вопрос · ${st.rounds[st.round]} сек.`)); body.append(roundRow);
+      const ta = h("textarea", "ielts-input ielts-textarea ielts-432-transcript");
+      ta.rows = 6; ta.maxLength = 2400; ta.placeholder = "Говорите или печатайте — текст нужен только для WPM и пауз.";
+      ta.value = st.text; ta.setAttribute("data-testid", "speaking-432-transcript");
+      ta.addEventListener("input", () => {
+        const now = Date.now();
+        if (st.lastInputAt && now - st.lastInputAt >= 1200) st.pauses.push(now - st.lastInputAt);
+        st.lastInputAt = now; st.text = ta.value;
+      });
+      body.append(ta, btn("Завершить раунд", "ielts-primary", () => finishSpeaking432Round(st)));
+      ensureSpeaking432Ticker();
+    } else if (st.phase === "micro") {
+      const box = h("div", "ielts-feedback");
+      box.append(h("p", "ielts-verdict", "Микро-фидбек перед раундом 2 — максимум 3 правки"));
+      if (st.feedback.length) for (const item of st.feedback) box.append(h("p", "ielts-anchor", "· " + item.message));
+      else box.append(h("p", "ielts-muted", "Явных повторов и заполнителей не видно — держите тот же темп."));
+      const m = st.results[0];
+      box.append(h("p", "ielts-muted", `Объективно: ${m.wpm} слов/мин · длинных пауз ${m.longPausesPerMin}/мин.`));
+      box.append(btn("К раунду 2 · " + st.rounds[1] + " сек", "ielts-primary", () => beginSpeaking432Round(st, 1)));
+      body.append(box);
+    } else if (st.phase === "done") {
+      const box = h("div", "ielts-feedback");
+      box.append(h("p", "ielts-verdict", "Три раунда завершены"));
+      for (const r of st.results) box.append(h("p", "ielts-anchor", `Раунд ${r.round} · ${r.wordCount} слов · ${r.wpm} WPM · пауз ≥1.2 с: ${r.longPauseCount} (${r.longPausesPerMin}/мин)`));
+      const history = Array.isArray(st.history) ? st.history : readSpeaking432Sessions();
+      const previous = history.length > 1 ? history[history.length - 2] : null;
+      if (previous && Number.isFinite(Number(previous.avgWpm)) && Number.isFinite(Number(history[history.length - 1]?.avgWpm))) {
+        const delta = Math.round(history[history.length - 1].avgWpm) - Math.round(previous.avgWpm);
+        box.append(h("p", "ielts-muted", `Тренд WPM к прошлой сессии: ${delta >= 0 ? "+" : ""}${delta}. Это темп, не оценка.`));
+      }
+      box.append(btn("Ещё круг", "ielts-secondary", () => startSpeaking432(st.preset)), btn("К режимам", "ielts-secondary", () => { speaking432 = null; stopSpeaking432Timer(); render(); }));
+      body.append(box);
+    }
+    dlg.replaceChildren(header(""), body);
+  }
+
+  /* ---------- v5.75: Listening Decoding Micro-Drill ---------- */
+  function startDecodeDrill() {
+    const phrase = DICTATION_BANK[Math.floor(Math.random() * DICTATION_BANK.length)];
+    decodeDrill = { step: "predict", phrase, deadline: Date.now() + DICTATION_PREDICT_SECONDS * 1000, prediction: "", typed: "", played: false, checked: false, diffs: [] };
+    session = null; out = null; speaking432 = null; writingLoop = null; errorDrill = null;
+    if (!dlg.open) dlg.showModal();
+    render();
+  }
+  function playDecodeAudio(text) {
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth) return false;
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(String(text || ""));
+      const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+      const chosen = voices.find(v => /^en[-_]GB/i.test(v.lang || "")) || voices.find(v => /^en[-_]/i.test(v.lang || ""));
+      if (chosen) utterance.voice = chosen;
+      utterance.rate = 0.96; utterance.pitch = 1;
+      synth.speak(utterance);
+      return true;
+    } catch { return false; }
+  }
+  function paintDecodeClock() {
+    if (!decodeDrill || decodeDrill.step !== "predict") return;
+    const el = dlg.querySelector('[data-testid="listening-predict-clock"]');
+    if (el) el.textContent = clockText(decodeDrill.deadline - Date.now());
+  }
+  function ensureDecodeTicker() {
+    if (decodeTimer) return;
+    decodeTimer = setInterval(paintDecodeClock, 500);
+    paintDecodeClock();
+  }
+  function renderDecodeDrill() {
+    const st = decodeDrill, body = h("div", "ielts-body");
+    body.setAttribute("data-testid", "listening-decode-drill");
+    body.append(h("span", "ielts-badge", "Listening Decoding"));
+    if (st.step === "predict") {
+      const clock = h("span", "ielts-clock", clockText(st.deadline - Date.now()));
+      clock.setAttribute("data-testid", "listening-predict-clock");
+      body.append(h("p", "ielts-muted", "Шаг 1 · 30 секунд прогноза: какие слова и связки вы ожидаете услышать?"), h("div", "ielts-row ielts-timer", clock));
+      const ta = h("textarea", "ielts-input ielts-432-notes");
+      ta.rows = 4; ta.maxLength = 500; ta.placeholder = "Например: there are / a few things / before the deadline";
+      ta.value = st.prediction; ta.setAttribute("data-testid", "listening-prediction");
+      ta.addEventListener("input", () => { st.prediction = ta.value; });
+      body.append(ta, btn("К диктанту", "ielts-primary", () => { st.step = "dictation"; stopDecodeTimer(); render(); }));
+      ensureDecodeTicker();
+    } else {
+      body.append(h("p", "ielts-muted", "Шаг 2 · один прослух 5–10 секунд. Текст откроется только после первой попытки."));
+      const note = h("p", "ielts-status", ""); note.setAttribute("aria-live", "polite");
+      const play = btn(st.played ? "Прослушано (один раз)" : "Слушать один раз", "ielts-primary", () => {
+        if (st.played) return;
+        const ok = playDecodeAudio(st.phrase);
+        st.played = true; play.disabled = true; play.textContent = "Прослушано (один раз)";
+        note.textContent = ok ? "" : "Синтез речи недоступен — попробуйте в браузере с поддержкой TTS.";
+      });
+      play.setAttribute("data-testid", "listening-play-once");
+      play.disabled = st.played;
+      body.append(play, note);
+      const ta = h("textarea", "ielts-input ielts-432-notes");
+      ta.rows = 3; ta.maxLength = 600; ta.placeholder = "Впишите услышанное до открытия текста";
+      ta.value = st.typed; ta.disabled = st.checked; ta.setAttribute("data-testid", "listening-typed");
+      ta.addEventListener("input", () => { st.typed = ta.value; });
+      body.append(ta);
+      if (!st.checked) {
+        const check = btn("Проверить", "ielts-primary", () => {
+          if (!st.played) { note.textContent = "Сначала прослушайте один раз."; return; }
+          if (!st.typed.trim()) { note.textContent = "Впишите хотя бы одно слово."; return; }
+          st.diffs = classifyDictationDiff(st.phrase, st.typed); st.checked = true; render();
+        });
+        body.append(check);
+      } else {
+        const labels = { linking: "сцепка", weak_form: "слабая форма", deletion: "пропуск", spelling: "орфография", unknown_word: "другое слово" };
+        const box = h("div", "ielts-feedback");
+        box.append(h("p", "ielts-verdict", `Распознано: ${st.diffs.length ? st.diffs.length + " расхождений" : "точно"}`));
+        for (const diff of st.diffs) box.append(h("p", "ielts-anchor", `· ${labels[diff.type] || diff.type}: «${diff.expected || "—"}» → «${diff.typed || "—"}»`));
+        const script = h("p", "ielts-stem ielts-decode-script", st.phrase);
+        script.setAttribute("data-testid", "listening-script");
+        box.append(h("p", "ielts-muted", "Скрипт после первой попытки:"), script);
+        box.append(btn("Ещё фраза", "ielts-secondary", () => startDecodeDrill()), btn("К режимам", "ielts-secondary", () => { decodeDrill = null; stopDecodeTimer(); render(); }));
+        body.append(box);
+      }
+    }
+    dlg.replaceChildren(header(""), body);
+  }
+
   function render() {
     cancelChecks();
     disposeOutput();
+    if (writingLoop) { renderWritingLoop(); return; }
+    if (errorDrill) { renderErrorDrill(); return; }
+    if (speaking432) { renderSpeaking432(); return; }
+    if (decodeDrill) { renderDecodeDrill(); return; }
     if (out) {
       if (out.index >= out.items.length) { void finishOutput(); return; }
       if (out.kind === "pack") { showPack(out.view()); return; }
@@ -1947,7 +2971,12 @@ export function installIelts(app) {
     startOfflineBase: startOffline,
     /* v5.43 (AUDIT-W3): отдельный вход в «Офлайн Speaking 45 сек» из Зоны. */
     async startOfflineSpeaking() { session = null; await status(); if (!dlg.open) dlg.showModal(); await startSpeaking(); },
-    startSession: list => { begin(list); if (!dlg.open) dlg.showModal(); }
+    startSession: list => { begin(list); if (!dlg.open) dlg.showModal(); },
+    /* v5.74: Writing Loop и Банк ошибок доступны из IELTS Lab и English Studio. */
+    openWritingLoop(taskType = "task2") { session = null; out = null; errorDrill = null; writingLoop = newWritingLoopState(taskType === "task1" ? "task1" : "task2"); render(); if (!dlg.open) dlg.showModal(); },
+    openErrorLedger() { session = null; out = null; writingLoop = null; if (!dlg.open) dlg.showModal(); startErrorDrill("interleaved", ""); },
+    openSpeaking432(preset = "quick") { if (!dlg.open) dlg.showModal(); startSpeaking432(preset === "classic" ? "classic" : "quick"); },
+    openDecodingDrill() { if (!dlg.open) dlg.showModal(); startDecodeDrill(); }
   };
   app.ielts = api;
   document.addEventListener("ear:aitutorready", () => { void status(); });

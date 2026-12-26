@@ -932,3 +932,24 @@
 @media (pointer: coarse) {
   .roadmap-quicklink { font-size: 16px; }
 }
+
+/* v5.74: переключатель «Полный план / Фокус 80-20» и остаток часов. */
+.roadmap-map-track-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.roadmap-map-track-switch .roadmap-map-pace-btn {
+  min-height: 44px;
+  flex: 1 1 150px;
+}
+.roadmap-map-remaining {
+  margin: 6px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+@media (pointer: coarse) {
+  .roadmap-map-track-switch .roadmap-map-pace-btn { font-size: 16px; }
+}

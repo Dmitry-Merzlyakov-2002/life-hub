@@ -27,6 +27,9 @@ import {
 import { closeAnySelect } from "./ui_select.js";
 import { APP_VERSION } from "./backup_usb.js";
 
+/* v5.75: безопасная ссылка на публичный API для кода выше объявления const api */
+let apiRef = null;
+
 /* v1.6: 9 шрифтов, сетка 3×3. Новые id дублируются в localStorage, если normalizeSettings (storage.js) их не знает. */
 const EXT_FONT_LS = "ear_font_ext_v1";
 const EXT_FONT_IDS = new Set(["eb-garamond", "pt-serif", "source-serif", "fira-code"]);
@@ -601,9 +604,9 @@ async function start() {
     const hint = $("update-hint");
     if (hint) hint.hidden = !waiting || updateHintDismissed;
   }
-  function bindOfflineIndicator(api) {
-    if (!api || offlineApi === api) return;
-    offlineApi = api; api.subscribe?.(syncUpdateIndicator); syncUpdateIndicator();
+  function bindOfflineIndicator(service) {
+    if (!service || offlineApi === service) return;
+    offlineApi = service; service.subscribe?.(syncUpdateIndicator); syncUpdateIndicator();
   }
   const updateHint = make("button", "Доступно обновление — в Настройки", "update-hint");
   updateHint.id = "update-hint"; updateHint.type = "button"; updateHint.hidden = true;
@@ -732,10 +735,10 @@ async function start() {
       if (!chapter) { notify("Сначала откройте главу книги."); return; }
       chapterTinderBtn.disabled = true;
       try {
-        let service = api.srs;
+        let service = apiRef.srs;
         if (typeof service?.openChapterTinder !== "function") {
           const srsModule = await import("./srs.js");
-          service = api.srs || await srsModule.installSRS(api);
+          service = apiRef.srs || await srsModule.installSRS(apiRef);
         }
         if (typeof service?.openChapterTinder !== "function") throw new Error("Word Tinder ещё загружается.");
         await service.openChapterTinder({
@@ -767,7 +770,7 @@ async function start() {
   bookQuotaChip.setAttribute("data-testid", "book-daily-quota");
   bookQuotaChip.hidden = true;
   const paintBookQuotaChip = () => {
-    const service = api.srs;
+    let service = null; try { service = apiRef && apiRef.srs; } catch { service = null; }
     let quota = null;
     try { if (service && typeof service.bookQuota === "function") quota = service.bookQuota(); } catch { quota = null; }
     if (!quota) { bookQuotaChip.hidden = true; return; }
@@ -780,8 +783,110 @@ async function start() {
   }
   document.addEventListener("ear:srschange", paintBookQuotaChip);
   document.addEventListener("ear:chapterchange", paintBookQuotaChip);
-  paintBookQuotaChip();
-
+  queueMicrotask(paintBookQuotaChip);
+  /* v5.75: «Поток» — один тап, без словаря и без прерывания чтения.
+     Незнакомое слово тихо помечается, счётчик живёт рядом с книжной нормой. */
+  const flowState = { active: false, flags: new Map() };
+  const flowToggle = document.createElement("button");
+  flowToggle.type = "button";
+  flowToggle.className = "reader-flow-toggle";
+  flowToggle.setAttribute("data-testid", "reader-flow-toggle");
+  flowToggle.setAttribute("aria-pressed", "false");
+  flowToggle.textContent = "Поток";
+  const flowCount = document.createElement("button");
+  flowCount.type = "button";
+  flowCount.className = "reader-flow-count";
+  flowCount.setAttribute("data-testid", "reader-flow-count");
+  flowCount.hidden = true;
+  flowCount.textContent = "Флажков: 0";
+  const flowHandoff = document.createElement("dialog");
+  flowHandoff.className = "reader-flow-handoff";
+  flowHandoff.setAttribute("data-testid", "reader-flow-handoff");
+  const flowHandoffTitle = document.createElement("h3");
+  flowHandoffTitle.textContent = "В воронку (до 5 слов)";
+  const flowHandoffList = document.createElement("p");
+  flowHandoffList.className = "reader-flow-handoff-list";
+  const flowHandoffNote = document.createElement("p");
+  flowHandoffNote.className = "reader-flow-handoff-note";
+  flowHandoffNote.textContent = "Только помеченные слова. Дневная книжная норма — до 5 новых слов.";
+  const flowHandoffActions = document.createElement("div");
+  flowHandoffActions.className = "reader-flow-handoff-actions";
+  const flowHandoffSend = document.createElement("button");
+  flowHandoffSend.type = "button"; flowHandoffSend.className = "reader-flow-handoff-send"; flowHandoffSend.textContent = "В воронку";
+  const flowHandoffClose = document.createElement("button");
+  flowHandoffClose.type = "button"; flowHandoffClose.className = "reader-flow-handoff-close"; flowHandoffClose.textContent = "Закрыть";
+  flowHandoffActions.append(flowHandoffSend, flowHandoffClose);
+  flowHandoff.append(flowHandoffTitle, flowHandoffList, flowHandoffNote, flowHandoffActions);
+  document.body.append(flowHandoff);
+  const flowWords = () => [...flowState.flags.values()].filter(Boolean).slice(0, 5);
+  const paintFlow = () => {
+    flowCount.textContent = `Флажков: ${flowState.flags.size}`;
+    flowCount.hidden = !flowState.active && flowState.flags.size === 0;
+    flowToggle.textContent = flowState.active ? "Поток: вкл" : "Поток";
+    flowToggle.setAttribute("aria-pressed", String(flowState.active));
+    flowToggle.classList.toggle("is-active", flowState.active);
+  };
+  const openFlowHandoff = () => {
+    const words = flowWords();
+    if (!words.length) return;
+    flowHandoffList.textContent = words.join(" · ");
+    try { flowHandoff.showModal(); } catch { flowHandoff.setAttribute("open", "open"); }
+  };
+  flowToggle.addEventListener("click", () => {
+    flowState.active = !flowState.active;
+    paintFlow();
+    if (!flowState.active && flowState.flags.size) openFlowHandoff();
+  });
+  flowCount.addEventListener("click", openFlowHandoff);
+  flowHandoffClose.addEventListener("click", () => { try { flowHandoff.close(); } catch { /* уже закрыт */ } });
+  flowHandoffSend.addEventListener("click", async () => {
+    const words = flowWords();
+    if (!words.length) return;
+    flowHandoffSend.disabled = true;
+    try {
+      const srsModule = await import("./srs.js");
+      let service = apiRef && apiRef.srs;
+      if (typeof service?.openVocabFunnel !== "function") service = apiRef?.srs || await srsModule.installSRS(apiRef);
+      let seed = words;
+      try {
+        const candidates = srsModule.extractUnknownCandidatesFromText(words.join(". "), {});
+        const top = srsModule.selectTopWordsForStudy(candidates, { limit: 5 });
+        const picked = top.map(item => item.surface || item.lemma).filter(Boolean).slice(0, 5);
+        if (picked.length) seed = picked;
+      } catch { /* оставляем исходные пометки */ }
+      if (typeof service?.openVocabFunnel === "function") service.openVocabFunnel(seed.join(". "));
+      else notify("Воронка ещё загружается — слова сохранены в пометках.");
+      flowState.flags.clear();
+      paintFlow();
+      try { flowHandoff.close(); } catch { /* уже закрыт */ }
+    } catch (error) {
+      notify("Воронка: " + (error?.message || "не удалось открыть"));
+    } finally { flowHandoffSend.disabled = false; }
+  });
+  const readerContent = $("reader-content");
+  if (readerContent) {
+    readerContent.addEventListener("click", event => {
+      if (!flowState.active) return;
+      const wordEl = event.target?.closest?.(".w");
+      if (!wordEl) return;
+      const word = String(wordEl.textContent || "").trim().replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, "");
+      if (!word) return;
+      event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation?.();
+      const key = word.toLowerCase();
+      if (!flowState.flags.has(key)) {
+        flowState.flags.set(key, word);
+        wordEl.classList.add("is-flow-flagged");
+      }
+      paintFlow();
+    }, true);
+  }
+  if (chapterTinderBtn && chapterTinderBtn.parentNode) {
+    try {
+      chapterTinderBtn.parentNode.insertBefore(flowToggle, bookQuotaChip.nextSibling);
+      chapterTinderBtn.parentNode.insertBefore(flowCount, flowToggle.nextSibling);
+    } catch { /* нестандартная разметка — управление останется скрытым */ }
+  }
+  queueMicrotask(paintFlow);
   async function beforeAudioChange(bookId) {
     if (currentBook?.book_id !== bookId) return;
     await saveProgress();
@@ -1320,7 +1425,7 @@ async function start() {
       if (target === "reader" && view === "reader") {
         /* Repeated tap on «Книга»: scroll back to the current place, otherwise highlight the reading modes. */
         const back = $("return-current");
-        if (back && !back.hidden && settings.readingMode !== "read") back.click(); else api.reading?.pulseModes?.();
+        if (back && !back.hidden && settings.readingMode !== "read") back.click(); else apiRef.reading?.pulseModes?.();
         return;
       }
       navigate(target);
@@ -1792,7 +1897,7 @@ function mountFontPreview() {
   const SCENARIOS = [["walk", "Прогулка", "headphones"], ["sleep", "Перед сном", "moon"], ["study", "Учёба", "reader"]];
   const scenarioRows = new Set();
   function snapshotPrefs() {
-    const s = settings, l = api.learning?.options || {}, a = api.aiTutor?.options || {};
+    const s = settings, l = apiRef.learning?.options || {}, a = apiRef.aiTutor?.options || {};
     return { settings: { readingMode: s.readingMode, smartResume: s.smartResume, seekStepSec: s.seekStepSec, oledDimmer: s.oledDimmer, rate: s.rate, theme: s.theme, readingSurface: s.readingSurface },
       learning: { blurTextMode: l.blurTextMode, highlightSrsWords: l.highlightSrsWords }, ai: { nightHide: a.nightHide }, sleep: audio.sleep?.mode ?? "off" };
   }
@@ -1805,9 +1910,9 @@ function mountFontPreview() {
   audio.addEventListener("state", e => { if (pendingSleep !== null && e.detail?.playing && audio.loaded) { const m = pendingSleep; pendingSleep = null; try { audio.setSleep(m); } catch { /* ok */ } } });
   const queueScenario = fn => { const run = scenarioChain.then(fn); scenarioChain = run.catch(() => {}); return run; };
   async function restorePrefs(prev) {
-    await api.updateSettings(defined(prev.settings));
-    if (Object.keys(defined(prev.learning)).length) await api.learning?.setOptions?.(defined(prev.learning));
-    if (Object.keys(defined(prev.ai)).length) await api.aiTutor?.setOptions?.(defined(prev.ai));
+    await apiRef.updateSettings(defined(prev.settings));
+    if (Object.keys(defined(prev.learning)).length) await apiRef.learning?.setOptions?.(defined(prev.learning));
+    if (Object.keys(defined(prev.ai)).length) await apiRef.aiTutor?.setOptions?.(defined(prev.ai));
     setSleepSafe(prev.sleep ?? "off");
   }
   const scenarioKey = snap => JSON.stringify([snap.settings.theme, snap.settings.readingMode, snap.learning.blurTextMode, snap.sleep, snap.settings.seekStepSec, snap.settings.oledDimmer]);
@@ -1833,9 +1938,9 @@ function mountFontPreview() {
       else if (id === "sleep") { patch = { readingMode: "listen", oledDimmer: 60 }; /* v5.41: светлую тему меняем по факту data-mode, а не по старому списку id. */ if (document.documentElement.dataset.mode === "light") { patch.theme = "rammstein"; patch.readingSurface = "night"; } ai = { nightHide: true }; sleep = 30; text = audio.loaded ? "Сценарий «Перед сном»: таймер 30 мин, тёмный экран. Ночной экран — кнопка в строке «Сценарий»." : "Сценарий «Перед сном» (таймер сна включится после загрузки аудио)"; }
       else { patch = { readingMode: "sync", rate: 1 }; learn = { blurTextMode: false, highlightSrsWords: true }; ai = { nightHide: false }; sleep = "off"; text = "Сценарий «Учёба»: текст вместе со звуком, слова SRS подсвечены."; }
       writePreset({ active: id, prev });
-      await api.updateSettings(patch);
-      if (learn) await api.learning?.setOptions?.(learn);
-      if (ai) await api.aiTutor?.setOptions?.(ai);
+      await apiRef.updateSettings(patch);
+      if (learn) await apiRef.learning?.setOptions?.(learn);
+      if (ai) await apiRef.aiTutor?.setOptions?.(ai);
       setSleepSafe(sleep);
       scenarioModified = false; scenarioApplied = scenarioKey(snapshotPrefs());
       paintScenarios(); notify(text);
@@ -2108,6 +2213,7 @@ function mountFontPreview() {
       srsCleanup = typeof cleanup === "function" ? cleanup : null;
     }
   };
+  apiRef = api;
 
   applySettings();
   updateUI(true);

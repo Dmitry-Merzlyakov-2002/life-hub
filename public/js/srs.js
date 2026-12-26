@@ -3000,7 +3000,7 @@ export function mountSRS(container,app,service){
     return Array.isArray(known?.lemmas) ? known.lemmas.length : 0;
   }
 
-  function openVocabFunnel() {
+  function openVocabFunnel(seedText = "") {
     stopAll();
     const dialog = node("dialog", undefined, "srs-fullscreen srs-triage srs-funnel");
     dialog.setAttribute("aria-label", "Воронка и свайп");
@@ -3038,7 +3038,7 @@ export function mountSRS(container,app,service){
     dialog.append(head, knownLine, base, body);
     document.body.append(dialog);
 
-    const state = { step: 1, text: "", candidates: [], index: 0, knownN: 0, unknownN: 0, knownInText: 0, history: [], unknown: [], busy: false, done: 0 };
+    const state = { step: 1, text: String(seedText || "").slice(0, 6000), candidates: [], index: 0, knownN: 0, unknownN: 0, knownInText: 0, history: [], unknown: [], busy: false, done: 0 };
 
     function paintKnown() {
       const count = funnelKnownCount();
@@ -3334,7 +3334,11 @@ export function mountSRS(container,app,service){
     dialog.addEventListener("close", () => { dialog.remove(); renderHome(); });
     renderAll();
     try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
-    void ensureTriageData().then(() => { if (state.step === 1) renderStep1(); });
+    void ensureTriageData().then(() => {
+      if (state.step === 1) renderStep1();
+      /* v5.75: «Поток» передаёт до 5 помеченных слов прямо в разбор. */
+      if (state.text.trim() && state.step === 1) void parseText();
+    });
   }
   /* v5.72: дневные нормы пополнения — считаем по самим карточкам, без отдельной БД. */
   function dailyIntake() {

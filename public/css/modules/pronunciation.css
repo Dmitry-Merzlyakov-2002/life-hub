@@ -1045,3 +1045,12 @@
   padding-inline: 6px;
   scroll-padding-inline: 8px;
 }
+
+/* v5.75: HVPT multi-voice & prosody drill */
+.pron-prosody { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-card, 16px); background: var(--surface-raised); color: var(--text); }
+.pron-prosody-title { margin: 0; font: 700 15px/1.3 var(--font-ui); color: var(--text); }
+.pron-prosody-steps { margin: 0; color: var(--muted); font: 600 12.5px/1.4 var(--font-ui); }
+.pron-prosody-line { margin: 0; padding: 8px 10px; border-left: 3px solid var(--border); background: var(--surface); color: var(--text); font: 600 15px/1.5 var(--font-book, var(--font-ui)); }
+.pron-prosody-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pron-prosody-row .pron-secondary { min-height: 44px; }
+.pron-prosody-status { margin: 0; min-height: 20px; color: var(--muted); font: 500 13px/1.4 var(--font-ui); }

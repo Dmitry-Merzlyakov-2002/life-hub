@@ -2988,3 +2988,8 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .hub-sunday-quiz.is-open { border-color: var(--accent, #7aa7ff); }
 .hub-sunday-title { font-size: 15px; margin: 0; }
 .hub-sunday-words { font-size: 12px; }
+
+/* v5.74: карточка «Банк ошибок» в «Дополнительно» English Studio. */
+.hub-studio-pill[data-testid="open-error-ledger"] {
+  min-height: 44px;
+}

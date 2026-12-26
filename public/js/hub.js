@@ -3242,6 +3242,36 @@ export function installHub(app, options = {}) {
         };
         strip.append(
           pill("IELTS Lab", "english-free-ielts", openIeltsLab),
+          pill("Speaking 4/3/2", "english-speaking-432", () => {
+            try { dialog.close(); } catch { /* уже закрыт */ }
+            const lab = app?.ielts;
+            if (lab && typeof lab.openSpeaking432 === "function") { lab.openSpeaking432("quick"); return; }
+            void import("./ielts.js").then(mod => {
+              const api = typeof mod.installIelts === "function" ? mod.installIelts(app) : null;
+              if (api && typeof api.openSpeaking432 === "function") api.openSpeaking432("quick");
+              else notify("Speaking 4/3/2 ещё загружается.");
+            }).catch(() => notify("Speaking 4/3/2 недоступен офлайн."));
+          }),
+          pill("Listening Decoding", "english-listening-decode", () => {
+            try { dialog.close(); } catch { /* уже закрыт */ }
+            const lab = app?.ielts;
+            if (lab && typeof lab.openDecodingDrill === "function") { lab.openDecodingDrill(); return; }
+            void import("./ielts.js").then(mod => {
+              const api = typeof mod.installIelts === "function" ? mod.installIelts(app) : null;
+              if (api && typeof api.openDecodingDrill === "function") api.openDecodingDrill();
+              else notify("Listening Decoding ещё загружается.");
+            }).catch(() => notify("Listening Decoding недоступен офлайн."));
+          }),
+          pill("Банк ошибок", "open-error-ledger", () => {
+            try { dialog.close(); } catch { /* уже закрыт */ }
+            const lab = app?.ielts;
+            if (lab && typeof lab.openErrorLedger === "function") { lab.openErrorLedger(); return; }
+            void import("./ielts.js").then(mod => {
+              const api = typeof mod.installIelts === "function" ? mod.installIelts(app) : null;
+              if (api && typeof api.openErrorLedger === "function") api.openErrorLedger();
+              else notify("Банк ошибок ещё загружается.");
+            }).catch(() => notify("Банк ошибок недоступен офлайн."));
+          }),
           pill("Воронка текста", "english-free-funnel", withFunnel("openVocabFunnel")),
           pill("Свайп B2–C1", "english-free-swipe", withFunnel("openWordTinder")),
           pill("Произношение", "english-studio-pron", () => {
@@ -4187,7 +4217,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.73" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.75" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );

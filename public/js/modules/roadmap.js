@@ -11,6 +11,41 @@ import { readGentleEnglish } from "../storage.js";
 export const ROADMAP_LS = "hub_roadmap_v1";
 export const ROADMAP_VERSION = 1;
 export const ROADMAP_PACE_MODES = Object.freeze(["normal", "catchup"]);
+/* v5.74: режим плана — полный курс или фокус 80/20. По умолчанию полный. */
+export const ROADMAP_TRACK_LS = "hub_roadmap_track_v1";
+export const ROADMAP_TRACK_MODES = Object.freeze(["full", "focus8020"]);
+export const FOCUS_8020_LESSON_IDS = Object.freeze([
+  /* Grammar, которые дают больше всего для русскоязычного кандидата — наверх. */
+  "l10-091", "l10-092", "l09-080", "l09-081",
+  /* Все 12 Writing Task 2. */
+  "l05-044", "l05-045", "l05-046", "l05-047", "l05-048", "l05-049",
+  "l06-050", "l06-051", "l06-052", "l06-053", "l06-054", "l06-055",
+  /* 8 ключевых Writing Task 1 Academic. */
+  "l06-057", "l06-058", "l06-059", "l07-060", "l07-061", "l07-062", "l07-063", "l07-066",
+  /* Остальная высокоэффективная грамматика. */
+  "l07-069", "l08-070", "l08-073", "l09-082",
+  /* 4 ключевых Reading. */
+  "l04-035", "l04-033", "l04-038", "l05-041",
+  /* Живые разборы письма, оба мока и финальный обзор. */
+  "l07-068", "l08-078", "l10-098", "l11-107", "l12-116",
+  "l11-103", "l13-123", "l13-129"
+]);
+const FOCUS_8020_INDEX = new Map(FOCUS_8020_LESSON_IDS.map((id, index) => [id, index]));
+export function isFocus8020Lesson(lesson) { return Boolean(lesson && FOCUS_8020_INDEX.has(String(lesson.id || ""))); }
+export function filterRoadmapLessons(lessons, trackMode = "full") {
+  const list = Array.isArray(lessons) ? lessons : [];
+  if (trackMode !== "focus8020") return [...list];
+  return list.filter(isFocus8020Lesson).sort((a, b) => (FOCUS_8020_INDEX.get(a.id) ?? 999) - (FOCUS_8020_INDEX.get(b.id) ?? 999));
+}
+export function roadmapTrackMode() {
+  try { const value = globalThis.localStorage?.getItem?.(ROADMAP_TRACK_LS); return value === "focus8020" ? "focus8020" : "full"; }
+  catch { return "full"; }
+}
+export function setRoadmapTrackMode(mode) {
+  const next = mode === "focus8020" ? "focus8020" : "full";
+  try { globalThis.localStorage?.setItem?.(ROADMAP_TRACK_LS, next); } catch { /* режим не критичен */ }
+  return next;
+}
 
 const ALLOWED_PROTOCOLS = new Set(["http:", "https:"]);
 
@@ -1859,8 +1894,10 @@ function roadmapDisplayTitle(lesson) {
 }
 
 export function buildIeltsRoadmap(previous = null) {
-  /* v5.71: канонический список 129 уроков — единственный источник правды. */
-  const lessons = dedupeRoadmapLessons(ROADMAP_LESSONS);
+  /* v5.71: канонический список 129 уроков — единственный источник правды.
+     v5.74: фокус 80/20 фильтрует копию, сами 129 уроков и ссылки не меняются. */
+  const trackMode = roadmapTrackMode();
+  const lessons = filterRoadmapLessons(dedupeRoadmapLessons(ROADMAP_LESSONS), trackMode);
   /* Закрытые уроки переносятся по (навык + название), поэтому дубли схлопываются. */
   const migration = previous && Array.isArray(previous.days) && previous.kind === "ielts"
     ? migrateRoadmapProgress(previous, lessons)
@@ -2469,6 +2506,27 @@ export async function mount(container, ctx = {}) {
       paceSwitch.append(btn);
     }
     text.append(paceSwitch);
+    /* v5.74: переключатель «полный план / фокус 80-20». Ссылки Kajabi одинаковы в обоих режимах. */
+    const track = roadmapTrackMode();
+    const trackSwitch = el("div", { class: "roadmap-map-track-switch", role: "group", "aria-label": "Режим плана", "data-testid": "roadmap-track-switch" });
+    for (const [id, label, testId] of [["full", "Полный план (129)", "roadmap-track-full"], ["focus8020", "Фокус 80/20 (~39 ч)", "roadmap-track-focus"]]) {
+      const btn = el("button", { type: "button", class: "roadmap-map-pace-btn", text: label, "data-testid": testId, "aria-pressed": String(track === id) });
+      if (track === id) btn.classList.add("is-active");
+      btn.addEventListener("click", () => {
+        if (roadmapTrackMode() === id) return;
+        setRoadmapTrackMode(id);
+        roadmap = buildIeltsRoadmap(roadmap);
+        save();
+        rerender();
+      });
+      trackSwitch.append(btn);
+    }
+    text.append(trackSwitch);
+    let remainingMinutes = 0;
+    for (const day of roadmap?.days || []) for (const task of day.tasks || []) {
+      if (!task.done && Number(task.minutes)) remainingMinutes += Number(task.minutes);
+    }
+    text.append(el("p", { class: "roadmap-map-remaining", "data-testid": "roadmap-track-remaining", text: `Осталось: ${Math.round(remainingMinutes / 60)} ч` }));
     const finishText = `Финиш: ${journey.finishIso ? formatRoadmapDate(journey.finishIso) : "—"} · нагон ${journey.catchUpDays || 0} дн.`;
     text.append(el("p", { class: "roadmap-map-finish", "data-testid": "roadmap-map-finish", text: finishText }));
     banner.append(compassRose(), text);

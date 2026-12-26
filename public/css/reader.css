@@ -336,3 +336,16 @@
   opacity: 1;
   box-sizing: border-box;
 }
+
+/* v5.75: «Поток» — спокойные пометки без словаря и без прерывания */
+.reader-flow-toggle, .reader-flow-count { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--surface-raised); color: var(--text); font: 600 13.5px var(--font-ui); cursor: pointer; }
+.reader-flow-toggle.is-active { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+#reader-content .w.is-flow-flagged { text-decoration: underline dotted var(--muted); text-decoration-thickness: 1.5px; text-underline-offset: 3px; background: transparent; }
+.reader-flow-handoff { max-width: 420px; width: calc(100% - 32px); padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-card, 16px); background: var(--surface-raised); color: var(--text); }
+.reader-flow-handoff::backdrop { background: rgb(0 0 0 / 45%); }
+.reader-flow-handoff h3 { margin: 0 0 8px; font: 700 16px/1.3 var(--font-ui); color: var(--text); }
+.reader-flow-handoff-list { margin: 0 0 8px; color: var(--text); font: 600 15px/1.5 var(--font-ui); overflow-wrap: anywhere; }
+.reader-flow-handoff-note { margin: 0 0 12px; color: var(--muted); font: 500 13px/1.45 var(--font-ui); }
+.reader-flow-handoff-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reader-flow-handoff-send, .reader-flow-handoff-close { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--surface); color: var(--text); font: 600 13.5px var(--font-ui); cursor: pointer; }
+.reader-flow-handoff-send { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); border-color: transparent; }

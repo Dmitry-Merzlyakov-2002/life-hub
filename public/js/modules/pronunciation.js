@@ -130,6 +130,66 @@ export function buildBlindPairSession(rng = Math.random, count = 10, options = {
   return out;
 }
 
+
+/* ---------- v5.75: HVPT multi-voice & prosody (чистое ядро) ---------- */
+export const HVPT_RATE_MIN = 0.94;
+export const HVPT_RATE_MAX = 1.12;
+export const PROSODY_DRILLS = Object.freeze([
+  Object.freeze({ id: "contrast", text: "I RATHER stay at HOME tonight ↗, if that's ALL right ↘.", tipRu: "Ударные слоги — капсом; стрелки показывают подъём и падение тона." }),
+  Object.freeze({ id: "list", text: "We need THREE things: TIME ↗, MONEY ↗, and a CLEAR plan ↘.", tipRu: "Список держит ровный подъём, финал падает." }),
+  Object.freeze({ id: "question", text: "You DID send the FILE ↗, didn't you ↘?", tipRu: "Проверочный вопрос: подъём в середине, падение в хвосте." })
+]);
+function hvptHash(text) {
+  let hash = 0;
+  const value = String(text || "");
+  for (let i = 0; i < value.length; i += 1) hash = (hash * 31 + value.charCodeAt(i)) % 1000003;
+  return hash;
+}
+function hvptGender(name) {
+  const lower = String(name || "").toLowerCase();
+  if (/(emma|sophie|amelia|olivia|female|woman|kate|anna|maria|serena|libby|sonia|salli|joanna|amy|nicole)/.test(lower)) return "female";
+  if (/(george|daniel|male|man|james|david|ryan|brian|arthur|guy|matthew|joey|russell|tom)/.test(lower)) return "male";
+  return "unknown";
+}
+export function selectHvptVoiceProfile({ voices = [], contrastId = "", trialIndex = 0, heldOut = false } = {}) {
+  const english = (Array.isArray(voices) ? voices : []).filter(voice => /^en[-_](GB|US|AU)\b/i.test(String(voice?.lang || "")));
+  const seen = new Set();
+  const distinct = [];
+  for (const voice of english) {
+    const key = String(voice.voiceURI || voice.name || voice.lang || "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key); distinct.push(voice);
+  }
+  if (!distinct.length) return null;
+  const training = distinct.length > 1 ? distinct.slice(0, -1) : distinct;
+  const held = distinct[distinct.length - 1];
+  const pool = heldOut ? [held] : training;
+  const index = (hvptHash(contrastId) + Math.max(0, Math.trunc(Number(trialIndex) || 0))) % pool.length;
+  const voice = pool[index];
+  const rateStep = (hvptHash(contrastId + "|rate") + Math.max(0, Math.trunc(Number(trialIndex) || 0)) * 3) % 19;
+  const rate = Math.min(HVPT_RATE_MAX, Math.max(HVPT_RATE_MIN, HVPT_RATE_MIN + rateStep / 100));
+  return {
+    voice, voiceURI: String(voice.voiceURI || ""), name: String(voice.name || ""), lang: String(voice.lang || ""),
+    gender: hvptGender(voice.name), rate: Math.round(rate * 100) / 100, heldOut: Boolean(heldOut), poolSize: pool.length
+  };
+}
+export function prioritizeWeakContrasts(contrasts, stats) {
+  const list = Array.isArray(contrasts) ? [...contrasts] : [];
+  const rateFor = contrast => {
+    const id = String(contrast?.id || "");
+    const record = Array.isArray(stats) ? stats.find(item => String(item?.id || item?.contrastId || "") === id) : stats?.[id];
+    if (!record) return 0;
+    const direct = Number(record.errorRate ?? record.error_rate ?? record.rate);
+    if (Number.isFinite(direct)) return Math.max(0, Math.min(1, direct));
+    const attempts = Number(record.attempts ?? record.total);
+    const errors = Number(record.errors ?? record.mistakes);
+    return attempts > 0 && Number.isFinite(errors) ? Math.max(0, Math.min(1, errors / attempts)) : 0;
+  };
+  return list.map((contrast, index) => ({ contrast, index, rate: rateFor(contrast) }))
+    .sort((a, b) => b.rate - a.rate || a.index - b.index)
+    .map(item => item.contrast);
+}
+
 /* ---------- v5.38: сравнение контура голоса без оценок и процентов ---------- */
 export const QUICK_RECORD_MAX_MS = 3000;
 export const AB_COMPARE_PAUSE_MS = 350;
@@ -1296,6 +1356,26 @@ export async function mount(container, ctx = {}) {
     } catch { setStudioBadge("Голос устройства", badge); speakFallback(phrase); return false; }
   }
 
+  function speakHvpt(text, rate = 1, badge = null) {
+    const phrase = String(text || "").slice(0, 300);
+    try {
+      const synth = window.speechSynthesis;
+      if (!synth) return speakBritish(phrase, badge, 0.88 * rate);
+      const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+      const round = earState?.rounds?.[earState.index] || null;
+      const profile = selectHvptVoiceProfile({ voices, contrastId: round?.contrastId || "", trialIndex: earState?.index || 0, heldOut: false });
+      if (!profile) return speakBritish(phrase, badge, 0.88 * rate);
+      playback.claimFocus("pronunciation");
+      synth.cancel();
+      const utterance = new SpeechSynthesisUtterance(phrase);
+      lastSpeechUtterance = utterance;
+      utterance.lang = profile.lang; utterance.voice = profile.voice;
+      utterance.rate = Math.max(0.5, Math.min(1.6, 0.88 * rate * profile.rate));
+      synth.speak(utterance);
+      return true;
+    } catch { return speakBritish(phrase, badge, 0.88 * rate); }
+  }
+
   async function playStudioWord(word, button = null, badge = studioBadge) {
     const clean = String(word || "").trim();
     if (!clean) return false;
@@ -2070,6 +2150,12 @@ export async function mount(container, ctx = {}) {
     const clean = String(word || "").trim().slice(0, 80);
     if (!clean) return false;
     playback.claimFocus("pronunciation");
+    /* v5.75: слепые пары идут через HVPT-ротацию голосов en-GB/US/AU. */
+    if (earState?.started) {
+      speakHvpt(clean, rate);
+      if (waitEnd) await waitForSpeechEnd(lastSpeechUtterance);
+      return true;
+    }
     const clip = pronClipFor(pronManifest, clean);
     if (clip) {
       const ok = await playClip(clip, button, rate);
@@ -2309,6 +2395,25 @@ export async function mount(container, ctx = {}) {
     return wrap;
   }
 
+  function prosodyDrill() {
+    const wrap = el("section", { class: "pron-prosody", "data-testid": "pron-prosody-drill" });
+    wrap.append(el("h3", { class: "pron-prosody-title", text: "Ритм и ударение" }));
+    wrap.append(el("p", { class: "pron-prosody-steps", text: "Эталон → Повтор (Shadow) → Сравнить" }));
+    const drill = PROSODY_DRILLS[0];
+    wrap.append(el("p", { class: "pron-prosody-line", text: drill.text }));
+    wrap.append(el("p", { class: "pron-muted", text: drill.tipRu }));
+    const status = el("p", { class: "pron-prosody-status", role: "status", text: "" });
+    const row = el("div", { class: "pron-prosody-row" });
+    const model = el("button", { type: "button", class: "pron-secondary", text: "1 · Эталон" });
+    model.addEventListener("click", () => { speakBritish(drill.text.replace(/[↗↘]/g, ""), null, 0.9); status.textContent = "Слушайте ударные слоги и движение тона."; });
+    const shadow = el("button", { type: "button", class: "pron-secondary", text: "2 · Повтор (Shadow)" });
+    shadow.addEventListener("click", () => { status.textContent = "Повторите вслух сразу за эталоном, не читая с листа."; });
+    const compare = el("button", { type: "button", class: "pron-secondary", text: "3 · Сравнить" });
+    compare.addEventListener("click", () => { status.textContent = "Сравните: совпали ли ударные слоги и финальное падение тона."; });
+    row.append(model, shadow, compare); wrap.append(row, status);
+    return wrap;
+  }
+
   function paint() {
     /* v5.43 (AUDIT-W3): уходя с «Диагностики», гасим микрофон немедленно. */
     if (mode !== "diag" && recording) stopRecording();
@@ -2317,11 +2422,12 @@ export async function mount(container, ctx = {}) {
     cleanupScope(paintVoiceScope);
     paintVoiceScope = [];
     const body = mode === "sound" ? soundView() : mode === "srs" ? srsView() : mode === "ear" ? earView() : mode === "l1" ? l1View() : diagView();
+    const extra = mode === "ear" ? prosodyDrill() : null;
     const studioNote = studioChecked && !pronManifest
       ? el("p", { class: "pron-muted pron-studio-note", "data-testid": "pron-studio-note", role: "status", text: "Студийные эталоны пока не установлены — слова озвучивает системный голос устройства. Всё остальное работает как обычно." })
       : null;
     const tabs = modeTabs();
-    root.replaceChildren(...[header(), tabs, bridgeBanner, studioNote, body].filter(Boolean));
+    root.replaceChildren(...[header(), tabs, bridgeBanner, studioNote, body, extra].filter(Boolean));
     revealActiveModeTab(tabs);
   }
 

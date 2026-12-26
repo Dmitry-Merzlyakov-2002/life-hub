@@ -193,15 +193,15 @@ test("v5.65 GUARDS: CSS сбалансирован, без system-ui и голо
 });
 
 test("v5.65 VERSION: 5.65 синхронна в коде, документации, CI и руководстве", () => {
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1], "5.73");
-  assert.equal(/APP_RELEASE = "([^"]+)"/.exec(offlineSource)[1], "5.73");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1], "5.75");
+  assert.equal(/APP_RELEASE = "([^"]+)"/.exec(offlineSource)[1], "5.75");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offlineSource)[1];
-  assert.equal(shell, "ear-shell-v573-1");
+  assert.equal(shell, "ear-shell-v575-1");
   assert.equal(/SHELL_CACHE = "([^"]+)"/.exec(swSource)[1], shell);
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.73");
-  assert.ok(hubSource.includes('text: "MONOLITH v5.73"'), "подпись Хаба не обновилась");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.75");
+  assert.ok(hubSource.includes('text: "MONOLITH v5.75"'), "подпись Хаба не обновилась");
   assert.ok(guideSource.includes("Что нового в v5.65"), "нет записи руководства v5.65");
-  assert.ok(guideSource.includes("ear-shell-v573-1"), "руководство не знает новую версию оболочки");
+  assert.ok(guideSource.includes("ear-shell-v575-1"), "руководство не знает новую версию оболочки");
   assert.ok(guideSource.includes("Что нового в v5.63"), "потеряна историческая запись v5.63");
   assert.ok(guideSource.includes("ear-shell-v563-1"), "потеряна историческая оболочка v5.63");
   const labels = [...guideSource.matchAll(/\{ id: "(start|modules|reading|sync|formats)", label: "([^"]+)"/g)].map(match => match[2]);
@@ -210,12 +210,12 @@ test("v5.65 VERSION: 5.65 синхронна в коде, документаци
     assert.ok(guideSource.includes(marker), `потерян маркер руководства ${marker}`);
   }
   const ci = readText(".github/workflows/pages.yml");
-  assert.ok(ci.includes("ear-shell-v573-1"), "CI не знает версию оболочки");
-  assert.ok(ci.includes('APP_VERSION = "5.73"'), "CI не проверяет версию");
-  assert.ok(ci.includes('APP_RELEASE = "5.73"'), "CI не проверяет релиз");
-  assert.ok(ci.includes("MONOLITH v5.73"), "CI не проверяет подпись версии");
+  assert.ok(ci.includes("ear-shell-v575-1"), "CI не знает версию оболочки");
+  assert.ok(ci.includes('APP_VERSION = "5.75"'), "CI не проверяет версию");
+  assert.ok(ci.includes('APP_RELEASE = "5.75"'), "CI не проверяет релиз");
+  assert.ok(ci.includes("MONOLITH v5.75"), "CI не проверяет подпись версии");
   assert.ok(ci.includes("sleep 20"), "CI потерял sleep 20");
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.73"), "спека не начинается с заголовка на байте 0");
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.75"), "спека не начинается с заголовка на байте 0");
   const readme = readText("README.md");
   assert.ok(readme.includes("## MONOLITH v5.68"), "README без раздела v5.65");
   assert.ok(readme.includes("## MONOLITH v5.63"), "README потерял историю v5.63");

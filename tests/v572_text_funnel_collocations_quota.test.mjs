@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/* v5.73: «2×5 Text Funnel with Auto-Collocations & Up-to-5/Day Book Quota».
+/* v5.75: «2×5 Text Funnel with Auto-Collocations & Up-to-5/Day Book Quota».
    Тест читает файлы репозитория и поднимает чистый srs.js на временных
    заглушках, поэтому работает и в частичной сборке (без data/ и vendor/).
    Windows-safe: только fileURLToPath / pathToFileURL. */
@@ -63,7 +63,7 @@ async function importSrs() {
 const TODAY = "2026-12-26";
 const TEXT_SENTENCE = "Governments must tackle crime and address the root cause of reoffending, rather than rely on harsh penalties.";
 
-test("v5.73 ВОРОНКА: по умолчанию берём до 5 слов, кастомный лимит сохраняется", async () => {
+test("v5.75 ВОРОНКА: по умолчанию берём до 5 слов, кастомный лимит сохраняется", async () => {
   const srs = await importSrs();
   assert.equal(srs.TEXT_FUNNEL_DEFAULT_LIMIT, 5);
   assert.equal(srs.VOCAB_FUNNEL_TOP_LIMIT, 10, "старый лимит должен остаться для совместимости");
@@ -83,7 +83,7 @@ test("v5.73 ВОРОНКА: по умолчанию берём до 5 слов, 
   for (const item of top.selected) assert.equal(typeof item.studyScore, "number");
 });
 
-test("v5.73 ВОРОНКА: композитный ранг любит коллокации и не теряет частоту", async () => {
+test("v5.75 ВОРОНКА: композитный ранг любит коллокации и не теряет частоту", async () => {
   const srs = await importSrs();
   const plain = { lemma: "alpha", textCount: 2, zipfScore: 4 };
   const rich = { lemma: "omega", textCount: 2, zipfScore: 4, collocations: ["rely on", "rely upon", "rely heavily"] };
@@ -93,7 +93,7 @@ test("v5.73 ВОРОНКА: композитный ранг любит колл�
   assert.equal(empty.selected[0].studyScore, empty.selected[0].priorityScore, "без коллокаций бонуса нет");
 });
 
-test("v5.73 ЗНАЮ: правое свайп-слово уходит в базу Known-Words навсегда", () => {
+test("v5.75 ЗНАЮ: правое свайп-слово уходит в базу Known-Words навсегда", () => {
   const source = read("public/js/srs.js");
   assert.ok(source.includes('if (kind === "know")'), "нет ветки «Знаю» в свайпе");
   assert.ok(source.includes("addKnownLemmas([item.lemma])"), "слово не пишется в базу «Знаю»");
@@ -102,7 +102,7 @@ test("v5.73 ЗНАЮ: правое свайп-слово уходит в баз�
   assert.ok(source.includes("state.unknownN += 1"), "свайп «Не знаю» не считается");
 });
 
-test("v5.73 ИЗВЛЕЧЕНИЕ: Known-Words DB отсекается до свайпа", async () => {
+test("v5.75 ИЗВЛЕЧЕНИЕ: Known-Words DB отсекается до свайпа", async () => {
   const srs = await importSrs();
   const all = srs.extractUnknownCandidatesFromText(TEXT_SENTENCE, { knownSet: new Set() });
   assert.ok(Array.isArray(all) && all.length > 0, "текст должен дать кандидатов");
@@ -117,7 +117,7 @@ test("v5.73 ИЗВЛЕЧЕНИЕ: Known-Words DB отсекается до св�
   }
 });
 
-test("v5.73 КОЛЛОКАЦИИ: живые куски из текста, ноль lookbehind", async () => {
+test("v5.75 КОЛЛОКАЦИИ: живые куски из текста, ноль lookbehind", async () => {
   const srs = await importSrs();
   const tackle = srs.extractTextCollocations(TEXT_SENTENCE, "tackle");
   assert.ok(tackle.includes("tackle crime"), "не нашлась коллокация «tackle crime»: " + tackle.join(" | "));
@@ -135,7 +135,7 @@ test("v5.73 КОЛЛОКАЦИИ: живые куски из текста, но�
   assert.ok(!source.includes("(?<"), "в srs.js появился lookbehind");
 });
 
-test("v5.73 НОРМЫ: тексты 10 (2 × 5) и книги 5, считаем по карточкам", async () => {
+test("v5.75 НОРМЫ: тексты 10 (2 × 5) и книги 5, считаем по карточкам", async () => {
   const srs = await importSrs();
   assert.equal(srs.DAILY_TEXT_QUOTA, 10);
   assert.equal(srs.DAILY_BOOK_QUOTA, 5);
@@ -171,7 +171,7 @@ test("v5.73 НОРМЫ: тексты 10 (2 × 5) и книги 5, считаем
   assert.ok(srs.BOOK_QUOTA_HINT.includes("можно продолжать чтение без перегруза"));
 });
 
-test("v5.73 UI: копия воронки, пилюли коллокаций и обе нормы в «Плане дня»", () => {
+test("v5.75 UI: копия воронки, пилюли коллокаций и обе нормы в «Плане дня»", () => {
   const srsJs = read("public/js/srs.js");
   const hubJs = read("public/js/hub.js");
   const appJs = read("public/js/app.js");
@@ -191,24 +191,24 @@ test("v5.73 UI: копия воронки, пилюли коллокаций и 
   assert.ok(hubJs.includes("План дня · ${active} / 10 слов в активе"), "сломана прежняя полоса плана");
 });
 
-test("v5.73 ГИГИЕНА: версии 5.73, 119 путей оболочки и чистый код", () => {
+test("v5.75 ГИГИЕНА: версии 5.75, 119 путей оболочки и чистый код", () => {
   const hubJs = read("public/js/hub.js");
   const hubCss = read("public/css/hub.css");
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.73";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.73";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v573-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v573-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.73";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.73"'), "подпись версии в Хабе не 5.73");
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.73"), "нет записи в справке");
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.75";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.75";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v575-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v575-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.75";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.75"'), "подпись версии в Хабе не 5.75");
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.75"), "нет записи в справке");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.73"), "CURRENT_SPEC.md начинается не с v5.73");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v573-1"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.73"), "в README нет v5.73");
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.75"), "CURRENT_SPEC.md начинается не с v5.75");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v575-1"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.75"), "в README нет v5.75");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.73"), "CI не знает подпись версии");
-  assert.ok(pages.includes("ear-shell-v573-1"), "CI не знает версию оболочки");
-  assert.ok(pages.includes('APP_VERSION = "5.73"'), "CI не проверяет APP_VERSION");
+  assert.ok(pages.includes("MONOLITH v5.75"), "CI не знает подпись версии");
+  assert.ok(pages.includes("ear-shell-v575-1"), "CI не знает версию оболочки");
+  assert.ok(pages.includes('APP_VERSION = "5.75"'), "CI не проверяет APP_VERSION");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);
