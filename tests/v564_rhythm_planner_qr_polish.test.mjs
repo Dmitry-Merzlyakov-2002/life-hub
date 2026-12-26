@@ -1,4 +1,5 @@
-/* v5.64: точная видимость ритма, перенос прошлых дел на сегодня и
+
+/* v5.65: точная видимость ритма, перенос прошлых дел на сегодня и
    спокойный переключатель «Код / Оригинал» в Сейфе.
    Пути из URL берём строго через fileURLToPath — на Windows `.pathname` даёт битый путь. */
 import { fileURLToPath } from "node:url";
@@ -49,7 +50,7 @@ const vaultCss = readSource("css/modules/vault.css");
 const hubMod = await loadModule("../public/js/hub.js");
 const plannerMod = await loadModule("../public/js/modules/planner.js");
 
-test("v5.64 RHYTHM: утро и вечер видны только в своих окнах и только один раз за день", { skip: hubMod ? false : "hub.js требует полного окружения" }, () => {
+test("v5.65 RHYTHM: утро и вечер видны только в своих окнах и только один раз за день", { skip: hubMod ? false : "hub.js требует полного окружения" }, () => {
   const at = (hour, minute = 0) => new Date(2026, 11, 26, hour, minute, 0, 0);
   assert.equal(hubMod.getVisibleRhythmSlot({ now: at(4) }), "morning");
   assert.equal(hubMod.getVisibleRhythmSlot({ now: at(14, 59) }), "morning");
@@ -67,7 +68,7 @@ test("v5.64 RHYTHM: утро и вечер видны только в своих
   assert.equal(hubMod.getVisibleRhythmSlot({ now: new Date("nope") }), null);
 });
 
-test("v5.64 RHYTHM UI: максимум одна чистая кнопка, скрытие контейнера и тихое повторное открытие", () => {
+test("v5.65 RHYTHM UI: максимум одна чистая кнопка, скрытие контейнера и тихое повторное открытие", () => {
   assert.ok(hubSource.includes('text: "Утро · 60 с"'), "нет чистой подписи утра");
   assert.ok(hubSource.includes('text: "Вечер · 2 мин"'), "нет чистой подписи вечера");
   assert.equal(hubSource.includes("Утро · 60 с ·"), false, "у утра осталась хвостовая точка");
@@ -86,7 +87,7 @@ test("v5.64 RHYTHM UI: максимум одна чистая кнопка, ск
   assert.equal(hubCss.includes('content: " ·"'), false, "CSS всё ещё рисует хвостовую точку");
 });
 
-test("v5.64 PLANNER: прошлые незакрытые дела переезжают на сегодня с сохранением полей", { skip: plannerMod ? false : "planner.js требует полного окружения" }, () => {
+test("v5.65 PLANNER: прошлые незакрытые дела переезжают на сегодня с сохранением полей", { skip: plannerMod ? false : "planner.js требует полного окружения" }, () => {
   const tasks = [
     { id: "a", title: "Продлить визу", date: "2026-12-25", sphere: "Дом", reminderTime: "09:00", note: "номер на полке", tag: "Дом" },
     { id: "b", title: "Уже готово", date: "2026-12-24", done: true },
@@ -122,7 +123,7 @@ test("v5.64 PLANNER: прошлые незакрытые дела переезж
   assert.deepEqual(rollover.movedIds, ["a"]);
 });
 
-test("v5.64 PLANNER UI: «На завтра» убрана, «Со вчера на сегодня» появляется только при хвостах", () => {
+test("v5.65 PLANNER UI: «На завтра» убрана, «Со вчера на сегодня» появляется только при хвостах", () => {
   assert.equal(plannerSource.includes("planner-rollover-tomorrow"), false, "старая кнопка «На завтра» осталась");
   assert.equal(plannerSource.includes("На завтра ·"), false, "старый текст «На завтра» остался");
   assert.ok(plannerSource.includes('"data-testid": "planner-pull-today"'), "нет новой кнопки переноса прошлого");
@@ -136,7 +137,7 @@ test("v5.64 PLANNER UI: «На завтра» убрана, «Со вчера н
   assert.equal(plannerCss.includes("planner-rollover-tomorrow"), false, "старый CSS «На завтра» остался");
 });
 
-test("v5.64 VAULT: статус не обрезается, маска QR объяснена, фото переключается на оригинал", () => {
+test("v5.65 VAULT: статус не обрезается, маска QR объяснена, фото переключается на оригинал", () => {
   assert.match(vaultCss, /\.vault-recognize-status\s*\{[^}]*height:\s*auto[^}]*overflow:\s*visible[^}]*padding:\s*10px 12px[^}]*line-height:\s*1\.4[^}]*white-space:\s*normal/);
   assert.match(vaultCss, /\.vault-card-mode-toggle\s*\{[^}]*min-height:\s*44px/);
   assert.match(vaultCss, /\.vault-card-mode-btn\s*\{[^}]*min-height:\s*44px/);
@@ -149,7 +150,7 @@ test("v5.64 VAULT: статус не обрезается, маска QR объ�
   assert.match(vaultCss, /\.vault-checkout-pass \.vault-scan-photo\s*\{[^}]*max-height:\s*55dvh[^}]*object-fit:\s*contain[^}]*border-radius:\s*12px/);
 });
 
-test("v5.64 GUARDS: 119 путей и ./data/library.json последним в sw.js и offline.js", () => {
+test("v5.65 GUARDS: 119 путей и ./data/library.json последним в sw.js и offline.js", () => {
   const swPaths = shellPaths(swSource);
   const offlinePaths = shellPaths(offlineSource);
   assert.equal(swPaths.length, 119, "SHELL_PATHS в sw.js должен содержать 119 путей");
@@ -159,7 +160,7 @@ test("v5.64 GUARDS: 119 путей и ./data/library.json последним в 
   assert.equal(new Set(swPaths).size, 119, "есть дубли путей");
 });
 
-test("v5.64 GUARDS: Zero-XSS включая комментарии, ноль lookbehind, hub без статических modules", () => {
+test("v5.65 GUARDS: Zero-XSS включая комментарии, ноль lookbehind, hub без статических modules", () => {
   const changed = ["js/hub.js", "js/modules/planner.js", "js/modules/vault.js", "js/guide.js"];
   for (const path of changed) {
     const source = readSource(path);
@@ -173,7 +174,7 @@ test("v5.64 GUARDS: Zero-XSS включая комментарии, ноль loo
   assert.ok(hubSource.includes('import("./modules/planner.js")'), "ленивый импорт Планнера потерян");
 });
 
-test("v5.64 GUARDS: CSS сбалансирован, без system-ui и голого accent", () => {
+test("v5.65 GUARDS: CSS сбалансирован, без system-ui и голого accent", () => {
   const files = allCssFiles(cssDir);
   assert.ok(files.length >= 2, "ожидались доступные CSS-файлы");
   for (const file of files) {
@@ -190,16 +191,16 @@ test("v5.64 GUARDS: CSS сбалансирован, без system-ui и голо
   assert.equal(hubCss.includes("var(--accent) 12%"), false, "hub.css не должен использовать var(--accent) 12%");
 });
 
-test("v5.64 VERSION: 5.64 синхронна в коде, документации, CI и руководстве", () => {
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1], "5.64");
-  assert.equal(/APP_RELEASE = "([^"]+)"/.exec(offlineSource)[1], "5.64");
+test("v5.65 VERSION: 5.65 синхронна в коде, документации, CI и руководстве", () => {
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1], "5.65");
+  assert.equal(/APP_RELEASE = "([^"]+)"/.exec(offlineSource)[1], "5.65");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offlineSource)[1];
-  assert.equal(shell, "ear-shell-v564-1");
+  assert.equal(shell, "ear-shell-v565-1");
   assert.equal(/SHELL_CACHE = "([^"]+)"/.exec(swSource)[1], shell);
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.64");
-  assert.ok(hubSource.includes('text: "MONOLITH v5.64"'), "подпись Хаба не обновилась");
-  assert.ok(guideSource.includes("Что нового в v5.64"), "нет записи руководства v5.64");
-  assert.ok(guideSource.includes("ear-shell-v564-1"), "руководство не знает новую версию оболочки");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.65");
+  assert.ok(hubSource.includes('text: "MONOLITH v5.65"'), "подпись Хаба не обновилась");
+  assert.ok(guideSource.includes("Что нового в v5.65"), "нет записи руководства v5.65");
+  assert.ok(guideSource.includes("ear-shell-v565-1"), "руководство не знает новую версию оболочки");
   assert.ok(guideSource.includes("Что нового в v5.63"), "потеряна историческая запись v5.63");
   assert.ok(guideSource.includes("ear-shell-v563-1"), "потеряна историческая оболочка v5.63");
   const labels = [...guideSource.matchAll(/\{ id: "(start|modules|reading|sync|formats)", label: "([^"]+)"/g)].map(match => match[2]);
@@ -208,14 +209,16 @@ test("v5.64 VERSION: 5.64 синхронна в коде, документаци
     assert.ok(guideSource.includes(marker), `потерян маркер руководства ${marker}`);
   }
   const ci = readText(".github/workflows/pages.yml");
-  assert.ok(ci.includes("ear-shell-v564-1"), "CI не знает версию оболочки");
-  assert.ok(ci.includes('APP_VERSION = "5.64"'), "CI не проверяет версию");
-  assert.ok(ci.includes('APP_RELEASE = "5.64"'), "CI не проверяет релиз");
-  assert.ok(ci.includes("MONOLITH v5.64"), "CI не проверяет подпись версии");
+  assert.ok(ci.includes("ear-shell-v565-1"), "CI не знает версию оболочки");
+  assert.ok(ci.includes('APP_VERSION = "5.65"'), "CI не проверяет версию");
+  assert.ok(ci.includes('APP_RELEASE = "5.65"'), "CI не проверяет релиз");
+  assert.ok(ci.includes("MONOLITH v5.65"), "CI не проверяет подпись версии");
   assert.ok(ci.includes("sleep 20"), "CI потерял sleep 20");
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.64"), "спека не начинается с заголовка на байте 0");
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.65"), "спека не начинается с заголовка на байте 0");
   const readme = readText("README.md");
-  assert.ok(readme.includes("## MONOLITH v5.64"), "README без раздела v5.64");
+  assert.ok(readme.includes("## MONOLITH v5.65"), "README без раздела v5.65");
   assert.ok(readme.includes("## MONOLITH v5.63"), "README потерял историю v5.63");
   assert.equal((readme.match(/```/g) || []).length % 2, 0, "в README несбалансированные code fences");
 });
+
+

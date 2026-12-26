@@ -1,6 +1,7 @@
 
 
 
+
 /* v5.62: мультивалютная быстрая запись, перенос дел на завтра, регулярные счета
    с одним тапом «Оплачено», радар сроков 90/30/7, шаблоны заметок и здоровье бэкапа.
    Пути из URL берём строго через fileURLToPath — на Windows `.pathname` даёт битый путь. */
@@ -123,7 +124,7 @@ test("v5.62 PLANNER: перенос на завтра двигает тольк�
   assert.equal(result.tasks.length, tasks.length);
   const empty = plannerMod.rolloverUnfinishedTasks(tasks, "", "2026-12-27");
   assert.equal(empty.movedCount, 0);
-  /* v5.64: кнопка «На завтра» ушла из дня, её место занял перенос прошлых хвостов. */
+  /* v5.65: кнопка «На завтра» ушла из дня, её место занял перенос прошлых хвостов. */
   assert.ok(plannerSource.includes('planner-pull-today'), "нет кнопки переноса прошлого");
   assert.ok(plannerSource.includes("Перенесено на сегодня: "), "нет тоста переноса");
   assert.ok(plannerSource.includes("Отменить"), "тост не умеет отменять");
@@ -320,12 +321,12 @@ test("v5.62 GUARDS: CSS сбалансирован, без system-ui и голо
 });
 
 test("v5.62 VERSION: 5.62 синхронна в коде, документации, CI и руководстве", () => {
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1], "5.64");
-  assert.equal(/APP_RELEASE = "([^"]+)"/.exec(offlineSource)[1], "5.64");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1], "5.65");
+  assert.equal(/APP_RELEASE = "([^"]+)"/.exec(offlineSource)[1], "5.65");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offlineSource)[1];
-  assert.equal(shell, "ear-shell-v564-1");
+  assert.equal(shell, "ear-shell-v565-1");
   assert.equal(/SHELL_CACHE = "([^"]+)"/.exec(swSource)[1], shell);
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(backupSource)[1], "5.64");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(backupSource)[1], "5.65");
   const guide = readSource("js/guide.js");
   assert.ok(guide.includes("Что нового в v5.62"), "нет записи руководства v5.62");
   assert.ok(guide.includes("ear-shell-v562-1"), "руководство не знает версию оболочки");
@@ -333,16 +334,18 @@ test("v5.62 VERSION: 5.62 синхронна в коде, документаци
     assert.ok(guide.includes(marker), `потерян маркер руководства ${marker}`);
   }
   const ci = readText(".github/workflows/pages.yml");
-  assert.ok(ci.includes("ear-shell-v564-1"), "CI не знает версию оболочки");
-  assert.ok(ci.includes('APP_VERSION = "5.64"'), "CI не проверяет версию");
-  assert.ok(ci.includes("MONOLITH v5.64"), "CI не проверяет подпись версии");
+  assert.ok(ci.includes("ear-shell-v565-1"), "CI не знает версию оболочки");
+  assert.ok(ci.includes('APP_VERSION = "5.65"'), "CI не проверяет версию");
+  assert.ok(ci.includes("MONOLITH v5.65"), "CI не проверяет подпись версии");
   assert.ok(ci.includes("sleep 20"), "CI потерял sleep 20");
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.64"), "спека не начинается с заголовка");
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.65"), "спека не начинается с заголовка");
   const readme = readText("README.md");
   assert.ok(readme.includes("## MONOLITH v5.62"), "README без раздела v5.62");
   assert.ok(readme.includes("## MONOLITH v5.61"), "README потерял историю v5.61");
   assert.equal((readme.match(/```/g) || []).length % 2, 0, "в README несбалансированные code fences");
 });
+
+
 
 
 

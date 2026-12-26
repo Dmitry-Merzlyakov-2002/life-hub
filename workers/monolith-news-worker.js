@@ -1,0 +1,858 @@
+/* MONOLITH v5.65 — 3 × 7 News Matrix Worker.
+   Cloudflare Workers Free Tier: budget below 50 subrequests per invocation. */
+
+export const NEWS_REGIONS = Object.freeze([
+  Object.freeze({ id: "world", title: "Мир", label: "World", locale: "en-US", gl: "US", ceid: "US:en" }),
+  Object.freeze({ id: "serbia", title: "Сербия", label: "Srbija", locale: "sr", gl: "RS", ceid: "RS:sr" }),
+  Object.freeze({ id: "russia", title: "Россия", label: "Россия", locale: "ru", gl: "RU", ceid: "RU:ru" })
+]);
+
+export const NEWS_TOPICS = Object.freeze([
+  Object.freeze({ id: "ai", title: "ИИ", pill: "ИИ" }),
+  Object.freeze({ id: "tech", title: "Технологии", pill: "Техно" }),
+  Object.freeze({ id: "science", title: "Наука", pill: "Наука" }),
+  Object.freeze({ id: "economy", title: "Экономика", pill: "Эконом" }),
+  Object.freeze({ id: "biotech", title: "Биотех / Медицина", pill: "Биотех" }),
+  Object.freeze({ id: "culture", title: "Культура", pill: "Культура" }),
+  Object.freeze({ id: "unexpected", title: "Неожиданное", pill: "Неожид." })
+]);
+
+export const NEWS_MATRIX_CELLS = Object.freeze(NEWS_REGIONS.flatMap(region =>
+  NEWS_TOPICS.map(topic => Object.freeze({
+    cellId: `${region.id}:${topic.id}`,
+    regionId: region.id,
+    topicId: topic.id,
+    regionTitle: region.title,
+    topicTitle: topic.title
+  }))
+));
+
+export const NEWS_MATRIX_MAX_PER_CELL = 5;
+export const NEWS_CACHE_TTL_SECONDS = 900;
+export const NEWS_MAX_SUBREQUESTS = 50;
+export const GDELT_MAXRECORDS = 75;
+export const GDELT_TIMESPAN = "24h";
+export const GDELT_TIMEOUT_MS = 4000;
+
+export const NEWS_AUTHORITY_TIERS = Object.freeze({
+  tier1: Object.freeze([
+    "reuters.com", "bbc.com", "bbc.co.uk", "apnews.com", "ft.com", "economist.com",
+    "nature.com", "science.org", "quantamagazine.org", "technologyreview.com",
+    "arstechnica.com", "wired.com", "statnews.com", "n1info.rs", "danas.rs", "rts.rs",
+    "nova.rs", "balkaninsight.com", "politika.rs", "vreme.com", "kommersant.ru",
+    "rbc.ru", "vedomosti.ru", "interfax.ru", "tass.ru", "nplus1.ru", "habr.com",
+    "biomolecula.ru", "naked-science.ru", "meduza.io", "novayagazeta.eu", "themoscowtimes.com"
+  ]),
+  tier2: Object.freeze([
+    "theguardian.com", "nytimes.com", "washingtonpost.com", "npr.org", "cnn.com",
+    "aljazeera.com", "dw.com", "france24.com", "euronews.com", "bloomberg.com",
+    "cnbc.com", "theverge.com", "techcrunch.com", "sciencedaily.com", "newscientist.com",
+    "phys.org", "space.com", "nasa.gov", "esa.int", "smithsonianmag.com",
+    "atlasobscura.com", "variety.com", "b92.net", "021.rs", "biznis.rs", "ekapija.com",
+    "nedeljnik.rs", "startit.rs", "netokracija.rs", "klima101.rs", "forbes.ru",
+    "cnews.ru", "vc.ru", "fontanka.ru", "lenta.ru", "dtf.ru", "blic.rs", "telegraf.rs",
+    "informer.rs", "kurir.rs", "sputnikportal.rs", "rt.com", "iz.ru", "rg.ru", "ria.ru"
+  ]),
+  weights: Object.freeze({ tier1: 1.65, tier2: 1.1, unknown: 0.7 })
+});
+
+const AUTHORITY_NAMES = Object.freeze({
+  reuters: "reuters.com", bbc: "bbc.com", "bbc news": "bbc.com", ap: "apnews.com",
+  "associated press": "apnews.com", guardian: "theguardian.com", "the guardian": "theguardian.com",
+  ft: "ft.com", "financial times": "ft.com", economist: "economist.com", nature: "nature.com",
+  science: "science.org", quanta: "quantamagazine.org", "mit technology review": "technologyreview.com",
+  "ars technica": "arstechnica.com", wired: "wired.com", stat: "statnews.com", "stat news": "statnews.com",
+  n1: "n1info.rs", danas: "danas.rs", rts: "rts.rs", nova: "nova.rs", "balkan insight": "balkaninsight.com",
+  politika: "politika.rs", vreme: "vreme.com", b92: "b92.net", blic: "blic.rs", telegraf: "telegraf.rs",
+  "коммерсантъ": "kommersant.ru", коммерсант: "kommersant.ru", рбк: "rbc.ru", rbc: "rbc.ru",
+  ведомости: "vedomosti.ru", интерфакс: "interfax.ru", тасс: "tass.ru", "n+1": "nplus1.ru",
+  habr: "habr.com", хабр: "habr.com", meduza: "meduza.io", "meduza.io": "meduza.io",
+  "новая газета": "novayagazeta.eu", "the moscow times": "themoscowtimes.com", "moscow times": "themoscowtimes.com"
+});
+
+/* 60–90 curated outlets. The worker samples this pool within its subrequest budget. */
+export const NEWS_CURATED_FEEDS = Object.freeze([
+  /* World — 30 */
+  { name: "Reuters World", url: "https://feeds.reuters.com/reuters/worldNews", region: "world", tier: 1 },
+  { name: "BBC World", url: "https://feeds.bbci.co.uk/news/world/rss.xml", region: "world", tier: 1 },
+  { name: "BBC Technology", url: "https://feeds.bbci.co.uk/news/technology/rss.xml", region: "world", tier: 1 },
+  { name: "BBC Science", url: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", region: "world", tier: 1 },
+  { name: "AP Top News", url: "https://rsshub.app/apnews/topics/apf-topnews", region: "world", tier: 1 },
+  { name: "The Guardian World", url: "https://www.theguardian.com/world/rss", region: "world", tier: 2 },
+  { name: "The Guardian Tech", url: "https://www.theguardian.com/uk/technology/rss", region: "world", tier: 2 },
+  { name: "The Guardian Science", url: "https://www.theguardian.com/science/rss", region: "world", tier: 2 },
+  { name: "The Guardian Culture", url: "https://www.theguardian.com/culture/rss", region: "world", tier: 2 },
+  { name: "Financial Times World", url: "https://www.ft.com/world?format=rss", region: "world", tier: 1 },
+  { name: "The Economist", url: "https://www.economist.com/latest/rss.xml", region: "world", tier: 1 },
+  { name: "Nature News", url: "https://www.nature.com/nature.rss", region: "world", tier: 1 },
+  { name: "Science News", url: "https://www.science.org/rss/news_current.xml", region: "world", tier: 1 },
+  { name: "Quanta Magazine", url: "https://www.quantamagazine.org/feed/", region: "world", tier: 1 },
+  { name: "MIT Technology Review", url: "https://www.technologyreview.com/feed/", region: "world", tier: 1 },
+  { name: "Ars Technica", url: "https://feeds.arstechnica.com/arstechnica/index", region: "world", tier: 1 },
+  { name: "Wired", url: "https://www.wired.com/feed/rss", region: "world", tier: 1 },
+  { name: "STAT News", url: "https://www.statnews.com/feed/", region: "world", tier: 1 },
+  { name: "NPR World", url: "https://feeds.npr.org/1004/rss.xml", region: "world", tier: 2 },
+  { name: "Al Jazeera", url: "https://www.aljazeera.com/xml/rss/all.xml", region: "world", tier: 2 },
+  { name: "DW World", url: "https://rss.dw.com/rdf/rss-en-world", region: "world", tier: 2 },
+  { name: "France 24", url: "https://www.france24.com/en/rss", region: "world", tier: 2 },
+  { name: "Euronews", url: "https://www.euronews.com/rss", region: "world", tier: 2 },
+  { name: "Bloomberg", url: "https://feeds.bloomberg.com/markets/news.rss", region: "world", tier: 2 },
+  { name: "CNBC", url: "https://www.cnbc.com/id/100003114/device/rss/rss.html", region: "world", tier: 2 },
+  { name: "The Verge", url: "https://www.theverge.com/rss/index.xml", region: "world", tier: 2 },
+  { name: "TechCrunch", url: "https://techcrunch.com/feed/", region: "world", tier: 2 },
+  { name: "New Scientist", url: "https://www.newscientist.com/feed/home/", region: "world", tier: 2 },
+  { name: "Phys.org", url: "https://phys.org/rss-feed/", region: "world", tier: 2 },
+  { name: "Smithsonian", url: "https://www.smithsonianmag.com/rss/latest_articles/", region: "world", tier: 2 },
+  { name: "The New York Times World", url: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml", region: "world", tier: 2 },
+  { name: "The Washington Post World", url: "https://feeds.washingtonpost.com/rss/world", region: "world", tier: 2 },
+  { name: "CNN World", url: "https://rss.cnn.com/rss/edition_world.rss", region: "world", tier: 2 },
+  { name: "ScienceDaily", url: "https://www.sciencedaily.com/rss/top/science.xml", region: "world", tier: 2 },
+  { name: "Space.com", url: "https://www.space.com/feeds/all", region: "world", tier: 2 },
+  { name: "NASA", url: "https://www.nasa.gov/rss/dyn/breaking_news.rss", region: "world", tier: 2 },
+  { name: "ESA", url: "https://www.esa.int/rssfeed/Our_Activities/Space_News", region: "world", tier: 2 },
+  { name: "Atlas Obscura", url: "https://www.atlasobscura.com/feeds/latest", region: "world", tier: 2 },
+  { name: "Variety", url: "https://variety.com/feed/", region: "world", tier: 2 },
+  { name: "Reuters Technology", url: "https://feeds.reuters.com/reuters/technologyNews", region: "world", tier: 1 },
+  /* Serbia — 24 */
+  { name: "N1 Serbia", url: "https://n1info.rs/feed/", region: "serbia", tier: 1 },
+  { name: "Danas", url: "https://danas.rs/feed/", region: "serbia", tier: 1 },
+  { name: "RTS", url: "https://www.rts.rs/page/stories/ci/rss/1.xml", region: "serbia", tier: 1 },
+  { name: "Nova.rs", url: "https://nova.rs/feed/", region: "serbia", tier: 1 },
+  { name: "Balkan Insight", url: "https://balkaninsight.com/feed/", region: "serbia", tier: 1 },
+  { name: "Politika", url: "https://www.politika.rs/rss", region: "serbia", tier: 1 },
+  { name: "Vreme", url: "https://www.vreme.com/feed/", region: "serbia", tier: 1 },
+  { name: "B92", url: "https://www.b92.net/info/rss.php", region: "serbia", tier: 2 },
+  { name: "021.rs", url: "https://www.021.rs/rss", region: "serbia", tier: 2 },
+  { name: "Blic", url: "https://www.blic.rs/rss/vesti", region: "serbia", tier: 2 },
+  { name: "Telegraf", url: "https://www.telegraf.rs/rss/vesti", region: "serbia", tier: 2 },
+  { name: "Informer", url: "https://informer.rs/rss", region: "serbia", tier: 2 },
+  { name: "Kurir", url: "https://www.kurir.rs/rss/vesti", region: "serbia", tier: 2 },
+  { name: "Biznis.rs", url: "https://biznis.rs/feed/", region: "serbia", tier: 2 },
+  { name: "eKapija", url: "https://www.ekapija.com/rss/vesti", region: "serbia", tier: 2 },
+  { name: "Nedeljnik", url: "https://www.nedeljnik.rs/feed/", region: "serbia", tier: 2 },
+  { name: "Startit", url: "https://startit.rs/feed/", region: "serbia", tier: 2 },
+  { name: "Netokracija", url: "https://www.netokracija.rs/feed", region: "serbia", tier: 2 },
+  { name: "Klima101", url: "https://klima101.rs/feed/", region: "serbia", tier: 2 },
+  { name: "Euronews Srbija", url: "https://www.euronews.rs/rss", region: "serbia", tier: 2 },
+  { name: "Sputnik Srbija", url: "https://sputnikportal.rs/rss/", region: "serbia", tier: 2 },
+  { name: "Radio Slobodna Evropa", url: "https://www.slobodnaevropa.org/api/zrqiteuuir", region: "serbia", tier: 2 },
+  { name: "Peščanik", url: "https://pescanik.net/feed/", region: "serbia", tier: 2 },
+  { name: "Mašina", url: "https://masina.rs/feed/", region: "serbia", tier: 2 },
+  /* Russia — 24 */
+  { name: "Kommersant", url: "https://www.kommersant.ru/RSS/news.xml", region: "russia", tier: 1 },
+  { name: "RBC", url: "https://rssexport.rbc.ru/rbcnews/news/30/full.rss", region: "russia", tier: 1 },
+  { name: "Vedomosti", url: "https://www.vedomosti.ru/rss/news", region: "russia", tier: 1 },
+  { name: "Interfax", url: "https://www.interfax.ru/rss.asp", region: "russia", tier: 1 },
+  { name: "TASS", url: "https://tass.ru/rss/v2.xml", region: "russia", tier: 1 },
+  { name: "N+1", url: "https://nplus1.ru/rss", region: "russia", tier: 1 },
+  { name: "Habr", url: "https://habr.com/ru/rss/news/?fl=ru", region: "russia", tier: 1 },
+  { name: "Biomolecula", url: "https://biomolecula.ru/rss", region: "russia", tier: 1 },
+  { name: "Naked Science", url: "https://naked-science.ru/rss.xml", region: "russia", tier: 1 },
+  { name: "Meduza", url: "https://meduza.io/rss/all", region: "russia", tier: 1 },
+  { name: "Novaya Gazeta Europe", url: "https://novayagazeta.eu/feed", region: "russia", tier: 1 },
+  { name: "The Moscow Times", url: "https://www.themoscowtimes.com/rss/news", region: "russia", tier: 1 },
+  { name: "Forbes Russia", url: "https://www.forbes.ru/rss", region: "russia", tier: 2 },
+  { name: "CNews", url: "https://www.cnews.ru/inc/rss/news.xml", region: "russia", tier: 2 },
+  { name: "VC.ru", url: "https://vc.ru/rss", region: "russia", tier: 2 },
+  { name: "Fontanka", url: "https://www.fontanka.ru/fontanka.rss", region: "russia", tier: 2 },
+  { name: "Lenta", url: "https://lenta.ru/rss/news", region: "russia", tier: 2 },
+  { name: "DTF", url: "https://dtf.ru/rss", region: "russia", tier: 2 },
+  { name: "RT Russian", url: "https://russian.rt.com/rss", region: "russia", tier: 2 },
+  { name: "Izvestia", url: "https://iz.ru/xml/rss/all.xml", region: "russia", tier: 2 },
+  { name: "Rossiyskaya Gazeta", url: "https://rg.ru/xml/index.xml", region: "russia", tier: 2 },
+  { name: "RIA Novosti", url: "https://ria.ru/export/rss2/archive/index.xml", region: "russia", tier: 2 },
+  { name: "Kommersant Science", url: "https://www.kommersant.ru/RSS/section-science.xml", region: "russia", tier: 1 },
+  { name: "RBC Style", url: "https://style.rbc.ru/rss/", region: "russia", tier: 1 }
+]);
+
+const GOOGLE_TOPIC_QUERIES = Object.freeze({
+  world: Object.freeze({
+    ai: "artificial intelligence OR OpenAI OR Anthropic OR DeepMind",
+    tech: "technology OR software OR semiconductor OR chips",
+    science: "science OR research OR physics OR space",
+    economy: "economy OR markets OR inflation OR trade",
+    biotech: "biotech OR medicine OR clinical trial OR health",
+    culture: "culture OR arts OR film OR music",
+    unexpected: "unexpected discovery OR bizarre OR mystery"
+  }),
+  serbia: Object.freeze({
+    ai: "(Serbia OR Srbija) AND (artificial intelligence OR AI OR veštačka inteligencija)",
+    tech: "(Serbia OR Srbija) AND (technology OR tehnologija OR software OR chips)",
+    science: "(Serbia OR Srbija) AND (science OR nauka OR research OR istraživanje)",
+    economy: "(Serbia OR Srbija) AND (economy OR ekonomija OR inflation OR inflacija)",
+    biotech: "(Serbia OR Srbija) AND (biotech OR medicine OR medicina OR health OR zdravlje)",
+    culture: "(Serbia OR Srbija) AND (culture OR kultura OR film OR music OR muzika)",
+    unexpected: "(Serbia OR Srbija) AND (unexpected OR bizarno OR mystery OR otkriće)"
+  }),
+  russia: Object.freeze({
+    ai: "искусственный интеллект OR ИИ OR нейросеть OR OpenAI",
+    tech: "технологии OR софт OR чипы OR полупроводники",
+    science: "наука OR исследование OR физика OR космос",
+    economy: "экономика OR рынки OR инфляция OR торговля",
+    biotech: "биотех OR медицина OR клинические испытания OR здоровье",
+    culture: "культура OR искусство OR кино OR музыка",
+    unexpected: "неожиданное OR странное OR загадка OR открытие"
+  })
+});
+
+const STOP_WORDS = new Set(["the","and","for","with","from","that","this","are","was","were","has","have","will","new","news","after","before","over","into","about","его","она","они","это","как","что","для","или","при","над","под","после","перед","новости","после","более","может","были","будет","свой","свои","своих","The","AND","OR"]);
+
+function normalizeNewsText(value) {
+  return String(value || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function decodeEntities(value) {
+  const text = String(value || "");
+  return text
+    .replace(/&#(\d+);/g, (_, code) => { try { return String.fromCodePoint(Number(code)); } catch { return ""; } })
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => { try { return String.fromCodePoint(parseInt(code, 16)); } catch { return ""; } })
+    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
+}
+function trimToCompleteSentence(value, max = 180) {
+  const text = normalizeNewsText(value);
+  const limit = Math.max(24, Number(max) || 180);
+  if (text.length <= limit) return text;
+  const slice = text.slice(0, limit + 1);
+  const cut = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf("! "), slice.lastIndexOf("? "), slice.lastIndexOf("; "));
+  if (cut >= Math.floor(limit * 0.55)) return slice.slice(0, cut + 1).trim();
+  const word = slice.lastIndexOf(" ");
+  return `${slice.slice(0, word > 20 ? word : limit).trim()}…`;
+}
+export function stripPublisherSuffix(title, source = "") {
+  const text = normalizeNewsText(title);
+  const name = normalizeNewsText(source);
+  if (!text) return "";
+  const parts = text.split(/\s+[|—-]\s+/);
+  if (parts.length > 1) {
+    const tail = parts[parts.length - 1].trim();
+    if (tail.length <= 42 && (!name || name.toLowerCase().includes(tail.toLowerCase()) || tail.toLowerCase().includes(name.toLowerCase()) || /news|times|post|guardian|reuters|bbc|n1|danas|rts|nova|politika|kommersant|rbc|tass|meduza/i.test(tail))) {
+      return parts.slice(0, -1).join(" — ").trim();
+    }
+  }
+  return text;
+}
+function newsSourceDomain(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try {
+    const url = new URL(raw.includes("://") ? raw : `https://${raw}`);
+    return url.hostname.toLowerCase().replace(/^www\./, "").slice(0, 80);
+  } catch { return ""; }
+}
+function stripTrackingParams(rawUrl) {
+  const text = String(rawUrl || "").trim();
+  if (!text) return "";
+  try {
+    const url = new URL(text);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    const drop = [];
+    for (const key of url.searchParams.keys()) {
+      if (/^(utm_source|utm_medium|utm_campaign|utm_term|utm_content|utm_id|utm_name|at_medium|at_campaign|mc_cid|mc_eid|pk_campaign|mtm_source|hsa_)/i.test(key) || /^(gclid|fbclid|yclid|msclkid|igshid|srsltid|ocid|cmpid|ref|referrer|source|spm|trk|si)$/i.test(key)) drop.push(key);
+    }
+    for (const key of drop) url.searchParams.delete(key);
+    url.hash = "";
+    url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+    return url.toString();
+  } catch { return ""; }
+}
+function decodeGoogleNewsLink(rawUrl) {
+  const text = String(rawUrl || "");
+  const match = text.match(/news\.google\.com\/(?:rss\/)?articles\/([A-Za-z0-9_-]+)/);
+  if (!match) return "";
+  let token = match[1].replace(/-/g, "+").replace(/_/g, "/");
+  while (token.length % 4) token += "=";
+  try {
+    const binary = atob(token);
+    const found = binary.match(/https?:\/\/[^\s"'<>\\]+/);
+    if (!found) return "";
+    return stripTrackingParams(decodeURIComponent(found[0]));
+  } catch { return ""; }
+}
+export function resolveRealNewsUrl(rawUrl, sourceUrl = "") {
+  const text = String(rawUrl || "").trim();
+  if (!text) return "";
+  const decoded = decodeGoogleNewsLink(text);
+  if (decoded) return decoded;
+  if (/^https?:\/\//i.test(text)) return stripTrackingParams(text);
+  if (sourceUrl) {
+    try { return stripTrackingParams(new URL(text, sourceUrl).toString()); } catch { return ""; }
+  }
+  return "";
+}
+export function canonicalNewsUrl(rawUrl) {
+  const clean = stripTrackingParams(rawUrl);
+  if (!clean) return "";
+  try {
+    const url = new URL(clean);
+    url.search = "";
+    url.hash = "";
+    url.pathname = url.pathname.replace(/\/+$/, "").toLowerCase();
+    return url.toString();
+  } catch { return ""; }
+}
+function newsParseTime(value) {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
+  const text = String(value || "").trim();
+  if (!text) return NaN;
+  const stamp = Date.parse(text);
+  return Number.isFinite(stamp) ? stamp : NaN;
+}
+function clampNewsPublishedAt(value, now = Date.now()) {
+  const stamp = newsParseTime(value);
+  if (!Number.isFinite(stamp) || stamp <= 0) return "";
+  return new Date(Math.min(stamp, now + 60000)).toISOString();
+}
+function newsSignificantKeywords(value) {
+  return [...new Set(String(value || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").split(/\s+/)
+    .filter(word => word.length >= 3 && !STOP_WORDS.has(word)).slice(0, 18))];
+}
+function newsMatrixDomain(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (!raw) return "";
+  return raw.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0].slice(0, 80);
+}
+function newsMatrixSourceDomain(item) {
+  const url = stripTrackingParams(item?.url || item?.link || "");
+  const fromUrl = url ? newsSourceDomain(url) : "";
+  if (fromUrl) return fromUrl;
+  const raw = newsMatrixDomain(item?.domain || item?.source || "");
+  return AUTHORITY_NAMES[raw] || raw;
+}
+function newsMatrixTierFor(item) {
+  const domain = newsMatrixSourceDomain(item);
+  const source = String(item?.source || item?.publisher || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const hinted = AUTHORITY_NAMES[source] || "";
+  const hosts = [domain, hinted].filter(Boolean);
+  const inTier = tier => hosts.some(host => (NEWS_AUTHORITY_TIERS[tier] || []).some(base => host === base || host.endsWith(`.${base}`)));
+  if (inTier("tier1")) return { tier: "tier1", weight: NEWS_AUTHORITY_TIERS.weights.tier1 };
+  if (inTier("tier2")) return { tier: "tier2", weight: NEWS_AUTHORITY_TIERS.weights.tier2 };
+  return { tier: "unknown", weight: NEWS_AUTHORITY_TIERS.weights.unknown };
+}
+function newsMatrixQualityPenalty(title) {
+  const text = String(title || "").toLowerCase();
+  if (/гороскоп|horoscope/.test(text)) return 0.05;
+  if (/обзор\s+(смарт|телефон|ноутбук|наушник|проектор)|смарт-проектор|gadget\s+review|hands-on review/.test(text)) return 0.16;
+  if (/промокод|promo code|coupon|скидк|распродаж|best deals|deal of the day/.test(text)) return 0.28;
+  if (/^(review|обзор)\s*:|\breview:/.test(text)) return 0.46;
+  if (/top\s+\d+|best\s+\d+|лучшие\s+\d+|подборка|listicle/.test(text)) return 0.55;
+  return 1;
+}
+function newsMatrixRecency(publishedAt, now) {
+  const stamp = newsParseTime(publishedAt);
+  if (!Number.isFinite(stamp) || stamp <= 0) return { factor: 0.55, horizonUsed: "7d", hours: 168 };
+  const hours = Math.max(0, (now - stamp) / 3600000);
+  if (hours <= 24) return { factor: 1, horizonUsed: "24h", hours };
+  if (hours <= 72) return { factor: 0.82, horizonUsed: "72h", hours };
+  if (hours <= 168) return { factor: 0.62, horizonUsed: "7d", hours };
+  return { factor: 0.22, horizonUsed: "7d", hours };
+}
+function newsMatrixJaccard(a, b) {
+  const left = new Set(Array.isArray(a) ? a : newsSignificantKeywords(a));
+  const right = new Set(Array.isArray(b) ? b : newsSignificantKeywords(b));
+  if (!left.size || !right.size) return 0;
+  let shared = 0;
+  for (const token of left) if (right.has(token)) shared += 1;
+  return shared / Math.max(1, new Set([...left, ...right]).size);
+}
+function coverageNewsLabel(value) {
+  const count = Math.max(0, Math.floor(Number(value) || 0));
+  const mod10 = count % 10, mod100 = count % 100;
+  const word = mod10 === 1 && mod100 !== 11 ? "издание" : [2,3,4].includes(mod10) && ![12,13,14].includes(mod100) ? "издания" : "изданий";
+  return `${count} ${word}`;
+}
+function newsMatrixWhyTop(cluster, topicId) {
+  const topic = NEWS_TOPICS.find(item => item.id === topicId) || { title: "теме" };
+  if (cluster.coverageCount > 1) {
+    const authority = cluster.authorityScore >= 1.5 ? "среди них авторитетные издания" : "независимые издания";
+    return `Подтверждено: ${coverageNewsLabel(cluster.coverageCount)}; ${authority}; ${topic.title} — главный сюжет дня.`;
+  }
+  if (cluster.horizonUsed !== "24h") return `Единственный сильный материал по теме «${topic.title}» за ${cluster.horizonUsed === "7d" ? "неделю" : "72 часа"}.`;
+  return `Свежий материал по теме «${topic.title}» без дублей в других изданиях.`;
+}
+function matrixCandidate(raw, now) {
+  if (!raw || typeof raw !== "object") return null;
+  const title = normalizeNewsText(raw.title || raw.headline || "").slice(0, 240);
+  const url = stripTrackingParams(raw.url || raw.link || "");
+  if (!title || !url) return null;
+  const publishedAt = clampNewsPublishedAt(raw.publishedAt || raw.date || raw.seendate || "", now);
+  return {
+    ...raw,
+    title,
+    url,
+    publishedAt,
+    source: String(raw.source || raw.publisher || newsMatrixSourceDomain(raw) || "").slice(0, 120),
+    domain: newsMatrixSourceDomain(raw),
+    tokens: newsSignificantKeywords(title)
+  };
+}
+
+export function scoreAndClusterNewsCandidates(candidates, { regionId = "world", topicId = "ai", now = Date.now() } = {}) {
+  const stamp = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  const rows = (Array.isArray(candidates) ? candidates : []).map(raw => matrixCandidate(raw, stamp)).filter(Boolean);
+  const parent = rows.map((_, index) => index);
+  const find = index => {
+    let root = index;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[index] !== index) { const next = parent[index]; parent[index] = root; index = next; }
+    return root;
+  };
+  const merge = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+  for (let i = 0; i < rows.length; i += 1) {
+    for (let j = i + 1; j < rows.length; j += 1) {
+      const canonicalA = canonicalNewsUrl(rows[i].url), canonicalB = canonicalNewsUrl(rows[j].url);
+      if (canonicalA && canonicalA === canonicalB) { merge(i, j); continue; }
+      if (rows[i].domain && rows[j].domain && rows[i].domain === rows[j].domain) continue;
+      if (newsMatrixJaccard(rows[i].tokens, rows[j].tokens) >= 0.35) merge(i, j);
+    }
+  }
+  const groups = new Map();
+  rows.forEach((row, index) => {
+    const root = find(index);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(row);
+  });
+  const clusters = [];
+  for (const group of groups.values()) {
+    const sorted = group.slice().sort((a, b) => {
+      const authority = newsMatrixTierFor(b).weight - newsMatrixTierFor(a).weight;
+      if (authority) return authority;
+      return (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0);
+    });
+    const representative = sorted[0];
+    const domainSet = [...new Set(group.map(row => row.domain).filter(Boolean))];
+    const coverageCount = Math.max(1, domainSet.length || group.length);
+    const authorityScore = Math.max(...group.map(row => newsMatrixTierFor(row).weight));
+    const recency = newsMatrixRecency(representative.publishedAt, stamp);
+    const qualityPenalty = Math.min(...group.map(row => newsMatrixQualityPenalty(row.title)));
+    const coverageScore = 1 + Math.log2(Math.max(1, coverageCount));
+    const importanceScore = Number((coverageScore * authorityScore * recency.factor * qualityPenalty * 10).toFixed(3));
+    const corroboratingSources = domainSet
+      .filter(domain => domain !== representative.domain)
+      .sort((a, b) => newsMatrixTierFor({ url: `https://${b}/` }).weight - newsMatrixTierFor({ url: `https://${a}/` }).weight || a.localeCompare(b))
+      .slice(0, 4);
+    const cluster = {
+      cellId: `${regionId}:${topicId}`,
+      regionId, topicId, sphereId: regionId,
+      title: trimToCompleteSentence(representative.title, 180),
+      origTitle: String(representative.origTitle || representative.title || "").slice(0, 240),
+      summary: normalizeNewsText(representative.summary || representative.details || "").slice(0, 600),
+      details: normalizeNewsText(representative.details || "").slice(0, 900),
+      source: representative.source || representative.domain || "",
+      url: representative.url,
+      publishedAt: representative.publishedAt,
+      coverageCount,
+      corroboratingSources,
+      authorityScore: Number(authorityScore.toFixed(2)),
+      coverageScore: Number(coverageScore.toFixed(2)),
+      importanceScore,
+      horizonUsed: recency.horizonUsed,
+      qualityPenalty,
+      _members: group.map(row => ({ title: row.title, url: row.url, domain: row.domain, source: row.source }))
+    };
+    cluster.whyTop = String(representative.whyTop || "").trim() || newsMatrixWhyTop(cluster, topicId);
+    clusters.push(cluster);
+  }
+  clusters.sort((a, b) => b.importanceScore - a.importanceScore || (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0));
+  const top = clusters.slice(0, NEWS_MATRIX_MAX_PER_CELL);
+  top.totalPoolScanned = rows.length;
+  return top;
+}
+
+export function dedupeMatrixStories(stories) {
+  const out = [];
+  for (const story of Array.isArray(stories) ? stories : []) {
+    if (!story || !story.url || !story.title) continue;
+    const canonical = canonicalNewsUrl(story.url);
+    const tokens = newsSignificantKeywords(story.title);
+    const duplicate = out.some(kept => {
+      if (canonical && canonical === canonicalNewsUrl(kept.url)) return true;
+      return newsMatrixJaccard(tokens, newsSignificantKeywords(kept.title)) >= 0.35;
+    });
+    if (!duplicate) out.push(story);
+  }
+  return out;
+}
+
+export function dedupeMatrixCells(cells) {
+  const list = Array.isArray(cells) ? cells : [];
+  const ordered = [];
+  for (const cell of list) {
+    for (const story of Array.isArray(cell?.stories) ? cell.stories : []) ordered.push(story);
+  }
+  ordered.sort((a, b) => (Number(b.importanceScore) || 0) - (Number(a.importanceScore) || 0));
+  const kept = new Set(dedupeMatrixStories(ordered));
+  for (const cell of list) {
+    if (Array.isArray(cell?.stories)) cell.stories = cell.stories.filter(story => kept.has(story));
+  }
+  return list;
+}
+
+export function buildGoogleNewsUrl(regionId, topicId, horizon = "1d") {
+  const region = NEWS_REGIONS.find(item => item.id === regionId) || NEWS_REGIONS[0];
+  const query = (GOOGLE_TOPIC_QUERIES[region.id] || GOOGLE_TOPIC_QUERIES.world)[topicId] || "";
+  const when = ["1d", "3d", "7d"].includes(String(horizon)) ? String(horizon) : "1d";
+  const q = `${query} when:${when}`;
+  return `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${encodeURIComponent(region.locale)}&gl=${encodeURIComponent(region.gl)}&ceid=${encodeURIComponent(region.ceid)}`;
+}
+export function buildGdeltUrl(regionId) {
+  const region = NEWS_REGIONS.find(item => item.id === regionId) || NEWS_REGIONS[0];
+  const query = region.id === "serbia"
+    ? '(Serbia OR Srbija) (technology OR economy OR science OR culture)'
+    : region.id === "russia"
+      ? '(Russia OR Россия) (технологии OR экономика OR наука OR культура)'
+      : '(world OR global) (technology OR science OR economy OR culture)';
+  return `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}&mode=artlist&maxrecords=75&timespan=24h&format=json&sort=hybridrel`;
+}
+export function inferNewsTopic(text) {
+  const value = String(text || "").toLowerCase();
+  if (/биотех|biotech|медицин|medicine|clinical|вакцин|vaccine|health|здоров|genome|геном|фарм|pharma/.test(value)) return "biotech";
+  if (/искусственн|нейросет|openai|anthropic|deepmind|artificial intelligence|\bai\b|llm|gpt/.test(value)) return "ai";
+  if (/экономик|economy|рынок|market|инфляц|inflation|финанс|finance|торгов|trade|банк|bank/.test(value)) return "economy";
+  if (/наук|science|исследован|research|физик|physics|космос|space|астроном|astronom/.test(value)) return "science";
+  if (/культур|culture|кино|film|музык|music|искусств|art|театр|theatre|festival/.test(value)) return "culture";
+  if (/техно|tech|software|софт|чип|chip|semiconductor|гаджет|gadget|интернет|internet/.test(value)) return "tech";
+  return "unexpected";
+}
+function xmlBlocks(xml, tag) {
+  const out = [];
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "gi");
+  let match;
+  while ((match = re.exec(xml))) out.push(match[1]);
+  return out;
+}
+function xmlValue(block, tag) {
+  const match = String(block || "").match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i"));
+  if (!match) return "";
+  return normalizeNewsText(decodeEntities(match[1].replace(/^<!\[CDATA\[|\]\]>$/g, "")));
+}
+function xmlAttr(block, tag, attr) {
+  const match = String(block || "").match(new RegExp(`<${tag}[^>]*\\s${attr}=["']([^"']+)["'][^>]*>`, "i"));
+  return match ? decodeEntities(match[1]) : "";
+}
+export function parseFeedXml(xml, { regionId = "world", topicId = "", source = "" } = {}) {
+  const text = String(xml || "");
+  if (!text) return [];
+  const items = xmlBlocks(text, "item").length ? xmlBlocks(text, "item") : xmlBlocks(text, "entry");
+  const out = [];
+  for (const block of items.slice(0, 40)) {
+    const rawTitle = xmlValue(block, "title");
+    const link = xmlValue(block, "link") || xmlAttr(block, "link", "href");
+    const sourceName = xmlValue(block, "source") || source;
+    const sourceUrl = xmlAttr(block, "source", "url") || "";
+    const url = resolveRealNewsUrl(link, sourceUrl || "https://news.google.com/");
+    const title = stripPublisherSuffix(rawTitle, sourceName);
+    if (!title || !url) continue;
+    const summary = normalizeNewsText(xmlValue(block, "description") || xmlValue(block, "summary") || xmlValue(block, "content")).slice(0, 420);
+    const publishedAt = xmlValue(block, "pubDate") || xmlValue(block, "published") || xmlValue(block, "updated");
+    out.push({
+      title, origTitle: rawTitle, summary, details: "",
+      source: sourceName || newsSourceDomain(sourceUrl) || newsSourceDomain(url),
+      url, publishedAt,
+      regionId, topicId: topicId || inferNewsTopic(`${title} ${summary}`),
+      domain: newsSourceDomain(url) || newsSourceDomain(sourceUrl)
+    });
+  }
+  return out;
+}
+
+function jsonResponse(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "content-type",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      ...extra
+    }
+  });
+}
+function textResponse(text, status = 200) {
+  return new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "access-control-allow-origin": "*" } });
+}
+function createBudget(limit = NEWS_MAX_SUBREQUESTS - 2) { return { left: Math.max(0, limit), used: 0 }; }
+async function fetchText(url, budget, timeoutMs = 8000) {
+  if (!budget || budget.left <= 0) return "";
+  budget.left -= 1;
+  budget.used += 1;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, Number(timeoutMs) || 8000));
+  try {
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { "user-agent": "MONOLITH-News-Matrix/5.65 (+https://monolith.local)", accept: "application/rss+xml, application/xml, application/json, text/xml, */*" }
+    });
+    if (!response.ok) return "";
+    return await response.text();
+  } catch { return ""; }
+  finally { clearTimeout(timer); }
+}
+function parseGdeltDate(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (digits.length < 14) return "";
+  const stamp = Date.UTC(Number(digits.slice(0,4)), Number(digits.slice(4,6)) - 1, Number(digits.slice(6,8)), Number(digits.slice(8,10)), Number(digits.slice(10,12)), Number(digits.slice(12,14)));
+  return Number.isFinite(stamp) ? new Date(stamp).toISOString() : "";
+}
+function parseGdeltArticles(text, regionId) {
+  let data;
+  try { data = JSON.parse(text); } catch { return []; }
+  const rows = Array.isArray(data?.articles) ? data.articles : [];
+  const out = [];
+  for (const row of rows) {
+    const title = normalizeNewsText(row?.title || "");
+    const url = resolveRealNewsUrl(row?.url || "", row?.sourceurl || row?.url || "");
+    if (!title || !url) continue;
+    out.push({
+      title, origTitle: title, summary: "", details: "", source: normalizeNewsText(row?.domain || newsSourceDomain(url)),
+      url, publishedAt: parseGdeltDate(row?.seendate || ""), regionId,
+      topicId: inferNewsTopic(`${title} ${row?.domain || ""}`), domain: newsSourceDomain(url)
+    });
+  }
+  return out;
+}
+function pickCuratedFeeds(regionId, limit, seed = 0) {
+  const pool = NEWS_CURATED_FEEDS.filter(feed => feed.region === regionId);
+  if (!pool.length || limit <= 0) return [];
+  const offset = Math.abs(Math.floor(Number(seed) || 0)) % pool.length;
+  const picked = [];
+  for (let i = 0; i < Math.min(limit, pool.length); i += 1) picked.push(pool[(offset + i) % pool.length]);
+  return picked;
+}
+function dedupeRawCandidates(items) {
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    const key = canonicalNewsUrl(item?.url || "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+async function googleLayer(region, budget, budgetCap) {
+  const first = await Promise.all(NEWS_TOPICS.map(async topic => {
+    const xml = await fetchText(buildGoogleNewsUrl(region.id, topic.id, "1d"), budget, 9000);
+    return { topicId: topic.id, xml };
+  }));
+  const byTopic = new Map();
+  const thin = [];
+  for (const entry of first) {
+    const rows = parseFeedXml(entry.xml, { regionId: region.id, topicId: entry.topicId });
+    byTopic.set(entry.topicId, rows);
+    if (rows.length < 4) thin.push(entry.topicId);
+  }
+  let widened = 0;
+  for (const topicId of thin) {
+    if (widened >= budgetCap || budget.left <= 2) break;
+    const three = parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "3d"), budget, 9000), { regionId: region.id, topicId });
+    byTopic.set(topicId, dedupeRawCandidates([...byTopic.get(topicId), ...three]));
+    widened += 1;
+    if (byTopic.get(topicId).length < 4 && widened < budgetCap && budget.left > 2) {
+      const seven = parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "7d"), budget, 9000), { regionId: region.id, topicId });
+      byTopic.set(topicId, dedupeRawCandidates([...byTopic.get(topicId), ...seven]));
+      widened += 1;
+    }
+  }
+  return [...byTopic.values()].flat();
+}
+async function gdeltLayer(region, budget) {
+  const text = await fetchText(buildGdeltUrl(region.id), budget, GDELT_TIMEOUT_MS);
+  return parseGdeltArticles(text, region.id);
+}
+async function curatedLayer(region, budget, limit) {
+  const feeds = pickCuratedFeeds(region.id, limit, Math.floor(Date.now() / 3600000));
+  const batches = await Promise.all(feeds.map(async feed => {
+    const xml = await fetchText(feed.url, budget, 6500);
+    return parseFeedXml(xml, { regionId: region.id, source: feed.name });
+  }));
+  return batches.flat();
+}
+
+export async function buildRegionMatrix(regionId, { budget = createBudget(), now = Date.now(), directLimit = 18, widenCap = 3, includeRaw = false } = {}) {
+  const region = NEWS_REGIONS.find(item => item.id === regionId) || NEWS_REGIONS[0];
+  const google = await googleLayer(region, budget, widenCap);
+  const gdelt = await gdeltLayer(region, budget);
+  const curated = await curatedLayer(region, budget, directLimit);
+  const candidates = dedupeRawCandidates([...google, ...gdelt, ...curated].map(item => ({ ...item, regionId: region.id })));
+  const cells = [];
+  for (const topic of NEWS_TOPICS) {
+    const pool = candidates.filter(item => item.topicId === topic.id);
+    const ranked = scoreAndClusterNewsCandidates(pool, { regionId: region.id, topicId: topic.id, now });
+    cells.push({
+      cellId: `${region.id}:${topic.id}`,
+      regionId: region.id,
+      topicId: topic.id,
+      title: NEWS_TOPICS.find(item => item.id === topic.id)?.title || topic.id,
+      totalPoolScanned: pool.length,
+      stories: ranked.slice(0, NEWS_MATRIX_MAX_PER_CELL)
+    });
+  }
+  dedupeMatrixCells(cells);
+  const outlets = new Set(candidates.map(item => item.domain || newsSourceDomain(item.url)).filter(Boolean));
+  return {
+    regionId: region.id,
+    generatedAt: new Date(now).toISOString(),
+    totalPoolScanned: candidates.length,
+    outlets: outlets.size,
+    subrequestsUsed: budget.used,
+    cells,
+    ...(includeRaw ? { candidates } : {})
+  };
+}
+
+async function cachedJson(request, cacheKey, fresh, producer) {
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  if (cache && !fresh) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) return hit;
+    } catch { /* cache is best effort */ }
+  }
+  const response = await producer();
+  if (cache) {
+    try {
+      const put = cache.put(cacheKey, response.clone());
+      if (typeof put?.catch === "function") put.catch(() => {});
+    } catch { /* cache is best effort */ }
+  }
+  return response;
+}
+
+async function handleMatrix(request, url) {
+  const regionParam = String(url.searchParams.get("region") || "all").toLowerCase();
+  const regionId = regionParam === "all" ? "all" : NEWS_REGIONS.some(item => item.id === regionParam) ? regionParam : "world";
+  const fresh = url.searchParams.get("fresh") === "1";
+  const cacheKey = new Request(`https://monolith-news-cache.internal/matrix?region=${regionId}&v=565`, { method: "GET" });
+  return cachedJson(request, cacheKey, fresh, async () => {
+    const budget = createBudget(NEWS_MAX_SUBREQUESTS - 2);
+    const now = Date.now();
+    let result;
+    if (regionId === "all") {
+      const regions = [];
+      for (const region of NEWS_REGIONS) {
+        regions.push(await buildRegionMatrix(region.id, { budget, now, directLimit: 6, widenCap: 1 }));
+      }
+      const cells = dedupeMatrixCells(regions.flatMap(entry => entry.cells));
+      result = {
+        regionId: "all", generatedAt: new Date(now).toISOString(),
+        totalPoolScanned: regions.reduce((sum, entry) => sum + entry.totalPoolScanned, 0),
+        outlets: new Set(regions.flatMap(entry => entry.cells.flatMap(cell => cell.stories.map(story => newsSourceDomain(story.url))))).size,
+        cells, regions: regions.map(entry => ({ regionId: entry.regionId, totalPoolScanned: entry.totalPoolScanned, outlets: entry.outlets }))
+      };
+    } else {
+      result = await buildRegionMatrix(regionId, { budget, now, directLimit: 18, widenCap: 3 });
+    }
+    return jsonResponse(result, 200, {
+      "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`,
+      "x-monolith-worker": "5.65",
+      "x-monolith-subrequests": String(budget.used)
+    });
+  });
+}
+
+async function handleDigest(request, url) {
+  const regionId = String(url.searchParams.get("region") || "world").toLowerCase();
+  const region = NEWS_REGIONS.some(item => item.id === regionId) ? regionId : "world";
+  const fresh = url.searchParams.get("fresh") === "1";
+  const cacheKey = new Request(`https://monolith-news-cache.internal/digest?region=${region}&v=565`, { method: "GET" });
+  return cachedJson(request, cacheKey, fresh, async () => {
+    const budget = createBudget(NEWS_MAX_SUBREQUESTS - 2);
+    const matrix = await buildRegionMatrix(region, { budget, now: Date.now(), directLimit: 18, widenCap: 2 });
+    const items = matrix.cells.flatMap(cell => cell.stories.map(story => ({
+      ...story,
+      sphereId: story.sphereId || region,
+      sphereLabel: NEWS_REGIONS.find(item => item.id === region)?.title || region,
+      origin: "live-feed",
+      direct: true
+    })));
+    return jsonResponse({
+      items, cards: items, generatedAt: matrix.generatedAt,
+      totalPoolScanned: matrix.totalPoolScanned, outlets: matrix.outlets,
+      regionId: region, version: "5.65"
+    }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`, "x-monolith-worker": "5.65" });
+  });
+}
+
+async function handleFeed(request, url) {
+  if (request.method !== "POST") return jsonResponse({ error: "POST required", items: [] }, 405);
+  let payload = null;
+  try { payload = await request.json(); } catch { return jsonResponse({ error: "invalid json", items: [] }, 400); }
+  const urls = Array.isArray(payload?.urls) ? payload.urls : [];
+  const feeds = [...new Set(urls.map(value => String(value || "").trim()).filter(value => /^https?:\/\//i.test(value)))].slice(0, 12);
+  if (!feeds.length) return jsonResponse({ ok: true, items: [], generatedAt: new Date().toISOString(), version: "5.65" });
+  const limit = Math.max(1, Math.min(20, Number(payload?.limit) || 12));
+  const budget = createBudget(14);
+  const settled = await Promise.allSettled(feeds.map(async feedUrl => {
+    const xml = await fetchText(feedUrl, budget, 7000);
+    return parseFeedXml(xml, { regionId: "world", topicId: "" });
+  }));
+  const seen = new Set();
+  const items = [];
+  for (const result of settled) {
+    if (result.status !== "fulfilled") continue;
+    for (const item of result.value) {
+      if (!item.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      items.push(item);
+      if (items.length >= limit * feeds.length) break;
+    }
+  }
+  return jsonResponse({
+    ok: true, items: items.slice(0, limit * feeds.length), generatedAt: new Date().toISOString(),
+    version: "5.65", feeds: feeds.length, subrequests: budget.used
+  }, 200, { "cache-control": "no-store", "x-monolith-worker": "5.65" });
+}
+
+async function handleTopic(request, url) {
+  const query = String(url.searchParams.get("q") || "").slice(0, 160).trim();
+  if (!query) return jsonResponse({ error: "q is required", items: [] }, 400);
+  const fresh = url.searchParams.get("fresh") === "1";
+  const cacheKey = new Request(`https://monolith-news-cache.internal/topic?q=${encodeURIComponent(query)}&v=565`, { method: "GET" });
+  return cachedJson(request, cacheKey, fresh, async () => {
+    const budget = createBudget(12);
+    const searchUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:24h`)}&hl=ru&gl=RU&ceid=RU:ru`;
+    const xml = await fetchText(searchUrl, budget, 9000);
+    const items = parseFeedXml(xml, { regionId: "world", topicId: inferNewsTopic(query) }).slice(0, Math.max(1, Math.min(10, Number(url.searchParams.get("limit")) || 10)));
+    return jsonResponse({ items, query, generatedAt: new Date().toISOString(), version: "5.65" }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}` });
+  });
+}
+
+export default {
+  async fetch(request, env = {}, ctx = {}) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" } });
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+    if (path === "/feed") {
+      try { return await handleFeed(request, url); } catch { return jsonResponse({ error: "feed failed", items: [] }, 500); }
+    }
+    if (!["GET", "HEAD"].includes(request.method)) return jsonResponse({ error: "method not allowed" }, 405);
+    try {
+      if (path === "/health" || path === "/") {
+        return jsonResponse({
+          ok: true, version: "5.65", matrix: NEWS_MATRIX_CELLS.length,
+          regions: NEWS_REGIONS.length, topics: NEWS_TOPICS.length,
+          curatedOutlets: NEWS_CURATED_FEEDS.length, maxSubrequests: NEWS_MAX_SUBREQUESTS,
+          cacheTtlSeconds: NEWS_CACHE_TTL_SECONDS, layers: ["google-news", "gdelt", "tier1-rss"]
+        });
+      }
+      if (path === "/matrix") return await handleMatrix(request, url);
+      if (path === "/digest") return await handleDigest(request, url);
+      if (path === "/topic") return await handleTopic(request, url);
+      return jsonResponse({ error: "not found", endpoints: ["/matrix", "/digest", "/feed", "/topic", "/health"] }, 404);
+    } catch {
+      return jsonResponse({ error: "news worker failed", version: "5.65" }, 500);
+    }
+  }
+};

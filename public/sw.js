@@ -10,9 +10,10 @@
 
 
 
+
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v564-1";
+const SHELL_CACHE = "ear-shell-v565-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -582,6 +583,8 @@ self.addEventListener("notificationclick", event => {
     await self.clients.openWindow(target);
   })());
 });
+
+
 
 
 

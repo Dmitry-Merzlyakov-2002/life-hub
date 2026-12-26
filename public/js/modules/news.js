@@ -4,6 +4,7 @@
 
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «🌍 Новости · 10 сфер».
    Спокойный дайджест: десять сфер, ручные заметки и разбор ответа ИИ.
@@ -56,6 +57,73 @@ export function buildNewsNoteLink(item) {
 }
 
 export const NEWS_SPHERE_IDS = Object.freeze(DEFAULT_NEWS_SPHERES.map(sphere => sphere.id));
+
+/* ================= v5.65: 3 региона × 7 тем = 21 главная =================
+   Матрица не заменяет десять legacy-сфер: она живёт рядом и сохраняет
+   совместимость `sphereId` для Хаб-дайджеста и старых помощников. */
+export const NEWS_REGIONS = Object.freeze([
+  Object.freeze({ id: "world", title: "Мир", label: "Мир" }),
+  Object.freeze({ id: "serbia", title: "Сербия", label: "Сербия" }),
+  Object.freeze({ id: "russia", title: "Россия", label: "Россия" })
+]);
+
+export const NEWS_TOPICS = Object.freeze([
+  Object.freeze({ id: "ai", title: "ИИ", short: "ИИ", pill: "ИИ" }),
+  Object.freeze({ id: "tech", title: "Технологии", short: "Техно", pill: "Техно" }),
+  Object.freeze({ id: "science", title: "Наука", short: "Наука", pill: "Наука" }),
+  Object.freeze({ id: "economy", title: "Экономика", short: "Эконом", pill: "Эконом" }),
+  Object.freeze({ id: "biotech", title: "Биотех / Медицина", short: "Биотех", pill: "Биотех" }),
+  Object.freeze({ id: "culture", title: "Культура", short: "Культура", pill: "Культура" }),
+  Object.freeze({ id: "unexpected", title: "Неожиданное", short: "Неожид.", pill: "Неожид." })
+]);
+
+export const NEWS_MATRIX_CELLS = Object.freeze(NEWS_REGIONS.flatMap(region =>
+  NEWS_TOPICS.map(topic => Object.freeze({
+    cellId: `${region.id}:${topic.id}`,
+    regionId: region.id,
+    topicId: topic.id,
+    regionTitle: region.title,
+    topicTitle: topic.title
+  }))
+));
+
+/* Стабильные testid для CI и ручных проверок. */
+export const NEWS_REGION_TEST_IDS = Object.freeze({
+  all: "news-region-all", world: "news-region-world",
+  serbia: "news-region-serbia", russia: "news-region-russia"
+});
+export const NEWS_TOPIC_PILL_TEST_IDS = Object.freeze({
+  all: "news-topic-pill-all", ai: "news-topic-pill-ai", tech: "news-topic-pill-tech",
+  science: "news-topic-pill-science", economy: "news-topic-pill-economy",
+  biotech: "news-topic-pill-biotech", culture: "news-topic-pill-culture",
+  unexpected: "news-topic-pill-unexpected"
+});
+
+export const NEWS_MATRIX_LS = "hub_news_matrix_v1";
+export const NEWS_MATRIX_MAX_PER_CELL = 5;
+
+/* v5.65: прозрачные уровни авторитета. Домены без www; источник без URL
+   сопоставляется по короткому имени в scoring-помощнике. */
+export const NEWS_AUTHORITY_TIERS = Object.freeze({
+  tier1: Object.freeze([
+    "reuters.com", "bbc.com", "bbc.co.uk", "apnews.com", "ft.com", "economist.com",
+    "nature.com", "science.org", "quantamagazine.org", "technologyreview.com",
+    "arstechnica.com", "wired.com", "statnews.com", "n1info.rs", "danas.rs", "rts.rs",
+    "nova.rs", "balkaninsight.com", "politika.rs", "vreme.com", "kommersant.ru",
+    "rbc.ru", "vedomosti.ru", "interfax.ru", "tass.ru", "nplus1.ru", "habr.com",
+    "biomolecula.ru", "naked-science.ru"
+  ]),
+  tier2: Object.freeze([
+    "theguardian.com", "nytimes.com", "washingtonpost.com", "npr.org", "cnn.com",
+    "aljazeera.com", "dw.com", "france24.com", "euronews.com", "bloomberg.com",
+    "cnbc.com", "theverge.com", "techcrunch.com", "sciencedaily.com", "newscientist.com",
+    "phys.org", "space.com", "nasa.gov", "esa.int", "smithsonianmag.com",
+    "atlasobscura.com", "variety.com", "b92.net", "021.rs", "biznis.rs", "ekapija.com",
+    "nedeljnik.rs", "startit.rs", "netokracija.rs", "klima101.rs", "forbes.ru",
+    "cnews.ru", "vc.ru", "fontanka.ru", "lenta.ru", "dtf.ru"
+  ]),
+  weights: Object.freeze({ tier1: 1.65, tier2: 1.1, unknown: 0.7 })
+});
 
 
 /* ================= v5.56: News 2.0 on Cloudflare Worker =================
@@ -374,6 +442,363 @@ export function clusterNewsCandidates(items, { maxCandidates = 10, nowMs = Date.
   }
   clusters.sort((a, b) => b.loudness - a.loudness || (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0));
   return clusters.slice(0, Math.max(1, Math.min(12, Math.floor(Number(maxCandidates) || 10))));
+}
+
+/* ================= v5.65: прозрачный scoring и event clustering =================
+   Формула детерминированная: охват разных изданий, авторитет источника,
+   свежесть и штраф за кликбейт/обзоры техники. Один и тот же сюжет из разных
+   изданий склеивается в событие до подсчёта охвата. */
+const NEWS_MATRIX_AUTHORITY_NAMES = Object.freeze({
+  reuters: "reuters.com", bbc: "bbc.com", ap: "apnews.com", "associated press": "apnews.com",
+  guardian: "theguardian.com", ft: "ft.com", "financial times": "ft.com", economist: "economist.com",
+  nature: "nature.com", science: "science.org", quanta: "quantamagazine.org", "mit technology review": "technologyreview.com",
+  "ars technica": "arstechnica.com", wired: "wired.com", stat: "statnews.com", "stat news": "statnews.com",
+  n1: "n1info.rs", danas: "danas.rs", rts: "rts.rs", nova: "nova.rs", "balkan insight": "balkaninsight.com",
+  politika: "politika.rs", vreme: "vreme.com", "коммерсантъ": "kommersant.ru", коммерсант: "kommersant.ru",
+  рбк: "rbc.ru", rbc: "rbc.ru", ведомости: "vedomosti.ru", интерфакс: "interfax.ru", тасс: "tass.ru",
+  "n+1": "nplus1.ru", habr: "habr.com", хабр: "habr.com", "naked science": "naked-science.ru", biomolecula: "biomolecula.ru"
+});
+
+function newsMatrixDomain(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (!raw) return "";
+  return raw.replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0].slice(0, 80);
+}
+function newsMatrixSourceDomain(item) {
+  const url = sanitizeNewsUrl(item?.url || item?.link || "");
+  const fromUrl = url ? newsSourceDomain(url) : "";
+  if (fromUrl) return fromUrl;
+  const raw = newsMatrixDomain(item?.domain || item?.source || "");
+  return NEWS_MATRIX_AUTHORITY_NAMES[raw] || raw;
+}
+function newsMatrixTierFor(item) {
+  const domain = newsMatrixSourceDomain(item);
+  const source = String(item?.source || item?.publisher || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const hinted = NEWS_MATRIX_AUTHORITY_NAMES[source] || "";
+  const hosts = [domain, hinted].filter(Boolean);
+  const inTier = (tier) => hosts.some(host => (NEWS_AUTHORITY_TIERS[tier] || []).some(base => host === base || host.endsWith(`.${base}`)));
+  if (inTier("tier1")) return { tier: "tier1", weight: NEWS_AUTHORITY_TIERS.weights.tier1 };
+  if (inTier("tier2")) return { tier: "tier2", weight: NEWS_AUTHORITY_TIERS.weights.tier2 };
+  return { tier: "unknown", weight: NEWS_AUTHORITY_TIERS.weights.unknown };
+}
+function newsMatrixQualityPenalty(title) {
+  const text = String(title || "").toLowerCase();
+  if (/гороскоп|horoscope/.test(text)) return 0.05;
+  if (/обзор\s+(смарт|телефон|ноутбук|наушник|проектор)|смарт-проектор|gadget\s+review|hands-on review/.test(text)) return 0.16;
+  if (/промокод|promo code|coupon|скидк|распродаж|best deals|deal of the day/.test(text)) return 0.28;
+  if (/^(review|обзор)\s*:|\breview:/.test(text)) return 0.46;
+  if (/top\s+\d+|best\s+\d+|лучшие\s+\d+|подборка|listicle/.test(text)) return 0.55;
+  return 1;
+}
+function newsMatrixRecency(publishedAt, now) {
+  const stamp = newsParseTime(publishedAt);
+  if (!Number.isFinite(stamp) || stamp <= 0) return { factor: 0.55, horizonUsed: "7d", hours: 168 };
+  const hours = Math.max(0, (now - stamp) / 3600000);
+  if (hours <= 24) return { factor: 1, horizonUsed: "24h", hours };
+  if (hours <= 72) return { factor: 0.82, horizonUsed: "72h", hours };
+  if (hours <= 168) return { factor: 0.62, horizonUsed: "7d", hours };
+  return { factor: 0.22, horizonUsed: "7d", hours };
+}
+function newsMatrixJaccard(a, b) {
+  const left = new Set(Array.isArray(a) ? a : newsSignificantKeywords(a));
+  const right = new Set(Array.isArray(b) ? b : newsSignificantKeywords(b));
+  if (!left.size || !right.size) return 0;
+  let shared = 0;
+  for (const token of left) if (right.has(token)) shared += 1;
+  return shared / Math.max(1, new Set([...left, ...right]).size);
+}
+function newsMatrixCandidate(raw, now) {
+  if (!raw || typeof raw !== "object") return null;
+  const title = normalizeNewsText(raw.title || raw.headline || "").slice(0, 240);
+  const url = sanitizeNewsUrl(raw.url || raw.link || "");
+  if (!title || !url) return null;
+  const publishedAt = clampNewsPublishedAt(raw.publishedAt || raw.date || raw.seendate || "", now);
+  return {
+    ...raw,
+    title,
+    url,
+    publishedAt,
+    source: String(raw.source || raw.publisher || newsMatrixSourceDomain(raw) || "").slice(0, 120),
+    domain: newsMatrixSourceDomain(raw),
+    tokens: newsSignificantKeywords(title)
+  };
+}
+function newsMatrixWhyTop(cluster, topicId) {
+  const topic = NEWS_TOPICS.find(item => item.id === topicId) || { title: "теме" };
+  const coverage = coverageNewsLabel(cluster.coverageCount);
+  if (cluster.coverageCount > 1) {
+    const authority = cluster.authorityScore >= 1.5 ? "среди них авторитетные издания" : "независимые издания";
+    return `Подтверждено: ${coverage}; ${authority}; ${topic.title} — главный сюжет дня.`;
+  }
+  if (cluster.horizonUsed !== "24h") return `Единственный сильный материал по теме «${topic.title}» за ${cluster.horizonUsed === "7d" ? "неделю" : "72 часа"}.`;
+  return `Свежий материал по теме «${topic.title}» без дублей в других изданиях.`;
+}
+
+export function scoreAndClusterNewsCandidates(candidates, { regionId = "world", topicId = "ai", now = Date.now() } = {}) {
+  const stamp = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+  const rows = (Array.isArray(candidates) ? candidates : [])
+    .map(raw => newsMatrixCandidate(raw, stamp))
+    .filter(Boolean);
+  const parent = rows.map((_, index) => index);
+  const find = index => {
+    let root = index;
+    while (parent[root] !== root) root = parent[root];
+    while (parent[index] !== index) { const next = parent[index]; parent[index] = root; index = next; }
+    return root;
+  };
+  const merge = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+  for (let i = 0; i < rows.length; i += 1) {
+    for (let j = i + 1; j < rows.length; j += 1) {
+      const canonicalA = canonicalNewsUrl(rows[i].url), canonicalB = canonicalNewsUrl(rows[j].url);
+      if (canonicalA && canonicalA === canonicalB) { merge(i, j); continue; }
+      if (rows[i].domain && rows[j].domain && rows[i].domain === rows[j].domain) continue;
+      if (newsMatrixJaccard(rows[i].tokens, rows[j].tokens) >= 0.35) merge(i, j);
+    }
+  }
+  const groups = new Map();
+  rows.forEach((row, index) => {
+    const root = find(index);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(row);
+  });
+  const clusters = [];
+  for (const group of groups.values()) {
+    const sorted = group.slice().sort((a, b) => {
+      const authority = newsMatrixTierFor(b).weight - newsMatrixTierFor(a).weight;
+      if (authority) return authority;
+      return (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0);
+    });
+    const representative = sorted[0];
+    const domainSet = [...new Set(group.map(row => row.domain).filter(Boolean))];
+    const coverageCount = Math.max(1, domainSet.length || group.length);
+    const authorityScore = Math.max(...group.map(row => newsMatrixTierFor(row).weight));
+    const recency = newsMatrixRecency(representative.publishedAt, stamp);
+    const qualityPenalty = Math.min(...group.map(row => newsMatrixQualityPenalty(row.title)));
+    const coverageScore = 1 + Math.log2(Math.max(1, coverageCount));
+    const importanceScore = Number((coverageScore * authorityScore * recency.factor * qualityPenalty * 10).toFixed(3));
+    const corroboratingSources = domainSet
+      .filter(domain => domain !== representative.domain)
+      .sort((a, b) => newsMatrixTierFor({ url: `https://${b}/` }).weight - newsMatrixTierFor({ url: `https://${a}/` }).weight || a.localeCompare(b))
+      .slice(0, 4);
+    const cluster = {
+      cellId: `${regionId}:${topicId}`,
+      regionId,
+      topicId,
+      sphereId: regionId,
+      title: trimToCompleteSentence(representative.title, 180),
+      origTitle: String(representative.origTitle || representative.title || "").slice(0, 240),
+      summary: normalizeNewsText(representative.summary || representative.details || "").slice(0, 600),
+      details: normalizeNewsText(representative.details || "").slice(0, 900),
+      source: representative.source || representative.domain || "",
+      url: representative.url,
+      publishedAt: representative.publishedAt,
+      coverageCount,
+      corroboratingSources,
+      authorityScore: Number(authorityScore.toFixed(2)),
+      coverageScore: Number(coverageScore.toFixed(2)),
+      importanceScore,
+      horizonUsed: recency.horizonUsed,
+      qualityPenalty,
+      _tokens: representative.tokens,
+      _members: group.map(row => ({ title: row.title, url: row.url, domain: row.domain, source: row.source }))
+    };
+    cluster.whyTop = String(representative.whyTop || "").trim() || newsMatrixWhyTop(cluster, topicId);
+    delete cluster._tokens;
+    clusters.push(cluster);
+  }
+  clusters.sort((a, b) => b.importanceScore - a.importanceScore || (newsParseTime(b.publishedAt) || 0) - (newsParseTime(a.publishedAt) || 0));
+  const top = clusters.slice(0, NEWS_MATRIX_MAX_PER_CELL);
+  top.totalPoolScanned = rows.length;
+  top.clusters = top;
+  return top;
+}
+
+/* Одинаковые сюжеты не должны появляться в двух ячейках или регионах. */
+export function dedupeMatrixStories(stories) {
+  const out = [];
+  for (const story of Array.isArray(stories) ? stories : []) {
+    if (!story || !story.url || !story.title) continue;
+    const canonical = canonicalNewsUrl(story.url);
+    const tokens = newsSignificantKeywords(story.title);
+    const duplicate = out.some(kept => {
+      if (canonical && canonical === canonicalNewsUrl(kept.url)) return true;
+      return newsMatrixJaccard(tokens, newsSignificantKeywords(kept.title)) >= 0.35;
+    });
+    if (!duplicate) out.push(story);
+  }
+  return out;
+}
+
+export function selectMatrixTopStories(stories, { limit = 21 } = {}) {
+  const rows = (Array.isArray(stories) ? stories : [])
+    .filter(story => story && story.cellId && story.title && story.url)
+    .slice()
+    .sort((a, b) => {
+      const regionA = NEWS_REGIONS.findIndex(region => region.id === a.regionId);
+      const regionB = NEWS_REGIONS.findIndex(region => region.id === b.regionId);
+      if (regionA !== regionB) return regionA - regionB;
+      const topicA = NEWS_TOPICS.findIndex(topic => topic.id === a.topicId);
+      const topicB = NEWS_TOPICS.findIndex(topic => topic.id === b.topicId);
+      if (topicA !== topicB) return topicA - topicB;
+      return (Number(b.importanceScore) || 0) - (Number(a.importanceScore) || 0);
+    });
+  return dedupeMatrixStories(rows).slice(0, Math.max(1, Math.min(21, Math.floor(Number(limit) || 21))));
+}
+
+export function parseNewsMatrixPayload(payload, regionId = "world") {
+  const source = payload && typeof payload === "object" ? payload : {};
+  const region = NEWS_REGIONS.find(item => item.id === regionId) || NEWS_REGIONS[0];
+  const raw = [];
+  const pushStory = (story, cell) => {
+    if (!story || typeof story !== "object") return;
+    raw.push({ story, cell });
+  };
+  if (Array.isArray(payload)) {
+    for (const story of payload) pushStory(story, null);
+  } else {
+    if (Array.isArray(source.cards)) for (const story of source.cards) pushStory(story, null);
+    if (Array.isArray(source.stories)) for (const story of source.stories) pushStory(story, null);
+    if (Array.isArray(source.cells)) {
+      for (const cell of source.cells) {
+        if (!cell || typeof cell !== "object") continue;
+        const stories = Array.isArray(cell.stories) ? cell.stories
+          : Array.isArray(cell.topStories) ? cell.topStories
+          : Array.isArray(cell.items) ? cell.items
+          : Array.isArray(cell.cards) ? cell.cards : [];
+        for (const story of stories) pushStory(story, cell);
+        if (!stories.length && (cell.title || cell.headline) && (cell.url || cell.link)) pushStory(cell, cell);
+      }
+    }
+  }
+  const validTopics = new Set(NEWS_TOPICS.map(topic => topic.id));
+  const bestPerCell = new Map();
+  for (const entry of raw) {
+    const story = entry.story;
+    const cell = entry.cell || {};
+    const title = normalizeNewsText(story.title || story.headline || "").slice(0, 240);
+    const url = sanitizeNewsUrl(story.url || story.link || "");
+    if (!title || !url) continue;
+    const storyRegion = String(story.regionId || cell.regionId || (regionId === "all" ? "" : region.id));
+    if (regionId !== "all" && storyRegion && storyRegion !== regionId) continue;
+    const topicId = String(story.topicId || cell.topicId || "");
+    if (!validTopics.has(topicId)) continue;
+    const cellId = `${storyRegion || region.id}:${topicId}`;
+    const coverage = Math.max(1, Math.floor(Number(story.coverageCount ?? cell.coverageCount) || 1));
+    const sources = Array.isArray(story.corroboratingSources) ? story.corroboratingSources
+      : Array.isArray(cell.corroboratingSources) ? cell.corroboratingSources : [];
+    const horizon = ["24h", "72h", "7d"].includes(String(story.horizonUsed)) ? String(story.horizonUsed) : "24h";
+    const card = {
+      ...story,
+      title: trimToCompleteSentence(title, 180),
+      origTitle: String(story.origTitle || story.title || title).slice(0, 240),
+      summary: normalizeNewsText(story.summary || story.details || "").slice(0, 600),
+      details: normalizeNewsText(story.details || "").slice(0, 900),
+      source: String(story.source || story.publisher || newsSourceDomain(url) || "").slice(0, 120),
+      url,
+      publishedAt: clampNewsPublishedAt(story.publishedAt || story.date || "", Date.now()),
+      regionId: NEWS_REGIONS.some(item => item.id === storyRegion) ? storyRegion : region.id,
+      topicId,
+      cellId,
+      sphereId: NEWS_REGIONS.some(item => item.id === storyRegion) ? storyRegion : region.id,
+      sphereLabel: (NEWS_REGIONS.find(item => item.id === storyRegion) || region).title,
+      coverageCount: coverage,
+      corroboratingSources: sources.map(domain => String(domain || "").replace(/^www\./, "").trim()).filter(Boolean).slice(0, 4),
+      authorityScore: Number(story.authorityScore ?? cell.authorityScore ?? 0) || 0,
+      importanceScore: Number(story.importanceScore ?? cell.importanceScore ?? 0) || 0,
+      whyTop: normalizeNewsText(story.whyTop || cell.whyTop || "").slice(0, 220),
+      horizonUsed: horizon,
+      origin: "matrix-worker"
+    };
+    if (!card.sphereLabel) card.sphereLabel = region.title;
+    const previous = bestPerCell.get(cellId);
+    if (!previous || card.importanceScore > previous.importanceScore) bestPerCell.set(cellId, card);
+  }
+  const cards = [];
+  for (const regionItem of NEWS_REGIONS) {
+    for (const topic of NEWS_TOPICS) {
+      const card = bestPerCell.get(`${regionItem.id}:${topic.id}`);
+      if (card && (regionId === "all" || card.regionId === regionId)) cards.push(card);
+    }
+  }
+  const domains = new Set(cards.map(card => newsSourceDomain(card.url)).filter(Boolean));
+  const stats = source.stats && typeof source.stats === "object" ? source.stats : {};
+  return {
+    cards,
+    poolScanned: Math.max(0, Number(source.totalPoolScanned ?? stats.totalPoolScanned ?? stats.poolScanned) || 0),
+    outlets: Math.max(0, Number(source.outlets ?? stats.outlets ?? stats.sourceCount) || domains.size),
+    generatedAt: String(source.generatedAt || source.updatedAt || "").slice(0, 40),
+    regionId
+  };
+}
+
+export function buildNewsMatrixPrompt(cards, regionId = "world") {
+  const rows = (Array.isArray(cards) ? cards : []).filter(card => card && card.cellId).map(card => ({
+    cellId: card.cellId,
+    title: String(card.title || "").slice(0, 180),
+    summary: String(card.summary || "").slice(0, 260),
+    source: String(card.source || "").slice(0, 80),
+    coverageCount: Number(card.coverageCount) || 1,
+    publishedAt: String(card.publishedAt || "").slice(0, 30)
+  }));
+  return [
+    `Ты редактор новостной матрицы 3 региона × 7 тем. Регион: ${regionId}.`,
+    "Выбери по одной самой важной истории на каждую ячейку. Не повторяй один сюжет в разных ячейках.",
+    "Верни строго JSON: {\"cards\":[{\"cellId\":\"world:ai\",\"title\":\"...\",\"summary\":\"...\",\"details\":\"...\",\"whyTop\":\"...\"}]}.",
+    "Пиши по-русски, без выдуманных фактов, только по данным кандидатов.",
+    JSON.stringify(rows)
+  ].join("\n");
+}
+
+export function parseNewsMatrixCuration(raw, cards) {
+  const list = Array.isArray(cards) ? cards.slice() : [];
+  let data = raw;
+  if (typeof raw === "string") {
+    const start = raw.indexOf("{");
+    const end = raw.lastIndexOf("}");
+    if (start < 0 || end <= start) return list;
+    try { data = JSON.parse(raw.slice(start, end + 1)); } catch { return list; }
+  }
+  const rows = Array.isArray(data) ? data : Array.isArray(data?.cards) ? data.cards : Array.isArray(data?.items) ? data.items : [];
+  const byCell = new Map();
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const cellId = String(row.cellId || "");
+    if (!byCell.has(cellId)) byCell.set(cellId, row);
+  }
+  for (const card of list) {
+    const row = byCell.get(card.cellId);
+    if (!row) continue;
+    const title = normalizeNewsText(row.title || "").slice(0, 180);
+    const summary = normalizeNewsText(row.summary || "").slice(0, 600);
+    const details = normalizeNewsText(row.details || "").slice(0, 900);
+    const whyTop = normalizeNewsText(row.whyTop || "").slice(0, 220);
+    if (title) card.title = trimToCompleteSentence(title, 180);
+    if (summary) card.summary = summary;
+    if (details) card.details = details;
+    if (whyTop) card.whyTop = whyTop;
+  }
+  return list;
+}
+
+export function matrixFromLegacyItems(items, now = Date.now()) {
+  const rows = Array.isArray(items) ? items : [];
+  const out = [];
+  for (const region of NEWS_REGIONS) {
+    for (const topic of NEWS_TOPICS) {
+      const candidates = rows.filter(item => {
+        const sphere = String(item?.sphereId || item?.sphere || "");
+        const inRegion = region.id === "world" ? !["serbia", "russia"].includes(sphere) : sphere === region.id;
+        const topicOk = topic.id === "biotech" ? sphere === "health" || /биотех|медиц|health/i.test(item?.sphereLabel || "")
+          : topic.id === "unexpected" ? sphere === "unexpected"
+          : topic.id === "culture" ? sphere === "culture"
+          : sphere === topic.id || region.id !== "world";
+        return inRegion && topicOk;
+      });
+      const ranked = scoreAndClusterNewsCandidates(candidates, { regionId: region.id, topicId: topic.id, now });
+      if (ranked[0]) out.push(ranked[0]);
+    }
+  }
+  return selectMatrixTopStories(out, { limit: 21 });
 }
 
 export function coverageNewsLabel(value) {
@@ -2371,8 +2796,30 @@ export async function mount(container, ctx = {}) {
     topicBusy: false,
     topicStatus: "",
     topicItems: [],
-    topicError: ""
+    topicError: "",
+    /* v5.65: матрица 3 × 7 живёт рядом с классическим дайджестом. */
+    matrixRegion: "world",
+    matrixTopic: "all",
+    matrixCards: [],
+    matrixBusy: false,
+    matrixStatus: "",
+    matrixError: "",
+    matrixPoolScanned: 0,
+    matrixOutlets: 0,
+    matrixUpdatedAt: 0,
+    matrixSource: ""
   };
+  try {
+    const matrixStore = readJson(NEWS_MATRIX_LS, null);
+    const parsed = parseNewsMatrixPayload({ cards: Array.isArray(matrixStore?.cards) ? matrixStore.cards : [] }, "all");
+    if (parsed.cards.length) {
+      state.matrixCards = parsed.cards;
+      state.matrixPoolScanned = Math.max(0, Number(matrixStore?.poolScanned) || 0);
+      state.matrixOutlets = Math.max(0, Number(matrixStore?.outlets) || 0);
+      state.matrixUpdatedAt = Math.max(0, Number(matrixStore?.updatedAt) || 0);
+      state.matrixSource = String(matrixStore?.source || "Кэш");
+    }
+  } catch { /* повреждённый кэш матрицы не ломает экран */ }
 
   const root = el("div", { class: "news-root", "data-testid": "news-root" });
   applyModulePrefs("news",prefs,root);
@@ -2385,12 +2832,12 @@ export async function mount(container, ctx = {}) {
   const backIcon = createUiIcon("home", 20);
   if (backIcon) back.append(backIcon);
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
-  const title = el("h2", { class: "news-title", text: "Новости · 10 сфер" });
+  const title = el("h2", { class: "news-title", text: "Новости · 3 × 7" });
   head.append(back, title, gear);
   const body = el("div", { class: "news-body" });
   root.append(head, body);
   container.replaceChildren(root);
-  mounted = { root, jobDetach: null, onCloudDigest: null };
+  mounted = { root, jobDetach: null, onCloudDigest: null, matrixAbort: null };
   /* v5.51: облачный дайджест пришёл — перечитываем локальные ключи и перерисовываем. */
   function onCloudDigest() {
     try {
@@ -3159,8 +3606,16 @@ export async function mount(container, ctx = {}) {
         "data-origin": item.origin || "", "data-sphere": item.sphereId
       });
       const top = el("div", { class: "news-card-top" });
-      top.append(el("span", { class: "news-pill", text: item.sphereLabel || NEWS_SPHERE_SHORT[item.sphereId] || sphereTitle(item.sphereId) }));
-      if (Number(item.coverageCount) >= 2) top.append(el("span", { class: "news-coverage", "data-testid": "news-coverage", text: `${coverageNewsLabel(item.coverageCount)}` }));
+      const matrixTopic = item.topicId ? NEWS_TOPICS.find(topic => topic.id === item.topicId) : null;
+      const matrixRegion = item.regionId ? NEWS_REGIONS.find(region => region.id === item.regionId) : null;
+      const pillText = matrixTopic && matrixRegion
+        ? `${matrixRegion.title} · ${matrixTopic.pill}`
+        : item.sphereLabel || NEWS_SPHERE_SHORT[item.sphereId] || sphereTitle(item.sphereId);
+      top.append(el("span", { class: "news-pill", text: pillText }));
+      if (Number(item.coverageCount) >= 2) top.append(el("span", { class: "news-coverage", "data-testid": "news-coverage", text: `Охват: ${coverageNewsLabel(item.coverageCount)}` }));
+      if (item.horizonUsed && item.horizonUsed !== "24h") {
+        top.append(el("span", { class: "news-horizon", "data-testid": "news-horizon", text: item.horizonUsed === "7d" ? "7 дней" : "48–72 ч" }));
+      }
       if (item.direct && needsNewsTranslation(item)) top.append(el("span", { class: "news-direct-badge", text: "Прямая лента" }));
       const domain = newsSourceDomain(item.url) || item.source;
       const meta = [domain, formatNewsDate(item.publishedAt || item.date)].filter(Boolean).join(" · ");
@@ -3168,6 +3623,7 @@ export async function mount(container, ctx = {}) {
       card.append(top);
       card.append(el("h4", { class: "news-card-title", text: item.title }));
       if (item.summary) card.append(el("p", { class: "news-card-summary", text: item.summary }));
+      if (item.whyTop) card.append(el("p", { class: "news-why-top", "data-testid": "news-why-top", text: item.whyTop }));
       if (item.details) {
         const details = el("details", { class: "news-details", "data-testid": "news-details" });
         const summary = el("summary", { class: "news-details-summary" });
@@ -3222,6 +3678,175 @@ export async function mount(container, ctx = {}) {
       }
       card.append(actions);
     return card;
+  }
+
+  /* ================= v5.65: клиент матрицы 3 × 7 ================= */
+  let matrixAbort = null;
+  function matrixVisibleCards() {
+    return state.matrixCards.filter(card => {
+      if (state.matrixRegion !== "all" && card.regionId !== state.matrixRegion) return false;
+      if (state.matrixTopic !== "all" && card.topicId !== state.matrixTopic) return false;
+      return true;
+    });
+  }
+
+  function matrixStatusText() {
+    if (state.matrixBusy) return "Собираю матрицу 3 × 7: 21 ячейка, Google News + GDELT + Tier-1 RSS…";
+    if (state.matrixError && !state.matrixCards.length) return state.matrixError;
+    if (!state.matrixCards.length) return "Матрица 3 × 7 пока пуста: укажите Worker URL в настройках или соберите дайджест.";
+    const visible = matrixVisibleCards();
+    const pool = Math.max(0, Number(state.matrixPoolScanned) || 0);
+    const outlets = Math.max(0, Number(state.matrixOutlets) || 0) || new Set(state.matrixCards.map(card => newsSourceDomain(card.url)).filter(Boolean)).size;
+    const stamp = state.matrixUpdatedAt ? new Date(state.matrixUpdatedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "";
+    const parts = [
+      `3 × 7 · ${visible.length} ${newsPlural(visible.length, "история", "истории", "историй")}`,
+      `проверено ${pool || "—"} ${newsPlural(pool, "материал", "материала", "материалов")}`,
+      `${outlets || "—"} ${newsPlural(outlets, "издание", "издания", "изданий")}`
+    ];
+    if (stamp) parts.push(`обновлено ${stamp}`);
+    if (state.matrixSource) parts.push(state.matrixSource);
+    return parts.join(" · ");
+  }
+
+  async function curateMatrixRegion(region, cards) {
+    const ai = ctx.app?.aiTutor || ctx.hub?.ai;
+    if (!ai || typeof ai.callJson !== "function" || !cards.length) return cards;
+    try {
+      const { data } = await ai.callJson({
+        system: "Ты выпускающий редактор MONOLITH. Выбираешь главные новости для матрицы 3 × 7 и пишешь кратко по-русски без выдумок.",
+        user: buildNewsMatrixPrompt(cards, region.id),
+        maxTokens: 2400,
+        timeoutMs: 9000,
+        signal: matrixAbort?.signal
+      });
+      return parseNewsMatrixCuration(data, cards);
+    } catch { return cards; }
+  }
+
+  async function loadNewsMatrix(force = false) {
+    if (state.matrixBusy) return;
+    try { matrixAbort?.abort(); } catch { /* прошлый запрос уже закрыт */ }
+    const controller = new AbortController();
+    matrixAbort = controller;
+    mounted.matrixAbort = controller;
+    state.matrixBusy = true;
+    state.matrixError = "";
+    paint();
+    const base = sanitizeWorkerUrl(prefs.workerUrl || DEFAULT_NEWS_WORKER_URL);
+    try {
+      if (!base) {
+        const fallback = matrixFromLegacyItems(state.items, Date.now());
+        if (fallback.length) state.matrixCards = fallback;
+        state.matrixSource = fallback.length ? "Локальный дайджест" : "";
+        state.matrixError = fallback.length ? "" : "Worker URL не задан: матрица 3 × 7 ждёт облачный источник.";
+        return;
+      }
+      const fetched = await Promise.all(NEWS_REGIONS.map(async region => {
+        const url = `${base}/matrix?region=${encodeURIComponent(region.id)}${force ? "&fresh=1" : ""}`;
+        try {
+          const payload = await fetchJson(url, 22000, controller.signal);
+          return { region, ...parseNewsMatrixPayload(payload, region.id) };
+        } catch { return { region, cards: [], poolScanned: 0, outlets: 0 }; }
+      }));
+      if (controller.signal.aborted) return;
+      const curated = await Promise.all(fetched.map((entry, index) => curateMatrixRegion(entry.region, entry.cards)));
+      if (controller.signal.aborted) return;
+      fetched.forEach((entry, index) => { entry.cards = curated[index]; });
+      let cards = fetched.flatMap(entry => entry.cards);
+      cards = selectMatrixTopStories(cards, { limit: 21 });
+      if (!cards.length) cards = matrixFromLegacyItems(state.items, Date.now());
+      if (cards.length) {
+        state.matrixCards = cards;
+        state.matrixPoolScanned = fetched.reduce((sum, entry) => sum + Math.max(0, Number(entry.poolScanned) || 0), 0);
+        const domains = new Set(cards.map(card => newsSourceDomain(card.url)).filter(Boolean));
+        state.matrixOutlets = Math.max(domains.size, ...fetched.map(entry => Math.max(0, Number(entry.outlets) || 0)));
+        state.matrixUpdatedAt = Date.now();
+        state.matrixSource = fetched.some(entry => entry.cards.length) ? "Google News · GDELT · Tier-1 RSS" : "Локальный дайджест";
+        state.matrixError = "";
+        try {
+          writeJson(NEWS_MATRIX_LS, {
+            cards, poolScanned: state.matrixPoolScanned, outlets: state.matrixOutlets,
+            updatedAt: state.matrixUpdatedAt, source: state.matrixSource
+          });
+        } catch { /* кэш матрицы не критичен */ }
+      } else {
+        state.matrixError = "Worker не вернул историй: проверьте адрес и деплой воркера.";
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        state.matrixBusy = false;
+        paint();
+      }
+    }
+  }
+
+  function matrixSection() {
+    const section = el("section", { class: "news-matrix", "data-testid": "news-matrix" });
+    const headRow = el("div", { class: "news-matrix-head" });
+    headRow.append(
+      el("h3", { class: "news-matrix-title", text: "3 региона × 7 тем" }),
+      el("p", { class: "news-matrix-kicker", text: "21 главная история дня" })
+    );
+    const regionRow = el("div", { class: "news-matrix-regions", role: "group", "aria-label": "Регион новостей" });
+    const regions = [{ id: "all", title: "Все", count: 21 }, ...NEWS_REGIONS.map(region => ({ ...region, count: 7 }))];
+    for (const region of regions) {
+      const button = el("button", {
+        type: "button", class: "news-matrix-region", text: region.id === "all" ? `Все · ${region.count}` : region.title,
+        "aria-pressed": String(state.matrixRegion === region.id), "data-testid": NEWS_REGION_TEST_IDS[region.id]
+      });
+      button.addEventListener("click", () => { state.matrixRegion = region.id; paint(); });
+      regionRow.append(button);
+    }
+    const topicRow = el("div", { class: "news-matrix-topics", role: "group", "aria-label": "Тема новостей" });
+    const topicItems = [{ id: "all", pill: "Все темы" }, ...NEWS_TOPICS];
+    for (const topic of topicItems) {
+      const button = el("button", {
+        type: "button", class: "news-matrix-topic-pill", text: topic.pill,
+        "aria-pressed": String(state.matrixTopic === topic.id), "data-testid": NEWS_TOPIC_PILL_TEST_IDS[topic.id]
+      });
+      button.addEventListener("click", () => { state.matrixTopic = topic.id; paint(); });
+      topicRow.append(button);
+    }
+    const statusRow = el("div", { class: "news-matrix-status-row" });
+    statusRow.append(el("p", {
+      class: "news-matrix-status", "data-testid": "news-matrix-status", "aria-live": "polite",
+      text: matrixStatusText()
+    }));
+    const refresh = el("button", { type: "button", class: "news-matrix-refresh", text: state.matrixBusy ? "Собираю…" : "Обновить 21", "data-testid": "news-matrix-refresh" });
+    refresh.disabled = state.matrixBusy;
+    refresh.addEventListener("click", () => { void loadNewsMatrix(true); });
+    statusRow.append(refresh);
+    const info = el("details", { class: "news-matrix-info" });
+    info.append(
+      el("summary", { class: "news-matrix-info-summary", text: "Откуда новости?" }),
+      el("p", {
+        class: "news-matrix-info-body",
+        text: "Матрица 3 × 7 собирает по одной главной истории в каждой из 21 ячейки. Источники: Google News по гео и темам, GDELT 2.0 и курируемые Tier-1 RSS. Важность считается прозрачно: охват разных изданий, авторитет источника, свежесть и штраф за кликбейт."
+      })
+    );
+    section.append(headRow, regionRow, topicRow, statusRow, info);
+    if (state.matrixBusy && !state.matrixCards.length) {
+      section.append(el("p", { class: "news-matrix-loading", "data-testid": "news-matrix-loading", text: "Проверяю сотни источников в трёх регионах…" }));
+      return section;
+    }
+    const visible = matrixVisibleCards();
+    if (!visible.length) {
+      section.append(el("p", { class: "news-matrix-empty", "data-testid": "news-matrix-empty", text: state.matrixBusy ? "Обновляю матрицу…" : "В этой ячейке пока нет проверенной истории." }));
+      return section;
+    }
+    const list = el("div", { class: "news-matrix-list", "data-testid": "news-matrix-list" });
+    if (state.matrixRegion === "all") {
+      for (const region of NEWS_REGIONS) {
+        const cards = visible.filter(card => card.regionId === region.id);
+        if (!cards.length) continue;
+        list.append(el("h4", { class: "news-matrix-region-title", text: region.title }));
+        for (const card of cards) list.append(newsCardElement(card));
+      }
+    } else {
+      for (const card of visible) list.append(newsCardElement(card));
+    }
+    section.append(list);
+    return section;
   }
 
   function paint() {
@@ -3474,7 +4099,7 @@ export async function mount(container, ctx = {}) {
     } else {
       digestMeta.hidden = true;
     }
-    body.replaceChildren(sphereRow, toolbar, topicBar, digestMeta, statusCard, progress, topicResults, list, retryRow);
+    body.replaceChildren(matrixSection(), sphereRow, toolbar, topicBar, digestMeta, statusCard, progress, topicResults, list, retryRow);
   }
 
   /* v5.19: ИИ-чат по ОДНОЙ карточке — контекст этой новости уже загружен. */
@@ -3631,6 +4256,9 @@ export async function mount(container, ctx = {}) {
   }
 
   paint();
+  if (!state.matrixCards.length) {
+    setTimeout(() => { if (mounted?.root) void loadNewsMatrix(false); }, 700);
+  }
 
   return () => unmount();
 }
@@ -3695,6 +4323,8 @@ export function unmount() {
   translateAbort = null;
   topicAbort?.abort();
   topicAbort = null;
+  try { mounted?.matrixAbort?.abort(); } catch { /* матрица уже закрыта */ }
+  if (mounted) mounted.matrixAbort = null;
   digestRunId += 1;
   if (!mounted) return;
   mounted.root.remove();
@@ -3727,6 +4357,8 @@ export function buildWikimediaFeaturedUrl(lang = "en", now = new Date()) {
 }
 
 export function isNewsJobRunning() { return newsJob.running === true; }
+
+
 
 
 

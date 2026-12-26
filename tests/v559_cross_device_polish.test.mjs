@@ -3,6 +3,7 @@
 
 
 
+
 /* v5.59: кросс-девайсный полиш MONOLITH — 384 / 820 / 1440.
    Только fileURLToPath: на Windows путь из URL берётся строго так. */
 import { fileURLToPath } from "node:url";
@@ -276,10 +277,10 @@ test("v5.59 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.59 VERSION: 5.59 синхронна в коде, документации, CI и руководстве", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.64");
+  assert.equal(version, "5.65");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v564-1");
+  assert.equal(shell, "ear-shell-v565-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -298,11 +299,13 @@ test("v5.59 VERSION: 5.59 синхронна в коде, документаци
   assert.ok(pages.includes(`APP_VERSION = "${version}"`));
   assert.ok(pages.includes(`MONOLITH v${version}`));
   assert.ok(pages.includes("sleep 20"));
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.64"));
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.65"));
   assert.ok(readText("CURRENT_SPEC.md").includes("APP_RELEASE=5.33"), "историческая строка v5.33 потеряна");
   assert.ok(readText("README.md").includes("## MONOLITH v5.59"));
   assert.equal((readText("README.md").match(/```/g) || []).length % 2, 0);
 });
+
+
 
 
 
