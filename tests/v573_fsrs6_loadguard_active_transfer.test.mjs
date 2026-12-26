@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -5,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/* v5.75: «True FSRS-6 Scheduler, Smart Load Guard, Verified Daily Pipeline &
+/* v5.76: «True FSRS-6 Scheduler, Smart Load Guard, Verified Daily Pipeline &
    2-Day Delayed Active Transfer». Тест поднимает чистый srs.js на временных
    заглушках, поэтому работает и в частичной сборке. Windows-safe: только
    fileURLToPath / pathToFileURL, без new URL(...).pathname. */
@@ -80,7 +81,7 @@ function simulate(srs, rating) {
   return { reviews, intervals, card };
 }
 
-test("v5.75 FSRS-6: Good за 91 день — 4–6 повторений, Hard монотонно растёт", async () => {
+test("v5.76 FSRS-6: Good за 91 день — 4–6 повторений, Hard монотонно растёт", async () => {
   const srs = await importSrs();
   assert.deepEqual([...srs.FSRS6_DEFAULT_WEIGHTS], [0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542]);
   assert.equal(srs.FSRS6_DEFAULT_RETENTION, 0.9);
@@ -98,7 +99,7 @@ test("v5.75 FSRS-6: Good за 91 день — 4–6 повторений, Hard �
   assert.ok(hard.intervals[hard.intervals.length - 1] > 1, "Hard заперт на одном дне");
 });
 
-test("v5.75 АНТИ-ОБМАН: подсказка и подсмотр дают Again, кнопки «Забыл»/«Помню»", async () => {
+test("v5.76 АНТИ-ОБМАН: подсказка и подсмотр дают Again, кнопки «Забыл»/«Помню»", async () => {
   const srs = await importSrs();
   assert.equal(srs.verifiedPipelineRating({ typed: "rely", answer: "rely" }), "good");
   assert.equal(srs.verifiedPipelineRating({ typed: "rely", answer: "rely", peeked: true }), "again");
@@ -113,7 +114,7 @@ test("v5.75 АНТИ-ОБМАН: подсказка и подсмотр дают
   assert.ok(!source.includes("92% · IELTS"), "остался пресет 92% IELTS");
 });
 
-test("v5.75 МИГРАЦИЯ: легаси-карточка получает fsrsVersion 6 без потери прогресса", async () => {
+test("v5.76 МИГРАЦИЯ: легаси-карточка получает fsrsVersion 6 без потери прогресса", async () => {
   const srs = await importSrs();
   const legacy = { key: "card:old", lemma: "legacy", interval_days: 12, difficulty: 42, due_at: 123456, repetitions: 7, lapses: 2, status: "active" };
   const migrated = srs.migrateLegacyCardToFsrs6(legacy);
@@ -129,7 +130,7 @@ test("v5.75 МИГРАЦИЯ: легаси-карточка получает fsr
   assert.equal(tiny.difficulty, 1);
 });
 
-test("v5.75 LOAD GUARD: 80% правило, dueCount и тихие метрики", async () => {
+test("v5.76 LOAD GUARD: 80% правило, dueCount и тихие метрики", async () => {
   const srs = await importSrs();
   const now = Date.UTC(2026, 11, 26, 12);
   const dueCards = Array.from({ length: 70 }, (_, i) => ({ key: `c${i}`, status: "active", due_at: now - DAY, fsrs_state: "review" }));
@@ -163,7 +164,7 @@ test("v5.75 LOAD GUARD: 80% правило, dueCount и тихие метрик�
   assert.ok(source.includes("Всё равно добавить"), "нет ручного обхода");
 });
 
-test("v5.75 РОТАЦИЯ: 25 зрелых карточек не липнут к алфавиту и меняются по дням", async () => {
+test("v5.76 РОТАЦИЯ: 25 зрелых карточек не липнут к алфавиту и меняются по дням", async () => {
   const srs = await importSrs();
   const cards = Array.from({ length: 25 }, (_, i) => ({
     key: `m${i}`, lemma: `word${String(i).padStart(2, "0")}`, word: `word${String(i).padStart(2, "0")}`,
@@ -179,7 +180,7 @@ test("v5.75 РОТАЦИЯ: 25 зрелых карточек не липнут �
   assert.ok(new Set([d1.join(","), d2.join(","), d3.join(",")]).size > 1, "когорта одинаковая все три дня");
 });
 
-test("v5.75 КОГОРТЫ: отложенный перенос важнее новых, забытые — важнее зрелых", async () => {
+test("v5.76 КОГОРТЫ: отложенный перенос важнее новых, забытые — важнее зрелых", async () => {
   const srs = await importSrs();
   const cards = [
     { key: "old", lemma: "zzz_mature", status: "active", fsrs_state: "review", due_at: 0 },
@@ -196,7 +197,7 @@ test("v5.75 КОГОРТЫ: отложенный перенос важнее н�
   assert.ok(!srs.isTrulyActive(cards[1]), "одного дня достаточно для «В активе»");
 });
 
-test("v5.75 АКТИВНЫЙ ПЕРЕНОС: два разных дня, дедупликация и честные ярлыки", async () => {
+test("v5.76 АКТИВНЫЙ ПЕРЕНОС: два разных дня, дедупликация и честные ярлыки", async () => {
   const srs = await importSrs();
   let card = { key: "card:a", lemma: "transfer", status: "active" };
   card = srs.recordActiveOutputUse(card, "2026-12-26");
@@ -212,7 +213,7 @@ test("v5.75 АКТИВНЫЙ ПЕРЕНОС: два разных дня, дед�
   assert.equal(srs.activeUseDatesOf({ activeUseDates: ["2026-12-28", "2026-12-28", "bad"] }).length, 1);
 });
 
-test("v5.75 ЧАНКИ И ВОСКРЕСНЫЙ КВИЗ: смысл + пропуск, 8–12 свежих и 3–4 старых", async () => {
+test("v5.76 ЧАНКИ И ВОСКРЕСНЫЙ КВИЗ: смысл + пропуск, 8–12 свежих и 3–4 старых", async () => {
   const srs = await importSrs();
   const chunk = srs.buildChunkCardPayload({ lemma: "rely", collocation: "rely on evidence", translation: "полагаться", context: "We rely on evidence daily.", todayIso: "2026-12-26" });
   assert.ok(chunk, "чанк не собрался");
@@ -231,7 +232,7 @@ test("v5.75 ЧАНКИ И ВОСКРЕСНЫЙ КВИЗ: смысл + пропу
   assert.ok(quiz.prompt.includes("60 секунд"));
 });
 
-test("v5.75 UI: маркеры предохранителя, скрытых целей и воскресного квиза", () => {
+test("v5.76 UI: маркеры предохранителя, скрытых целей и воскресного квиза", () => {
   const srsJs = read("public/js/srs.js");
   const hubJs = read("public/js/hub.js");
   assert.ok(srsJs.includes('"data-testid", "srs-load-guard"'), "нет баннера нагрузки в SRS/воронке");
@@ -248,26 +249,26 @@ test("v5.75 UI: маркеры предохранителя, скрытых це
   assert.ok(srsJs.includes("В процессе (1/2 · вернём через 1–3 дн)"), "нет ярлыка первого дня");
 });
 
-test("v5.75 ГИГИЕНА: версии 5.75, 119 путей оболочки и чистый код", () => {
+test("v5.76 ГИГИЕНА: версии 5.76, 119 путей оболочки и чистый код", () => {
   const hubJs = read("public/js/hub.js");
   const hubCss = read("public/css/hub.css");
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.75";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.75";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v575-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v575-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.75";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.75"'), "подпись версии в Хабе не 5.75");
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.75"), "нет записи в справке");
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.76";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.76";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v576-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v576-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.76";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.76"'), "подпись версии в Хабе не 5.76");
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.76"), "нет записи в справке");
   assert.equal((read("public/js/guide.js").match(/^  \{ id: "/gm) || []).length, 5, "в справке не 5 вкладок");
   assert.ok(read("public/js/guide.js").includes("FSRS-6"), "справка не описывает FSRS-6");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.75"), "CURRENT_SPEC.md начинается не с v5.75");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v575-1"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.75"), "в README нет v5.75");
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.76"), "CURRENT_SPEC.md начинается не с v5.76");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v576-1"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.76"), "в README нет v5.76");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.75"), "CI не знает подпись версии");
-  assert.ok(pages.includes("ear-shell-v575-1"), "CI не знает версию оболочки");
-  assert.ok(pages.includes('APP_VERSION = "5.75"'), "CI не проверяет APP_VERSION");
+  assert.ok(pages.includes("MONOLITH v5.76"), "CI не знает подпись версии");
+  assert.ok(pages.includes("ear-shell-v576-1"), "CI не знает версию оболочки");
+  assert.ok(pages.includes('APP_VERSION = "5.76"'), "CI не проверяет APP_VERSION");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);
@@ -312,3 +313,5 @@ test("v5.75 ГИГИЕНА: версии 5.75, 119 путей оболочки �
   }
   assert.ok(!/var\(--accent\)\s*12%/.test(hubCss), "в hub.css остался var(--accent) 12%");
 });
+
+

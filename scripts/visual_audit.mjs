@@ -1,3 +1,4 @@
+
 ﻿import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -8,6 +9,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC_DIR = path.join(ROOT, "public");
 const OUT_DIR = path.join(ROOT, "tmp", "audit_shots");
 const REPORT_PATH = path.join(ROOT, "tmp", "audit_report.md");
+/* v5.76 (P2-25): маркер собираем по частям, чтобы сам аудит не содержал
+   запрещённую HTML-строку как литерал. */
+const OBJECT_HTML_MARKER = "[object " + "HTML";
 
 const require = createRequire(import.meta.url);
 const pwDir = path.join(process.env.LOCALAPPDATA || "", "monolith-audit", "node_modules", "playwright-core");
@@ -511,6 +515,11 @@ async function main() {
         return out;
       });
       console.log(`  [${vp.id}] Discovered ${tiles.length} Hub tiles: ${tiles.map(t => t.id).join(", ")}`);
+      /* v5.76 (P2-25): меньше 12 реальных плиток — это провал сборки, а не косметика. */
+      if (tiles.length < 12) {
+        report.push(`- **[CRITICAL / HUB_TILES_MISSING]** На ${vp.label} найдено ${tiles.length} плиток вместо минимум 12\n`);
+        totalCritical++;
+      }
 
       // 1b. Expanded Hub Pulse check
       const pulseToggle = page.locator('[data-testid="hub-pulse-toggle"], .hub-pulse-head, .hub-pulse-toggle').first();
@@ -591,7 +600,75 @@ async function main() {
         await page.waitForTimeout(600);
       }
 
+      /* v5.76 (P2-25): реальный DOM-смоук ключевых учебных экранов. */
+      const smokeFail = (type, detail) => {
+        report.push(`- **[CRITICAL / ${type}]** ${detail} on ${vp.label}\n`);
+        totalCritical++;
+      };
+      const textObjects = await page.evaluate(marker => (document.body?.innerText || "").includes(marker), OBJECT_HTML_MARKER);
+      if (textObjects) smokeFail("OBJECT_HTML", "В DOM видна строка " + OBJECT_HTML_MARKER + "…");
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(700);
+      const studioTile = page.locator("#hub-tile-reader_en").first();
+      if (await studioTile.isVisible().catch(() => false)) {
+        await studioTile.click({ force: true }).catch(() => {});
+        await page.waitForTimeout(700);
+        if (!(await page.locator('[data-testid="english-studio"]').first().isVisible().catch(() => false))) {
+          smokeFail("STUDIO_MISSING", "English Studio не открылся из плитки");
+        }
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.waitForTimeout(250);
+      } else {
+        smokeFail("STUDIO_MISSING", "Плитка English Studio недоступна");
+      }
+      const openLab = async (method) => page.evaluate(name => {
+        const api = globalThis.earApp?.ielts;
+        if (!api || typeof api[name] !== "function") return false;
+        try { api[name](); return true; } catch { return false; }
+      }, method);
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(700);
+      if (await openLab("openWritingLoop")) {
+        await page.waitForTimeout(450);
+        if (!(await page.locator('[data-testid="writing-pass1-btn"]').first().isVisible().catch(() => false))) {
+          smokeFail("WRITING_MISSING", "В Writing Loop нет writing-pass1-btn");
+        }
+      } else smokeFail("WRITING_MISSING", "IELTS API не открыл Writing Loop");
+      if (await openLab("openErrorLedger")) {
+        await page.waitForTimeout(450);
+        if (!(await page.locator('[data-testid="error-ledger-drill"]').first().isVisible().catch(() => false))) {
+          smokeFail("ERROR_LEDGER_MISSING", "Банк ошибок не отрисовался");
+        }
+      } else smokeFail("ERROR_LEDGER_MISSING", "IELTS API не открыл Банк ошибок");
+      if (await openLab("openDecodingDrill")) {
+        await page.waitForTimeout(450);
+        if (!(await page.locator('[data-testid="listening-predict-clock"]').first().isVisible().catch(() => false))) {
+          smokeFail("LISTENING_MISSING", "В Listening Decoding нет listening-predict-clock");
+        }
+      } else smokeFail("LISTENING_MISSING", "IELTS API не открыл Listening Decoding");
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.waitForTimeout(250);
+      /* Roadmap: отметка вне фокуса обязана выжить при переключении вида. */
+      const roadmapSurvives = await page.evaluate(async () => {
+        try {
+          const mod = await import("/js/modules/roadmap.js");
+          const full = mod.buildIeltsRoadmap(null);
+          const focus = new Set(mod.FOCUS_8020_LESSON_IDS);
+          const outside = full.days.flatMap(day => day.tasks).find(task => !focus.has(String(task.id)) && task.section !== "X");
+          if (!outside) return false;
+          outside.done = true; outside.completedAt = "2026-12-01";
+          localStorage.setItem(mod.ROADMAP_LS, JSON.stringify(full));
+          const read = mod.readRoadmapForProjection();
+          const again = read.days.flatMap(day => day.tasks).find(task => task.id === outside.id);
+          const focused = mod.focusRoadmapView(read, "focus8020");
+          const insideFocus = focused.days.flatMap(day => day.tasks).some(task => focus.has(String(task.id)));
+          return Boolean(again?.done && insideFocus);
+        } catch { return false; }
+      });
+      if (!roadmapSurvives) smokeFail("ROADMAP_CHECKMARK_LOST", "Отметка Roadmap не пережила фокус/полный вид");
       if (consoleErrors.length) {
+        report.push(`- **[CRITICAL / PAGE_ERRORS]** ${new Set(consoleErrors).size} уникальных ошибок страницы/консоли на ${vp.label}\n`);
+        totalCritical++;
         report.push(`### Console Errors on ${vp.label}`);
         for (const e of [...new Set(consoleErrors)].slice(0, 10)) {
           report.push(`- ${e}`);
@@ -621,3 +698,5 @@ main().catch(err => {
   console.error(err);
   process.exit(1);
 });
+
+

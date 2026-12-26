@@ -1,6 +1,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography } from "./module_settings.js";
 /* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
    Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
@@ -13,6 +14,21 @@ export const CLOUD_OWNER_LS = "hub_cloud_owner_uid_v1";
 export const LAST_BACKUP_LS = "hub_last_backup_at_v1";
 export const NOTES_TOMBSTONES_LS = "hub_notes_tombstones_v1";
 export const SUBS_TOMBSTONES_LS = "hub_expenses_subs_tombstones_v1";
+/* v5.76 (P0-6): единый реестр долговременного учебного прогресса.
+   Один и тот же набор ключей переживает USB-восстановление, облако и выход из
+   аккаунта. Слияние всегда идёт по смыслу данных, а не «последний файл победил». */
+export const LEARNING_PROGRESS_SECTION = "learning_progress";
+export const LEARNING_REGISTRY_KEYS = Object.freeze([
+  "hub_daily_vocab_pipeline_v1",
+  "hub_srs_revlog_v1",
+  "hub_srs_auto_difficulty_v1",
+  "hub_writing_loop_v1",
+  "hub_error_ledger_v1",
+  "hub_speaking_432_v1",
+  "ear_ielts_drafts_v1",
+  "hub_roadmap_track_v1",
+  "hub_roadmap_planner_v1"
+]);
 
 export const SYNC_LABELS = Object.freeze({
   reading_state: "Чтение и закладки",
@@ -29,7 +45,9 @@ export const SYNC_LABELS = Object.freeze({
   /* v5.49 (addendum): дайджест Новостей — публичные карточки, не секреты. */
   news: "Новости",
   /* v5.50: знакомые слова и очередь незнакомых — личная учебная база. */
-  vocab_triage: "Слова: разбор текста"
+  vocab_triage: "Слова: разбор текста",
+  /* v5.76 (P0-6): журналы, черновики и режимы обучения. */
+  learning_progress: "Учебный прогресс"
 });
 
 const PRIVATE_LOCAL_KEYS = Object.freeze([
@@ -47,7 +65,7 @@ const PRIVATE_LOCAL_KEYS = Object.freeze([
   "hub_e2e_dirty_notes", "hub_e2e_dirty_vault", "hub_e2e_last_notes", "hub_e2e_last_vault"
 ]);
 
-const SAFE_LOCAL_KEYS = Object.freeze([
+export const SAFE_LOCAL_KEYS = Object.freeze([
   "hub_typography_v1", "hub_news_prefs_v1", "hub_planner_prefs_v1", "hub_notes_prefs_v1",
   "hub_roadmap_v1", "hub_notes_db", "hub_planner_mirror_v1",
   "hub_module_themes_v1", "hub_module_modes_v1", "hub_daily_quote_pref",
@@ -70,7 +88,9 @@ const SAFE_LOCAL_KEYS = Object.freeze([
   "hub_news_digest_v1", "hub_inspiration_v1", "ear_progress_sync_snap_v1",
   "hub_focus_log_v1", "hub_focus_autoplay_v1", "hub_ambient_favs_v1",
   /* v5.67: журнал изменений Clayden; сами ключи clayden.* снимаются по префиксу ниже. */
-  "hub_clayden_stamps_v1"
+  "hub_clayden_stamps_v1",
+  /* v5.76 (P0-6): долговременный учебный прогресс очищается вместе с аккаунтом. */
+  ...LEARNING_REGISTRY_KEYS
 ]);
 
 const safeStorage = env => {
@@ -112,6 +132,172 @@ const timeOf = value => {
   }
   return 0;
 };
+const learningJson = raw => {
+  if (raw == null) return undefined;
+  try { return JSON.parse(raw); } catch { return String(raw); }
+};
+const learningRaw = value => typeof value === "string" ? value : JSON.stringify(value);
+const uniqueStrings = values => {
+  const out = [], seen = new Set();
+  for (const value of values) {
+    const text = String(value ?? "").trim();
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+  }
+  return out;
+};
+const learningTime = value => {
+  if (!value || typeof value !== "object") return 0;
+  for (const key of ["updatedAt", "updated_at", "savedAt", "created_at", "createdAt", "ts", "at", "addedDate"]) {
+    const raw = value[key];
+    if (raw == null || raw === "") continue;
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) return n;
+    const ms = Date.parse(String(raw));
+    if (Number.isFinite(ms) && ms > 0) return ms;
+  }
+  return 0;
+};
+const learningRecordKey = (item, kind = "") => {
+  if (!plain(item)) return "";
+  if (kind === "draft") {
+    const id = String(item.id || "").trim();
+    if (id) return `id:${id}`;
+    return `d:${String(item.mode || "")}|${String(item.question_en || "")}|${String(item.user_text || "")}`;
+  }
+  const id = String(item.id || item.sessionId || item.cardKey || "").trim();
+  if (id) return `id:${id}`;
+  const stamp = String(item.ts ?? item.savedAt ?? item.created_at ?? item.createdAt ?? item.addedDate ?? "").trim();
+  if (stamp) return `t:${stamp}|${String(item.prompt || item.buggy || "").slice(0, 120)}`;
+  return `j:${JSON.stringify(item)}`;
+};
+const mergeLearningPipeline = (local, remote) => {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const out = {};
+  for (const day of new Set([...Object.keys(l), ...Object.keys(r)])) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    const a = plain(l[day]) ? l[day] : {};
+    const b = plain(r[day]) ? r[day] : {};
+    out[day] = {
+      selected: uniqueStrings([...(Array.isArray(a.selected) ? a.selected : []), ...(Array.isArray(b.selected) ? b.selected : [])]).slice(0, 60),
+      spoken: uniqueStrings([...(Array.isArray(a.spoken) ? a.spoken : []), ...(Array.isArray(b.spoken) ? b.spoken : [])]).slice(0, 60),
+      recalled: uniqueStrings([...(Array.isArray(a.recalled) ? a.recalled : []), ...(Array.isArray(b.recalled) ? b.recalled : [])]).slice(0, 60),
+      activated: uniqueStrings([...(Array.isArray(a.activated) ? a.activated : []), ...(Array.isArray(b.activated) ? b.activated : [])]).slice(0, 60)
+    };
+  }
+  return out;
+};
+const mergeLearningRevlog = (local, remote) => {
+  const out = [], seen = new Set();
+  for (const item of [...list(local), ...list(remote)]) {
+    if (!plain(item) || !(Number(item.ts) > 0)) continue;
+    const key = `${Number(item.ts)}|${String(item.cardKey || "")}|${String(item.rating || "")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  out.sort((a, b) => Number(a.ts) - Number(b.ts) || String(a.cardKey || "").localeCompare(String(b.cardKey || "")));
+  return out.slice(-5000);
+};
+const mergeLearningRecords = (local, remote, { kind = "", cap = 200, sort = true } = {}) => {
+  const map = new Map();
+  for (const item of [...list(local), ...list(remote)]) {
+    if (!plain(item)) continue;
+    const key = learningRecordKey(item, kind);
+    if (!key) continue;
+    const previous = map.get(key);
+    if (!previous || learningTime(item) > learningTime(previous)) map.set(key, item);
+  }
+  let out = [...map.values()];
+  if (sort) out.sort((a, b) => learningTime(a) - learningTime(b));
+  return out.slice(-Math.max(1, cap));
+};
+const normalizeLearningBuggy = value => String(value ?? "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
+const mergeLearningErrors = (local, remote) => {
+  const map = new Map();
+  for (const item of [...list(local), ...list(remote)]) {
+    if (!plain(item)) continue;
+    const key = normalizeLearningBuggy(item.buggy) || String(item.id || "");
+    if (!key) continue;
+    const previous = map.get(key);
+    if (!previous) { map.set(key, { ...item }); continue; }
+    const newerMastered = Math.max(0, Number(previous.masteredCount) || 0, Number(item.masteredCount) || 0);
+    const fixed = String(item.fixed || "").trim() ? String(item.fixed) : String(previous.fixed || "");
+    map.set(key, { ...previous, ...item, fixed, masteredCount: newerMastered });
+  }
+  return [...map.values()].slice(0, 200);
+};
+function mergeLearningValue(key, local, remote, prefer = "remote") {
+  if (local === undefined) return remote;
+  if (remote === undefined) return local;
+  if (key === "hub_daily_vocab_pipeline_v1") return mergeLearningPipeline(local, remote);
+  if (key === "hub_srs_revlog_v1") return mergeLearningRevlog(local, remote);
+  if (key === "hub_writing_loop_v1") return mergeLearningRecords(local, remote, { cap: 50 });
+  if (key === "hub_error_ledger_v1") return mergeLearningErrors(local, remote);
+  if (key === "hub_speaking_432_v1") return mergeLearningRecords(local, remote, { cap: 100 });
+  if (key === "ear_ielts_drafts_v1") return mergeLearningRecords(local, remote, { kind: "draft", cap: 30 });
+  if (key === "hub_roadmap_planner_v1" && plain(local) && plain(remote)) {
+    const merged = { ...local };
+    for (const [id, value] of Object.entries(remote)) {
+      const old = merged[id];
+      merged[id] = !plain(old) || !plain(value) || learningTime(value) >= learningTime(old) ? value : old;
+    }
+    return merged;
+  }
+  return prefer === "local" ? local : remote;
+}
+export function readLearningRegistry(storage = null) {
+  const store = storage || safeStorage(globalThis);
+  const entries = {};
+  for (const key of LEARNING_REGISTRY_KEYS) {
+    try {
+      const raw = store?.getItem?.(key);
+      if (raw == null) continue;
+      entries[key] = learningJson(raw);
+    } catch { /* приватный режим — ключ просто отсутствует */ }
+  }
+  return entries;
+}
+export function writeLearningRegistry(entries = {}, storage = null) {
+  const store = storage || safeStorage(globalThis);
+  let ok = true;
+  for (const key of LEARNING_REGISTRY_KEYS) {
+    if (!plain(entries) || !(key in entries) || entries[key] === undefined) continue;
+    try { store?.setItem?.(key, learningRaw(entries[key])); } catch { ok = false; }
+  }
+  return ok;
+}
+export function mergeLearningRegistry(local = {}, remote = {}, { prefer = "remote" } = {}) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  const entries = {};
+  for (const key of LEARNING_REGISTRY_KEYS) {
+    if (!(key in l) && !(key in r)) continue;
+    entries[key] = mergeLearningValue(key, l[key], r[key], prefer);
+  }
+  return entries;
+}
+export function collectLearningProgress({ storage = null } = {}) {
+  const store = storage || safeStorage(globalThis);
+  const entries = readLearningRegistry(store);
+  return Object.keys(entries).length ? { entries, updatedAt: Date.now() } : null;
+}
+export function mergeLearningProgress(local, remote, now = Date.now(), { prefer = "remote" } = {}) {
+  const l = plain(local) ? local : {};
+  const r = plain(remote) ? remote : {};
+  if (!plain(l.entries) && !plain(r.entries)) return null;
+  return {
+    entries: mergeLearningRegistry(l.entries, r.entries, { prefer }),
+    updatedAt: Math.max(timeOf(l), timeOf(r), now)
+  };
+}
+export function applyLearningProgress(payload, { storage = null } = {}) {
+  const data = plain(payload) ? payload : {};
+  if (!plain(data.entries)) return false;
+  return writeLearningRegistry(data.entries, storage);
+}
 const tonumber = value => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -383,7 +569,22 @@ function mergeRoadmap(local, remote, now) {
     const tasks = mergeById(left?.tasks, right?.tasks, { section: "planner", now });
     return { ...day, tasks };
   });
-  return { ...(timeOf(r) > timeOf(l) ? r : l), version: r.version ?? l.version ?? 1, title: r.title || l.title || "Roadmap", days, updatedAt: Math.max(timeOf(l), timeOf(r), now) };
+  const newer = timeOf(r) > timeOf(l) ? r : l;
+  const older = newer === r ? l : r;
+  /* v5.76 (P1-1): дата старта, экзамен, ритм и режим не теряются при слиянии. */
+  const scalar = (key, fallback = undefined) => newer[key] !== undefined ? newer[key] : (older[key] !== undefined ? older[key] : fallback);
+  return {
+    ...older, ...newer,
+    version: r.version ?? l.version ?? 1,
+    kind: scalar("kind", "ielts"),
+    title: r.title || l.title || "Roadmap",
+    startDate: scalar("startDate", ""),
+    examDate: scalar("examDate", ""),
+    paceMode: scalar("paceMode", "normal"),
+    trackMode: scalar("trackMode", "full"),
+    days,
+    updatedAt: Math.max(timeOf(l), timeOf(r), now)
+  };
 }
 
 /* v5.13 (B-01): полка RU-читалки — всегда объект { version, books }.
@@ -432,12 +633,122 @@ function mergeReading(local, remote, now) {
   };
 }
 
+/* v5.76 (P1-3): карточка SRS — не один монолит. Расписание живёт по
+   last_review_at, текст и заметки — по updated_at. Иначе свежая заметка с одного
+   устройства откатывала интервал, а свежий повтор затирал выученное слово. */
+export const SRS_SCHEDULE_FIELDS = Object.freeze([
+  "due", "due_at", "interval", "interval_days", "stability", "difficulty",
+  "reps", "repetitions", "lapses", "state", "fsrs_state", "last_review_at",
+  "fsrsVersion", "active_passes", "consecutive_good", "step_index", "status"
+]);
+export const SRS_CONTENT_FIELDS = Object.freeze([
+  "mnemonic", "note", "example", "en_example", "collocations", "ru", "meaning",
+  "translation", "en_def", "tags", "confusable_with", "context", "context_ru",
+  "senses", "contexts", "alt_meanings", "transfer_example"
+]);
+const srsCardKey = card => String(card?.key || card?.card_key || card?.id || card?.lemma || "");
+const srsScheduleTime = card => Math.max(0, Number(card?.last_review_at) || 0);
+const srsContentTime = card => Math.max(0, Number(card?.updated_at) || timeOf(card));
+const uniqueDates = (...values) => {
+  const out = [];
+  const seen = new Set();
+  for (const value of values) {
+    for (const item of Array.isArray(value) ? value : []) {
+      const key = String(item ?? "").trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(key);
+    }
+  }
+  return out.sort();
+};
+export function mergeSrsCard(local, remote) {
+  if (!plain(local)) return plain(remote) ? { ...remote } : local;
+  if (!plain(remote)) return { ...local };
+  const l = local;
+  const r = remote;
+  const scheduleWinsRemote = srsScheduleTime(r) > srsScheduleTime(l);
+  const contentWinsRemote = srsContentTime(r) > srsContentTime(l);
+  const schedule = scheduleWinsRemote ? r : l;
+  const scheduleOther = scheduleWinsRemote ? l : r;
+  const content = contentWinsRemote ? r : l;
+  const contentOther = contentWinsRemote ? l : r;
+  const out = { ...l, ...r };
+  for (const field of SRS_SCHEDULE_FIELDS) {
+    if (schedule[field] !== undefined) out[field] = schedule[field];
+    else if (scheduleOther[field] !== undefined) out[field] = scheduleOther[field];
+  }
+  for (const field of SRS_CONTENT_FIELDS) {
+    if (content[field] !== undefined) out[field] = content[field];
+    else if (contentOther[field] !== undefined) out[field] = contentOther[field];
+  }
+  const activeUseDates = uniqueDates(l.activeUseDates, r.activeUseDates);
+  if (activeUseDates.length) out.activeUseDates = activeUseDates;
+  out.last_review_at = Math.max(0, Number(l.last_review_at) || 0, Number(r.last_review_at) || 0);
+  out.updated_at = Math.max(0, Number(l.updated_at) || 0, Number(r.updated_at) || 0);
+  out.key = srsCardKey(l) || srsCardKey(r) || out.key;
+  return out;
+}
+export function mergeSrsCards(localCards, remoteCards) {
+  const map = new Map();
+  for (const card of [...list(localCards), ...list(remoteCards)]) {
+    if (!plain(card)) continue;
+    const key = srsCardKey(card);
+    if (!key) continue;
+    map.set(key, map.has(key) ? mergeSrsCard(map.get(key), card) : { ...card });
+  }
+  return [...map.values()];
+}
+/* v5.76 (P1-4): детерминированные шарды по границам карточек. Ни один шард
+   не превышает безопасный лимит Firestore; старый srs_summary читается как есть. */
+export function shardSrsCards(cards, { maxChunkBytes = 400000, updatedAt = Date.now() } = {}) {
+  const source = list(cards).filter(plain);
+  const limit = Math.max(16 * 1024, Math.min(Number(maxChunkBytes) || 400000, SYNC_MAX_BYTES - 32 * 1024));
+  const shards = [];
+  let bucket = [];
+  const docFor = items => ({ cards: items, updatedAt: Math.max(0, Number(updatedAt) || Date.now()) });
+  const sizeOf = items => byteLengthUtf8(docFor(items));
+  for (const card of source) {
+    const next = [...bucket, card];
+    if (bucket.length && sizeOf(next) > limit) {
+      shards.push(docFor(bucket));
+      bucket = [card];
+    } else {
+      bucket = next;
+    }
+  }
+  if (bucket.length || !shards.length) shards.push(docFor(bucket));
+  return shards.map((doc, index) => ({
+    id: `srs_summary_${index}`,
+    section: "srs_summary",
+    shard: index,
+    count: shards.length,
+    cards: doc.cards,
+    updatedAt: doc.updatedAt
+  }));
+}
+export function mergeShardedSrsDocs(docs) {
+  const values = [];
+  if (Array.isArray(docs)) values.push(...docs);
+  else if (plain(docs)) {
+    if (Array.isArray(docs.shards)) values.push(...docs.shards);
+    else {
+      for (const [key, value] of Object.entries(docs)) {
+        if (/^srs_summary(?:_\d+)?$/.test(key) && plain(value)) values.push(value);
+      }
+    }
+  }
+  const cards = [];
+  for (const doc of values) if (plain(doc) && Array.isArray(doc.cards)) cards.push(...doc.cards);
+  return mergeSrsCards([], cards);
+}
+
 function mergeSrs(local, remote, now) {
   const l = stripInlineImages(plain(local) ? local : {});
   const r = stripInlineImages(plain(remote) ? remote : {});
   return {
     ...(timeOf(r) > timeOf(l) ? r : l),
-    cards: mergeById(l.cards, r.cards, { section: "srs_summary", now }),
+    cards: mergeSrsCards(l.cards, r.cards),
     updatedAt: Math.max(timeOf(l), timeOf(r), now)
   };
 }
@@ -952,6 +1263,9 @@ export function mergeSyncPayload(section, localPayload, remotePayload, now = Dat
   else if (section === "hub_prefs") merged = mergeHubPrefs(localPayload, remotePayload);
   else if (section === "math") merged = mergeMath(localPayload, remotePayload, now);
   else if (section === "clayden") merged = mergeClayden(localPayload, remotePayload, now);
+  else if (section === "learning_progress") merged = mergeLearningProgress(localPayload, remotePayload, now, {
+    prefer: timeOf(remotePayload) >= timeOf(localPayload) ? "remote" : "local"
+  }) || mergeValue(localPayload, remotePayload);
   else merged = mergeValue(localPayload, remotePayload);
   return pruneTombstones(merged, now);
 }
@@ -1095,6 +1409,8 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
         mark(writeLS(store, NOTES_TOMBSTONES_LS, list(merged.tombstones)));
       } else if (section === "roadmap") {
         mark(writeLS(store, "hub_roadmap_v1", merged));
+      } else if (section === "learning_progress") {
+        mark(applyLearningProgress(merged, { storage: store }));
       } else if (section === "habits") {
         const db = await openLocalDb(IDB_DB.habits);
         if (db) {
@@ -1192,6 +1508,7 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     return value;
   };
   if (section === "clayden") return collectClaydenSection(store);
+  if (section === "learning_progress") return collectLearningProgress({ storage: store });
   if (section === "planner") {
     const spec = IDB_DB.planner, db = await openLocalDb(spec);
     let rows = [];
@@ -1391,6 +1708,8 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
+
+
 
 
 

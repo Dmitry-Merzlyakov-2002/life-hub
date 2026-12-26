@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
@@ -41,7 +42,9 @@ export const FIREBASE_CONFIG = Object.freeze({
 export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner", "habits", "news", "vocab_triage"]);
 /* v5.67: прогресс интерактивных книг сверх «математики». Тот же hub_sync и тот
    же конвейер (белый список → очередь → слияние), но SYNC_SECTIONS не меняется. */
-export const BOOK_SYNC_SECTIONS = Object.freeze(["clayden"]);
+/* v5.76 (P0-6): учебный прогресс синхронизируется тем же конвейером, но не
+   раздувает исторический список SYNC_SECTIONS из 12 секций. */
+export const BOOK_SYNC_SECTIONS = Object.freeze(["clayden", "learning_progress"]);
 export const CLOUD_SECTIONS = Object.freeze([...SYNC_SECTIONS, ...BOOK_SYNC_SECTIONS]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
@@ -156,7 +159,8 @@ export const SECTION_FIELDS = Object.freeze({
      hub theme/quotes/c1Phrases/habitsWindow, pronunciation sessions) удалены. */
   reading_state: ["books", "bookmarks", "settings", "ru", "updatedAt", "deviceId"],
   srs_summary: ["cards", "updatedAt", "deviceId"],
-  roadmap: ["version", "title", "days", "updatedAt", "deviceId"],
+  /* v5.76 (P1-1): режим и даты плана — часть Roadmap, а не только days. */
+  roadmap: ["version", "kind", "title", "days", "startDate", "examDate", "paceMode", "trackMode", "updatedAt", "deviceId"],
   hub_prefs: ["typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "weatherCity", "updatedAt", "deviceId"],
   math: ["progress", "updatedAt", "deviceId"],
   /* v5.67: журнал изменений Clayden одной строкой — закладки, заметки, позиция. */
@@ -172,7 +176,9 @@ export const SECTION_FIELDS = Object.freeze({
   /* v5.49 (addendum): дайджест новостей и его настройки. Без ключей и без ИИ. */
   news: ["cards", "prefs", "updatedAt", "deviceId"],
   /* v5.50: разбор текста — только знакомые слова и очередь незнакомых, без текстов книг. */
-  vocab_triage: ["known", "queue", "updatedAt", "deviceId"]
+  vocab_triage: ["known", "queue", "updatedAt", "deviceId"],
+  /* v5.76 (P0-6): девять ключей долговременного прогресса, слитых по смыслу. */
+  learning_progress: ["entries", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
@@ -1023,6 +1029,8 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
+
+
 
 
 

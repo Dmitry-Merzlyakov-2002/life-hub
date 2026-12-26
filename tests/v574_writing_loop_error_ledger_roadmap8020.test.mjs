@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -5,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/* v5.75: «Timed IELTS Writing Loop, Personal Error Ledger with Interleaved
+/* v5.76: «Timed IELTS Writing Loop, Personal Error Ledger with Interleaved
    Grammar Drill & Roadmap Focus 80/20». Чистые ядра поднимаются на временных
    заглушках, поэтому тест работает и в частичной сборке. Windows-safe:
    только fileURLToPath / pathToFileURL, без new URL(...).pathname. */
@@ -82,7 +83,7 @@ async function withStorage(fn) {
 }
 const words = text => (String(text).match(/[A-Za-z][A-Za-z'’-]*/g) || []).length;
 
-test("v5.75 ДИАГНОСТИКА: слова, ошибки на 100 слов по категориям, повторяющиеся леммы", async () => {
+test("v5.76 ДИАГНОСТИКА: слова, ошибки на 100 слов по категориям, повторяющиеся леммы", async () => {
   const mod = await importIelts();
   assert.deepEqual([...mod.WRITING_ERROR_CATEGORIES], ["article", "agreement", "verb_form", "preposition", "word_choice", "repetition", "structure"]);
   assert.equal(mod.WRITING_LOOP_LS, "hub_writing_loop_v1");
@@ -101,7 +102,7 @@ test("v5.75 ДИАГНОСТИКА: слова, ошибки на 100 слов �
   assert.equal(diag.errorsPer100, 0);
 });
 
-test("v5.75 ПАМЯТКА ТЕМ: пять типов Task 2 с parallelPrompt и Task 1 Academic", async () => {
+test("v5.76 ПАМЯТКА ТЕМ: пять типов Task 2 с parallelPrompt и Task 1 Academic", async () => {
   const mod = await importIelts();
   const bank = mod.WRITING_PROMPTS_BANK;
   assert.equal(bank.task2.length, 5);
@@ -113,7 +114,7 @@ test("v5.75 ПАМЯТКА ТЕМ: пять типов Task 2 с parallelPrompt 
   assert.deepEqual(bank.task2.map(item => item.type), ["Opinion", "Discussion", "Problems/Solutions", "Advantages/Disadvantages", "Double Question"]);
 });
 
-test("v5.75 ПОВТОР +7 ДНЕЙ: scheduleWritingRedo, потолок 50 и dueWritingRedos", async () => {
+test("v5.76 ПОВТОР +7 ДНЕЙ: scheduleWritingRedo, потолок 50 и dueWritingRedos", async () => {
   await withStorage(async () => {
     const mod = await importIelts();
     const record = mod.scheduleWritingRedo({ taskType: "task2", prompt: "Some people think X.", parallelPrompt: "Some people think Y.", essayText: "Short essay about cities and transport.", structureChecklist: [{ id: "length", done: false }] }, "2026-12-26", 7);
@@ -131,7 +132,7 @@ test("v5.75 ПОВТОР +7 ДНЕЙ: scheduleWritingRedo, потолок 50 и 
   });
 });
 
-test("v5.75 БАНК ОШИБОК: 16 стартовых русскоязычных ошибок с приоритетом артиклей и согласования", async () => {
+test("v5.76 БАНК ОШИБОК: 16 стартовых русскоязычных ошибок с приоритетом артиклей и согласования", async () => {
   const mod = await importIelts();
   assert.equal(mod.ERROR_LEDGER_LS, "hub_error_ledger_v1");
   const pool = mod.RUSSIAN_L1_STARTER_ERRORS;
@@ -152,7 +153,7 @@ test("v5.75 БАНК ОШИБОК: 16 стартовых русскоязычн�
   assert.ok(agreement.some(item => /one of the biggest problem/i.test(item.buggy)));
 });
 
-test("v5.75 ЖУРНАЛ: appendErrorLedger дедуплицирует, приоритет новым и пользовательским, потолок 200", async () => {
+test("v5.76 ЖУРНАЛ: appendErrorLedger дедуплицирует, приоритет новым и пользовательским, потолок 200", async () => {
   const mod = await importIelts();
   const starter = { id: "s1", category: "article", buggy: "Government should act.", fixed: "The government should act.", rule: "the", source: "starter" };
   const existing = [starter, { id: "s2", category: "agreement", buggy: "People lives here.", fixed: "People live here.", rule: "plural", source: "starter" }];
@@ -167,7 +168,7 @@ test("v5.75 ЖУРНАЛ: appendErrorLedger дедуплицирует, прио
   assert.equal(mod.appendErrorLedger([], many, "2026-12-26").length, 200);
 });
 
-test("v5.75 ТРЕНИРОВКА: вперемешку 2–3 категории без повторов подряд, blocked только focusCategory", async () => {
+test("v5.76 ТРЕНИРОВКА: вперемешку 2–3 категории без повторов подряд, blocked только focusCategory", async () => {
   const mod = await importIelts();
   const ledger = mod.RUSSIAN_L1_STARTER_ERRORS.map(item => ({ ...item }));
   const drill = mod.buildInterleavedGrammarDrill(ledger, { mode: "interleaved", count: 5, seed: "s" });
@@ -184,7 +185,7 @@ test("v5.75 ТРЕНИРОВКА: вперемешку 2–3 категории 
   assert.equal(user[0].id, "mine", "пользовательская ошибка не выходит вперёд");
 });
 
-test("v5.75 ROADMAP: полный план 129, фокус 37–41 урок (~39 ч) с артиклями, согласованием, Task 2 и моками", async () => {
+test("v5.76 ROADMAP: полный план 129, фокус 37–41 урок (~39 ч) с артиклями, согласованием, Task 2 и моками", async () => {
   const mod = await importRoadmap();
   assert.equal(mod.ROADMAP_TRACK_LS, "hub_roadmap_track_v1");
   assert.equal(mod.ROADMAP_LESSON_COUNT, 129);
@@ -206,7 +207,7 @@ test("v5.75 ROADMAP: полный план 129, фокус 37–41 урок (~39
   assert.deepEqual(mod.filterRoadmapLessons(mod.ROADMAP_LESSONS, "unknown"), full);
 });
 
-test("v5.75 UI-МАРКЕРЫ: Writing Loop, Банк ошибок и переключатель Roadmap", async () => {
+test("v5.76 UI-МАРКЕРЫ: Writing Loop, Банк ошибок и переключатель Roadmap", async () => {
   const ielts = read("public/js/ielts.js");
   for (const marker of ["writing-loop", "writing-loop-editor", "writing-pass1-btn", "writing-self-edit", "error-ledger-drill"]) {
     assert.ok(ielts.includes(marker), `ielts.js: нет ${marker}`);
@@ -226,24 +227,24 @@ test("v5.75 UI-МАРКЕРЫ: Writing Loop, Банк ошибок и перек
   assert.ok(roadmap.includes("Осталось:"), "нет остатка часов");
 });
 
-test("v5.75 ВЕРСИИ И CI: 5.75 / ear-shell-v575-1, 119 путей, Zero-XSS, CSS, анти-акцент", () => {
+test("v5.76 ВЕРСИИ И CI: 5.76 / ear-shell-v576-1, 119 путей, Zero-XSS, CSS, анти-акцент", () => {
   const hubJs = read("public/js/hub.js");
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.75";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.75";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v575-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v575-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.75";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.75"'), "подпись версии в Хабе не 5.75");
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.75"), "нет записи в справке");
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.76";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.76";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v576-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v576-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.76";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.76"'), "подпись версии в Хабе не 5.76");
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.76"), "нет записи в справке");
   assert.equal((read("public/js/guide.js").match(/^  \{ id: "/gm) || []).length, 5, "в справке не 5 вкладок");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.75"), "CURRENT_SPEC.md начинается не с v5.75");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v575-1"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.75"), "в README нет v5.75");
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.76"), "CURRENT_SPEC.md начинается не с v5.76");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v576-1"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.76"), "в README нет v5.76");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.75"), "CI не знает подпись версии");
-  assert.ok(pages.includes("ear-shell-v575-1"), "CI не знает версию оболочки");
-  assert.ok(pages.includes('APP_VERSION = "5.75"'), "CI не проверяет APP_VERSION");
+  assert.ok(pages.includes("MONOLITH v5.76"), "CI не знает подпись версии");
+  assert.ok(pages.includes("ear-shell-v576-1"), "CI не знает версию оболочки");
+  assert.ok(pages.includes('APP_VERSION = "5.76"'), "CI не проверяет APP_VERSION");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);
@@ -288,3 +289,5 @@ test("v5.75 ВЕРСИИ И CI: 5.75 / ear-shell-v575-1, 119 путей, Zero-XS
   }
   assert.ok(!/var\(--accent\)\s*12%/.test(hubCss), "в hub.css остался var(--accent) 12%");
 });
+
+

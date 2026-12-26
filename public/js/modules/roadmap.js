@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.0 MONOLITH: модуль «🗺️ Roadmap».
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
@@ -1894,10 +1895,10 @@ function roadmapDisplayTitle(lesson) {
 }
 
 export function buildIeltsRoadmap(previous = null) {
-  /* v5.71: канонический список 129 уроков — единственный источник правды.
-     v5.74: фокус 80/20 фильтрует копию, сами 129 уроков и ссылки не меняются. */
-  const trackMode = roadmapTrackMode();
-  const lessons = filterRoadmapLessons(dedupeRoadmapLessons(ROADMAP_LESSONS), trackMode);
+  /* v5.76 (P0-5): канонический список 129 уроков — единственный источник правды.
+     Фокус 80/20 влияет только на показ и статистику; сохраняются ВСЕ 129 уроков
+     и все отметки, иначе переключение режима стирало прогресс вне фокуса. */
+  const lessons = dedupeRoadmapLessons(ROADMAP_LESSONS);
   /* Закрытые уроки переносятся по (навык + название), поэтому дубли схлопываются. */
   const migration = previous && Array.isArray(previous.days) && previous.kind === "ielts"
     ? migrateRoadmapProgress(previous, lessons)
@@ -1951,6 +1952,20 @@ export function buildIeltsRoadmap(previous = null) {
     target: IELTS_PLAN_TARGET, weeklyHours: IELTS_PLAN_WEEKLY_HOURS, totalHours: IELTS_PLAN_TOTAL_HOURS,
     source: "Личный план Dmitrii по курсу IELTS Advantage VIP. Воскресенья — отдых. Без оценок и серий: просто следующий шаг.",
     days
+  };
+}
+
+/* v5.76 (P0-5): неразрушающее представление «Фокус 80/20». Возвращает копию
+   только для рендера и статистики; сохранённый roadmap всегда остаётся полным. */
+export function focusRoadmapView(roadmap, trackMode = roadmapTrackMode()) {
+  if (!roadmap || typeof roadmap !== "object" || roadmap.kind !== "ielts" || trackMode !== "focus8020") return roadmap;
+  const focus = new Set(FOCUS_8020_LESSON_IDS);
+  return {
+    ...roadmap,
+    days: (Array.isArray(roadmap.days) ? roadmap.days : []).map(day => ({
+      ...day,
+      tasks: (Array.isArray(day.tasks) ? day.tasks : []).filter(task => focus.has(String(task?.id || "")) || String(task?.section || "") === "X")
+    })).filter(day => day.tasks.length > 0)
   };
 }
 
@@ -2042,7 +2057,26 @@ function readRoadmap() {
     const raw = localStorage.getItem(ROADMAP_LS);
     if (!raw) return buildIeltsRoadmap();
     const saved = normalizeRoadmap(JSON.parse(raw));
-    return isUntouchedBuiltInRoadmap(saved) ? buildIeltsRoadmap() : saved;
+    if (isUntouchedBuiltInRoadmap(saved)) return buildIeltsRoadmap();
+    /* v5.76 (P0-5): чиним уже сохранённый фокус-подмножеством план: переносим
+       отметки на полный канон и сохраняем снова. Пользователь не теряет галочки. */
+    if (saved.kind === "ielts") {
+      const canonical = buildIeltsRoadmap(saved);
+      const count = list => (list || []).reduce((n, day) => n + (Array.isArray(day?.tasks) ? day.tasks.length : 0), 0);
+      if (count(saved.days) < count(canonical.days)) {
+        const repaired = {
+          ...canonical,
+          startDate: normalizeIsoDate(saved.startDate, canonical.startDate),
+          examDate: normalizeIsoDate(saved.examDate, canonical.examDate),
+          paceMode: saved.paceMode === "catchup" ? "catchup" : canonical.paceMode,
+          todayExtra: roadmapTodayExtraMap(saved),
+          ...(saved.catchUp ? { catchUp: saved.catchUp } : {})
+        };
+        writeRoadmap(repaired);
+        return repaired;
+      }
+    }
+    return saved;
   } catch { return buildIeltsRoadmap(); }
 }
 
@@ -2129,6 +2163,7 @@ export async function mount(container, ctx = {}) {
     } catch { /* облако не блокирует локальное сохранение */ }
   };
   const rerender = () => { if (mounted) paint(); };
+  const shownRoadmap = () => focusRoadmapView(roadmap, roadmapTrackMode());
 
   const header = () => {
     const bar = el("header", { class: "roadmap-top" });
@@ -2309,7 +2344,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function overdueBlock(today) {
-    const overdue = getOverdueRoadmapTasks(roadmap, today);
+    const overdue = getOverdueRoadmapTasks(shownRoadmap(), today);
     if (!overdue.count) return null;
     const details = el("details", { class: "roadmap-overdue" });
     const summary = el("summary", { class: "roadmap-overdue-summary", text: `${OVERDUE_LABEL} (прошлые дни: ${overdue.count})` });
@@ -2388,7 +2423,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function todayQueue() {
-    return roadmapTodayQueue(roadmap, {
+    return roadmapTodayQueue(shownRoadmap(), {
       todayIso: localDayKey(),
       paceMode: roadmapPaceMode(roadmap),
       examDate: roadmap.examDate || IELTS_PLAN_EXAM
@@ -2515,7 +2550,7 @@ export async function mount(container, ctx = {}) {
       btn.addEventListener("click", () => {
         if (roadmapTrackMode() === id) return;
         setRoadmapTrackMode(id);
-        roadmap = buildIeltsRoadmap(roadmap);
+        /* Полный план уже в памяти и в хранилище — режим меняет только показ. */
         save();
         rerender();
       });
@@ -2523,7 +2558,7 @@ export async function mount(container, ctx = {}) {
     }
     text.append(trackSwitch);
     let remainingMinutes = 0;
-    for (const day of roadmap?.days || []) for (const task of day.tasks || []) {
+    for (const day of shownRoadmap()?.days || []) for (const task of day.tasks || []) {
       if (!task.done && Number(task.minutes)) remainingMinutes += Number(task.minutes);
     }
     text.append(el("p", { class: "roadmap-map-remaining", "data-testid": "roadmap-track-remaining", text: `Осталось: ${Math.round(remainingMinutes / 60)} ч` }));
@@ -2621,7 +2656,7 @@ export async function mount(container, ctx = {}) {
   }
 
   function mapView() {
-    const journey = buildRoadmapJourney(roadmap, {
+    const journey = buildRoadmapJourney(shownRoadmap(), {
       todayIso: localDayKey(),
       paceMode: roadmapPaceMode(roadmap),
       filter: mapFilter
@@ -2643,7 +2678,7 @@ export async function mount(container, ctx = {}) {
 
   function calendarView() {
     const today = localDayKey();
-    const calendarMap = buildRoadmapCalendarMap(roadmap, {
+    const calendarMap = buildRoadmapCalendarMap(shownRoadmap(), {
       todayIso: today,
       paceMode: roadmapPaceMode(roadmap),
       examDate: roadmap?.examDate || ""
@@ -2723,8 +2758,8 @@ export async function mount(container, ctx = {}) {
   }
 
   function progressBlock() {
-    const info = getTodayRoadmapTasks(roadmap);
-    const streak = roadmapStreak(roadmap);
+    const info = getTodayRoadmapTasks(shownRoadmap());
+    const streak = roadmapStreak(shownRoadmap());
     const block = el("section", { class: "roadmap-progress", "aria-label": "Прогресс маршрута" });
     const head = el("div", { class: "roadmap-progress-head" });
     const streakLine = el("span", { class: "roadmap-streak" });
@@ -3145,6 +3180,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

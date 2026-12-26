@@ -1,5 +1,4 @@
 
-
 <!doctype html>
 <html lang="ru" data-theme="rammstein" data-font="literata">
 <head>
@@ -139,13 +138,15 @@
             <p class="empty-state">Выберите книгу на полке.</p>
           </article>
         </div>
+        <div id="reader-action-strip" class="reader-action-strip" role="group" aria-label="Действия чтения">
+          <button id="reader-chapter-tinder" class="reader-chapter-tinder" type="button"
+                  data-testid="reader-chapter-tinder" aria-label="Слова главы — разобрать в Word Tinder">
+            <span class="reader-chapter-tinder-icon" aria-hidden="true"></span>
+            <span>Слова главы</span>
+          </button>
+        </div>
         <button id="return-current" class="return-current btn-jump-current"
                 type="button" hidden>К текущему месту</button>
-        <button id="reader-chapter-tinder" class="reader-chapter-tinder" type="button"
-                data-testid="reader-chapter-tinder" aria-label="Слова главы — разобрать в Word Tinder">
-          <span class="reader-chapter-tinder-icon" aria-hidden="true"></span>
-          <span>Слова главы</span>
-        </button>
       </section>
 
       <section id="view-srs" class="view" aria-label="Слова" hidden>

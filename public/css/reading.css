@@ -1,5 +1,4 @@
 
-
 /* Release v1.1A — reading modes, listen player, read progress, settings blocks */
 #app[data-screen="reader"] { --modes-h: 42px; }
 .mode-strip { position: absolute; z-index: 29; left: 0; right: 0; top: var(--topbar-h); height: var(--modes-h); display: none; align-items: center; justify-content: center; padding: 4px 12px; background: var(--bg); border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent); transition: transform 220ms ease, opacity 180ms ease; }
@@ -14,7 +13,7 @@
 #reader-scroll { padding-top: calc(var(--topbar-h) + var(--modes-h) + 14px); }
 
 /* mode visibility */
-#app[data-reading-mode="listen"] #reader-scroll, #app[data-reading-mode="listen"] #return-current, #app[data-reading-mode="listen"] #player { display: none !important; }
+#app[data-reading-mode="listen"] #reader-scroll, #app[data-reading-mode="listen"] .reader-action-strip, #app[data-reading-mode="listen"] #return-current, #app[data-reading-mode="listen"] #player { display: none !important; }
 #app[data-reading-mode="read"] #player { display: none !important; }
 #app[data-reading-mode="read"] #view-reader { padding-bottom: var(--player-h); }
 #app[data-reading-mode="listen"] #view-reader { padding-bottom: 0; }

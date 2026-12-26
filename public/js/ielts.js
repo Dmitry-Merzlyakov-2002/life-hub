@@ -1,3 +1,4 @@
+
 // Release v2.4: IELTS Lab — Academic Collocation Cloze & Paraphrase Match.
 // Весь DOM строится через createElement / textContent / createTextNode. Без небезопасной HTML-вставки.
 
@@ -1078,7 +1079,28 @@ export class Countdown {
 }
 
 /* ---------------- UI ---------------- */
-const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+/* v5.76 (P0-4): один безопасный строитель для всех вызовов. Раньше третий
+   аргумент безусловно попадал в textContent, поэтому готовый DOM-узел
+   превращался в строку "[object HTML...]" и кнопки теряли содержимое. */
+export function appendChildSafe(parent, child) {
+  if (!parent || child == null || child === false || child === true) return parent;
+  if (Array.isArray(child)) {
+    for (const item of child) appendChildSafe(parent, item);
+    return parent;
+  }
+  if (typeof child === "object" && typeof child.nodeType === "number") {
+    parent.appendChild(child);
+    return parent;
+  }
+  parent.appendChild(document.createTextNode(String(child)));
+  return parent;
+}
+export function h(tag, cls, ...children) {
+  const e = document.createElement(tag);
+  if (cls != null && cls !== "") e.className = String(cls);
+  for (const child of children) appendChildSafe(e, child);
+  return e;
+}
 const btn = (text, cls, fn) => { const b = h("button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
 
 
@@ -2988,3 +3010,5 @@ export function installIelts(app) {
 function boot(app) { try { installIelts(app); } catch (error) { app?.notify?.("IELTS Lab: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e.detail || window.earApp), { once: true });
+
+

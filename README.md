@@ -8,6 +8,7 @@
 
 
 
+
 # English Audio Reader (`earApp`) · MONOLITH v5.69
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
@@ -139,6 +140,16 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v565-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.76 — P0 Study Blockers, Full Learning-Data Sync/Backup & Real DOM Smoke Gate
+
+- SRS: раскрытие ответа не считается провалом; Again остаётся за подсказкой или подсматриванием до попытки, а стабильность FSRS-6 не падает при повторном Good в тот же день. Текстовый ввод конвейера получает честные 44 px и 16 px на сенсорных экранах.
+- Roadmap хранит полную каноническую карту, а фокус 80/20 — только представление; облако, архив и переключение режима не теряют отметки. Частичные старые сохранения чинятся при чтении.
+- IELTS Lab: DOM-безопасный variadic `h(...)` и `appendChildSafe` без `innerHTML`; все прежние вызовы работают.
+- Ридер: `reader-action-strip` в потоке между текстом и плеером — «Слова главы», «Поток» и книжная норма больше не перекрывают прозу.
+- Долговременный учебный прогресс: девять ключей (конвейер, журнал повторений, авто-усложнение, письменные сессии, банк ошибок, Speaking 4/3/2, черновики IELTS, режим и планировщик Roadmap) сливаются при USB-восстановлении, в облачной секции `learning_progress` и очищаются вместе с аккаунтом; `ear_goal_done_v1` и `ear_last_seen_v1` входят в USB-архив.
+- Облачный SRS делится на детерминированные шарды по карточкам, карточка сливается по расписанию и содержимому отдельно, а ZIP-восстановление сливает Roadmap и историю произношения без потери свежих записей.
+- Версии: `APP_VERSION=APP_RELEASE=5.76`, `SHELL_CACHE=ear-shell-v576-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет. Проверки: `tests/v576_blockers_sync_smoke.test.mjs`.
 
 ## MONOLITH v5.75 — Speaking 4/3/2 Studio, Listening Decoding Drills, HVPT Multi-Voice & Reader Paced Flow
 
@@ -601,6 +612,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 

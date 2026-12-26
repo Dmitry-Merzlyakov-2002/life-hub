@@ -3,6 +3,7 @@
 
 
 
+
 /* v4.2 MONOLITH: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
@@ -677,7 +678,24 @@ export async function importPronunciationBackup(payload) {
       azureRegion: current.azureRegion
     });
   }
-  if (data.progress && typeof data.progress === "object") writeJson(PRON_PROGRESS_LS, data.progress);
+  /* v5.76 (P1-2): сессии произношения не затираются архивом другого устройства.
+     Одинаковая отметка времени считается одной сессией, побеждает более свежая
+     запись; порядок — от новой к старой, как и при обычной записи. */
+  if (data.progress && typeof data.progress === "object") {
+    const local = readJson(PRON_PROGRESS_LS, {});
+    const sessions = Array.isArray(local?.sessions) ? local.sessions : [];
+    const incoming = Array.isArray(data.progress.sessions) ? data.progress.sessions : [];
+    const byAt = new Map();
+    for (const item of [...sessions, ...incoming]) {
+      if (!item || typeof item !== "object") continue;
+      const at = Number(item.at);
+      if (!Number.isFinite(at) || at <= 0) continue;
+      const previous = byAt.get(at);
+      if (!previous || Number(item.clarity) >= Number(previous.clarity)) byAt.set(at, item);
+    }
+    const mergedSessions = [...byAt.values()].sort((a, b) => Number(b.at) - Number(a.at)).slice(0, 50);
+    writeJson(PRON_PROGRESS_LS, { ...local, ...data.progress, sessions: mergedSessions });
+  }
   return { sessions: 1, skipped: false };
 }
 
@@ -2467,6 +2485,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

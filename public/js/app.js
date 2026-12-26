@@ -1,5 +1,6 @@
 
 
+
 import { openInspector } from "./inspector.js";
 import {
   storage,
@@ -751,13 +752,13 @@ async function start() {
         chapterTinderBtn.disabled = false;
       }
     });
-    /* v5.69 (TASK 2): «Слова главы» больше не висит поверх текста. Кнопка остаётся
-       в разметке и в работе, но переезжает в поток сразу под областью чтения —
-       чистый нижний ряд, который не перекрывает ни строки, ни нижнюю навигацию. */
-    const readerScroll = $("reader-scroll");
-    if (readerScroll && readerScroll.parentNode) {
+    /* v5.76 (P0-7): все действия чтения живут в собственном нижнем ряду между
+       текстом и плеером. Ряд занимает место в потоке, поэтому кнопки больше не
+       оказываются под абсолютным плеером и не закрывают последние строки. */
+    const actionStrip = $("reader-action-strip");
+    if (actionStrip) {
       try {
-        readerScroll.parentNode.insertBefore(chapterTinderBtn, readerScroll.nextSibling);
+        if (chapterTinderBtn.parentNode !== actionStrip) actionStrip.append(chapterTinderBtn);
         chapterTinderBtn.classList.add("is-in-flow");
       } catch { /* нестандартная разметка — кнопка остаётся на своём месте */ }
     }
@@ -2311,6 +2312,8 @@ try {
     } catch { /* журнал не критичен */ }
   });
 } catch { /* среда без DOM */ }
+
+
 
 
 

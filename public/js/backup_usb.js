@@ -12,6 +12,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js";
 /* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
@@ -19,7 +20,7 @@ import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js"
    добавляют свои файлы в тот же .zip без правок этого модуля. */
 
 import { registerBackupProvider, getBackupProviders, listBackupProviders, getBackupProvider } from "./backup_registry.js";
-import { LAST_BACKUP_LS } from "./sync_merge.js";
+import { LAST_BACKUP_LS, readLearningRegistry, mergeLearningRegistry, writeLearningRegistry } from "./sync_merge.js";
 /* v5.6: реестр секций нужен Хабу через этот модуль — реэкспорт без второго импорта. */
 export { getBackupProviders };
 import { localDayKey } from "./time.js";
@@ -29,7 +30,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.75";
+export const APP_VERSION = "5.76";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -247,7 +248,9 @@ export function createZipBlob(entries, { now = new Date() } = {}) {
 export const BACKUP_SECTIONS = Object.freeze([
   "reader_en", "roadmap", "expenses", "habits", "ru_reader", "translator",
   "pronunciation", "notes", "notes_secret", "vault_docs", "vault_cards", "news",
-  "vocab_triage", "runglish", "inspiration", "math", "clayden", "planner"
+  "vocab_triage", "runglish", "inspiration", "math", "clayden", "planner",
+  /* v5.76 (P0-6): журналы, черновики и режимы обучения — в том же архиве. */
+  "learning_progress"
 ]);
 export const BACKUP_BUILTIN_SECTIONS = Object.freeze(["reader_en", "roadmap"]);
 
@@ -297,6 +300,56 @@ export function readJsonLS(key, fallback) {
 export function writeJsonLS(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); return true; }
   catch { return false; }
+}
+
+/* ================= v5.76 (P0-6): долговременный учебный прогресс =================
+   Девять ключей переживают USB-восстановление без потери старых записей:
+   дневник конвейера объединяется по дням, журнал повторений — по отметке,
+   письменные и speaking-сессии — по id и времени, ошибки — по нормализованной
+   фразе. Секретов здесь нет по построению. */
+export const LEARNING_BACKUP_TYPE = "hub_learning_progress_backup";
+export function exportLearningProgressBackup() {
+  let goalDone = "", lastSeen = {};
+  try { goalDone = String(localStorage.getItem("ear_goal_done_v1") || ""); } catch { /* приватный режим */ }
+  try {
+    const raw = localStorage.getItem("ear_last_seen_v1");
+    const parsed = raw ? JSON.parse(raw) : {};
+    lastSeen = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch { lastSeen = {}; }
+  return {
+    type: LEARNING_BACKUP_TYPE,
+    version: 5.76,
+    exportedAt: new Date().toISOString(),
+    entries: readLearningRegistry(),
+    reading: { goalDone, lastSeen }
+  };
+}
+export function importLearningProgressBackup(payload = {}) {
+  const local = readLearningRegistry();
+  const incoming = payload?.entries && typeof payload.entries === "object" && !Array.isArray(payload.entries) ? payload.entries : {};
+  const merged = mergeLearningRegistry(local, incoming, { prefer: "local" });
+  writeLearningRegistry(merged);
+  let goalDone = "";
+  try { goalDone = String(localStorage.getItem("ear_goal_done_v1") || ""); } catch { /* приватный режим */ }
+  const incomingGoal = String(payload?.reading?.goalDone || "");
+  if (incomingGoal && incomingGoal > goalDone) {
+    try { localStorage.setItem("ear_goal_done_v1", incomingGoal); goalDone = incomingGoal; } catch { /* квота */ }
+  }
+  let localSeen = {};
+  try {
+    const raw = localStorage.getItem("ear_last_seen_v1");
+    const parsed = raw ? JSON.parse(raw) : {};
+    localSeen = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch { localSeen = {}; }
+  const incomingSeen = payload?.reading?.lastSeen && typeof payload.reading.lastSeen === "object" && !Array.isArray(payload.reading.lastSeen) ? payload.reading.lastSeen : {};
+  const seen = { ...localSeen };
+  for (const [bookId, entry] of Object.entries(incomingSeen)) {
+    if (!entry || typeof entry !== "object") continue;
+    const previous = seen[bookId] && typeof seen[bookId] === "object" ? seen[bookId] : null;
+    if (!previous || Number(entry.ts) > Number(previous.ts)) seen[bookId] = entry;
+  }
+  try { localStorage.setItem("ear_last_seen_v1", JSON.stringify(seen)); } catch { /* квота */ }
+  return { keys: Object.keys(merged).length, goalDone, books: Object.keys(seen).length };
 }
 
 /* ================= v5.51: несекретные секции USB-бэкапа =================
@@ -426,6 +479,7 @@ try {
   registerBackupProvider("vocab_triage", exportVocabTriageBackup, importVocabTriageBackup);
   registerBackupProvider("runglish", exportRunglishBackup, importRunglishBackup);
   registerBackupProvider("news", exportNewsCoreBackup, importNewsCoreBackup);
+  registerBackupProvider("learning_progress", exportLearningProgressBackup, importLearningProgressBackup);
 } catch { /* реестр недоступен — остальной бэкап работает */ }
 
 export function readUsbBackupState() {
@@ -675,6 +729,8 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
+
 
 
 

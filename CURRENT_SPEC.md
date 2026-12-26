@@ -1,3 +1,18 @@
+# CURRENT_SPEC — earApp v5.76
+
+## v5.76 — P0 Study Blockers, Full Learning-Data Sync/Backup & Real DOM Smoke Gate
+
+- SRS: раскрытие ответа больше не ставит Again за само раскрытие. `shouldForceAgainOnReveal({ usedHint, peekedBeforeAttempt, revealed, typed, typedRu, stage })` оставляет Again только за реальной подсказкой или подсматриванием до попытки; FSRS-6 держит стабильность при повторном Good в тот же день.
+- Конвейер слов принимает текстовый ввод через настоящее поле (`input`) с целью 44 px и шрифтом 16 px на сенсорных экранах; подтверждение и отказ работают без `ReferenceError` и без ложных ошибок.
+- Roadmap хранит полную каноническую карту и показывает 80/20-фокус только для чтения; переключение фокуса, облако и архив не теряют отметки, а старые частичные сохранения чинятся при чтении.
+- IELTS Lab получает DOM-безопасный variadic-строитель `h(tag, cls, ...children)` и `appendChildSafe`; 431 место вызова продолжает работать без `innerHTML` и без строковых узлов.
+- P0-7: нижний ряд действий Ридера (`reader-action-strip`) стоит в потоке между текстом и плеером; «Слова главы», «Поток» и книжная норма не перекрывают прозу и имеют цели не меньше 44 px.
+- P0-6: девять ключей долговременного учебного прогресса — дневник конвейера, журнал повторений, авто-усложнение, письменные сессии, банк ошибок, Speaking 4/3/2, черновики IELTS, режим Roadmap и планировщик Roadmap — объединяются по смыслу при USB-восстановлении, в облачной секции `learning_progress` и при выходе из аккаунта. Дополнительно в USB-архив входят `ear_goal_done_v1` и `ear_last_seen_v1`.
+- P1: облачный `srs_summary` делится на детерминированные шарды по границам карточек (`shardSrsCards`, `mergeShardedSrsDocs`), карточка сливается по расписанию и содержимому отдельно (`mergeSrsCard`), а ZIP-восстановление сливает Roadmap и историю произношения вместо перезаписи.
+- P2-25: `scripts/visual_audit.mjs` проверяет не меньше 12 плиток Хаба, ноль ошибок страницы и консоли, открытие Studio/IELTS Writing/Error Ledger/Listening, выживание отметок Roadmap в фокусе и полном виде, отсутствие `[object HTML` и наличие `writing-pass1-btn` / `listening-predict-clock`.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.76`, `SHELL_CACHE=ear-shell-v576-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
+- Проверки: `tests/v576_blockers_sync_smoke.test.mjs`.
+
 # CURRENT_SPEC — earApp v5.75
 
 ## v5.75 — Speaking 4/3/2 Studio, Listening Decoding Drills, HVPT Multi-Voice & Reader Paced Flow
@@ -983,6 +998,8 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+
 
 
 

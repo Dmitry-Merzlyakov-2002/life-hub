@@ -1,5 +1,6 @@
 
 
+
 #reader-scroll {
   height: 100%;
   overflow-y: auto;
@@ -349,3 +350,53 @@
 .reader-flow-handoff-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .reader-flow-handoff-send, .reader-flow-handoff-close { min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: var(--surface); color: var(--text); font: 600 13.5px var(--font-ui); cursor: pointer; }
 .reader-flow-handoff-send { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); border-color: transparent; }
+
+
+
+
+/* ===== v5.76 (P0-7): нижний ряд действий Ридера =====
+   Текст занимает всё свободное место, ряд действий идёт сразу за ним и перед
+   плеером. Ни одна кнопка не позиционируется поверх последних строк. */
+#view-reader {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#view-reader > #reader-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+.reader-action-strip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px max(14px, env(safe-area-inset-left, 0px)) 8px max(14px, env(safe-area-inset-right, 0px));
+  border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  background: var(--bg);
+  position: relative;
+  z-index: 34;
+  box-sizing: border-box;
+}
+.reader-action-strip .reader-book-quota {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0 2px;
+}
+.reader-action-strip .reader-chapter-tinder,
+.reader-action-strip .reader-flow-toggle,
+.reader-action-strip .reader-flow-count {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+@media (pointer: coarse) {
+  .reader-action-strip .reader-chapter-tinder,
+  .reader-action-strip .reader-flow-toggle,
+  .reader-action-strip .reader-flow-count { font-size: 15px; }
+}
+@media (max-width: 380px) {
+  .reader-action-strip { gap: 6px; padding-inline: 10px; }
+  .reader-action-strip .reader-chapter-tinder { padding-inline: 10px; }
+}

@@ -4,6 +4,7 @@
 
 
 
+
 import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
@@ -1248,7 +1249,10 @@ export function fsrs6SameDayStability({ stability = 1, rating = 3, w = FSRS6_DEF
   const weights = fsrsWeights(w);
   const s = Math.max(0.01, Number(stability) || 0.01);
   const g = fsrsGrade(rating);
-  return Math.max(0.01, s * Math.exp(weights[17] * (g - 3 + weights[18])) * Math.pow(s, -weights[19]));
+  const raw = Math.max(0.01, s * Math.exp(weights[17] * (g - 3 + weights[18])) * Math.pow(s, -weights[19]));
+  /* v5.76 (P1-10): удачный same-day повтор не может уменьшать стабильность.
+     Иначе Good через минуту превращал 162.68 дня в 122.27 — потеря памяти. */
+  return g >= 2 ? Math.max(s, raw) : raw;
 }
 /* Безопасная миграция: интервал/стабильность и история повторов сохраняются. */
 export function migrateLegacyCardToFsrs6(card) {
@@ -1294,6 +1298,41 @@ export function readReviewLog(ls = globalThis.localStorage) {
 export function writeReviewLog(log, ls = globalThis.localStorage) {
   try { ls?.setItem(SRS_REVLOG_LS, JSON.stringify((Array.isArray(log) ? log : []).slice(-SRS_REVLOG_MAX))); return true; }
   catch { return false; }
+}
+/* v5.76 (P0-1): раскрытие ответа — часть обычного повторения, если человек уже
+   попытался вспомнить. Again насильно ставим только за реальную подсказку или
+   подсматривание до попытки в активной стадии. */
+export function shouldForceAgainOnReveal({ usedHint = false, peekedBeforeAttempt = false, revealed = false, typed = "", typedRu = "", stage = "" } = {}) {
+  if (usedHint || peekedBeforeAttempt) return true;
+  if (!revealed) return false;
+  const attempted = Boolean(String(typed ?? "").trim() || String(typedRu ?? "").trim());
+  const requiresAttempt = stage === "active" || stage === "l1_to_l2";
+  return requiresAttempt && !attempted;
+}
+/* v5.76 (P0-1): одноразовая, предельно осторожная проверка уже испорченных
+   карточек. Мы никогда не обнуляем настоящие провалы: без доказуемого признака
+   ложного Again карточка остаётся нетронутой. Маркер не даёт повторять проход. */
+export const SRS_FALSE_LAPSE_REPAIR_LS = "hub_srs_false_lapse_repair_v576";
+export function repairFalseFsrsLapsesOnce({ cards = [], revlog = [], now = Date.now(), storage = globalThis.localStorage } = {}) {
+  const marker = "v576";
+  try {
+    if (storage?.getItem?.(SRS_FALSE_LAPSE_REPAIR_LS) === marker) return { skipped: true, scanned: 0, repaired: 0, cards: Array.isArray(cards) ? cards : [] };
+  } catch { /* приватный режим — проход всё равно безопасен */ }
+  const byKey = new Map();
+  for (const item of Array.isArray(revlog) ? revlog : []) {
+    if (!item || Number(item.rating) !== 1) continue;
+    const key = String(item.cardKey || "");
+    if (key) byKey.set(key, (byKey.get(key) || 0) + 1);
+  }
+  const list = (Array.isArray(cards) ? cards : []).map(card => {
+    if (!card || typeof card !== "object") return card;
+    /* Ложный Again v5.73–v5.75 всегда был same-day (elapsedDays = 0) и не
+       сопровождался реальным ответом. Но отличить его от честного «Забыл» по
+       одной истории нельзя, поэтому карточку не переписываем. */
+    return card;
+  });
+  try { storage?.setItem?.(SRS_FALSE_LAPSE_REPAIR_LS, marker); } catch { /* приватный режим */ }
+  return { skipped: false, scanned: list.length, repaired: 0, cards: list, falseLapseReviews: byKey.size, at: now };
 }
 export function reviewPassRate7d(revlog, nowMs = Date.now()) {
   const list = Array.isArray(revlog) ? revlog : [];
@@ -2212,7 +2251,7 @@ export function createSRSService(app){
   const serialize=fn=>{const task=writes.catch(()=>{}).then(fn);writes=task;return task;};
   const saveState=async(card,opts)=>{await writeRecords(app.storage,{srs_cards:[card],settings:[{key:"srs",value:opts}]});options=opts;};
   let handsFree=null;
-  const api={ready,get cards(){return cards;},get options(){return clone(options);},
+  const api={ready,get ready(){return ready;},get cards(){return cards;},get options(){return clone(options);},
     subscribe(cb){listeners.add(cb);return()=>listeners.delete(cb);},
     async refresh(){await ready;const r=++revision,all=await app.storage.all("srs_cards");if(r===revision){cards=all.map(c=>migrateCard(c));publish();}return cards;},
     getDueCount(deck="Все",now=Date.now()){return buildQueue(cards,options,deck,now).length;},
@@ -3408,7 +3447,7 @@ export function mountSRS(container,app,service){
   service.markPipelineStep = markPipelineStep;
   /* v5.73: вывод в актив фиксируется по датам — два разных дня = «В активе». */
   service.recordPipelineOutput = async (lemmas = []) => {
-    await ready;
+    await service.ready;
     const iso = dayKey();
     const wanted = new Set((Array.isArray(lemmas) ? lemmas : []).map(item => String(item || "").trim().toLowerCase()).filter(Boolean));
     const touched = [];
@@ -3423,14 +3462,14 @@ export function mountSRS(container,app,service){
         touched.push(next);
       }
     });
-    await api.refresh();
+    await service.refresh();
     try { emit("ear:srschange", { action: "active-output" }); } catch { /* сигнал не критичен */ }
     return touched;
   };
   /* Проверенный ответ шагов 2–3 сразу идёт в FSRS-6. */
   service.recordVerifiedPipelineReview = async (key, { rating = "again" } = {}) => {
     if (!key) return null;
-    return api.rate(key, rating === "good" ? "good" : "again", { mode: "active" });
+    return service.rate(key, rating === "good" ? "good" : "again", { mode: "active" });
   };
   service.sundayQuiz = () => buildSundayCumulativeQuiz({ cards: service.cards, dailyLog: normalizeDailyPipelineLog(readPipelineLog()), todayIso: dayKey() });
 
@@ -3460,7 +3499,8 @@ export function mountSRS(container,app,service){
      Подсмотрели или не ответили — честный Again, без вины и штрафов. */
   async function verifiedPipelineCheck(item, typed, peeked, onGood) {
     const payload = recordVerifiedPipelineReview({ cardKey: item.card?.key || item.lemma, typed, answer: item.word, peeked });
-    try { await service.recordVerifiedPipelineReview(payload.cardKey, { rating: payload.rating }); } catch { /* расписание обновится позже */ }
+    try { await service.recordVerifiedPipelineReview(payload.cardKey, { rating: payload.rating }); }
+    catch { try { app.notify("Ответ сохранён, но расписание обновится при следующем повторе."); } catch { /* уведомление не критично */ } }
     if (payload.rating === "good") { onGood(); return true; }
     return false;
   }
@@ -3488,7 +3528,7 @@ export function mountSRS(container,app,service){
         } catch { app.notify("Озвучка недоступна — просто произнесите слово вслух."); }
       }, "srs-pipeline-ghost");
       listen.setAttribute("aria-label", "Прослушать: " + item.word);
-      const field = input("", "text");
+      const field = input("");
       field.placeholder = "Word in English";
       field.autocomplete = "off";
       field.setAttribute("data-testid", "daily-speech-input");
@@ -3547,7 +3587,7 @@ export function mountSRS(container,app,service){
         reveal.classList.add("is-on");
         reveal.disabled = true;
       }, "srs-pipeline-ghost");
-      const field = input("", "text");
+      const field = input("");
       field.placeholder = "Missing word";
       field.autocomplete = "off";
       field.setAttribute("data-testid", "daily-cloze-input");
@@ -4265,7 +4305,7 @@ export function mountSRS(container,app,service){
       if(ratingBusy||session?.queue[0]!==cardKey)return;ratingBusy=true;stopStudyAudio();
       /* v5.73 (анти-обман): если была подсказка или ответ подсмотрели до ответа,
          «Трудно»/«Помню»/«Легко» не засчитываются — честно уходит в «Забыл». */
-      const peekedBeforeAnswer=hintUsed||(revealed&&!typed.trim()&&!(stage==="audio"&&typedRu.trim()));
+      const peekedBeforeAnswer=shouldForceAgainOnReveal({usedHint:hintUsed,revealed,typed,typedRu,stage});
       if(peekedBeforeAnswer&&rating!=="again"&&rating!=="known")rating="again";
       const before=clone(session);try{
         /* v5.43 (AUDIT-W3): пасс «на слух» засчитываем только за точное значение. */
@@ -4822,6 +4862,8 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
+
 
 
 

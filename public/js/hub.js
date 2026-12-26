@@ -12,6 +12,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -32,7 +33,7 @@ import {
   readGentleEnglish, writeGentleEnglish, readKnownWords
 } from "./storage.js";
 import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
-import { collectLocalSection, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
+import { collectLocalSection, mergeSyncPayload, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
 import { playback } from "./playback_controller.js";
 import {
   buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue,
@@ -4217,7 +4218,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.75" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.76" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5009,8 +5010,13 @@ export function installHub(app, options = {}) {
     if (names.includes("hub_roadmap.json")) {
       try {
         const data = await archive.json("hub_roadmap.json");
-        writeJsonLS("hub_roadmap_v1", data);
-        const days = Array.isArray(data?.days) ? data.days.length : 0;
+        /* v5.76 (P1-2): архив не заменяет локальную карту целиком. Слияние
+           сохраняет отметки, сделанные после последнего бэкапа. */
+        let localRoadmap = null;
+        try { localRoadmap = JSON.parse(localStorage.getItem("hub_roadmap_v1") || "null"); } catch { localRoadmap = null; }
+        const merged = localRoadmap && data ? mergeSyncPayload("roadmap", localRoadmap, data) : (data || localRoadmap);
+        writeJsonLS("hub_roadmap_v1", merged);
+        const days = Array.isArray(merged?.days) ? merged.days.length : 0;
         bump(Math.max(1, days));
       } catch { /* повреждённый roadmap пропускаем */ }
     }
@@ -5795,6 +5801,8 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
+
+
 
 
 

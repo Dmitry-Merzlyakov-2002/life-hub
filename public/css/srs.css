@@ -3,6 +3,7 @@
 
 
 
+
 /* Block 8: theme-native surfaces; no dictionary/card data in generated CSS. */
 .srs-root { color:var(--text); font:16px/1.6 var(--font-ui); padding:0; --srs-new:var(--speaker-ibrahim); --srs-learn:var(--danger); --srs-review:var(--speaker-chris); }
 .srs-root *, .offline-panel * { box-sizing:border-box; }
@@ -1042,6 +1043,20 @@
   line-height: 1.45;
   resize: vertical;
 }
+/* v5.76 (P0-2): текстовый ввод конвейера — та же геометрия, что у textarea,
+   и настоящая 44-пиксельная цель на сенсорных экранах. */
+.srs-pipeline-body input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  background: var(--surface, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+}
 .srs-pipeline-foot { display: flex; flex-wrap: wrap; gap: 8px; }
 .srs-pipeline-foot .srs-primary {
   min-height: 44px;
@@ -1056,7 +1071,7 @@
   cursor: pointer;
 }
 @media (pointer: coarse) {
-  .srs-pipeline-body textarea { font-size: 16px; }
+  .srs-pipeline-body textarea, .srs-pipeline-body input { font-size: 16px; }
   .srs-pipeline-ghost, .srs-pipeline-chip, .srs-pipeline-foot .srs-primary { font-size: 15.5px; }
 }
 
@@ -1145,3 +1160,5 @@
 .srs-pipeline-colloc { font-size: 12px; opacity: 0.7; }
 .srs-pipeline-revealed { font-size: 13px; font-style: normal; opacity: 0.9; }
 .srs-pipeline-badge { display: inline-block; margin-top: 4px; font-size: 11px; opacity: 0.8; }
+
+
