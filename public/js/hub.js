@@ -7,6 +7,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -34,7 +35,8 @@ import {
   shouldRemindUsbBackup, usbBannerPlacement, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
   BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
   loadAllBackupProviders, getBackupProvider, getBackupProviders, backupEntryName, BACKUP_SECTIONS, importResultCount,
-  checkBackupCompat, USB_LAST_TS_LS, buildDataDiagnostics, dataDiagnosticsSummary, APP_VERSION
+  checkBackupCompat, USB_LAST_TS_LS, buildDataDiagnostics, dataDiagnosticsSummary, APP_VERSION,
+  readBackupHealth, backupHealthHidden, hideBackupHealth
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 import { createUiIcon, createHubIcon, createUiArrowSvg } from "./ui_icons.js";
@@ -2208,6 +2210,134 @@ export function installHub(app, options = {}) {
     } catch { out.mathSolved = 0; }
     return out;
   }
+  /* ---------- v5.62: тихие полоски Пульса (счета, сроки, бэкап) ---------- */
+  const HUB_DUE_BILLS_HINT_LS = "hub_due_bills_hint_v1";
+  const HUB_EXPIRY_RADAR_HINT_LS = "hub_vault_expiry_radar_v1";
+  function hubReadHintList(key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  }
+  function hubGroupedNumber(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "";
+    const rounded = Math.round(number * 100) / 100;
+    const [whole, cents] = String(rounded).split(".");
+    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return cents ? `${grouped},${cents}` : grouped;
+  }
+  function hubDaysUntil(iso) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return null;
+    const target = new Date(`${iso}T00:00:00`);
+    if (Number.isNaN(target.getTime())) return null;
+    const now = new Date();
+    const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((target.getTime() - base.getTime()) / 86400000);
+  }
+  function hubStrip(title) {
+    return el("section", { class: "hub-pulse-strip", "aria-label": title }, el("p", { class: "hub-pulse-strip-title", text: title }));
+  }
+  function hubBillStrip() {
+    const bills = hubReadHintList(HUB_DUE_BILLS_HINT_LS).filter(bill => bill && bill.id);
+    if (!bills.length) return null;
+    const strip = hubStrip("Близкие счета");
+    strip.setAttribute("data-testid", "hub-bills");
+    for (const bill of bills.slice(0, 2)) {
+      const row = el("div", { class: "hub-pulse-strip-row" });
+      const when = bill.daysUntil < 0 ? `просрочен на ${Math.abs(bill.daysUntil)} дн.`
+        : bill.daysUntil === 0 ? "сегодня" : `через ${bill.daysUntil} дн.`;
+      row.append(el("span", { class: "hub-pulse-strip-text", text: `Счёт ${when}: ${bill.title} · ${hubGroupedNumber(bill.amount)} ${bill.currency || ""}`.trim() }));
+      const pay = el("button", { type: "button", class: "hub-pulse-strip-btn", text: "Оплачено", "data-testid": "hub-bill-pay" });
+      pay.addEventListener("click", () => {
+        pay.disabled = true;
+        void import("./modules/expenses.js")
+          .then(mod => (typeof mod.payRegularBillFromHint === "function" ? mod.payRegularBillFromHint(bill) : null))
+          .then(result => {
+            if (!result || result.ok === false) { pay.disabled = false; notify("Не удалось записать платёж"); return; }
+            try {
+              const rest = hubReadHintList(HUB_DUE_BILLS_HINT_LS).filter(item => String(item.id) !== String(bill.id));
+              localStorage.setItem(HUB_DUE_BILLS_HINT_LS, JSON.stringify(rest));
+            } catch { /* приватный режим */ }
+            row.remove();
+            if (!strip.querySelector(".hub-pulse-strip-row")) strip.remove();
+            notify(`Записано: ${bill.title}`);
+          })
+          .catch(() => { pay.disabled = false; notify("Не удалось записать платёж"); });
+      });
+      row.append(pay);
+      strip.append(row);
+    }
+    return strip;
+  }
+  function hubRadarStrip() {
+    const items = hubReadHintList(HUB_EXPIRY_RADAR_HINT_LS).map(item => {
+      const expiresAt = String(item?.expiresAt || "");
+      const days = hubDaysUntil(expiresAt);
+      const label = String(item?.label || "").trim().slice(0, 80);
+      if (days === null || days > 90 || !label) return null;
+      return { id: String(item?.id || ""), kind: String(item?.kind || "doc"), label, expiresAt, daysUntil: days };
+    }).filter(Boolean).sort((left, right) => left.daysUntil - right.daysUntil);
+    if (!items.length) return null;
+    const strip = hubStrip("Сроки рядом");
+    strip.setAttribute("data-testid", "hub-expiry-radar");
+    for (const item of items.slice(0, 3)) {
+      const row = el("div", { class: "hub-pulse-strip-row" });
+      const badge = item.daysUntil < 0 ? "просрочен" : item.daysUntil <= 7 ? "7 дн." : item.daysUntil <= 30 ? "30 дн." : "90 дн.";
+      row.append(
+        el("span", { class: "hub-pulse-strip-text", text: item.label }),
+        el("span", { class: "hub-pulse-strip-badge", text: badge })
+      );
+      const plan = el("button", { type: "button", class: "hub-pulse-strip-btn", text: "В Планнер", "data-testid": "expiry-to-planner" });
+      plan.addEventListener("click", () => {
+        plan.disabled = true;
+        const [, month, day] = item.expiresAt.split("-");
+        void import("./modules/planner.js")
+          .then(mod => (typeof mod.addQuickPlannerTask === "function"
+            ? mod.addQuickPlannerTask({ title: `Продлить: ${item.label} (до ${day}.${month})`, date: localDayKeyFor(), tag: "Дом", sourceRef: `vault_expiry:${item.id}` })
+            : null))
+          .then(result => {
+            if (result && result.ok) notify(result.duplicate ? "Это дело уже есть в Планнере." : "Дело добавлено в Планнер.");
+            else notify("Не удалось добавить дело.");
+          })
+          .catch(() => notify("Не удалось добавить дело."))
+          .finally(() => { plan.disabled = false; });
+      });
+      row.append(plan);
+      strip.append(row);
+    }
+    return strip;
+  }
+  function hubBackupStrip() {
+    if (backupHealthHidden(Date.now())) return null;
+    const health = readBackupHealth(Date.now(), true);
+    if (health.status !== "due" && health.status !== "never") return null;
+    const strip = hubStrip("Здоровье бэкапа");
+    strip.setAttribute("data-testid", "hub-backup-health");
+    const row = el("div", { class: "hub-pulse-strip-row" });
+    row.append(el("span", { class: "hub-pulse-strip-text", text: health.message }));
+    const save = el("button", { type: "button", class: "hub-pulse-strip-btn", text: "Сохранить .zip", "data-testid": "hub-backup-health-btn" });
+    save.addEventListener("click", () => {
+      save.disabled = true;
+      void runUsbExport(save).then(() => { strip.remove(); });
+    });
+    const snooze = el("button", { type: "button", class: "hub-pulse-strip-close", text: "×", "aria-label": "Скрыть напоминание о бэкапе на 7 дней" });
+    snooze.addEventListener("click", () => { hideBackupHealth(Date.now()); strip.remove(); });
+    row.append(save, snooze);
+    strip.append(row);
+    return strip;
+  }
+  function pulseExtras() {
+    const wrap = el("div", { class: "hub-pulse-extras" });
+    for (const build of [hubBillStrip, hubRadarStrip, hubBackupStrip]) {
+      try {
+        const node = build();
+        if (node) wrap.append(node);
+      } catch { /* одна полоска не должна ломать Пульс */ }
+    }
+    return wrap.childElementCount ? wrap : null;
+  }
+
   function buildPulseCard() {
     if (pulseHidden()) return null;
     /* v5.0: «Пульс дня» по умолчанию, переключатель День | Неделя внутри карточки. */
@@ -2273,7 +2403,9 @@ export function installHub(app, options = {}) {
       paintMoney();
       const expensesRow = el("div", { class: "hub-pulse-expenses", "data-pulse": "expenses" },
         el("span", { class: "hub-pulse-label", text: "Расходы" }), money, eye);
-      body.replaceChildren(switchRow, grid, expensesRow, el("p", { class: "hub-pulse-note", text: pulse.quiet ? (mode === "week" ? "Спокойная неделя — это тоже нормально." : "Спокойный день — это тоже нормально.") : "Просто картина дня, без оценок." }));
+      const extras = pulseExtras();
+      const note = el("p", { class: "hub-pulse-note", text: pulse.quiet ? (mode === "week" ? "Спокойная неделя — это тоже нормально." : "Спокойный день — это тоже нормально.") : "Просто картина дня, без оценок." });
+      body.replaceChildren(...[switchRow, grid, expensesRow, extras, note].filter(Boolean));
       for (const button of [dayBtn, weekBtn]) {
         const active = (button === dayBtn) === (mode === "day");
         button.setAttribute("aria-selected", String(active));
@@ -3175,7 +3307,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.61" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.62" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -4751,3 +4883,5 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
+
+

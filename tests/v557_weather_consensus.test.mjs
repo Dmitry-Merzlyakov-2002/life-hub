@@ -1,6 +1,7 @@
 
 
 
+
 import { fileURLToPath } from "node:url";
 /* v5.57: погодная пилюля Хаба, четыре модели Open-Meteo и согласие прогноза. */
 import test from "node:test";
@@ -328,10 +329,10 @@ test("v5.57 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.57 VERSION: shell, docs, CI, guide и backup синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.61");
+  assert.equal(version, "5.62");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v561-1");
+  assert.equal(shell, "ear-shell-v562-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -342,7 +343,7 @@ test("v5.57 VERSION: shell, docs, CI, guide и backup синхронны", () =>
   assert.ok(pages.includes(`APP_VERSION = "${version}"`));
   assert.ok(pages.includes(`MONOLITH v${version}`));
   assert.ok(pages.includes("sleep 20"));
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.61"));
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.62"));
   assert.ok(readText("README.md").includes("## MONOLITH v5.59"));
 });
 
@@ -363,6 +364,8 @@ test("v5.57 GUIDE: ровно пять вкладок и новые маркер
     assert.ok(guide.includes(marker), `guide.js потерял ${marker}`);
   }
 });
+
+
 
 
 

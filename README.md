@@ -3,7 +3,8 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.61
+
+# English Audio Reader (`earApp`) · MONOLITH v5.62
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -131,9 +132,19 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **ИИ:** `⚡ Быстро` / `✦ Качественно` с живым статусом; Connected Speech `🎧 Из книги` и `🎙 Вариант ИИ`.
 - **SRS:** `🖼 Визуальный квиз` (Dual Coding).
 - **Темы:** настраиваемая подсветка для всех 6 тем (яркость и площадь), на «Бумаге» скрыта.
-- **Оболочка:** `ear-shell-v561-1`, 119 путей, без миграций БД.
+- **Оболочка:** `ear-shell-v562-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.62 — Frictionless Life & Money Pack
+- Версии: `APP_VERSION=APP_RELEASE=5.62`, `SHELL_CACHE=ear-shell-v562-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
+- Быстрая запись слышит валюту и понимает категорию: «аренда 650 евро» становится тратой 650 EUR в «Жильё», «такси 1.500 динар» — 1500 RSD, «книги 2.5к рублей» — 2500 RUB; живая строка превью показывает «650 EUR · ≈ 76 180 RSD · Жильё», а слово валюты больше не попадает в заголовок.
+- Планнер получил один тап «На завтра · N»: все незакрытые дела дня переезжают на завтра с сохранением сферы, напоминания и заметок, а тост «Перенесено на завтра: N» умеет отменять перенос.
+- Регулярные счёта можно закрыть кнопкой «Оплачено» прямо в Расходах, Планнере и Пульсе: создаётся обычная трата схемы `couple-expenses.html` с `regularId` и `monthKey`, без поля `deleted`, а подсказка `hub_due_bills_hint_v1` не содержит ничего лишнего.
+- Радар сроков 90/30/7 показывает документы и карты с бейджами и кнопкой «В Планнер», создавая дело «Продлить: …» с дедупликацией по `sourceRef`; в `hub_vault_expiry_radar_v1` лежат только id, вид, подпись и дата — двухпарольная изоляция не нарушена.
+- Заметки получили шаблоны «Покупки на неделю», «Поездка / перелёт» и «Документы в МУП / быт», а «Снять все галочки» одним тапом готовит список к новому кругу и сразу автосохраняет.
+- «Здоровье бэкапа» спокойно напоминает «Бэкап: 32 дн. назад» или «Бэкап: ещё не делали» с кнопкой «Сохранить .zip», обновляет `lastBackupAt` сразу и умеет тихо скрыться на 7 дней.
+- Проверки: `tests/v562_life_money_pack.test.mjs` покрывает валюты и категории, перенос дел, регулярные счёта, радар сроков, шаблоны заметок, здоровье бэкапа и CI-гарды. Подробности — в `CURRENT_SPEC.md`, раздел «v5.62».
 
 ## MONOLITH v5.61 — Bugfix Sweep: Math Unlock, Fast News AI Chat, Exact QR, UI Polish, Notes Autosave & Phone Reminders
 - Версии: `APP_VERSION=APP_RELEASE=5.61`, `SHELL_CACHE=ear-shell-v561-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
@@ -488,6 +499,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 

@@ -1,4 +1,5 @@
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
@@ -174,6 +175,62 @@ export function replaceNoteChecklist(text, items) {
   const at = first < 0 ? kept.length : Math.min(first, kept.length);
   kept.splice(at, 0, block);
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+}
+
+/* ---------- v5.62: шаблоны чек-листов и «снять все галочки» ---------- */
+export const NOTES_CHECKLIST_TEMPLATES = Object.freeze({
+  groceries: Object.freeze({
+    id: "groceries",
+    title: "Покупки на неделю",
+    folder: "main",
+    tags: Object.freeze(["покупки"]),
+    items: Object.freeze(["Овощи и фрукты", "Молочное и яйца", "Хлеб и крупы", "Мясо / рыба", "Кофе / чай", "Бытовая химия и мелочи"])
+  }),
+  trip: Object.freeze({
+    id: "trip",
+    title: "Поездка / перелёт",
+    folder: "main",
+    tags: Object.freeze(["поездка"]),
+    items: Object.freeze(["Паспорт и билеты", "Зарядки и пауэрбанк", "Аптечка", "Страховка", "Одежда по погоде"])
+  }),
+  mup: Object.freeze({
+    id: "mup",
+    title: "Документы в МУП / быт",
+    folder: "main",
+    tags: Object.freeze(["документы"]),
+    items: Object.freeze(["Паспорт + копии", "Белый картон", "Договор аренды", "Квитанция об оплате"])
+  })
+});
+
+/* Чистая функция: готовый черновик заметки-чек-листа в формате «- [ ] пункт». */
+export function createChecklistTemplate(templateId) {
+  const template = NOTES_CHECKLIST_TEMPLATES[String(templateId || "")];
+  if (!template) return null;
+  const items = template.items.map(text => ({ checked: false, text: String(text) }));
+  return {
+    templateId: template.id,
+    title: template.title,
+    folder: template.folder,
+    tags: [...template.tags],
+    items: items.map(item => item.text),
+    body: serializeNoteChecklist(items)
+  };
+}
+
+/* Чистая функция: снимает все галочки, сохраняя тексты пунктов и прозу.
+   Понимает и «- [x] пункт» в body, и структурный массив checklist. */
+export function resetChecklistItems(note) {
+  const source = note && typeof note === "object" ? note : {};
+  const body = String(source.body || "");
+  const parsed = parseNoteChecklist(body).filter(item => cleanNoteChecklistItemText(item.text));
+  const updated = { ...source, updatedAt: Date.now() };
+  if (parsed.length) {
+    updated.body = replaceNoteChecklist(body, parsed.map(item => ({ ...item, checked: false })));
+  }
+  if (Array.isArray(source.checklist)) {
+    updated.checklist = source.checklist.map(item => ({ ...item, checked: false }));
+  }
+  return updated;
 }
 
 export function notePreview(body, max = 120) {
@@ -1352,7 +1409,7 @@ export async function mount(container, ctx = {}) {
         const row = el("div", { class: "notes-checklist-row" });
         const box = el("input", { type: "checkbox", "aria-label": "Пункт выполнен" });
         box.checked = Boolean(item.checked);
-        box.addEventListener("change", () => { item.checked = box.checked; syncChecklistBody(); });
+        box.addEventListener("change", () => { item.checked = box.checked; syncChecklistBody(); renderChecklist(); });
         const input = el("input", { type: "text", class: "notes-checklist-input", placeholder: "Пункт", "aria-label": "Текст пункта", value: item.text || "" });
         input.addEventListener("input", () => { item.text = input.value; syncChecklistBody(); });
         const remove = el("button", { type: "button", class: "notes-checklist-remove", text: "×", "aria-label": "Удалить пункт" });
@@ -1360,6 +1417,19 @@ export async function mount(container, ctx = {}) {
         row.append(box, input, remove);
         checklistEditor.append(row);
       });
+      /* v5.62: один тап снимает все галочки — список готов к новому кругу. */
+      if (checklistItems.some(item => item.checked)) {
+        const reset = el("button", { type: "button", class: "notes-mini notes-reset-checks", text: "Снять все галочки", "data-testid": "notes-reset-checks" });
+        reset.addEventListener("click", () => {
+          checklistItems = checklistItems.map(item => ({ ...item, checked: false }));
+          renderChecklist();
+          syncChecklistBody();
+          queueAutosave();
+          flushAutosave();
+          notify("Галочки сняты — список готов к новому кругу");
+        });
+        checklistEditor.append(reset);
+      }
     };
     renderChecklist();
     const boxToggle = el("button", { type: "button", class: "notes-mini", text: "☑ Добавить пункт", "data-testid": "notes-checkbox" });
@@ -1456,6 +1526,35 @@ export async function mount(container, ctx = {}) {
     const flushOnHidden = () => { if (document.visibilityState === "hidden") flushAutosave(); };
     document.addEventListener("visibilitychange", flushOnHidden);
     window.addEventListener("pagehide", flushAutosave);
+
+    /* v5.62: спокойные шаблоны чек-листа — один тап добавляет готовый список. */
+    const templatesBox = el("div", { class: "notes-templates" });
+    const templatesBtn = el("button", { type: "button", class: "notes-mini", text: "Шаблоны", "data-testid": "notes-templates-btn", "aria-expanded": "false" });
+    const templatesList = el("div", { class: "notes-template-list", hidden: true });
+    for (const [templateId, templateLabel] of [["groceries", "Покупки на неделю"], ["trip", "Поездка / перелёт"], ["mup", "Документы в МУП / быт"]]) {
+      const pill = el("button", { type: "button", class: "notes-mini notes-template-pill", text: templateLabel, "data-testid": `notes-template-${templateId}` });
+      pill.addEventListener("click", () => {
+        const template = createChecklistTemplate(templateId);
+        if (!template) return;
+        if (!String(titleInput.value || "").trim()) titleInput.value = template.title;
+        const known = new Set(checklistItems.map(item => cleanNoteChecklistItemText(item.text)));
+        for (const text of template.items) {
+          if (known.has(text)) continue;
+          known.add(text);
+          checklistItems.push({ checked: false, text });
+        }
+        renderChecklist();
+        syncChecklistBody();
+        queueAutosave();
+        notify(`Шаблон «${template.title}» добавлен.`);
+      });
+      templatesList.append(pill);
+    }
+    templatesBtn.addEventListener("click", () => {
+      templatesList.hidden = !templatesList.hidden;
+      templatesBtn.setAttribute("aria-expanded", String(!templatesList.hidden));
+    });
+    templatesBox.append(templatesBtn, templatesList);
 
     const error = el("p", { class: "notes-error", hidden: true });
     const save = el("button", { type: "button", class: "notes-primary", text: existing ? "Сохранить" : "Добавить", "data-testid": "notes-save" });
@@ -1680,7 +1779,7 @@ export async function mount(container, ctx = {}) {
     /* v5.47: панель мягкой практики — только для обычных заметок. */
     if (!secret) dialogBody.append(coachBar, enPill, enPanel, coachCheck, coachReview);
     if (secretToggle) dialogBody.append(secretToggle);
-    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, checklistEditor, error, autosaveLabel, save);
+    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, templatesBox, checklistEditor, error, autosaveLabel, save);
     if (pinToggle) dialogBody.append(pinToggle);
     if (remove) dialogBody.append(remove);
     dialog.append(headRow, dialogBody);
@@ -1883,5 +1982,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 

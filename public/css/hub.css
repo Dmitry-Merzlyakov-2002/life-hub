@@ -4,6 +4,7 @@
 
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -1374,6 +1375,16 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   opacity: 0.72;
 }
 .hub-quick-comment { font-size: 14px; opacity: 0.85; }
+/* v5.62: строка «650 EUR · ≈ 76 180 RSD · Жильё» — читаемая, но тихая. */
+.hub-quick-preview-meta {
+  margin: 0;
+  color: var(--accent, inherit);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
 .hub-quick-body { max-height: 84px; overflow: hidden; }
 .hub-quick-actions { display: flex; flex: 0 0 auto; gap: 8px; justify-content: flex-end; }
 .hub-quick-cancel,
@@ -2528,4 +2539,60 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .hub-set-card.hub-set-fold { overflow: hidden; }
 .hub-set-card.hub-set-fold > summary.hub-set-fold-title {
   background: transparent; border: 0; border-radius: inherit; box-shadow: none;
+}
+
+
+
+/* v5.62: тихие полоски Пульса — счета, сроки, здоровье бэкапа. */
+.hub-pulse-extras { display: grid; gap: 8px; margin-top: 10px; }
+.hub-pulse-strip {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: 14px;
+  background: var(--card-bg, var(--surface, rgba(255, 255, 255, 0.03)));
+}
+.hub-pulse-strip-title { margin: 0; color: var(--muted); font: 600 11px/1.3 var(--font-ui); letter-spacing: 0.02em; }
+.hub-pulse-strip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.hub-pulse-strip-text { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; font: 500 13px/1.4 var(--font-ui); }
+.hub-pulse-strip-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 999px;
+  color: var(--accent, inherit);
+  font: 600 11px/1.4 var(--font-ui);
+}
+.hub-pulse-strip-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent, inherit);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hub-pulse-strip-btn:disabled { opacity: 0.6; cursor: default; }
+.hub-pulse-strip-close {
+  flex: 0 0 auto;
+  width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .hub-pulse-strip-btn,
+  .hub-pulse-strip-close { min-height: 44px; }
+  .hub-pulse-strip-btn { font-size: 16px; }
 }

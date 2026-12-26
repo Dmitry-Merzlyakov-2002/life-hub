@@ -1,5 +1,6 @@
 
 
+
 /* v5.34: Quick Capture — «Быстрый ввод за 5 секунд».
    Один текстовый разбор для трёх модулей: Расходы, Планнер, Заметки.
    Никаких side-effects на импорте: файл можно безопасно импортировать в Node (тесты).
@@ -28,8 +29,8 @@ export const CURRENCY_LABELS = {
 };
 
 export const CURRENCY_ALIASES = {
-  RSD: ["rsd", "дин", "динар", "динара", "динаров", "din", "dinar", "dinars"],
-  EUR: ["eur", "евро", "euro", "евра", "евр"],
+  RSD: ["rsd", "дин", "динар", "динара", "динаров", "din", "dinar", "dinars", "рсд"],
+  EUR: ["eur", "евро", "euro", "евра", "евр", "€"],
   RUB: ["rub", "руб", "рубль", "рубля", "рублей", "₽"],
   USD: ["usd", "доллар", "доллара", "долларов", "бакс", "бакса", "баксов", "$"],
   GEL: ["gel", "лари", "лар", "₾"]
@@ -64,6 +65,90 @@ export const NOTE_FOLDER_ALIASES = {
 };
 
 export const PLANNER_TAG_LIST = ["Личное", "Работа", "Учёба", "Дом", "Покупки"];
+
+/* v5.62: спокойные подсказки валюты для превью, когда курсы ещё не загружены.
+   Значение — сколько единиц базовой валюты (RSD) стоит одна единица валюты. */
+export const PREVIEW_FALLBACK_RATES = Object.freeze({ RSD: 1, EUR: 117.2, USD: 108.5, RUB: 1.35, GEL: 40 });
+export const PREVIEW_RATES_LS = "hub_expenses_rates_v1";
+
+/* v5.62: умная категория — только валидные id категорий Расходов.
+   Ключи совпадают с expenses.js: visas, transport_intl, housing, food, furniture,
+   connectivity, medical, local_transport, other. */
+const EXPENSE_CATEGORY_WORDS = Object.freeze({
+  food: ["кофе", "кафе", "еда", "продукт", "продукты", "обед", "ужин", "завтрак", "ресторан", "пицца", "суши", "макси", "maxi", "lidl", "idea", "идея", "маркет", "market", "grocer", "grocery", "food", "coffee", "lunch", "dinner", "хлеб", "молоко", "овощ", "фрукт", "мясо"],
+  local_transport: ["такси", "taxi", "автобус", "bus", "трамвай", "метро", "бензин", "топливо", "fuel", "парковка", "каршеринг", "bolt", "yandex"],
+  transport_intl: ["билет", "билеты", "самолёт", "самолет", "поезд", "авиа", "plane", "train", "flight", "рейс"],
+  housing: ["аренда", "аренду", "квартира", "жильё", "жилье", "rent", "инфостан", "infostan", "коммунал", "электричеств", "electricity", "отопление", "счёт", "счет"],
+  connectivity: ["интернет", "internet", "связь", "телефон", "мобильный", "wifi", "подписка", "subscription", "netflix", "spotify", "ai", "chatgpt", "icloud", "google"],
+  medical: ["аптека", "pharmacy", "врач", "doctor", "лекарств", "медиц", "клиника", "стоматолог", "анализ"],
+  furniture: ["мебель", "техника", "ikea", "икеа", "диван", "стол", "стул", "лампа", "холодильник", "пылесос"],
+  visas: ["виза", "визы", "visa", "документ", "паспорт", "mup", "муп", "внж", "permit", "нотариус"]
+});
+
+function escapeCategoryWord(value) {
+  return String(value || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/* Чистая функция: по тексту траты возвращает id категории из expenses.js. */
+export function inferExpenseCategory(text) {
+  const low = String(text || "").toLowerCase();
+  if (!low.trim()) return "other";
+  for (const [catId, words] of Object.entries(EXPENSE_CATEGORY_WORDS)) {
+    for (const word of words) {
+      const re = new RegExp("(?:^|[^\\p{L}])" + escapeCategoryWord(word) + "(?![\\p{L}])", "u");
+      if (re.test(low)) return catId;
+    }
+  }
+  return "other";
+}
+
+function normalizePreviewRates(rates) {
+  const table = rates && typeof rates === "object" ? (rates.rates || rates) : null;
+  const out = {};
+  for (const code of CURRENCY_CODES) {
+    const value = Number(table?.[code]);
+    if (Number.isFinite(value) && value > 0) out[code] = value;
+  }
+  for (const code of CURRENCY_CODES) if (!out[code] && PREVIEW_FALLBACK_RATES[code]) out[code] = PREVIEW_FALLBACK_RATES[code];
+  return out;
+}
+
+/* Чистая функция: пересчёт суммы в базовую валюту по кэшу курсов Расходов.
+   Возвращает число (в единицах валюты) или null, если пересчёт невозможен. */
+export function convertPreviewAmount(amount, fromCurrency, baseCurrency, rates) {
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return null;
+  const from = String(fromCurrency || "").toUpperCase();
+  const base = String(baseCurrency || "").toUpperCase();
+  if (!CURRENCY_CODES.includes(from) || !CURRENCY_CODES.includes(base)) return null;
+  if (from === base) return Math.round(value * 100) / 100;
+  const table = normalizePreviewRates(rates);
+  if (!(table[from] > 0) || !(table[base] > 0)) return null;
+  const converted = (value * table[from]) / table[base];
+  if (!Number.isFinite(converted)) return null;
+  return Math.round(converted * 100) / 100;
+}
+
+/* Курсы из кэша Расходов; при отсутствии — спокойные значения по умолчанию. */
+export function readPreviewRates(storage) {
+  const store = storage || (typeof localStorage !== "undefined" ? localStorage : null);
+  if (!store) return { ...PREVIEW_FALLBACK_RATES };
+  try {
+    const parsed = JSON.parse(store.getItem(PREVIEW_RATES_LS) || "null");
+    if (parsed && typeof parsed === "object") return normalizePreviewRates(parsed);
+  } catch { /* приватный режим — остаются спокойные курсы */ }
+  return { ...PREVIEW_FALLBACK_RATES };
+}
+
+export function formatPreviewNumber(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "";
+  const rounded = Math.round(number * 100) / 100;
+  const text = Number.isInteger(rounded) ? String(rounded) : String(rounded);
+  const [whole, cents] = text.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return cents ? `${grouped},${cents}` : grouped;
+}
 
 export const BASE_CATEGORY_NAMES = {
   food: "Еда",
@@ -1119,7 +1204,38 @@ export function mountQuickCapture(host, deps = {}) {
     if (state.overrides.date) exp.date = state.overrides.date;
     if (state.overrides.catId) { exp.catId = state.overrides.catId; const custom = (currentOptions().categories || []).find(item => String(item.id) === exp.catId); exp.catName = custom?.name || BASE_CATEGORY_NAMES[exp.catId] || exp.catId; }
     if (state.overrides.amountCents) { exp.amountCents = state.overrides.amountCents; exp.amount = exp.amountCents / 100; exp.hasAmount = true; }
+    /* v5.62: если парсер не узнал категорию — спокойно уточняем её по словам
+       траты, оставаясь только на валидных id категорий Расходов. */
+    if (String(exp.catId || "") === "other") {
+      const inferred = inferExpenseCategory(exp.comment || state.text);
+      if (inferred && inferred !== "other") {
+        exp.catId = inferred;
+        const custom = (currentOptions().categories || []).find(item => String(item.id) === inferred);
+        exp.catName = custom?.name || BASE_CATEGORY_NAMES[inferred] || inferred;
+      }
+    }
     return exp;
+  }
+
+  /* v5.62: живая строка превью — сумма, валютная подсказка и категория. */
+  function previewMetaLine(parsed) {
+    const exp = expenseView(parsed);
+    if (!exp.hasAmount || !Number.isFinite(Number(exp.amountCents))) return null;
+    const currency = String(exp.currency || "").toUpperCase();
+    const base = String(currentOptions().baseCurrency || currency || "RSD").toUpperCase();
+    const amount = Number(exp.amountCents) / 100;
+    const parts = [`${formatPreviewNumber(amount)} ${currency}`.trim()];
+    if (currency && base && currency !== base) {
+      const converted = convertPreviewAmount(amount, currency, base, readPreviewRates());
+      if (converted !== null) parts.push(`≈ ${formatPreviewNumber(converted)} ${base}`);
+    }
+    const catName = String(exp.catName || BASE_CATEGORY_NAMES[exp.catId] || "").trim();
+    if (catName) parts.push(catName);
+    return el("p", {
+      class: "hub-quick-preview-meta",
+      "data-testid": "hub-quick-preview-meta",
+      text: parts.join(" · ")
+    });
   }
 
   function taskView(parsed) {
@@ -1221,7 +1337,8 @@ export function mountQuickCapture(host, deps = {}) {
       render();
     }, "hub-quick-date"));
     const comment = exp.comment ? el("p", { class: "hub-quick-comment", text: exp.comment }) : null;
-    return [chips, comment];
+    const meta = previewMetaLine(parsed);
+    return [chips, meta, comment].filter(Boolean);
   }
 
   function renderTask(parsed) {
@@ -1732,5 +1849,7 @@ export function mountQuickCapture(host, deps = {}) {
     }
   };
 }
+
+
 
 

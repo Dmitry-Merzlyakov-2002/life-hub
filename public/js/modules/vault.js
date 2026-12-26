@@ -3,6 +3,7 @@
 
 
 
+
 /* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
@@ -140,6 +141,90 @@ export function readVaultExpiryHints() {
       return isIsoDate(remindAt) ? { expires, remindAt } : { expires };
     }).filter(Boolean);
   } catch { return []; }
+}
+
+/* ---------- v5.62: радар сроков 90/30/7 ---------- */
+export const HUB_EXPIRY_RADAR_LS = "hub_vault_expiry_radar_v1";
+
+/* Только безопасные метаданные: id, вид, короткая подпись и дата. */
+export function buildExpiryRadarItems(docs, cards) {
+  const items = [];
+  const push = (kind, raw) => {
+    if (!raw || typeof raw !== "object") return;
+    const expiresAt = isIsoDate(raw.expires) ? String(raw.expires) : "";
+    if (!expiresAt) return;
+    const label = String(raw.title || raw.label || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    const id = String(raw.id || "").slice(0, 80);
+    if (!label || !id) return;
+    items.push({ id, kind, label, expiresAt });
+  };
+  for (const doc of Array.isArray(docs) ? docs : []) push("doc", doc);
+  for (const card of Array.isArray(cards) ? cards : []) push("card", card);
+  return items;
+}
+
+export function writeExpiryRadarHints(docs, cards) {
+  const items = buildExpiryRadarItems(docs, cards).slice(0, 120);
+  try { localStorage.setItem(HUB_EXPIRY_RADAR_LS, JSON.stringify(items)); return true; }
+  catch { return false; }
+}
+
+export function readExpiryRadarHints() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(HUB_EXPIRY_RADAR_LS) || "[]");
+    const list = Array.isArray(parsed) ? parsed : [];
+    return list.map(item => {
+      const expiresAt = String(item?.expiresAt || item?.expires || "");
+      if (!isIsoDate(expiresAt)) return null;
+      const label = String(item?.label || item?.title || "").trim().slice(0, 80);
+      if (!label) return null;
+      return { id: String(item?.id || ""), kind: String(item?.kind || "doc"), label, expiresAt };
+    }).filter(Boolean);
+  } catch { return []; }
+}
+
+/* Чистая функция: раскладывает сроки по корзинам, ближайшие — первыми.
+   Всё, что дальше 90 дней, в радар не попадает. */
+export function classifyExpiryRadar(items, now = new Date()) {
+  const buckets = { expired: [], urgent: [], soon: [], upcoming: [] };
+  const date = now instanceof Date ? now : new Date(now);
+  const today = Number.isNaN(date.getTime()) ? localTodayISO() : localTodayISO(date);
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!item || typeof item !== "object") continue;
+    const expiresAt = String(item.expiresAt || item.expires || "");
+    if (!isIsoDate(expiresAt)) continue;
+    const days = daysUntilExpiry(expiresAt, today);
+    if (days === null || days > 90) continue;
+    const entry = {
+      id: String(item.id || ""),
+      kind: String(item.kind || "doc"),
+      label: String(item.label || item.title || "").trim().slice(0, 80),
+      expiresAt,
+      daysUntil: days
+    };
+    if (days < 0) buckets.expired.push(entry);
+    else if (days <= 7) buckets.urgent.push(entry);
+    else if (days <= 30) buckets.soon.push(entry);
+    else buckets.upcoming.push(entry);
+  }
+  for (const key of Object.keys(buckets)) {
+    buckets[key].sort((left, right) => left.daysUntil - right.daysUntil || left.label.localeCompare(right.label));
+  }
+  return buckets;
+}
+
+export function expiryRadarBadge(days) {
+  const value = Number(days);
+  if (!Number.isFinite(value)) return "";
+  if (value < 0) return "просрочен";
+  if (value <= 7) return "7 дн.";
+  if (value <= 30) return "30 дн.";
+  return "90 дн.";
+}
+
+export function expiryRadarFlat(buckets) {
+  if (!buckets || typeof buckets !== "object") return [];
+  return [...(buckets.expired || []), ...(buckets.urgent || []), ...(buckets.soon || []), ...(buckets.upcoming || [])];
 }
 
 /* v5.36: единая оценка сроков и для Сейфа, и для Планнера, и для Хаба. */
@@ -1228,6 +1313,7 @@ export async function mount(container, ctx = {}) {
   function saveCards(next) {
     state.cards = next;
     if (!writeJson(VAULT_CARDS_LS, next)) notify("Не удалось сохранить карту.");
+    writeExpiryRadarHints(state.docs, next);
     paint();
   }
 
@@ -1241,6 +1327,8 @@ export async function mount(container, ctx = {}) {
     /* v5.10 (ECO-04): обновляем только сроки — для тихой подсказки в Планнере.
        v5.49: подсказки остаются строго локальными и в облако не уходят. */
     writeVaultExpiryHints(next);
+    /* v5.62: радар сроков — только id, вид, подпись и дата. */
+    writeExpiryRadarHints(next, state.cards);
     await pushDocsToCloud(next, state.docsTombstones);
     return true;
   }
@@ -1303,6 +1391,7 @@ export async function mount(container, ctx = {}) {
     const merged = mergeE2eRecords([...state.docs, ...state.docsTombstones], Array.isArray(cloudPayload) ? cloudPayload : []);
     state.docs = merged.live.map(normalizeDoc).filter(Boolean);
     state.docsTombstones = merged.tombstones;
+    writeExpiryRadarHints(state.docs, state.cards);
     const containerData = await sealWithPassword([...merged.live, ...merged.tombstones], password);
     writeJson(VAULT_LS, containerData);
     writeVaultExpiryHints(state.docs);
@@ -1476,6 +1565,44 @@ export async function mount(container, ctx = {}) {
     return box;
   }
 
+  /* v5.62: спокойный радар сроков — 90/30/7, без паники и без секретов. */
+  function expiryRadarStrip() {
+    const items = readExpiryRadarHints();
+    if (!items.length) return null;
+    const flat = expiryRadarFlat(classifyExpiryRadar(items, new Date()));
+    if (!flat.length) return null;
+    const strip = el("section", { class: "vault-radar", "data-testid": "vault-expiry-radar", "aria-label": "Сроки документов и карт" });
+    strip.append(el("p", { class: "vault-radar-title", text: "Сроки рядом" }));
+    for (const item of flat.slice(0, 4)) {
+      const row = el("div", { class: "vault-radar-row" });
+      const badge = expiryRadarBadge(item.daysUntil);
+      row.append(
+        el("span", { class: "vault-radar-label", text: item.label }),
+        el("span", { class: "vault-radar-badge", text: badge }),
+        el("span", { class: "vault-radar-date", text: formatVaultShortDate(item.expiresAt, false) })
+      );
+      const plan = el("button", { type: "button", class: "vault-mini vault-radar-plan", text: "В Планнер", "data-testid": "expiry-to-planner" });
+      plan.addEventListener("click", () => {
+        plan.disabled = true;
+        const [, month, day] = item.expiresAt.split("-");
+        const title = `Продлить: ${item.label} (до ${day}.${month})`;
+        void import("./planner.js")
+          .then(mod => (typeof mod.addQuickPlannerTask === "function"
+            ? mod.addQuickPlannerTask({ title, date: localTodayISO(), tag: "Дом", sourceRef: `vault_expiry:${item.id}` })
+            : null))
+          .then(result => {
+            if (result && result.ok) notify(result.duplicate ? "Это дело уже есть в Планнере." : "Дело добавлено в Планнер.");
+            else notify("Не удалось добавить дело.");
+          })
+          .catch(() => notify("Не удалось добавить дело."))
+          .finally(() => { plan.disabled = false; });
+      });
+      row.append(plan);
+      strip.append(row);
+    }
+    return strip;
+  }
+
   function paint() {
     /* v5.42 (AUDIT-W2): автозакрытие относится только к секретным документам. */
     idleSelect.hidden = state.tab !== "docs";
@@ -1488,7 +1615,9 @@ export async function mount(container, ctx = {}) {
       tab.addEventListener("click", () => { state.tab = id; paint(); });
       tabs.append(tab);
     }
-    body.replaceChildren(tabs);
+    const radar = expiryRadarStrip();
+    if (radar) body.replaceChildren(tabs, radar);
+    else body.replaceChildren(tabs);
     if (state.tab === "docs") body.append(docsView());
     else body.append(cardsView());
   }
@@ -2885,6 +3014,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

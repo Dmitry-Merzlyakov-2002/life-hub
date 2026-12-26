@@ -1,5 +1,6 @@
 
 
+
 /* v4.3 «📝 Заметки» — обычные и секретная папка.
    Все цвета берутся из темы Хаба, поэтому модуль живёт в любой из 6 тем. */
 
@@ -472,3 +473,17 @@
   color: var(--muted); text-align: right;
 }
 .notes-autosave:empty { display: none; }
+
+
+
+/* v5.62: шаблоны чек-листа и «снять все галочки» — тихие 44px кнопки. */
+.notes-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.notes-template-list { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.notes-template-list[hidden] { display: none; }
+.notes-template-pill { min-height: 44px; }
+.notes-reset-checks { align-self: flex-start; min-height: 44px; margin-top: 6px; }
+@media (pointer: coarse) {
+  .notes-template-pill,
+  .notes-reset-checks,
+  [data-testid="notes-templates-btn"] { min-height: 44px; }
+}

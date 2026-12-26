@@ -7,6 +7,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js";
 /* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
@@ -24,7 +25,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.61";
+export const APP_VERSION = "5.62";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -447,6 +448,53 @@ export function writeUsbBackupState(patch = {}) {
   } catch { return false; }
 }
 
+/* ---------- v5.62: спокойный индикатор «Здоровье бэкапа» ---------- */
+export const BACKUP_HEALTH_HIDE_LS = "hub_backup_health_hide_until_v1";
+
+export function evaluateBackupHealth({ lastBackupAt, intervalDays = 30, now = Date.now(), hasUserData = true } = {}) {
+  const interval = Number.isFinite(Number(intervalDays)) ? Math.round(Number(intervalDays)) : 30;
+  const timestamp = Number(now instanceof Date ? now.getTime() : now);
+  const current = Number.isFinite(timestamp) ? timestamp : Date.now();
+  if (interval <= 0) {
+    return { status: "off", daysAgo: null, intervalDays: interval, message: "Напоминание о бэкапе выключено" };
+  }
+  if (!hasUserData) {
+    return { status: "off", daysAgo: null, intervalDays: interval, message: "Пока нечего сохранять" };
+  }
+  const last = Number(lastBackupAt) || 0;
+  if (!(last > 0)) {
+    return { status: "never", daysAgo: null, intervalDays: interval, message: "Бэкап: ещё не делали" };
+  }
+  const daysAgo = Math.max(0, Math.floor((current - last) / 86400000));
+  if (daysAgo >= interval) {
+    return { status: "due", daysAgo, intervalDays: interval, message: `Бэкап: ${daysAgo} дн. назад` };
+  }
+  return { status: "fresh", daysAgo, intervalDays: interval, message: `Бэкап: ${daysAgo === 0 ? "сегодня" : `${daysAgo} дн. назад`}` };
+}
+
+/* Читаем те же ключи, что и Настройки → Резервная копия, чтобы цифры совпадали. */
+export function readBackupHealth(now = Date.now(), hasUserData = true) {
+  const state = readUsbBackupState();
+  let lastBackupAt = Number(state.lastAt) || 0;
+  if (!lastBackupAt) {
+    try { lastBackupAt = Number(localStorage.getItem(LAST_BACKUP_LS)) || 0; } catch { lastBackupAt = 0; }
+  }
+  return evaluateBackupHealth({ lastBackupAt, intervalDays: state.intervalDays, now, hasUserData });
+}
+
+export function backupHealthHidden(now = Date.now()) {
+  try {
+    const until = Number(localStorage.getItem(BACKUP_HEALTH_HIDE_LS)) || 0;
+    return until > Number(now instanceof Date ? now.getTime() : now);
+  } catch { return false; }
+}
+
+export function hideBackupHealth(now = Date.now()) {
+  const base = Number(now instanceof Date ? now.getTime() : now) || Date.now();
+  try { localStorage.setItem(BACKUP_HEALTH_HIDE_LS, String(base + 7 * 86400000)); return true; }
+  catch { return false; }
+}
+
 /* v5.2 (USR-10): новый пользователь не видит баннер флешки над приветствием — компактная строка внизу,
    пока не прошло 7 дней использования; полный баннер вверху — когда данные накоплены. */
 export const USB_NEW_USER_DAYS = 7;
@@ -621,6 +669,8 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
+
 
 
 

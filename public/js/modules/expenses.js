@@ -1,3 +1,4 @@
+
 /* v4.1 MONOLITH: модуль «💳 Расходы» — трекер трат пары.
    Полностью переписан с нуля (без Alpine.js), совместим с базой Firestore `expense-7f67f`:
    users/{uid} · workspaces/{wid} · workspaces/{wid}/expenses/{id} · workspaces/{wid}/fxTrades/{id}.
@@ -374,6 +375,8 @@ export async function addQuickExpense(input = {}) {
     comment,
     method,
     createdBy: typeof input.createdBy === "string" ? input.createdBy : quickUid(),
+    regularId: typeof input.regularId === "string" ? input.regularId : "",
+    monthKey: /^\d{4}-\d{2}$/.test(String(input.monthKey || "")) ? String(input.monthKey) : "",
     /* v5.42 (AUDIT-W2): createdAt уходит в Firestore ТОЛЬКО как serverTimestamp().
        Локальная метка — createdAtLocal, иначе couple-expenses.html получает Number. */
     createdAt: null,
@@ -497,6 +500,150 @@ export function subscriptionToExpenseDraft(due) {
     comment: String(due.title || "").slice(0, 280),
     createdAtLocal: 0
   };
+}
+
+/* ---------- v5.62: регулярные счета с одним тапом «Оплачено» ---------- */
+export const HUB_DUE_BILLS_LS = "hub_due_bills_hint_v1";
+
+function isoFromParts(year, month, day) {
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function dayNumber(iso) {
+  const [year, month, day] = String(iso || "").split("-").map(Number);
+  if (!year || !month || !day) return NaN;
+  return new Date(year, month - 1, day).getTime();
+}
+
+function normalizeBillTitle(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().toLocaleLowerCase("ru");
+}
+
+/* v5.62: активные регулярные счета, срок которых близко, и за текущий месяц
+   ещё нет траты. Ничего не пишем — только читаем и считаем. */
+export function collectDueRegularBills(regulars, expenses, now = new Date(), windowDays = 2) {
+  const date = now instanceof Date ? now : new Date(now);
+  const base = Number.isNaN(date.getTime()) ? new Date() : date;
+  const year = base.getFullYear();
+  const month = base.getMonth() + 1;
+  const day = base.getDate();
+  const monthIso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+  const todayIso = isoFromParts(year, month, day);
+  const span = Number.isFinite(Number(windowDays)) ? Math.max(0, Math.round(Number(windowDays))) : 2;
+  const fromTime = dayNumber(todayIso) - 5 * 86400000;
+  const untilTime = dayNumber(todayIso) + span * 86400000;
+  const lastDay = daysInMonthOf(year, month);
+  const list = Array.isArray(expenses) ? expenses : [];
+  const out = [];
+  for (const raw of Array.isArray(regulars) ? regulars : []) {
+    const bill = normalizeSubscription(raw);
+    if (!bill || !bill.enabled) continue;
+    const dueDay = Math.min(bill.dayOfMonth, lastDay);
+    const dueDate = isoFromParts(year, month, dueDay);
+    const dueTime = dayNumber(dueDate);
+    if (!Number.isFinite(dueTime) || dueTime < fromTime || dueTime > untilTime) continue;
+    const title = normalizeBillTitle(bill.title);
+    const paid = list.some(expense => {
+      if (!expense || typeof expense !== "object") return false;
+      const expenseMonth = String(expense.monthKey || "") || String(expense.date || "").slice(0, 7);
+      if (expenseMonth !== monthIso) return false;
+      if (String(expense.regularId || "") === String(bill.id)) return true;
+      return title && normalizeBillTitle(expense.comment) === title;
+    });
+    if (paid) continue;
+    const daysUntil = Math.round((dueTime - dayNumber(todayIso)) / 86400000);
+    out.push({
+      id: bill.id,
+      title: bill.title,
+      amount: fromCents(bill.amountCents),
+      amountCents: bill.amountCents,
+      currency: bill.currency,
+      category: bill.catId,
+      catId: bill.catId,
+      method: bill.method,
+      dueDate,
+      daysUntil,
+      monthKey: monthIso,
+      status: daysUntil < 0 ? "overdue" : daysUntil === 0 ? "today" : "soon"
+    });
+  }
+  return out.sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.title.localeCompare(right.title));
+}
+
+/* v5.62: один тап «Оплачено» — обычная трата в схеме Расходов, без deleted.
+   regularId и monthKey — только метаданные, чтобы не заплатить дважды за месяц. */
+export function payRegularBillNow(bill, { expenses, now } = {}) {
+  const list = Array.isArray(expenses) ? expenses : [];
+  const source = bill && typeof bill === "object" ? bill : null;
+  if (!source) return { expense: null, expenses: [...list] };
+  const amountCents = Number.isFinite(Number(source.amountCents)) ? Math.round(Number(source.amountCents)) : toCents(source.amount);
+  if (!(amountCents > 0)) return { expense: null, expenses: [...list] };
+  const title = String(source.title || "").replace(/\s+/g, " ").trim().slice(0, 280);
+  if (!title) return { expense: null, expenses: [...list] };
+  const date = now instanceof Date && !Number.isNaN(now.getTime()) ? localDateISO(now)
+    : (/^\d{4}-\d{2}-\d{2}$/.test(String(source.dueDate || "")) ? String(source.dueDate) : localDateISO());
+  const monthIso = /^\d{4}-\d{2}$/.test(String(source.monthKey || "")) ? String(source.monthKey) : date.slice(0, 7);
+  const id = makeClientTxId("exp", `sub:${String(source.id || title)}:${monthIso}`);
+  const item = normalizeExpense({
+    id,
+    clientTxId: id,
+    amountCents,
+    currency: CURRENCIES.includes(up(source.currency)) ? up(source.currency) : "EUR",
+    catId: typeof source.category === "string" && source.category ? source.category
+      : (typeof source.catId === "string" && source.catId ? source.catId : "other"),
+    type: "recurring",
+    method: PAYMENT_METHODS.includes(source.method) ? source.method : "card",
+    date,
+    comment: title,
+    regularId: String(source.id || ""),
+    monthKey: monthIso,
+    createdAt: null,
+    createdAtLocal: Date.now(),
+    updatedAt: Date.now()
+  });
+  if (!item) return { expense: null, expenses: [...list] };
+  const next = [...list.filter(expense => expense && expense.id !== item.id && expense.clientTxId !== item.clientTxId), item];
+  return { expense: item, expenses: next };
+}
+
+/* v5.62: оплата счёта из Планнера или Хаба — тот же обычный путь траты. */
+export async function payRegularBillFromHint(bill) {
+  const draft = payRegularBillNow(bill, { expenses: [], now: new Date() });
+  if (!draft.expense) return { ok: false, error: "Платёж не собрался" };
+  const result = await addQuickExpense({
+    amountCents: draft.expense.amountCents,
+    currency: draft.expense.currency,
+    catId: draft.expense.catId,
+    type: draft.expense.type,
+    date: draft.expense.date,
+    comment: draft.expense.comment,
+    method: draft.expense.method,
+    clientTxId: draft.expense.id,
+    regularId: draft.expense.regularId,
+    monthKey: draft.expense.monthKey
+  });
+  return result;
+}
+
+/* Тихая подсказка для Хаба и Планнера — только суммы и сроки, без импортов. */
+export function buildDueBillsHint(regulars, expenses, now = new Date()) {
+  return collectDueRegularBills(regulars, expenses, now).map(bill => ({
+    id: bill.id,
+    title: bill.title,
+    amount: bill.amount,
+    amountCents: bill.amountCents,
+    currency: bill.currency,
+    category: bill.category,
+    dueDate: bill.dueDate,
+    daysUntil: bill.daysUntil,
+    status: bill.status
+  }));
+}
+
+export function writeDueBillsHint(regulars, expenses, now = new Date()) {
+  const hint = buildDueBillsHint(regulars, expenses, now);
+  try { localStorage.setItem(HUB_DUE_BILLS_LS, JSON.stringify(hint)); } catch { /* приватный режим */ }
+  return hint;
 }
 
 /* v4.4 (P0-9): сравнение по updatedAt убрано. Старое приложение couple-expenses.html
@@ -1520,7 +1667,11 @@ function normalizeExpense(raw) {
     createdBy: typeof raw.createdBy === "string" ? raw.createdBy : "",
     createdAt: raw.createdAt ?? null,
     createdAtLocal: stableCreatedAt(raw),
-    updatedAt: Number(raw.updatedAt || 0) || 0
+    updatedAt: Number(raw.updatedAt || 0) || 0,
+    /* v5.62: необязательные метки регулярного счёта — без них повторная
+       оплата за тот же месяц не отличима от обычной траты. */
+    ...(typeof raw.regularId === "string" && raw.regularId ? { regularId: raw.regularId.slice(0, 80) } : {}),
+    ...(/^\d{4}-\d{2}$/.test(String(raw.monthKey || "")) ? { monthKey: String(raw.monthKey) } : {})
   };
 }
 
@@ -1708,6 +1859,8 @@ export async function mount(container, ctx = {}) {
     state.fx = fx.map(normalizeFx).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     state.queue = queue.filter(item => item && item.id);
     state.subs = (await store.all(SUBSCRIPTIONS_STORE)).map(normalizeSubscription).filter(Boolean);
+    /* v5.62: тихая подсказка о близких счетах для Хаба и Планнера. */
+    writeDueBillsHint(state.subs, state.expenses);
     await loadSyncedIds();
   }
 
@@ -1735,6 +1888,7 @@ export async function mount(container, ctx = {}) {
     for (const old of previous) if (!state.subs.some(item => item.id === old.id)) await store.remove(SUBSCRIPTIONS_STORE, old.id);
     for (const item of state.subs) await store.put(SUBSCRIPTIONS_STORE, item);
     await store.put(EXPENSES_META_STORE, { id: "subs_updated_at", at: Date.now() });
+    writeDueBillsHint(state.subs, state.expenses);
     if (push) pushSubsToCloud();
   }
 
@@ -2271,6 +2425,7 @@ export async function mount(container, ctx = {}) {
     await store.put("expenses", item);
     await persistPrefs({ lastCurrency: item.currency, lastCatId: item.catId, lastMethod: item.method, lastType: item.type });
     void pushExpense(item);
+    writeDueBillsHint(state.subs, state.expenses);
     paint();
     return item;
   }
@@ -3450,6 +3605,20 @@ export async function mount(container, ctx = {}) {
     return card;
   }
 
+  /* v5.62: один тап «Оплачено» — записываем обычную трату и закрываем месяц счёта. */
+  async function payBillNow(bill) {
+    if (!bill || !bill.id) return false;
+    const result = payRegularBillNow(bill, { expenses: state.expenses, now: nowDate() });
+    if (!result.expense) { notify("Не удалось записать платёж."); return false; }
+    const saved = await saveExpense(result.expense);
+    if (!saved) { notify("Не удалось записать платёж."); return false; }
+    const monthIso = /^\d{4}-\d{2}$/.test(String(bill.monthKey || "")) ? String(bill.monthKey) : String(saved.date || "").slice(0, 7);
+    await persistSubs(state.subs.map(sub => (sub.id === bill.id ? { ...sub, lastAppliedMonth: monthIso } : sub)));
+    writeDueBillsHint(state.subs, state.expenses);
+    notify(`Записано: ${bill.title} · ${formatMoney(bill.amountCents, bill.currency)}`);
+    return true;
+  }
+
   function subscriptionsSection() {
     const card = el("section", { class: "expenses-card expenses-subs", "data-testid": "exp-subs" });
     const head = el("div", { class: "expenses-card-head" });
@@ -3459,6 +3628,29 @@ export async function mount(container, ctx = {}) {
     head.append(add);
     card.append(head, el("p", { class: "expenses-muted", text: "Аренда, интернет, спортзал, сервисы: в нужный день предложим записать платёж обычной регулярной тратой. Шаблоны личные и не попадают в общее пространство." }));
     if (!state.subs.length) card.append(el("p", { class: "expenses-muted", text: "Подписок пока нет." }));
+    /* v5.62: близкие счета — тихая строка с одной кнопкой «Оплачено». */
+    const dueBills = collectDueRegularBills(state.subs, state.expenses, nowDate());
+    if (dueBills.length) {
+      const dueWrap = el("div", { class: "expenses-bills", "data-testid": "exp-bills-soon" });
+      dueWrap.append(el("p", { class: "expenses-muted", text: "Скоро списание — можно отметить сразу." }));
+      for (const bill of dueBills) {
+        const row = el("div", { class: "expenses-bill-row", "data-testid": "exp-bill" });
+        const when = bill.daysUntil < 0 ? `просрочен на ${Math.abs(bill.daysUntil)} дн.`
+          : bill.daysUntil === 0 ? "сегодня" : `через ${bill.daysUntil} дн.`;
+        row.append(
+          el("span", { class: "expenses-bill-title", text: bill.title }),
+          el("span", { class: "expenses-bill-meta", text: `${when} · ${formatMoney(bill.amountCents, bill.currency)}` })
+        );
+        const pay = el("button", { type: "button", class: "expenses-primary expenses-bill-pay", text: "Оплачено", "data-testid": "exp-bill-pay" });
+        pay.addEventListener("click", () => {
+          pay.disabled = true;
+          void payBillNow(bill).then(ok => { if (!ok) pay.disabled = false; });
+        });
+        row.append(pay);
+        dueWrap.append(row);
+      }
+      card.append(dueWrap);
+    }
     for (const sub of state.subs) {
       const row = el("div", { class: "expenses-regular-row", "data-testid": "exp-sub-row" });
       row.append(
@@ -3705,3 +3897,5 @@ function attachChipScroller(box, activeSel) {
     if (ro) { try { ro.disconnect(); } catch { /* уже отключён */ } }
   };
 }
+
+

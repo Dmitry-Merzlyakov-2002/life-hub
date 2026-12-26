@@ -1,5 +1,6 @@
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -179,7 +180,9 @@ export function normalizePlannerTask(raw) {
     deletedAt: Number.isFinite(Number(raw.deletedAt)) ? Number(raw.deletedAt) : 0,
     /* v5.42 (AUDIT-W2): валидная originalDate переживает перезагрузку и правку,
        иначе бейдж «Перенесено» пропадает после reload. */
-    originalDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.originalDate || "")) ? String(raw.originalDate) : ""
+    originalDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.originalDate || "")) ? String(raw.originalDate) : "",
+    /* v5.62: мягкая ссылка на источник (срок Сейфа и т.п.) — только для дедупликации. */
+    sourceRef: typeof raw.sourceRef === "string" ? raw.sourceRef.slice(0, 120) : ""
   };
 }
 
@@ -227,6 +230,29 @@ export function rolloverOverdueTasks(tasks, todayIso) {
     return { ...task, originalDate: task.originalDate || task.date, date: today, updatedAt: Date.now() };
   });
   return { tasks: next, moved };
+}
+
+/* v5.62: одно касание «На завтра» — переносим только незакрытые ручные дела
+   выбранного дня. Привычки, Roadmap, выполненные и удалённые не трогаем.
+   Заголовок, сфера (tag), напоминание и заметки сохраняются как есть. */
+export function rolloverUnfinishedTasks(tasks, fromDateIso, toDateIso) {
+  const ISO = /^\d{4}-\d{2}-\d{2}$/;
+  const from = ISO.test(String(fromDateIso || "")) ? String(fromDateIso) : "";
+  const to = ISO.test(String(toDateIso || "")) ? String(toDateIso) : "";
+  const list = Array.isArray(tasks) ? tasks : [];
+  if (!from || !to) return { tasks: [...list], movedIds: [], movedCount: 0 };
+  const movedIds = [];
+  const next = list.map(task => {
+    if (!task || typeof task !== "object") return task;
+    if (task.done || task.deleted) return task;
+    if (task.habit || task.habitId || task.roadmap || task.roadmapId
+      || task.source === "roadmap" || task.source === "habit"
+      || task.kind === "roadmap" || task.kind === "habit") return task;
+    if (String(task.date || "") !== from) return task;
+    movedIds.push(task.id);
+    return { ...task, originalDate: task.originalDate || from, date: to, updatedAt: Date.now() };
+  });
+  return { tasks: next, movedIds, movedCount: movedIds.length };
 }
 
 /* v5.24: одинаковые ручные дела не размножаются от двойного тапа.
@@ -634,10 +660,17 @@ export async function addQuickPlannerTask(input = {}) {
     date,
     time: input.time || "",
     main: Boolean(input.isMain),
-    tag
+    tag,
+    note: typeof input.note === "string" ? input.note : "",
+    sourceRef: typeof input.sourceRef === "string" ? input.sourceRef : ""
   });
   if (!candidate) return { ok: false, error: "Дело не собралось" };
   const tasks = await readPlannerTasks();
+  /* v5.62: одно и то же дело из Сейфа не размножается — сверяем sourceRef. */
+  if (candidate.sourceRef) {
+    const linked = tasks.find(task => task && !task.deleted && task.sourceRef === candidate.sourceRef);
+    if (linked) return { ok: true, duplicate: true, task: linked };
+  }
   const duplicate = findPlannerDuplicate(tasks, candidate);
   if (duplicate) return { ok: true, duplicate: true, task: duplicate };
   /* На дату — только одно «Главное»: новое дело сохраняется обычным, чужое не ломаем. */
@@ -1053,6 +1086,107 @@ export async function mount(container, ctx = {}) {
     return false;
   };
   rolloverNow(todayIso);
+
+  /* v5.62: кнопка «На завтра · N» — один тап переносит все незакрытые дела дня. */
+  function rolloverTomorrowButton() {
+    const from = cursorISO;
+    const to = plannerAddDays(cursorISO, 1);
+    const result = rolloverUnfinishedTasks(tasks, from, to);
+    if (!result.movedCount) return null;
+    const button = el("button", {
+      type: "button",
+      class: "planner-rollover-tomorrow",
+      "data-testid": "planner-rollover-tomorrow",
+      text: `На завтра · ${result.movedCount}`,
+      "aria-label": `Перенести незакрытые дела на завтра: ${result.movedCount}`
+    });
+    button.addEventListener("click", () => {
+      const planned = rolloverUnfinishedTasks(tasks, from, to);
+      if (!planned.movedCount) return;
+      const before = new Map((Array.isArray(tasks) ? tasks : []).map(task => [task?.id, task]));
+      tasks = planned.tasks;
+      const writes = planned.movedIds
+        .map(id => tasks.find(task => task?.id === id))
+        .filter(Boolean)
+        .map(task => writePlannerTask(task));
+      void Promise.all(writes).then(() => {
+        try {
+          const api = globalThis.__monolithCloud;
+          if (api && typeof api.requestSync === "function") api.requestSync("planner");
+        } catch { /* облако недоступно */ }
+        rerender();
+        showToast({
+          message: `Перенесено на завтра: ${planned.movedCount}`,
+          testid: "planner-rollover-toast",
+          actions: [{
+            label: "Отменить",
+            run: () => {
+              const originals = planned.movedIds.map(id => before.get(id)).filter(Boolean);
+              tasks = tasks.map(task => (planned.movedIds.includes(task?.id) ? before.get(task.id) : task));
+              void Promise.all(originals.map(task => writePlannerTask(task))).then(() => {
+                try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
+                rerender();
+                showToast({ message: "Перенос отменён", testid: "planner-rollover-undo-toast" });
+              });
+            }
+          }]
+        });
+      });
+    });
+    return button;
+  }
+
+  /* v5.62: тихая полоска близких счетов. Данные читаем только из подсказки
+     Расходов, без статических импортов модулей. */
+  const PLANNER_DUE_BILLS_LS = "hub_due_bills_hint_v1";
+  function readDueBillsHint() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(PLANNER_DUE_BILLS_LS) || "[]");
+      return Array.isArray(parsed) ? parsed.filter(bill => bill && bill.id) : [];
+    } catch { return []; }
+  }
+  function dropDueBillHint(id) {
+    try {
+      const rest = readDueBillsHint().filter(bill => String(bill.id) !== String(id));
+      localStorage.setItem(PLANNER_DUE_BILLS_LS, JSON.stringify(rest));
+    } catch { /* приватный режим */ }
+  }
+  function dueBillsStrip() {
+    const bills = readDueBillsHint();
+    if (!bills.length) return null;
+    const strip = el("section", { class: "planner-bills", "data-testid": "planner-bills", "aria-label": "Близкие счета" });
+    for (const bill of bills.slice(0, 2)) {
+      const row = el("div", { class: "planner-bill-row" });
+      const when = bill.daysUntil < 0 ? `просрочен на ${Math.abs(bill.daysUntil)} дн.`
+        : bill.daysUntil === 0 ? "сегодня" : `через ${bill.daysUntil} дн.`;
+      const amount = `${formatPlannerBillAmount(bill.amount)} ${bill.currency || ""}`.trim();
+      row.append(el("span", { class: "planner-bill-text", text: `Счёт ${when}: ${bill.title} · ${amount}` }));
+      const pay = el("button", { type: "button", class: "planner-bill-pay", text: "Оплачено", "data-testid": "planner-bill-pay" });
+      pay.addEventListener("click", () => {
+        pay.disabled = true;
+        void import("./expenses.js")
+          .then(mod => (typeof mod.payRegularBillFromHint === "function" ? mod.payRegularBillFromHint(bill) : null))
+          .then(result => {
+            if (!result || result.ok === false) { pay.disabled = false; showToast({ message: "Не удалось записать платёж", testid: "planner-bill-toast" }); return; }
+            dropDueBillHint(bill.id);
+            rerender();
+            showToast({ message: `Записано: ${bill.title}`, testid: "planner-bill-toast" });
+          })
+          .catch(() => { pay.disabled = false; showToast({ message: "Не удалось записать платёж", testid: "planner-bill-toast" }); });
+      });
+      row.append(pay);
+      strip.append(row);
+    }
+    return strip;
+  }
+  function formatPlannerBillAmount(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return "";
+    const rounded = Math.round(number * 100) / 100;
+    const [whole, cents] = String(rounded).split(".");
+    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+    return cents ? `${grouped},${cents}` : grouped;
+  }
 
   function rolloverCard() {
     if (prefs.rolloverMode !== "ask") return null;
@@ -1624,6 +1758,13 @@ export async function mount(container, ctx = {}) {
       const rollover = rolloverCard();
       if (rollover) wrap.append(rollover);
     }
+    /* v5.62: «На завтра · N» живёт в виде дня и работает для любого выбранного дня. */
+    const tomorrowBtn = rolloverTomorrowButton();
+    if (tomorrowBtn) wrap.append(tomorrowBtn);
+    if (cursorISO === todayIso) {
+      const bills = dueBillsStrip();
+      if (bills) wrap.append(bills);
+    }
 
     const active = getPlannerTasksForDate(tasks, cursorISO).filter((task) => !task.done);
     const done = getPlannerTasksForDate(tasks, cursorISO).filter((task) => task.done);
@@ -2101,5 +2242,7 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
+
 
 

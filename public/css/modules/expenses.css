@@ -1,4 +1,5 @@
 
+
 /* v4.1 Life Hub: модуль «💳 Расходы». Живёт на токенах активной темы —
    финансовая типографика, крупные суммы, тактильные строки, SVG-пончик без Chart.js. */
 
@@ -1011,3 +1012,24 @@
   }
 }
 
+
+
+
+/* v5.62: близкие регулярные счета — спокойная строка с кнопкой «Оплачено». */
+.expenses-bills { display: grid; gap: 8px; margin-top: 10px; }
+.expenses-bill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised, var(--surface));
+}
+.expenses-bill-title { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; font: 600 14px/1.35 var(--font-ui); }
+.expenses-bill-meta { flex: 0 1 auto; color: var(--muted); font: 500 12px/1.35 var(--font-ui); }
+.expenses-bill-pay { flex: 0 0 auto; min-height: 44px; }
+@media (pointer: coarse) {
+  .expenses-bill-pay { min-height: 44px; }
+}

@@ -3,6 +3,7 @@
 
 
 
+
 /* v4.3 «🔐 Сейф и Карты» — документы под Паролем №2 и скидочные карты со штрихкодами. */
 
 .vault-root {
@@ -597,4 +598,33 @@
 .vault-viewer-actions .vault-mini {
   display: inline-flex; align-items: center; justify-content: center;
   padding: 0 8px; text-overflow: clip;
+}
+
+
+
+/* v5.62: радар сроков 90/30/7 — спокойные строки с бейджем и действием. */
+.vault-radar {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 94%, var(--accent) 6%);
+}
+.vault-radar-title { margin: 0; color: var(--muted); font: 600 12px/1.3 var(--font-ui); }
+.vault-radar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.vault-radar-label { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 13px/1.35 var(--font-ui); }
+.vault-radar-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 999px;
+  color: var(--accent);
+  font: 600 11px/1.4 var(--font-ui);
+}
+.vault-radar-date { flex: 0 0 auto; color: var(--muted); font: 500 11px/1.4 var(--font-ui); }
+.vault-radar-plan { flex: 0 0 auto; min-height: 44px; }
+@media (pointer: coarse) {
+  .vault-radar-plan { min-height: 44px; }
 }
