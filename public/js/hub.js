@@ -3163,6 +3163,45 @@ export function installHub(app, options = {}) {
           "data-testid": "daily-intake-split",
           text: `Тексты: ${intakeText} / 10 (2 × 5) · Книги: ${intakeBook} / 5`
         }));
+        /* v5.73 (TASK 2): спокойный предохранитель нагрузки в «Плане дня». */
+        let guard = null;
+        try { if (api && typeof api.getLoadGuard === "function") guard = api.getLoadGuard(); } catch { guard = null; }
+        if (guard && guard.pausedNew) {
+          const box = el("section", { class: "hub-load-guard", "data-testid": "srs-load-guard" });
+          box.append(
+            el("strong", { class: "hub-load-guard-title", text: "Сейчас лучше без новых слов" }),
+            el("p", {
+              class: "hub-muted",
+              text: guard.reason === "due_backlog"
+                ? `Сегодня много повторений (${guard.dueCount}). Сначала разберём их — новые слова подождут.`
+                : "Последняя неделя была трудной. Сначала закрепим знакомое — новые слова подождут."
+            }),
+            el("p", {
+              class: "hub-muted hub-load-guard-stats",
+              "data-testid": "srs-load-guard-stats",
+              text: `Повторений сегодня: ${guard.dueCount} · Точность 7д: ${guard.passRate7d === null ? "—" : Math.round(guard.passRate7d * 100) + "%"}`
+            })
+          );
+          const override = el("button", { type: "button", class: "hub-studio-pill", "data-testid": "srs-load-guard-override", text: "Всё равно добавить" });
+          override.addEventListener("click", () => box.remove());
+          box.append(override);
+          panel.append(box);
+        }
+        /* v5.73 (TASK 3): воскресный кумулятивный квиз — 60 секунд речи. */
+        let quiz = null;
+        try { if (api && typeof api.sundayQuiz === "function") quiz = api.sundayQuiz(); } catch { quiz = null; }
+        const sunday = el("section", { class: "hub-sunday-quiz", "data-testid": "sunday-cumulative-quiz" });
+        const quizWords = Array.isArray(quiz?.words) ? quiz.words : [];
+        sunday.append(
+          el("h4", { class: "hub-sunday-title", text: "Воскресный кумулятивный квиз" }),
+          el("p", { class: "hub-muted", text: quiz?.prompt || "60 секунд: расскажите историю вслух, используя слова недели." }),
+          el("p", {
+            class: "hub-muted hub-sunday-words",
+            text: quizWords.length ? `Слова: ${quizWords.map(item => item.word).join(" · ")}` : "Сначала добавьте слова на этой неделе — квиз соберётся сам."
+          })
+        );
+        if (!quiz || !quiz.isSunday) sunday.hidden = true;
+        panel.append(sunday);
         const openStep = step => {
           const number = Number(step?.order) || 1;
           if (api && typeof api.openPipelineStep === "function") { api.openPipelineStep(number); return; }
@@ -3208,6 +3247,11 @@ export function installHub(app, options = {}) {
           pill("Произношение", "english-studio-pron", () => {
             try { dialog.close(); } catch { /* уже закрыт */ }
             void openModule("pronunciation");
+          }),
+          pill("Воскресный квиз", "english-free-sunday", () => {
+            sunday.hidden = false;
+            sunday.classList.add("is-open");
+            try { sunday.scrollIntoView({ block: "nearest" }); } catch { /* прокрутка не критична */ }
           }),
           pill("Книги EN", "english-free-books", () => {
             try { dialog.close(); } catch { /* уже закрыт */ }
@@ -4143,7 +4187,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.72" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.73" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );

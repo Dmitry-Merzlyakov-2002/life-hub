@@ -2743,7 +2743,7 @@ test("v4.7: scheduleCard — целевая запоминаемость 0.85 д
   const calm = srs.scheduleCard(card, "good", { desiredRetention: 0.85 }, now);
   const ielts92 = srs.scheduleCard(card, "good", { desiredRetention: 0.92 }, now);
   assert.ok(calm.due_at - now > ielts92.due_at - now);
-  assert.deepEqual(srs.SRS_RETENTION_PRESETS.map(item => item.value), [0.85, 0.9, 0.92]);
+  assert.deepEqual(srs.SRS_RETENTION_PRESETS.map(item => item.value), [0.85, 0.9]);
 });
 
 test("v4.7: IELTS Part 2 — cue cards (тема + 4 пункта) и проверка без Band score", () => {

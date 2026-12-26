@@ -1,4 +1,16 @@
-# CURRENT_SPEC — earApp v5.72
+# CURRENT_SPEC — earApp v5.73
+
+## v5.73 — True FSRS-6 Scheduler, Smart Load Guard, Verified Daily Pipeline & 2-Day Delayed Active Transfer
+
+- Планировщик SRS переписан на настоящий FSRS-6: 21 официальный вес `FSRS6_DEFAULT_WEIGHTS`, целевая запоминаемость `0.90`, степенная кривая забывания с `DECAY = -w[20]` и `FACTOR`, формулы S0/D0, обновления сложности, recall/lapse/same-day stability и `fsrs6NextInterval`. Никаких npm-пакетов — только чистый JS в `public/js/srs.js`.
+- Одиночная новая карточка, которую 91 день оценивают только `Good`, даёт 4–6 повторений (а не 14 лавиной), а повторное `Hard` монотонно растит стабильность и интервал — слово больше не запирается на одном дне.
+- Легаси-карточки мигрируют через `migrateLegacyCardToFsrs6`: стабильность от `interval`/`stability`, сложность в границах 1–10, due/reps/lapses сохраняются, ставится `fsrsVersion: 6`. Настройка `0.92` («92% IELTS») мягко переезжает на `0.90`, пресеты — только 0.85 и 0.90.
+- Анти-обман: подсказка или подсмотренный ответ переводят «Трудно»/«Помню»/«Легко» в честный `Again`; кнопки по умолчанию — «Забыл» и «Помню». Журнал `hub_srs_revlog_v1` хранит `{ ts, cardKey, rating, elapsedDays, stability, responseMs }` и ограничен последними 5 000 записями.
+- Умный предохранитель `evaluateSrsLoadGuard({ cards, revlog, nowMs, maxDue = 60, minPassRate = 0.80 })`: считает `dueCount`, точность за 7 дней (`null` при менее 10 повторениях), возвращает `pausedNew`, `reason` и `recommendedNewCap`. Баннер `data-testid="srs-load-guard"` с тихой статистикой и кнопкой «Всё равно добавить» есть в «Плане дня» и воронке текста.
+- Конвейер дня исправлен: никакого алфавитного тай-брейка, приоритет когорт — отложенный активный перенос (1 дата, 1–7 дней), затем недавно добавленные или забытые, затем зрелые карточки с детерминированной ротацией по хешу `todayIso`. Шаги 2–3 проверяемые и кормят FSRS-6 через `recordVerifiedPipelineReview`; шаг 4 (`data-testid="daily-step-4"`) прячет английские формы (`active-hidden-targets`), показывает русский смысл и коллокацию, а «Подсмотреть» оставляет слово на «1/2».
+- Активный перенос — по-настоящему два разных дня: `activeUseDates`, `recordActiveOutputUse`, `isTrulyActive`; первый день — «В процессе (1/2 · вернём через 1–3 дн)», второй — «В активе». Из верхней коллокации воронки рождается чанк-карточка (смысл + контекст с пропуском → целый чанк), а по воскресеньям — кумулятивный квиз `sunday-cumulative-quiz` на 60 секунд речи.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.73`, `SHELL_CACHE=ear-shell-v573-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет. Все прежние проверки версий в `tests/` переведены на 5.73.
+- Проверки: `tests/v573_fsrs6_loadguard_active_transfer.test.mjs`.
 
 ## v5.72 — 2×5 Text Funnel with Auto-Collocations & Up-to-5/Day Book Quota
 

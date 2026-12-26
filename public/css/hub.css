@@ -2963,3 +2963,28 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 @media (pointer: coarse) {
   .hub-studio-intake { font-size: 14px; }
 }
+
+/* ===== v5.73: предохранитель нагрузки и воскресный квиз в «Плане дня» ===== */
+.hub-load-guard {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-primary, rgba(255, 255, 255, 0.16));
+  border-radius: 14px;
+  background: var(--surface-secondary, rgba(255, 255, 255, 0.05));
+  display: grid;
+  gap: 6px;
+}
+.hub-load-guard-title { font-size: 15px; }
+.hub-load-guard-stats { font-size: 12px; opacity: 0.7; }
+.hub-sunday-quiz {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-primary, rgba(255, 255, 255, 0.16));
+  border-radius: 14px;
+  background: var(--surface-secondary, rgba(255, 255, 255, 0.06));
+  display: grid;
+  gap: 6px;
+}
+.hub-sunday-quiz.is-open { border-color: var(--accent, #7aa7ff); }
+.hub-sunday-title { font-size: 15px; margin: 0; }
+.hub-sunday-words { font-size: 12px; }

@@ -676,6 +676,57 @@ function pipelineCardScore(card) {
   return score;
 }
 
+/* ===== v5.73 (TASK 3): активный перенос за 2 разных дня + честная ротация ===== */
+const isoDayNumber = value => {
+  const text = pipelineDayKey(value);
+  if (!text) return 0;
+  const time = Date.parse(text + "T00:00:00Z");
+  return Number.isFinite(time) ? Math.floor(time / DAY) : 0;
+};
+function stableHash(text) {
+  let hash = 2166136261;
+  const source = String(text || "");
+  for (let i = 0; i < source.length; i++) {
+    hash ^= source.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+export function activeUseDatesOf(card) {
+  const list = Array.isArray(card?.activeUseDates) ? card.activeUseDates : [];
+  return [...new Set(list.map(pipelineDayKey).filter(Boolean))].sort();
+}
+/* Отмечаем живое использование слова в Output: только дата, без оценок и вины. */
+export function recordActiveOutputUse(card, todayIso) {
+  if (!card || typeof card !== "object") return card;
+  const iso = pipelineDayKey(todayIso);
+  const dates = activeUseDatesOf(card);
+  if (iso && !dates.includes(iso)) dates.push(iso);
+  dates.sort();
+  return { ...card, activeUseDates: dates };
+}
+export function isTrulyActive(card) {
+  return activeUseDatesOf(card).length >= 2;
+}
+export function activeTransferLabel(card) {
+  const count = activeUseDatesOf(card).length;
+  if (count >= 2) return "В активе";
+  if (count === 1) return "В процессе (1/2 · вернём через 1–3 дн)";
+  return "";
+}
+/* Проверяемый ответ: подсказка/подсмотр не засчитываются — только Again. */
+export function verifiedPipelineRating({ typed = "", answer = "", peeked = false } = {}) {
+  const clean = value => String(value || "").toLowerCase().replace(/[^a-z0-9'-]+/g, " ").replace(/\s+/g, " ").trim();
+  const given = clean(typed), expected = clean(answer);
+  if (peeked || !given || !expected) return "again";
+  return given === expected ? "good" : "again";
+}
+/* Мост в FSRS-6: проверенный ответ сразу обновляет расписание карточки. */
+export function recordVerifiedPipelineReview({ cardKey = "", typed = "", answer = "", peeked = false } = {}) {
+  const rating = verifiedPipelineRating({ typed, answer, peeked });
+  return { cardKey: String(cardKey || ""), rating, ratingValue: rating === "good" ? 3 : 1, verified: rating === "good" };
+}
+
 export function buildDailyVocabPipeline({ cards = [], dailyLog = {}, todayIso = "", limit = DAILY_PIPELINE_LIMIT } = {}) {
   const cap = Math.max(1, Math.min(DAILY_PIPELINE_LIMIT, Math.trunc(Number(limit) || DAILY_PIPELINE_LIMIT)));
   const iso = pipelineDayKey(todayIso) || pipelineDayKey(dayKey());
@@ -694,7 +745,29 @@ export function buildDailyVocabPipeline({ cards = [], dailyLog = {}, todayIso = 
     byLemma.set(lemma, entry);
     pool.push(entry);
   }
-  pool.sort((a, b) => (b.score - a.score) || a.lemma.localeCompare(b.lemma));
+  /* v5.73: никакого алфавитного порядка. Приоритет когорт:
+     1) отложенный активный перенос (1 дата, 1–7 дней назад),
+     2) недавно добавленные или забытые слова,
+     3) зрелые карточки — детерминированная ротация по хешу даты. */
+  const dayNumber = isoDayNumber(iso);
+  for (const entry of pool) {
+    const card = entry.card;
+    const dates = activeUseDatesOf(card);
+    let bucket = 3;
+    if (dates.length === 1) {
+      const gap = dayNumber - isoDayNumber(dates[0]);
+      if (gap >= 1 && gap <= 7) bucket = 1;
+    }
+    if (bucket !== 1) {
+      const addedIso = pipelineDayKey(card.addedDate || card.added_date || "");
+      const addedGap = addedIso ? dayNumber - isoDayNumber(addedIso) : -1;
+      if ((addedGap >= 0 && addedGap <= 3) || int(card.lapses) > 0) bucket = 2;
+      else if (dates.length >= 2) bucket = 4;
+    }
+    entry.bucket = bucket;
+    entry.rotate = stableHash(`${iso}|${entry.lemma}`);
+  }
+  pool.sort((a, b) => (a.bucket - b.bucket) || (a.rotate - b.rotate) || (b.score - a.score) || (a.lemma < b.lemma ? -1 : a.lemma > b.lemma ? 1 : 0));
   /* Сегодняшний набор стабилен: сначала уже выбранные слова, затем лучшие из пула. */
   const cohort = [];
   const taken = new Set();
@@ -743,6 +816,84 @@ export function buildDailyVocabPipeline({ cards = [], dailyLog = {}, todayIso = 
     activeWordsCount,
     currentStep,
     steps
+  };
+}
+
+/* v5.73 (TASK 3): чанк-карточка из верхней коллокации текста.
+   Лицо — русский смысл + контекст с пропуском, ответ — целый чанк. */
+export function buildChunkCardPayload({ lemma = "", collocation = "", translation = "", context = "", todayIso = "" } = {}) {
+  const chunk = String(collocation || "").replace(/\s+/g, " ").trim();
+  const head = String(lemma || "").trim();
+  if (!chunk || !head) return null;
+  const words = chunk.split(" ");
+  if (words.length < 2) return null;
+  const target = head.toLowerCase();
+  let filled = false;
+  const gappedWords = words.map(word => {
+    const clean = word.toLowerCase().replace(/[^a-z'-]+/g, "");
+    if (!filled && (clean === target || clean.startsWith(target))) { filled = true; return "____"; }
+    return word;
+  });
+  if (!filled) return null;
+  const gapped = gappedWords.join(" ");
+  const sourceText = String(context || "").trim();
+  const escaped = chunk.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const gappedContext = sourceText && sourceText.toLowerCase().includes(chunk.toLowerCase())
+    ? sourceText.replace(new RegExp(escaped, "i"), gapped)
+    : gapped;
+  const meaning = String(translation || "").trim();
+  return {
+    lemma: chunk.toLowerCase(),
+    surface: chunk,
+    chunk: true,
+    chunkAnswer: chunk,
+    chunkFront: meaning ? `${meaning} · ${gappedContext}` : gappedContext,
+    gappedContext,
+    translation: meaning,
+    ru: meaning,
+    example: gappedContext,
+    context: sourceText || chunk,
+    tags: ["Чанк"],
+    status: "active",
+    addedDate: pipelineDayKey(todayIso) || pipelineDayKey(dayKey())
+  };
+}
+
+/* v5.73 (TASK 3): воскресный кумулятивный квиз — 60 секунд живой речи. */
+export function buildSundayCumulativeQuiz({ cards = [], dailyLog = {}, todayIso = "" } = {}) {
+  const iso = pipelineDayKey(todayIso) || pipelineDayKey(dayKey());
+  const date = iso ? new Date(iso + "T00:00:00Z") : new Date();
+  const isSunday = Number.isFinite(date.getTime()) ? date.getUTCDay() === 0 : false;
+  const dayNumber = isoDayNumber(iso);
+  const log = normalizeDailyPipelineLog(dailyLog);
+  const recent = [], older = [];
+  for (const card of Array.isArray(cards) ? cards : []) {
+    if (!card || typeof card !== "object" || card.status === "known" || card.deleted) continue;
+    const word = pipelineWordOf(card);
+    if (!word) continue;
+    const dates = activeUseDatesOf(card);
+    const recentlyUsed = dates.some(value => { const gap = dayNumber - isoDayNumber(value); return gap >= 0 && gap <= 6; });
+    const addedIso = pipelineDayKey(card.addedDate || card.added_date || "");
+    const addedGap = addedIso ? dayNumber - isoDayNumber(addedIso) : -1;
+    const recentlyAdded = addedGap >= 0 && addedGap <= 6;
+    if (recentlyUsed || recentlyAdded) recent.push({ lemma: word.toLowerCase(), word, card });
+    else if (dates.length >= 2) older.push({ lemma: word.toLowerCase(), word, card });
+  }
+  const dedupe = list => {
+    const seen = new Set(), out = [];
+    for (const item of list) { if (seen.has(item.lemma)) continue; seen.add(item.lemma); out.push(item); }
+    return out;
+  };
+  const recentWords = dedupe(recent).sort((a, b) => stableHash(`${iso}|${a.lemma}`) - stableHash(`${iso}|${b.lemma}`)).slice(0, 12);
+  const olderWords = dedupe(older).sort((a, b) => stableHash(`old|${iso}|${a.lemma}`) - stableHash(`old|${iso}|${b.lemma}`)).slice(0, 4);
+  return {
+    isSunday,
+    todayIso: iso,
+    recent: recentWords.map(item => ({ lemma: item.lemma, word: item.word, card: item.card })),
+    older: olderWords.map(item => ({ lemma: item.lemma, word: item.word, card: item.card })),
+    words: [...recentWords, ...olderWords].map(item => ({ lemma: item.lemma, word: item.word })),
+    prompt: "60 секунд: расскажите историю вслух, используя эти слова.",
+    activeDays: Object.keys(log).length
   };
 }
 
@@ -865,9 +1016,11 @@ export function normalizeSRSSettings(v={}){
   const pause=v.handsFreePauseSeconds??3;if(![2,3,4,5].includes(pause))throw Error("Пауза: 2, 3, 4 или 5 секунд.");
   const checkpoint=v.handsFreeCheckpoint??0;if(![0,5,7].includes(checkpoint))throw Error("Проверка памяти: 0, 5 или 7 карточек.");
   const gradeMode=v.gradeMode??"swipe";if(!["swipe","classic"].includes(gradeMode))throw Error("Режим оценки: swipe или classic.");
+  const retentionRaw=bounded("desiredRetention",.9,.8,.95);
+  const desiredRetention=Math.abs(retentionRaw-.92)<1e-9?.9:retentionRaw;
   return {intervalsHours:validateIntervals(v.intervalsHours??[...DEFAULT_INTERVALS]),dailyLimit:bounded("dailyLimit",20,0,10000,true),
     history:datedMap(v.history),newHistory:datedMap(v.newHistory,true),newCardsPerDay:bounded("newCardsPerDay",10,5,30,true),dailyNewWordTarget:bounded("dailyNewWordTarget",10,1,50,true),
-    desiredRetention:bounded("desiredRetention",.9,.8,.95),learningStepsMinutes:[...steps],autoDifficulty:v.autoDifficulty!==false,
+    desiredRetention,learningStepsMinutes:[...steps],autoDifficulty:v.autoDifficulty!==false,
     showTabBadge:v.showTabBadge===true,leechThreshold:bounded("leechThreshold",4,2,20,true),handsFreePauseSeconds:pause,gradeMode,
     handsFreeExample:v.handsFreeExample===true,handsFreeCheckpoint:checkpoint,handsFreeNightReviewOnly:v.handsFreeNightReviewOnly!==false,responseTimes:(Array.isArray(v.responseTimes)?v.responseTimes:[]).filter(x=>Number.isFinite(x)&&x>=300&&x<=120000).slice(-31),
     bonusNew:plain(v.bonusNew)&&typeof v.bonusNew.date==="string"?{date:v.bonusNew.date,count:clamp(int(v.bonusNew.count),0,1000)}:{date:"",count:0}};
@@ -1032,18 +1185,153 @@ export function studyStage(card,mode="auto",options=null){
   const cg=int(card.consecutive_good);return cg<2?"passive":cg%2===0?"active":"audio";
 }
 const ratingName = r => ({forgot:"again",remember:"good"}[r]||r);
+
+/* ===== v5.73: TRUE FSRS-6 (21 официальных веса, степенная кривая забывания) =====
+   Никаких npm-зависимостей и никаких «магических» эвристик: только формулы
+   FSRS-6 с тренируемым затуханием w[20]. Карточки мигрируют безопасно, поэтому
+   накопленный прогресс не теряется и не превращается в лавину повторений. */
+export const FSRS6_VERSION = 6;
+export const FSRS6_DEFAULT_RETENTION = 0.90;
+export const FSRS6_DEFAULT_WEIGHTS = Object.freeze([
+  0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666,
+  0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542
+]);
+export const DECAY = -FSRS6_DEFAULT_WEIGHTS[20];
+export const FACTOR = Math.pow(0.9, -1 / FSRS6_DEFAULT_WEIGHTS[20]) - 1;
+const fsrsWeights = w => (Array.isArray(w) && w.length >= 21 ? w.map(Number) : [...FSRS6_DEFAULT_WEIGHTS]);
+const fsrsFactor = weights => Math.pow(0.9, -1 / weights[20]) - 1;
+const fsrsGrade = rating => clamp(Math.trunc(Number(rating) || 1), 1, 4);
+export function fsrs6Retrievability(elapsedDays, stability, w = FSRS6_DEFAULT_WEIGHTS) {
+  const weights = fsrsWeights(w);
+  const s = Math.max(0.01, Number(stability) || 0.01);
+  const t = Math.max(0, Number(elapsedDays) || 0);
+  return Math.pow(1 + fsrsFactor(weights) * t / s, -weights[20]);
+}
+export function fsrs6NextInterval(stability, desiredRetention = FSRS6_DEFAULT_RETENTION, w = FSRS6_DEFAULT_WEIGHTS) {
+  const weights = fsrsWeights(w);
+  const s = Math.max(0.01, Number(stability) || 0.01);
+  const retention = clamp(Number(desiredRetention) || FSRS6_DEFAULT_RETENTION, 0.5, 0.99);
+  const raw = (s / fsrsFactor(weights)) * (Math.pow(retention, -1 / weights[20]) - 1);
+  return Math.max(1, Math.min(36500, Math.round(raw)));
+}
+export function fsrs6InitialStability(rating, w = FSRS6_DEFAULT_WEIGHTS) {
+  const weights = fsrsWeights(w);
+  return Math.max(0.01, Number(weights[fsrsGrade(rating) - 1]) || 0.01);
+}
+export function fsrs6InitialDifficulty(rating, w = FSRS6_DEFAULT_WEIGHTS) {
+  const weights = fsrsWeights(w);
+  return clamp(weights[4] - Math.exp(weights[5] * (fsrsGrade(rating) - 1)) + 1, 1, 10);
+}
+export function fsrs6NextDifficulty(difficulty, rating, w = FSRS6_DEFAULT_WEIGHTS) {
+  const weights = fsrsWeights(w);
+  const d = clamp(Number(difficulty) || 5, 1, 10);
+  const deltaD = -weights[6] * (fsrsGrade(rating) - 3);
+  const dPrime = d + deltaD * ((10 - d) / 9);
+  return clamp(weights[7] * fsrs6InitialDifficulty(4, weights) + (1 - weights[7]) * dPrime, 1, 10);
+}
+export function fsrs6NextStability({ stability = 1, difficulty = 5, rating = 3, elapsedDays = 0, recall = null, w = FSRS6_DEFAULT_WEIGHTS } = {}) {
+  const weights = fsrsWeights(w);
+  const s = Math.max(0.01, Number(stability) || 0.01);
+  const d = clamp(Number(difficulty) || 5, 1, 10);
+  const g = fsrsGrade(rating);
+  const r = recall === null || recall === undefined ? fsrs6Retrievability(elapsedDays, s, weights) : clamp(Number(recall) || 0, 0, 1);
+  if (g === 1) {
+    const fail = weights[11] * Math.pow(d, -weights[12]) * (Math.pow(s + 1, weights[13]) - 1) * Math.exp(weights[14] * (1 - r));
+    return Math.max(0.01, Math.min(fail, s));
+  }
+  const hardPenalty = g === 2 ? weights[15] : 1;
+  const easyBonus = g === 4 ? weights[16] : 1;
+  const next = s * (1 + Math.exp(weights[8]) * (11 - d) * Math.pow(s, -weights[9]) * (Math.exp(weights[10] * (1 - r)) - 1) * hardPenalty * easyBonus);
+  return Math.max(0.01, next);
+}
+export function fsrs6SameDayStability({ stability = 1, rating = 3, w = FSRS6_DEFAULT_WEIGHTS } = {}) {
+  const weights = fsrsWeights(w);
+  const s = Math.max(0.01, Number(stability) || 0.01);
+  const g = fsrsGrade(rating);
+  return Math.max(0.01, s * Math.exp(weights[17] * (g - 3 + weights[18])) * Math.pow(s, -weights[19]));
+}
+/* Безопасная миграция: интервал/стабильность и история повторов сохраняются. */
+export function migrateLegacyCardToFsrs6(card) {
+  if (!card || typeof card !== "object") return card;
+  if (int(card.fsrsVersion) >= FSRS6_VERSION) return { ...card, fsrsVersion: FSRS6_VERSION };
+  const interval = Number(card.interval_days) || Number(card.interval) || 0;
+  const stability = Math.max(1, Number(card.stability) || interval || 1);
+  return {
+    ...card,
+    fsrsVersion: FSRS6_VERSION,
+    stability,
+    difficulty: clamp(Number(card.difficulty) || 5, 1, 10),
+    due_at: Number(card.due_at) || 0,
+    repetitions: int(card.repetitions),
+    lapses: int(card.lapses)
+  };
+}
+export const SRS_REVLOG_LS = "hub_srs_revlog_v1";
+export const SRS_REVLOG_MAX = 5000;
+export function appendReviewLog(log, record, max = SRS_REVLOG_MAX) {
+  const list = Array.isArray(log) ? log.slice() : [];
+  if (!record || typeof record !== "object") return list;
+  const cardKey = String(record.cardKey || "").slice(0, 120);
+  if (!cardKey) return list;
+  list.push({
+    ts: Math.max(0, Number(record.ts) || 0),
+    cardKey,
+    rating: fsrsGrade(record.rating),
+    elapsedDays: Math.max(0, Number(record.elapsedDays) || 0),
+    stability: Math.max(0, Number(record.stability) || 0),
+    responseMs: Math.max(0, Number(record.responseMs) || 0)
+  });
+  return list.slice(-Math.max(1, Math.trunc(Number(max) || SRS_REVLOG_MAX)));
+}
+export function readReviewLog(ls = globalThis.localStorage) {
+  try {
+    const raw = ls?.getItem(SRS_REVLOG_LS);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(item => item && Number(item.ts) > 0).slice(-SRS_REVLOG_MAX) : [];
+  } catch { return []; }
+}
+export function writeReviewLog(log, ls = globalThis.localStorage) {
+  try { ls?.setItem(SRS_REVLOG_LS, JSON.stringify((Array.isArray(log) ? log : []).slice(-SRS_REVLOG_MAX))); return true; }
+  catch { return false; }
+}
+export function reviewPassRate7d(revlog, nowMs = Date.now()) {
+  const list = Array.isArray(revlog) ? revlog : [];
+  const from = Number(nowMs) - 7 * DAY;
+  const recent = list.filter(item => item && Number(item.ts) >= from && Number(item.ts) <= Number(nowMs));
+  if (recent.length < 10) return null;
+  return recent.filter(item => Number(item.rating) >= 2).length / recent.length;
+}
+/* Умный предохранитель (правило 80%): сначала разгрести повторения. */
+export function evaluateSrsLoadGuard({ cards = [], revlog = [], nowMs = Date.now(), maxDue = 60, minPassRate = 0.80 } = {}) {
+  const list = Array.isArray(cards) ? cards : [];
+  const dueCount = list.filter(card => card && card.status !== "known" && !card.deleted && !card.deletedAt
+    && Number(card.due_at) > 0 && Number(card.due_at) <= Number(nowMs)).length;
+  const passRate7d = reviewPassRate7d(revlog, nowMs);
+  const dueBacklog = dueCount > Number(maxDue);
+  const lowPass = passRate7d !== null && passRate7d < Number(minPassRate);
+  const reason = dueBacklog ? "due_backlog" : (lowPass ? "low_pass_rate" : "ok");
+  const recommendedNewCap = dueBacklog || lowPass ? 0 : Math.max(1, Math.min(DAILY_TEXT_PER_BATCH, DAILY_TEXT_PER_BATCH));
+  return { pausedNew: dueBacklog || lowPass, reason, dueCount, passRate7d, recommendedNewCap };
+}
+
 function reviewIntervals(c,opts,now,trainingMode="auto"){
-  const R=retrievability(c,now),D=c.difficulty;
-  const growth=(11-D)*.14*(.18+1-R);
-  const good=clamp(intervalDays(c.stability*(1+growth),opts.desiredRetention),2,3649);
-  const hard=clamp(Math.min(good-1,intervalDays(c.stability*(1+growth*.35)*.8,opts.desiredRetention)),1,3648);
-  const easy=clamp(Math.max(good+1,intervalDays(c.stability*(1+growth*1.8)*1.3,opts.desiredRetention)),3,3650);
+  const weights = FSRS6_DEFAULT_WEIGHTS;
+  const R = fsrs6Retrievability(Math.max(0, now - reviewAnchor(c)) / DAY, c.stability, weights);
+  const D = clamp(Number(c.difficulty) || 5, 1, 10);
+  const retention = clamp(Number(opts.desiredRetention) || FSRS6_DEFAULT_RETENTION, 0.5, 0.99);
+  const preview = g => Math.max(1, Math.min(3649, fsrs6NextInterval(
+    fsrs6NextStability({ stability: Math.max(0.01, Number(c.stability) || 1), difficulty: D, rating: g, elapsedDays: Math.max(0, now - reviewAnchor(c)) / DAY, recall: R, w: weights }),
+    retention,
+    weights
+  )));
+  const good = preview(3), hard = Math.max(1, Math.min(good, preview(2))), easy = Math.max(good + 1, preview(4));
   const futurePasses=c.active_passes+(ACTIVE_STAGES.has(studyStage(c,trainingMode,opts))?1:0);
-  if(c.fsrs_state==="mastered"||(futurePasses>=2&&good/(9*(1/opts.desiredRetention-1))>=90))return {hard:120,good:240,easy:365};
+  if(c.fsrs_state==="mastered"||(futurePasses>=2&&good>=90))return {hard:120,good:240,easy:365};
   return {hard,good,easy};
 }
-export const SRS_RETENTION_PRESETS=Object.freeze([{value:.85,label:"85% · спокойно"},{value:.9,label:"90% · стандарт"},{value:.92,label:"92% · IELTS"}]);
-// Deliberately lightweight DSR heuristic, not official FSRS weights/training.
+export const SRS_RETENTION_PRESETS=Object.freeze([{value:.85,label:"85% · спокойно"},{value:.9,label:"90% · стандарт · FSRS-6"}]);
+// v5.73: официальный планировщик FSRS-6 вместо прежней лёгкой DSR-эвристики.
 export function scheduleCard(raw,rating,settings={},now=Date.now(),trainingMode="auto",typedExact=false){
   if(typedExact&&typeof typedExact==="object")typedExact=typedExact.typedExact===true;
   rating=ratingName(rating);
@@ -1052,36 +1340,55 @@ export function scheduleCard(raw,rating,settings={},now=Date.now(),trainingMode=
   const c=migrateCard(raw,now),next={...c,updated_at:now};
   if(rating==="known")return {...next,status:"known"};
   next.status="active";next.last_review_at=now;
-  const long=["review","mastered"].includes(c.fsrs_state),success=["good","easy"].includes(rating);
-  next.difficulty=clamp(c.difficulty*.96+5*.04+({again:.8,hard:.25,good:-.1,easy:-.45}[rating]),1,10);
-  next.consecutive_good=rating==="again"?0:success?c.consecutive_good+1:c.consecutive_good;
-  next.repetitions=int(c.repetitions)+(success?1:0);next.lapses=int(c.lapses)+(rating==="again"&&long?1:0);
-  if(success&&(ACTIVE_STAGES.has(studyStage(c,trainingMode,opts))||(trainingMode==="audio"&&typedExact===true)))next.active_passes=c.active_passes+1;
-  let ms;
+  const g=({again:1,hard:2,good:3,easy:4})[rating];
+  const success=g>=3;
+  const wasReview=["review","mastered"].includes(c.fsrs_state);
+  const repsBefore=int(c.repetitions);
+  const lastAt=Number(c.last_review_at)>0?Number(c.last_review_at):0;
+  const firstReview=repsBefore===0&&lastAt===0&&c.fsrs_state!=="relearning";
+  const anchor=lastAt>0?lastAt:(Number(c.created_at)>0?Number(c.created_at):now);
+  const elapsedDays=Math.max(0,(now-anchor)/DAY);
+  const priorStability=Math.max(0.01,Number(c.stability)||1);
+  const priorDifficulty=clamp(Number(c.difficulty)||5,1,10);
+  const retention=clamp(Number(opts.desiredRetention)||FSRS6_DEFAULT_RETENTION,0.5,0.99);
+  next.consecutive_good=g===1?0:(success?int(c.consecutive_good)+1:int(c.consecutive_good));
+  next.repetitions=repsBefore+(success?1:0);
+  next.lapses=int(c.lapses)+(g===1&&!firstReview?1:0);
+  if(success&&(ACTIVE_STAGES.has(studyStage(c,trainingMode,opts))||(trainingMode==="audio"&&typedExact===true)))next.active_passes=int(c.active_passes)+1;
+  let stability,difficulty;
+  if(firstReview){
+    stability=fsrs6InitialStability(g);
+    difficulty=fsrs6InitialDifficulty(g);
+    next.step_index=0;
+  }else if(elapsedDays<1){
+    stability=fsrs6SameDayStability({stability:priorStability,rating:g});
+    difficulty=fsrs6NextDifficulty(priorDifficulty,g);
+    next.step_index=g===1?0:int(c.step_index);
+  }else{
+    stability=fsrs6NextStability({stability:priorStability,difficulty:priorDifficulty,rating:g,elapsedDays,recall:fsrs6Retrievability(elapsedDays,priorStability),w:FSRS6_DEFAULT_WEIGHTS});
+    difficulty=fsrs6NextDifficulty(priorDifficulty,g);
+    next.step_index=g===1?0:int(c.step_index);
+  }
+  next.stability=Math.max(0.01,stability);
+  next.difficulty=clamp(difficulty,1,10);
   const steps=opts.learningStepsMinutes;
-  if(rating==="again"){
-    next.fsrs_state=long||c.fsrs_state==="relearning"?"relearning":"learning";
-    next.step_index=0;ms=steps[0]*MINUTE;
-    if(long)next.active_passes=0;
-    if(long)next.stability=Math.max(.1,c.stability*(.3+.2*retrievability(c,now)));
-  }else if(!long){
-    if(rating==="easy"||(rating==="good"&&((c.fsrs_state!=="new"&&c.step_index>=steps.length-1)||steps.length===1))){
-      next.fsrs_state="review";next.step_index=0;
-      next.stability=c.fsrs_state==="relearning"?Math.max(1,c.stability):rating==="easy"?4:1;
-      ms=(rating==="easy"?Math.max(4,intervalDays(next.stability,opts.desiredRetention)):c.fsrs_state==="relearning"?intervalDays(next.stability,opts.desiredRetention):1)*DAY;
+  let ms;
+  if(g===1){
+    if(wasReview||!firstReview){
+      next.fsrs_state=wasReview?"relearning":"learning";
+      next.active_passes=0;
+      ms=Math.max(1,fsrs6NextInterval(next.stability,retention))*DAY;
     }else{
-      next.fsrs_state=c.fsrs_state==="relearning"?"relearning":"learning";
-      next.step_index=rating==="good"?Math.min(steps.length-1,c.fsrs_state==="new"?1:c.step_index+1):c.step_index;
-      ms=(rating==="hard"?(steps[c.step_index]??steps[0])+((steps[Math.min(c.step_index+1,steps.length-1)]??steps[0])-(steps[c.step_index]??steps[0]))/2:steps[next.step_index])*MINUTE;
+      next.fsrs_state="learning";
+      ms=(steps[0]||10)*MINUTE;
     }
   }else{
-    const days=reviewIntervals(c,opts,now,trainingMode)[rating];
-    // Derive S from the chosen interval using the requested inverse curve.
-    next.stability=Math.max(.1,days/(9*(1/opts.desiredRetention-1)));
-    next.fsrs_state="review";ms=days*DAY;
+    next.fsrs_state="review";
+    ms=fsrs6NextInterval(next.stability,retention)*DAY;
   }
   if(success&&next.fsrs_state==="review"&&next.stability>=90&&next.active_passes>=2){next.fsrs_state="mastered";ms=clamp(ms/DAY,120,365)*DAY;}
   next.interval_days=Math.min(SRS_MAX_HORIZON_DAYS,Math.max(0,ms/DAY));next.due_at=clampDueAt(now+ms,now);next.stage_index=next.step_index;
+  next.fsrsVersion=FSRS6_VERSION;
   return next;
 }
 const SCHEDULE_FIELDS=["status","fsrs_state","due_at","stability","difficulty","step_index","repetitions","lapses","consecutive_good","active_passes"];
@@ -1919,6 +2226,7 @@ export function createSRSService(app){
         const stamp=Date.now(),clock=reconcileSrsClock({now:stamp,lastNow:readSrsLastNow(),dueAt:raw.due_at});
         writeSrsLastNow(clock.now);
         const now=clock.now,before=migrateCard(raw,now),r=ratingName(rating),next=scheduleCard(before,r,options,now,mode,typedExact);
+        if(r!=="known"){try{writeReviewLog(appendReviewLog(readReviewLog(),{ts:now,cardKey:key,rating:({again:1,hard:2,good:3,easy:4})[r]||3,elapsedDays:Number(before.last_review_at)>0?(now-Number(before.last_review_at))/DAY:0,stability:next.stability,responseMs:Number(responseMs)||0}));}catch{}}
         const oldOptions=clone(options),date=dayKey(new Date(now)),patch={...options};
         if(r!=="known"){
           patch.history={...options.history,[date]:(options.history[date]||0)+1};
@@ -1937,6 +2245,8 @@ export function createSRSService(app){
       });await api.refresh();emit("ear:srschange",{action:"undo",key:restored.key,card:restored});return restored;
     },
     getIeltsPool(now=Date.now()){return ieltsPool(cards,now);},
+    getRevlog(){return readReviewLog();},
+    getLoadGuard(nowMs=Date.now(),limits={}){return evaluateSrsLoadGuard({cards,revlog:readReviewLog(),nowMs,...limits});},
     async updateNotes(key,patch){await ready;await serialize(async()=>{const c=await app.storage.get("srs_cards",key);if(!c)return;for(const f of ["note","confusable_with"])if(typeof patch[f]==="string")c[f]=patch[f].slice(0,4000);c.updated_at=Date.now();await app.storage.put("srs_cards",c);lastUndo=null;});await api.refresh();emit("ear:srschange",{action:"edit",key});},
     /* v2.5: мягкий возврат слова из Output: due_at → сейчас, без обнуления stability/repetitions/истории. */
     async flagOutputWeak(key){await ready;let changed=false;
@@ -2582,6 +2892,9 @@ export function mountSRS(container,app,service){
               zipf: item.zipf || null
             };
             try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+          /* v5.73: из верхней коллокации — чанк-карточка (смысл + контекст с пропуском). */
+          const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
+          if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
           }
         }
       } finally {
@@ -2944,6 +3257,8 @@ export function mountSRS(container,app,service){
       }
       if (!result.selected.length) wrap.append(node("p", "Незнакомых слов пока нет — вернитесь к тексту.", "srs-muted"));
       wrap.append(list);
+      const guardBox = srsLoadGuardBanner();
+      if (guardBox) wrap.append(guardBox);
       const takeLabel = state.unknown.length >= DAILY_TEXT_PER_BATCH
         ? "Взять 5 самых частых"
         : (result.selected.length === 3 ? "Взять 3 слова" : `Взять ${result.selected.length} ${funnelWordNoun(result.selected.length)}`);
@@ -2984,6 +3299,9 @@ export function mountSRS(container,app,service){
             zipf: item.zipf || null
           };
           try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+          /* v5.73: из верхней коллокации — чанк-карточка (смысл + контекст с пропуском). */
+          const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
+          if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
         }
       } finally {
         state.busy = false;
@@ -3041,6 +3359,27 @@ export function mountSRS(container,app,service){
   /* v5.70: «План дня» в Английском студии запускает тот же Active Recall. */
   service.openActiveRecall = openActiveRecall;
   /* ===== v5.71: 4-шаговый конвейер «10 слов из пассива в актив» ===== */
+  /* v5.73 (TASK 2): спокойный предохранитель нагрузки — без вины и дедлайнов. */
+  function srsLoadGuardBanner() {
+    let guard = null;
+    try { guard = service.getLoadGuard(); } catch { guard = null; }
+    if (!guard || !guard.pausedNew) return null;
+    const box = node("section", undefined, "srs-load-guard");
+    box.setAttribute("data-testid", "srs-load-guard");
+    const text = guard.reason === "due_backlog"
+      ? `Сегодня много повторений (${guard.dueCount}). Сначала разберём их — новые слова подождут.`
+      : "Последняя неделя была трудной. Сначала закрепим знакомое — новые слова подождут.";
+    box.append(
+      node("strong", "Сейчас лучше без новых слов", "srs-load-guard-title"),
+      node("p", text, "srs-load-guard-text"),
+      node("p", `Повторений сегодня: ${guard.dueCount} · Точность 7д: ${guard.passRate7d === null ? "—" : Math.round(guard.passRate7d * 100) + "%"}`, "srs-load-guard-stats")
+    );
+    const override = button("Всё равно добавить", () => { box.remove(); }, "srs-load-guard-override");
+    override.setAttribute("data-testid", "srs-load-guard-override");
+    box.append(override);
+    return box;
+  }
+
   function readPipelineLog() {
     try { const raw = globalThis.localStorage?.getItem(DAILY_PIPELINE_LS); return raw ? JSON.parse(raw) : {}; }
     catch { return {}; }
@@ -3063,6 +3402,33 @@ export function mountSRS(container,app,service){
   }
   service.dailyPipeline = dailyPipeline;
   service.markPipelineStep = markPipelineStep;
+  /* v5.73: вывод в актив фиксируется по датам — два разных дня = «В активе». */
+  service.recordPipelineOutput = async (lemmas = []) => {
+    await ready;
+    const iso = dayKey();
+    const wanted = new Set((Array.isArray(lemmas) ? lemmas : []).map(item => String(item || "").trim().toLowerCase()).filter(Boolean));
+    const touched = [];
+    if (!wanted.size) return touched;
+    await serialize(async () => {
+      for (const card of cards) {
+        if (!wanted.has(pipelineWordOf(card).toLowerCase())) continue;
+        const raw = await app.storage.get("srs_cards", card.key);
+        if (!raw) continue;
+        const next = recordActiveOutputUse(raw, iso);
+        await app.storage.put("srs_cards", next);
+        touched.push(next);
+      }
+    });
+    await api.refresh();
+    try { emit("ear:srschange", { action: "active-output" }); } catch { /* сигнал не критичен */ }
+    return touched;
+  };
+  /* Проверенный ответ шагов 2–3 сразу идёт в FSRS-6. */
+  service.recordVerifiedPipelineReview = async (key, { rating = "again" } = {}) => {
+    if (!key) return null;
+    return api.rate(key, rating === "good" ? "good" : "again", { mode: "active" });
+  };
+  service.sundayQuiz = () => buildSundayCumulativeQuiz({ cards: service.cards, dailyLog: normalizeDailyPipelineLog(readPipelineLog()), todayIso: dayKey() });
 
   function pipelineFrame(testid, titleText) {
     const dialog = node("dialog", undefined, "srs-pipeline-dialog");
@@ -3086,18 +3452,30 @@ export function mountSRS(container,app,service){
     app.notify("Сначала отберите слова на Шаге 1 — дальше они пойдут по всем шагам.");
   }
 
+  /* v5.73: шаги 2–3 проверяемые — сначала ответ, потом проверка.
+     Подсмотрели или не ответили — честный Again, без вины и штрафов. */
+  async function verifiedPipelineCheck(item, typed, peeked, onGood) {
+    const payload = recordVerifiedPipelineReview({ cardKey: item.card?.key || item.lemma, typed, answer: item.word, peeked });
+    try { await service.recordVerifiedPipelineReview(payload.cardKey, { rating: payload.rating }); } catch { /* расписание обновится позже */ }
+    if (payload.rating === "good") { onGood(); return true; }
+    return false;
+  }
+  function pipelineCueOf(card) {
+    return buildClozeMeaningCue(card) || String(card?.translation || card?.ru || "").trim();
+  }
+
   function openPipelineSpeech() {
     const data = dailyPipeline();
     const words = data.cohort.slice(0, data.limit);
     if (!words.length) { pipelineEmpty(); return; }
     const { dialog, body } = pipelineFrame("daily-step-speech", "Шаг 2 · Звук вслух");
-    body.append(node("p", "Production Effect: слушаем и произносим вслух — слово оставляет моторный след.", "srs-pipeline-hint"));
+    body.append(node("p", "Слушаем слово и пишем его по памяти: значение на виду, английская форма спрятана. Подсмотрели — честно «Забыл».", "srs-pipeline-hint"));
     const said = new Set(data.spokenLemmas);
     const list = node("div", undefined, "srs-pipeline-list");
     for (const item of words) {
       const row = node("div", undefined, "srs-pipeline-row");
       row.setAttribute("data-testid", "daily-speech-row");
-      row.append(node("strong", item.word, "srs-pipeline-word"));
+      row.append(node("p", pipelineCueOf(item.card) || "Вспомните слово по смыслу", "srs-cloze-cue srs-pipeline-cue"));
       const tools = node("div", undefined, "srs-pipeline-tools");
       const listen = button("▶ Слушать", () => {
         try {
@@ -3106,15 +3484,28 @@ export function mountSRS(container,app,service){
         } catch { app.notify("Озвучка недоступна — просто произнесите слово вслух."); }
       }, "srs-pipeline-ghost");
       listen.setAttribute("aria-label", "Прослушать: " + item.word);
-      const toggle = button(said.has(item.lemma) ? "✓ Сказал" : "Сказал вслух", () => {
-        said.add(item.lemma);
-        toggle.textContent = "✓ Сказал";
-        toggle.classList.add("is-on");
-        markPipelineStep("spoken", [item.lemma]);
+      const field = input("", "text");
+      field.placeholder = "Word in English";
+      field.autocomplete = "off";
+      field.setAttribute("data-testid", "daily-speech-input");
+      let peeked = false;
+      const reveal = button("Подсмотреть", () => {
+        peeked = true;
+        reveal.textContent = item.word;
+        reveal.disabled = true;
+      }, "srs-pipeline-ghost");
+      const check = button(said.has(item.lemma) ? "✓ Сказал" : "Проверить", async () => {
+        const ok = await verifiedPipelineCheck(item, field.value, peeked, () => {
+          said.add(item.lemma);
+          check.textContent = "✓ Сказал";
+          check.classList.add("is-on");
+          markPipelineStep("spoken", [item.lemma]);
+        });
+        if (!ok) { check.textContent = "Забыл"; check.classList.remove("is-on"); app.notify("Без вины: слово просто вернётся в повторение."); }
       }, said.has(item.lemma) ? "srs-pipeline-chip is-on" : "srs-pipeline-chip");
-      toggle.setAttribute("data-testid", "daily-speech-done");
-      tools.append(listen, toggle);
-      row.append(tools);
+      check.setAttribute("data-testid", "daily-speech-done");
+      tools.append(listen, reveal, check);
+      row.append(field, tools);
       list.append(row);
     }
     body.append(list);
@@ -3133,32 +3524,41 @@ export function mountSRS(container,app,service){
     const words = data.cohort.slice(0, data.limit);
     if (!words.length) { pipelineEmpty(); return; }
     const { dialog, body } = pipelineFrame("daily-step-cloze", "Шаг 3 · Коллокации и смысловой Cloze");
-    body.append(node("p", "Retrieval Practice: значение всегда на виду, слово спрятано. Это не экзамен.", "srs-pipeline-hint"));
+    body.append(node("p", "Retrieval Practice: значение всегда на виду, слово спрятано. Впишите слово по памяти — это не экзамен.", "srs-pipeline-hint"));
     const recalled = new Set(data.recalledLemmas);
     const list = node("div", undefined, "srs-pipeline-list");
     for (const item of words) {
       const prompt = activePrompt(item.card);
-      const cue = buildClozeMeaningCue(item.card) || String(item.card?.translation || item.card?.ru || "");
+      const cue = pipelineCueOf(item.card);
       const row = node("div", undefined, "srs-pipeline-row srs-pipeline-cloze");
       row.setAttribute("data-testid", "daily-cloze-row");
       row.append(node("p", cue || "Вспомните слово по смыслу", "srs-cloze-cue srs-pipeline-cue"));
       const sentence = String(prompt.text || "").trim();
       row.append(node("p", sentence || "Смысл: " + (cue || item.word), "srs-pipeline-sentence"));
       const tools = node("div", undefined, "srs-pipeline-tools");
+      let peeked = false;
       const reveal = button("Показать слово", () => {
+        peeked = true;
         reveal.textContent = item.word;
         reveal.classList.add("is-on");
         reveal.disabled = true;
       }, "srs-pipeline-ghost");
-      const known = button(recalled.has(item.lemma) ? "✓ Вспомнил" : "Вспомнил", () => {
-        recalled.add(item.lemma);
-        known.textContent = "✓ Вспомнил";
-        known.classList.add("is-on");
-        markPipelineStep("recalled", [item.lemma]);
+      const field = input("", "text");
+      field.placeholder = "Missing word";
+      field.autocomplete = "off";
+      field.setAttribute("data-testid", "daily-cloze-input");
+      const known = button(recalled.has(item.lemma) ? "✓ Вспомнил" : "Проверить", async () => {
+        const ok = await verifiedPipelineCheck(item, field.value, peeked, () => {
+          recalled.add(item.lemma);
+          known.textContent = "✓ Вспомнил";
+          known.classList.add("is-on");
+          markPipelineStep("recalled", [item.lemma]);
+        });
+        if (!ok) { known.textContent = "Забыл"; known.classList.remove("is-on"); app.notify("Без вины: слово вернётся в повторение."); }
       }, recalled.has(item.lemma) ? "srs-pipeline-chip is-on" : "srs-pipeline-chip");
       known.setAttribute("data-testid", "daily-cloze-done");
       tools.append(reveal, known);
-      row.append(tools);
+      row.append(field, tools);
       list.append(row);
     }
     body.append(list);
@@ -3176,14 +3576,29 @@ export function mountSRS(container,app,service){
     const data = dailyPipeline();
     const words = data.cohort.slice(0, data.limit);
     if (!words.length) { pipelineEmpty(); return; }
-    const { dialog, body } = pipelineFrame("daily-step-output", "Шаг 4 · Вывод в актив");
-    body.append(node("p", "Involvement Load: 2–4 своих предложения с сегодняшними словами. Смысл важнее формы.", "srs-pipeline-hint"));
+    const { dialog, body } = pipelineFrame("daily-step-4", "Шаг 4 · Вывод в актив");
+    body.append(node("p", "Involvement Load: 2–4 своих предложения с сегодняшними словами. Английские формы спрятаны — сначала смысл, потом слово.", "srs-pipeline-hint"));
     const lemmas = words.map(item => item.lemma);
     const chipRow = node("div", undefined, "srs-pipeline-chips");
+    chipRow.setAttribute("data-testid", "active-hidden-targets");
     const chips = new Map();
+    const peeked = new Set();
     for (const item of words) {
-      const chip = node("span", item.word, "srs-pipeline-chip is-idle");
+      const chip = node("div", undefined, "srs-pipeline-target");
       chip.setAttribute("data-testid", "daily-output-chip");
+      const collocation = Array.isArray(item.card?.collocations) && item.card.collocations.length ? String(item.card.collocations[0] || "") : "";
+      chip.append(node("strong", pipelineCueOf(item.card) || "Слово", "srs-pipeline-meaning"));
+      if (collocation) chip.append(node("small", String(collocation).trim(), "srs-pipeline-colloc"));
+      const peek = button("Подсмотреть", () => {
+        if (peeked.has(item.lemma)) return;
+        peeked.add(item.lemma);
+        chip.append(node("em", item.word, "srs-pipeline-revealed"));
+        peek.textContent = "Подсмотрено";
+        peek.disabled = true;
+        chip.classList.add("is-hinted");
+      }, "srs-pipeline-ghost");
+      peek.setAttribute("aria-label", "Подсмотреть английское слово: " + (pipelineCueOf(item.card) || item.lemma));
+      chip.append(peek);
       chips.set(item.lemma, chip);
       chipRow.append(chip);
     }
@@ -3203,13 +3618,17 @@ export function mountSRS(container,app,service){
         chip.classList.toggle("is-idle", !used.has(lemma));
       }
     });
-    submit.addEventListener("click", () => {
-      const used = findPipelineWordsInText(area.value, lemmas);
+    submit.addEventListener("click", async () => {
+      const used = findPipelineWordsInText(area.value, lemmas).filter(lemma => !peeked.has(lemma));
       if (!used.length) { status.textContent = "Добавьте одно предложение с любым словом из списка — этого достаточно."; return; }
       markPipelineStep("activated", used);
+      let touched = [];
+      try { touched = await service.recordPipelineOutput(used); } catch { touched = []; }
       status.textContent = "В активе: " + used.join(", ");
       for (const lemma of used) {
-        const badge = node("small", "В активе", "srs-pipeline-badge");
+        const card = touched.find(item => pipelineWordOf(item).toLowerCase() === lemma) || service.cards.find(item => pipelineWordOf(item).toLowerCase() === lemma);
+        const label = activeTransferLabel(card) || "В процессе (1/2 · вернём через 1–3 дн)";
+        const badge = node("small", label, "srs-pipeline-badge");
         badge.setAttribute("data-testid", "daily-output-active-badge");
         const chip = chips.get(lemma);
         if (chip && !chip.querySelector(".srs-pipeline-badge")) chip.append(badge);
@@ -3614,7 +4033,7 @@ export function mountSRS(container,app,service){
       manageFold("dictionary","Словарь и поиск",[button("Полный список слов и поиск",()=>showList(),"srs-manage-item")]),
       manageFold("enrich","Словарь v2 и обогащение",[button("Обогатить слова из словаря v2",showEnrichment,"srs-manage-item")]),
       manageFold("backup","Резервные копии и экспорт",[button("Полный JSON-бэкап / импорт и CSV для Anki",showBackup,"srs-manage-item")]),
-      manageFold("fsrs","Интервалы и адаптивный алгоритм (DSR)",[button("Настройки тренажёра (Адаптивные интервалы, DSR)",showSettings,"srs-manage-item")]));
+      manageFold("fsrs","Интервалы и алгоритм FSRS-6",[button("Настройки тренажёра (FSRS-6, целевая запоминаемость)",showSettings,"srs-manage-item")]));
     page.append(list);
   }
   async function audioCard(card,{onlyWord=false,rate=null}={}){
@@ -3781,7 +4200,7 @@ export function mountSRS(container,app,service){
       const expected=L1?c.lemma:activePrompt(ce).answer,r=checkMeaningAnswer(typed,{lemma:expected,surface:c.surface},{direction:"en"});
       let want=null,note="";
       if(r.status==="miss"){want="again";}
-      else if(hintUsed&&(r.status==="exact"||r.status==="other_sense")){want="hard";note="Использована подсказка";}
+      else if(hintUsed&&(r.status==="exact"||r.status==="other_sense")){want="again";note="Использована подсказка — честно «Забыл»";}
       if(!want)return;
       const el=gradeEls.get(want);
       if(el){el.classList.add("srs-grade-suggested");el.append(node("em","рекомендуем","srs-grade-hint"));}
@@ -3795,7 +4214,7 @@ export function mountSRS(container,app,service){
       for(const [r,t,cls]of [["again","✕ Забыл","srs-grade-again"],["good","✓ Помню","srs-grade-good"]]){const b=button("",()=>commit(r),"srs-grade srs-grade-big "+cls);b.append(node("span",t),node("small",label(r)));gradeEls.set(r,b);row.append(b);}
       grades.append(row);
     }else{
-      for(const [r,t]of [["again","Снова"],["hard","Трудно"],["good","Хорошо"],["easy","Легко"]]){const b=button("",()=>grade(r),"srs-grade srs-grade-"+r);b.append(node("span",t),node("small",label(r)));gradeEls.set(r,b);classicRow.append(b);}
+      for(const [r,t]of [["again","Забыл"],["hard","Трудно"],["good","Помню"],["easy","Легко"]]){const b=button("",()=>grade(r),"srs-grade srs-grade-"+r);b.append(node("span",t),node("small",label(r)));gradeEls.set(r,b);classicRow.append(b);}
       grades.append(classicRow);
     }
     body.append(front,back);wrap.append(body,stampGood,stampAgain);modeSelect.classList.add("srs-mode-bottom");
@@ -3840,6 +4259,10 @@ export function mountSRS(container,app,service){
     }else body.addEventListener("click",e=>{if(!revealed&&!e.target.closest?.("button,input,textarea,select,a,summary,label"))reveal();});
     grade=async function(rating){
       if(ratingBusy||session?.queue[0]!==cardKey)return;ratingBusy=true;stopStudyAudio();
+      /* v5.73 (анти-обман): если была подсказка или ответ подсмотрели до ответа,
+         «Трудно»/«Помню»/«Легко» не засчитываются — честно уходит в «Забыл». */
+      const peekedBeforeAnswer=hintUsed||(revealed&&!typed.trim()&&!(stage==="audio"&&typedRu.trim()));
+      if(peekedBeforeAnswer&&rating!=="again"&&rating!=="known")rating="again";
       const before=clone(session);try{
         /* v5.43 (AUDIT-W3): пасс «на слух» засчитываем только за точное значение. */
         const typedExact = stage==="audio"&&typedRu.trim()
@@ -4168,7 +4591,7 @@ export function mountSRS(container,app,service){
     const pause=node("select");for(const n of [2,3,4,5]){const x=node("option",n+" сек");x.value=String(n);pause.append(x);}pause.value=String(o.handsFreePauseSeconds);form.append(field("Пауза аудиоповтора",pause));
     const gm=node("select");for(const [v,t]of [["swipe","Свайпы (Тиндер)"],["classic","4 кнопки (Anki)"]]){const x=node("option",t);x.value=v;gm.append(x);}gm.value=o.gradeMode;form.append(field("Режим оценки",gm));
     const checks={};for(const [key,label]of [["autoDifficulty","Авто-усложнение"],["showTabBadge","Показывать число повторов на вкладке «Слова»"],["handsFreeExample","Озвучивать пример после EN-определения"]]){const x=input();x.type="checkbox";x.checked=o[key];checks[key]=x;form.append(field(label,x));}
-    form.append(node("p","Модель DSR облегчённая: интервалы — ориентир, не гарантия запоминания. Изменения настроек не переносят назначенные due_at.","srs-muted"));
+    form.append(node("p","Планировщик — настоящий FSRS-6 с официальными весами: интервалы растут по вашей памяти, а не по расписанию. Изменения настроек не переносят назначенные due_at.","srs-muted"));
     const save=async()=>{const patch={learningStepsMinutes:steps.value.split(",").map(x=>Number(x.trim())),handsFreePauseSeconds:Number(pause.value),gradeMode:gm.value};for(const [k,e]of Object.entries(values))patch[k]=Number(e.value);for(const [k,e]of Object.entries(checks))patch[k]=e.checked;await service.setOptions(patch);goHome();};form.append(button("Сохранить",save,"srs-primary"));form.addEventListener("submit",e=>{e.preventDefault();void save().catch(report);});page.append(form);
   }
   const openAdd=async payload=>{stopAll();app.audio.cancelShadowing?.("srs-add");app.audio.pause();if(study.open)study.close();if(hfDialog.open)hfDialog.close();if(ewaDialog.open)ewaDialog.close();app.navigate("srs");showForm(payload);};service.openAddWithContext=openAdd;const openWordList=()=>{stopAll();app.audio.pause();if(study.open)study.close();app.navigate("srs");showList();};service.openWordList=openWordList;

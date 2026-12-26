@@ -1108,3 +1108,40 @@
 @media (pointer: coarse) {
   .reader-book-quota { font-size: 14px; }
 }
+
+/* ===== v5.73: спокойный предохранитель нагрузки и проверяемый конвейер ===== */
+.srs-load-guard {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 14px;
+  background: var(--surface-2, rgba(255, 255, 255, 0.05));
+  display: grid;
+  gap: 6px;
+}
+.srs-load-guard-title { font-size: 15px; }
+.srs-load-guard-text { margin: 0; font-size: 13px; opacity: 0.85; }
+.srs-load-guard-stats { margin: 0; font-size: 12px; opacity: 0.7; }
+.srs-load-guard-override {
+  justify-self: start;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.srs-pipeline-target {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+}
+.srs-pipeline-target.is-used { border-color: var(--accent, #7aa7ff); }
+.srs-pipeline-target.is-hinted { opacity: 0.75; }
+.srs-pipeline-meaning { font-size: 14px; }
+.srs-pipeline-colloc { font-size: 12px; opacity: 0.7; }
+.srs-pipeline-revealed { font-size: 13px; font-style: normal; opacity: 0.9; }
+.srs-pipeline-badge { display: inline-block; margin-top: 4px; font-size: 11px; opacity: 0.8; }
