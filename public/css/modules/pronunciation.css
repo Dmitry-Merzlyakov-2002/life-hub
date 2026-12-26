@@ -1015,3 +1015,33 @@
 @media (pointer: coarse) {
   .pron-bridge-back { font-size: 16px; min-height: 44px; }
 }
+
+
+/* ===== v5.69 (TASK 1): панель ракурсов звука больше не обрезается по вертикали =====
+   Живой Android-скриншот показывал «Профиль | В зеркало | Карта | Все виды»
+   разрубленной пополам: контейнер арта отдавал панели меньше высоты, чем ей нужно. */
+.pron-studio-sheet-art {
+  align-content: start;
+  overflow: visible;
+}
+.pron-studio-sheet-art .pron-view-switch {
+  flex: 0 0 auto;
+  min-height: 48px;
+  height: auto;
+  overflow-x: auto;
+  overflow-y: visible;
+  padding: 4px;
+  scrollbar-width: none;
+}
+.pron-studio-sheet-art .pron-view-switch::-webkit-scrollbar { display: none; height: 0; }
+.pron-studio-sheet-art .pron-view-tab {
+  min-height: 44px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* v5.69 (TASK 1): активная вкладка «Звуки» не обрезается о левый край полосы. */
+.pron-tabs {
+  padding-inline: 6px;
+  scroll-padding-inline: 8px;
+}

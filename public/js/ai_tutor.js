@@ -135,6 +135,58 @@ export function effectiveThinking(profile = "fast", userMode = "balanced") {
   return profile === "deep" ? "deep" : "balanced";
 }
 export const THINKING_FALLBACK_BUDGET = 128;
+/* v5.69 (TASK 1): разбор произношения — это звук, а не рассуждение.
+   Порядок моделей фиксирован: сначала быстрый Flash, затем его лёгкая версия,
+   и только потом остальные Gemini-модели ключа. Одна попытка не дольше 15 с,
+   чтобы «задумавшаяся» модель не съедала весь 45-секундный бюджет запроса. */
+export const AUDIO_MODEL_PREFERENCE = Object.freeze([
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-lite"
+]);
+export const AUDIO_ATTEMPT_TIMEOUT_MS = 15000;
+export const AUDIO_MAX_ATTEMPTS = 3;
+/* v5.69: thinkingBudget 0 для аудио — ответ приходит без скрытых рассуждений. */
+export const AUDIO_THINKING_BUDGET = 0;
+export function audioAttemptTimeout(totalMs = AUDIO_ATTEMPT_TIMEOUT_MS) {
+  const total = Number(totalMs);
+  const budget = Number.isFinite(total) && total > 0 ? total : 45000;
+  return Math.max(5000, Math.min(AUDIO_ATTEMPT_TIMEOUT_MS, Math.round(budget)));
+}
+export function audioModelRank(model = "") {
+  const at = AUDIO_MODEL_PREFERENCE.indexOf(String(model || ""));
+  return at < 0 ? AUDIO_MODEL_PREFERENCE.length : at;
+}
+export function orderAudioLinks(links = []) {
+  const list = Array.isArray(links) ? links.filter(item => item && typeof item === "object") : [];
+  return list
+    .map((link, index) => ({ link, index }))
+    .sort((a, b) => audioModelRank(a.link.model) - audioModelRank(b.link.model) || a.index - b.index)
+    .map(item => item.link);
+}
+/* v5.69: аудио-ссылки строятся из пула ключей Gemini, а приоритетные модели
+   добавляются даже если в настройках выбрана другая модель. */
+export function buildAudioLinks(baseLinks = []) {
+  const list = Array.isArray(baseLinks) ? baseLinks.filter(link => link && link.provider === "gemini") : [];
+  const seed = list[0] || null;
+  const out = [];
+  const seen = new Set();
+  for (const model of AUDIO_MODEL_PREFERENCE) {
+    const existing = list.find(link => String(link.model || "") === model);
+    if (existing) { if (!seen.has(model)) { seen.add(model); out.push(existing); } continue; }
+    if (!seed) continue;
+    seen.add(model);
+    out.push({ ...seed, id: "gemini", model, cooldownKey: modelCooldownKey("gemini", seed.keyHash, model) });
+  }
+  for (const link of orderAudioLinks(list)) {
+    const model = String(link.model || "");
+    if (seen.has(model)) continue;
+    seen.add(model);
+    out.push(link);
+  }
+  return out;
+}
 export const PREFETCH_AHEAD_VALUES = Object.freeze([1, 2, 3, 5, "all"]);
 export const COOLDOWN_MS = 60000;
 export const COOLDOWN_AUTH_MS = 300000;
@@ -1148,6 +1200,9 @@ function dispatchAiStatus(event) {
 export const AI_STATUS_HIDE_MS = 5000;
 /* v5.33: без свежего heartbeat активная строка живёт не дольше 45 с. */
 export const AI_STATUS_STALE_MS = 45000;
+/* v5.69 (TASK 1): жёсткий потолок жизни строки статуса. Даже если провайдер
+   замолчал и терминального события не было, счётчик останавливается сам. */
+export const AI_STATUS_MAX_ACTIVE_MS = 60000;
 export const AI_STATUS_ACTIVE_PHASES = Object.freeze(["start", "run"]);
 export const AI_STATUS_FINAL_PHASES = Object.freeze(["done", "fail"]);
 /* v5.20: готовая строка ИИ живёт 5 секунд, плавно гаснет и полностью скрывается,
@@ -1207,7 +1262,7 @@ export function attachAiStatusBar(container, options = {}) {
     }
     if (!timer) timer = setInterval(() => {
       if (!last) return;
-      if (Date.now() - lastAt > AI_STATUS_STALE_MS) { stop(); dismiss(); return; }
+      if (Date.now() - lastAt > AI_STATUS_STALE_MS || Date.now() - started > AI_STATUS_MAX_ACTIVE_MS) { stop(); dismiss(); return; }
       paint({ ...last, seconds: Math.max(0, Math.round((Date.now() - started) / 1000)) });
     }, 1000);
   };
@@ -4181,69 +4236,102 @@ export function installAiTutor(app) {
     stopNarratorSlice() { try { slow.stop(); } catch { /* уже остановлено */ } },
     async callAudioJson({ system, user, audioBase64, mimeType = "audio/webm", timeoutMs = 45000, signal, maxTokens = 1200, onStatus = null } = {}) {
       const audioT0 = Date.now();
+      let settled = false;
       const audioStatus = (event, kind = "") => {
         const payload = { ...event, kind, seconds: Math.max(0, Math.floor((Date.now() - audioT0) / 1000)) };
+        if (payload.phase === "done" || payload.phase === "fail" || payload.phase === "cancel") settled = true;
         dispatchAiStatus(payload); try { onStatus?.(payload); } catch { /* статус не ломает запрос */ }
       };
-      if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
-      const audio = String(audioBase64 || "").trim();
-      if (!audio) throw new AiError("Нет аудиозаписи для разбора.", 0);
-      if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
-      if (!online()) throw new AiError("Нет сети.", 0);
-      /* v5.6 (P0-06): отправка аудио требует того же явного согласия, что и текст. */
-      if (!await ensureConsent()) throw new AiError("Без согласия на отправку данных разбор аудио невозможен.", 0);
-      const links = buildLinks(keys, store.options.models).filter(link => link.provider === "gemini");
-      if (!links.length) throw new AiError("Разбор аудио возможен только через Gemini: у других провайдеров нет приёма звука.", 0);
-      let lastError = null;
-      for (const link of links.slice(0, 3)) {
-        audioStatus({ phase: "run", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 });
-        /* v5.6 (P0-05): пауза ключа соблюдается и здесь, а не только в ProviderChain. */
-        if (chain.isCoolingKey(link.cooldownKey)) { lastError = new AiError("Ключ Gemini на паузе после лимита (429).", 429, link.id); continue; }
-        const ctl = new AbortController();
-        const limit = Math.max(5000, Number(timeoutMs) || 45000);
-        const timer = setTimeout(() => ctl.abort(), limit);
-        const relay = () => ctl.abort();
-        try {
-          if (signal) {
-            if (signal.aborted) throw new AiError("Запрос отменён.", 0);
-            signal.addEventListener("abort", relay, { once: true });
+      /* v5.69 (TASK 1): любой выход — отмена, сбой или таймаут — обязан прислать
+         терминальное событие `ear:aistatus`, иначе строка статуса продолжает
+         считать секунды и доживает до «203 с» после 45-секундного таймаута. */
+      const settle = (phase, reason) => {
+        if (settled) return;
+        audioStatus(phase === "cancel" ? { phase: "cancel", reason } : { phase: "fail", reason });
+      };
+      try {
+        if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
+        const audio = String(audioBase64 || "").trim();
+        if (!audio) throw new AiError("Нет аудиозаписи для разбора.", 0);
+        if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ Gemini в настройках ИИ.", 0);
+        if (!online()) throw new AiError("Нет сети.", 0);
+        /* v5.6 (P0-06): отправка аудио требует того же явного согласия, что и текст. */
+        if (!await ensureConsent()) throw new AiError("Без согласия на отправку данных разбор аудио невозможен.", 0);
+        const links = buildAudioLinks(buildLinks(keys, store.options.models));
+        if (!links.length) throw new AiError("Разбор аудио возможен только через Gemini: у других провайдеров нет приёма звука.", 0);
+        const total = Math.max(5000, Number(timeoutMs) || 45000);
+        const deadline = audioT0 + total;
+        /* v5.69: каждая попытка короткая, весь запрос остаётся в рамках timeoutMs. */
+        const attemptLimit = audioAttemptTimeout(total);
+        let lastError = null;
+        for (const link of links.slice(0, AUDIO_MAX_ATTEMPTS)) {
+          audioStatus({ phase: "run", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 });
+          /* v5.6 (P0-05): пауза ключа соблюдается и здесь, а не только в ProviderChain. */
+          if (chain.isCoolingKey(link.cooldownKey)) { lastError = new AiError("Ключ Gemini на паузе после лимита (429).", 429, link.id); continue; }
+          const left = deadline - Date.now();
+          if (left < 2000) { lastError = lastError || new AiError("ИИ не ответил за " + Math.round(total / 1000) + " с.", 0); break; }
+          const limit = Math.max(2000, Math.min(attemptLimit, left));
+          const ctl = new AbortController();
+          const timer = setTimeout(() => ctl.abort(), limit);
+          const relay = () => ctl.abort();
+          try {
+            if (signal) {
+              if (signal.aborted) throw new AiError("Запрос отменён.", 0);
+              signal.addEventListener("abort", relay, { once: true });
+            }
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`;
+            /* v5.69: сначала thinkingBudget 0. Если конкретная модель не принимает
+               настройку рассуждений (400), запрос повторяется без неё. */
+            let withThinking = true;
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+              const generationConfig = { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: Math.max(64, Math.floor(Number(maxTokens) || 1200)) };
+              if (withThinking) generationConfig.thinkingConfig = { thinkingBudget: AUDIO_THINKING_BUDGET };
+              const res = await fetch(url, {
+                method: "POST",
+                signal: ctl.signal,
+                headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
+                body: JSON.stringify({
+                  systemInstruction: { parts: [{ text: system }] },
+                  contents: [{ role: "user", parts: [{ text: user }, { inlineData: { mimeType: String(mimeType || "audio/webm"), data: audio } }] }],
+                  generationConfig,
+                  safetySettings: GEMINI_SAFETY.map(item => ({ ...item }))
+                })
+              });
+              if (res.ok) {
+                const data = await res.json();
+                const text = extractText(link, data);
+                const parsed = JSON.parse(extractJsonText(text));
+                bumpUsage("requests"); bumpProviderUsage("gemini");
+                audioStatus({ phase: "done", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 });
+                return { data: parsed, provider: "gemini", model: link.model };
+              }
+              const raw = rawApiError(res.status, await res.text());
+              if (withThinking && res.status === 400 && /thinking/i.test(String(raw || ""))) { withThinking = false; continue; }
+              lastError = new AiError("Gemini: " + raw, res.status, link.id);
+              bumpProviderUsage("gemini", "errors");
+              if (res.status === 429) { chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute"); audioStatus({ phase: "run", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 }, "limit"); }
+              break;
+            }
+          } catch (error) {
+            const aborted = error?.name === "AbortError";
+            if (aborted) {
+              lastError = new AiError("ИИ не ответил за " + Math.max(1, Math.round((Date.now() - audioT0) / 1000)) + " с.", 0);
+              break;
+            }
+            lastError = error;
+          } finally {
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener("abort", relay);
           }
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`;
-          const res = await fetch(url, {
-            method: "POST",
-            signal: ctl.signal,
-            headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: system }] },
-              contents: [{ role: "user", parts: [{ text: user }, { inlineData: { mimeType: String(mimeType || "audio/webm"), data: audio } }] }],
-              generationConfig: { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: Math.max(64, Math.floor(Number(maxTokens) || 1200)) },
-              safetySettings: GEMINI_SAFETY.map(item => ({ ...item }))
-            })
-          });
-          if (!res.ok) {
-            lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id);
-            bumpProviderUsage("gemini", "errors");
-            if (res.status === 429) { chain.setCooldown(link.cooldownKey, Date.now() + COOLDOWN_MS, "minute"); audioStatus({ phase: "run", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 }, "limit"); }
-            continue;
-          }
-          const data = await res.json();
-          const text = extractText(link, data);
-          const parsed = JSON.parse(extractJsonText(text));
-          bumpUsage("requests"); bumpProviderUsage("gemini");
-          audioStatus({ phase: "done", provider: "gemini", model: link.model, keyIndex: link.index + 1, tier: 1 });
-          return { data: parsed, provider: "gemini", model: link.model };
-        } catch (error) {
-          const aborted = error?.name === "AbortError";
-          lastError = aborted ? new AiError("ИИ не ответил за " + Math.round(limit / 1000) + " с.", 0) : error;
-          if (aborted) break;
-        } finally {
-          clearTimeout(timer);
-          if (signal) signal.removeEventListener("abort", relay);
         }
+        bumpUsage("errors");
+        const cancelled = Boolean(signal && signal.aborted);
+        settle(cancelled ? "cancel" : "fail", cancelled ? "Запрос отменён" : "Gemini не принял аудио");
+        throw lastError || new AiError("Разбор аудио не удался.", 0);
+      } catch (error) {
+        settle(error?.name === "AbortError" ? "cancel" : "fail", String(error?.message || "Разбор аудио не удался").replace(/\s+/g, " ").slice(0, 120));
+        throw error;
       }
-      bumpUsage("errors");
-      audioStatus({ phase: "fail", reason: "Gemini не принял аудио" });
-      throw lastError || new AiError("Разбор аудио не удался.", 0);
     },
     /* v5.46: фото (чек) → строгий JSON. Принимает картинки только Gemini,
        поэтому пул ключей, паузы 429, счётчики и согласие — те же, что у аудио. */
@@ -4478,6 +4566,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
 
 
 

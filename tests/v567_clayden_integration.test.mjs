@@ -408,13 +408,13 @@ test("v5.67 CI guards: Zero-XSS, без lookbehind, без статически�
 });
 
 test("v5.67 release sync: версия, документы, CI и пять вкладок руководства", () => {
-  assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.68"/);
-  assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.68"/);
-  assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.68"/);
-  assert.match(readPublic("sw.js"), /ear-shell-v568-1/);
-  assert.match(readPublic("js/offline.js"), /ear-shell-v568-1/);
-  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.68"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.68"));
+  assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.69"/);
+  assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.69"/);
+  assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.69"/);
+  assert.match(readPublic("sw.js"), /ear-shell-v569-1/);
+  assert.match(readPublic("js/offline.js"), /ear-shell-v569-1/);
+  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.69"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.69"));
   const readme = read("README.md");
   assert.match(readme, /^## MONOLITH v5\.67/m);
   assert.equal((readme.match(/```/g) || []).length % 2, 0);
@@ -423,5 +423,6 @@ test("v5.67 release sync: версия, документы, CI и пять вк�
   assert.ok(guide.includes("Clayden"));
   for (const tab of ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]) assert.ok(guide.includes(tab), tab);
   const ci = read(".github/workflows/pages.yml");
-  for (const needle of ["MONOLITH v5.68", "ear-shell-v568-1", 'APP_VERSION = "5.68"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
+  for (const needle of ["MONOLITH v5.69", "ear-shell-v569-1", 'APP_VERSION = "5.69"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
 });
+

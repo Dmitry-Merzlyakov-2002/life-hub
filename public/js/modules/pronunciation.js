@@ -786,6 +786,14 @@ export async function mount(container, ctx = {}) {
     return bar;
   };
 
+  /* v5.69 (TASK 1): активная вкладка не обрезается о левый край полосы —
+     полоса мягко подкручивается к ней, сохраняя поведение «nearest». */
+  function revealActiveModeTab(tabs) {
+    const active = tabs && typeof tabs.querySelector === "function" ? tabs.querySelector(".pron-tab.is-active") : null;
+    if (!active || typeof active.scrollIntoView !== "function") return;
+    try { active.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" }); } catch { /* прокрутка необязательна */ }
+  }
+
   function modeTabs() {
     const tabs = el("div", { class: "pron-tabs", role: "tablist", "aria-label": "Режим тренировки" });
     for (const item of PRON_MODES) {
@@ -1812,7 +1820,10 @@ export async function mount(container, ctx = {}) {
       renderFeedback(parsed, host);
       if (Number.isFinite(parsed.clarity)) saveProgress(parsed);
     } catch (error) {
-      const reason = error?.name === "AbortError" ? "ИИ не ответил вовремя" : (error?.message || "нет сети или ключа");
+      /* v5.69 (TASK 1): двойная точка «45 с..» больше не появляется — хвостовая
+         точка сообщения снимается перед собственной точкой предложения. */
+      const raw = error?.name === "AbortError" ? "ИИ не ответил вовремя" : (error?.message || "нет сети или ключа");
+      const reason = String(raw).trim().replace(/[.\s]+$/, "") || "нет сети или ключа";
       feedbackHost.replaceChildren(el("p", { class: "pron-muted", "data-testid": "pron-error", text: "Разбор не выполнен: " + reason + ". Запись сохранена — можно повторить или послушать её." }));
     }
   }
@@ -2309,7 +2320,9 @@ export async function mount(container, ctx = {}) {
     const studioNote = studioChecked && !pronManifest
       ? el("p", { class: "pron-muted pron-studio-note", "data-testid": "pron-studio-note", role: "status", text: "Студийные эталоны пока не установлены — слова озвучивает системный голос устройства. Всё остальное работает как обычно." })
       : null;
-    root.replaceChildren(...[header(), modeTabs(), bridgeBanner, studioNote, body].filter(Boolean));
+    const tabs = modeTabs();
+    root.replaceChildren(...[header(), tabs, bridgeBanner, studioNote, body].filter(Boolean));
+    revealActiveModeTab(tabs);
   }
 
   paint();
@@ -2348,6 +2361,7 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
 
 
 

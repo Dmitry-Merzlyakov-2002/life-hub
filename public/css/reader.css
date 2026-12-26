@@ -308,3 +308,31 @@
 
 
 
+
+
+/* ===== v5.69 (TASK 2): чистый низ Ридера и «Слова главы» без наложения на текст =====
+   Раньше плавающая кнопка «Слова главы» ложилась на последние строки главы,
+   а строка прогресса просвечивала. Теперь текст всегда дочитывается до конца. */
+#reader-scroll {
+  padding-bottom: max(30vh, calc(var(--nav-h, 84px) + 56px));
+}
+#view-reader .read-progress,
+#view-reader .bottom-nav {
+  opacity: 1;
+  z-index: 45;
+}
+/* Кнопка «Слова главы» переезжает в поток под областью чтения (app.js):
+   ноль наложения на прозу, цель касания остаётся не ниже 44 px. */
+#view-reader .reader-chapter-tinder.is-in-flow {
+  position: static;
+  inset: auto;
+  transform: none;
+  margin: 0;
+  align-self: stretch;
+  flex: 0 0 auto;
+  width: auto;
+  max-width: none;
+  min-height: 44px;
+  opacity: 1;
+  box-sizing: border-box;
+}

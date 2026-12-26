@@ -8,7 +8,7 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.68
+# English Audio Reader (`earApp`) · MONOLITH v5.69
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -139,6 +139,12 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v565-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.69 — Pronunciation Audio & Tabs Fix, Clean Reader Bottom, Meaningful Cloze
+- Произношение: панель ракурсов звука не обрезается по вертикали, активная вкладка подкручивается в полосу, разбор аудио идёт к быстрым Gemini-моделям по 15 с на попытку с `thinkingBudget: 0`, а строка статуса всегда завершается честным событием отмены или сбоя.
+- Ридер: «Слова главы» больше не висит поверх текста, а стоит в чистом нижнем ряду; текст всегда дочитывается до конца над непрозрачной нижней навигацией.
+- Слова: над пропуском видно значение слова, целевое слово и его формы надёжно скрыты, Cloze без значения мягко падает в узнавание, «Авто-усложнение» выключается одним касанием, а на главном экране появилась заметная карточка «Свайп слов · Знаю / Учить».
+- Версии: `APP_VERSION=APP_RELEASE=5.69`, `SHELL_CACHE=ear-shell-v569-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет. Проверки: `tests/v569_pronunciation_reader_srs_tinder.test.mjs`.
 
 ## MONOLITH v5.68 — On-Device Clayden .zip Installer
 - Версии: `APP_VERSION=APP_RELEASE=5.68`, `SHELL_CACHE=ear-shell-v568-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет.
@@ -548,6 +554,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 

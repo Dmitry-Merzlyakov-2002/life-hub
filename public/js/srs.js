@@ -278,6 +278,52 @@ export function extractUnknownWordsFromText(text, {
   return out.sort((a, b) => (b.score - a.score) || ((a.rank || Number.MAX_SAFE_INTEGER) - (b.rank || Number.MAX_SAFE_INTEGER)) || a.lemma.localeCompare(b.lemma));
 }
 
+/* v5.69 (TASK 4): пул B2–C1 из частотного консенсуса — для Word Tinder без книги.
+   Уже известные слова и слова из SRS пропускаются, поэтому свайп не тратится зря. */
+export const TINDER_ZIPF_MIN = 2.8;
+export const TINDER_ZIPF_MAX = 4.8;
+export function buildTinderFrequencyCandidates({ freqData = null, knownWords = [], srsWords = [], cefrMap = null, limit = 40, awlSet = AWL_WORDS } = {}) {
+  const out = [];
+  /* Известные слова приходят и списком лемм, и списком карточек — приводим к Set. */
+  const toLemmaSet = value => {
+    const set = new Set();
+    const list = value instanceof Set ? [...value]
+      : Array.isArray(value) ? value
+        : Array.isArray(value?.lemmas) ? value.lemmas : [];
+    for (const item of list) {
+      const raw = typeof item === "string" ? item : (item && typeof item === "object" ? (item.lemma || item.surface || "") : "");
+      const lemma = lexText(raw);
+      if (lemma) set.add(lemma);
+    }
+    return set;
+  };
+  const known = toLemmaSet(knownWords);
+  const srs = toLemmaSet(srsWords);
+  const awl = awlSet instanceof Set ? awlSet : lemmaSetOf(awlSet);
+  if (!freqData || typeof freqData !== "object") return out;
+  const words = has(freqData, "words") && freqData.words && typeof freqData.words === "object" ? freqData.words : freqData;
+  if (!words || typeof words !== "object") return out;
+  for (const key of Object.keys(words)) {
+    const lemma = lexText(key);
+    if (!lemma || lemma.length < 4 || !ASCII_LEMMA.test(lemma)) continue;
+    if (known.has(lemma) || srs.has(lemma)) continue;
+    const info = freqEntryOf(lemma, freqData);
+    if (!info) continue;
+    if (info.zipf < TINDER_ZIPF_MIN || info.zipf > TINDER_ZIPF_MAX) continue;
+    out.push({
+      lemma, surface: lemma, sentence: "", occurrences: 1,
+      rank: info.rank, zipf: info.zipf, corpusCount: info.corpusCount,
+      flags: info.flags | (awl.has(lemma) ? 2 : 0),
+      cefr: cefrOf(lemma, cefrMap) || "",
+      score: 0
+    });
+  }
+  /* Сначала более редкие слова диапазона: они полезнее для B2 → C1. */
+  out.sort((a, b) => (a.zipf - b.zipf) || a.lemma.localeCompare(b.lemma));
+  const cap = Math.max(0, Math.trunc(Number(limit) || 0));
+  return out.slice(0, cap);
+}
+
 /* Подсветка: возвращает куски предложения и флаг совпадения — без HTML-строк. */
 export function splitForHighlight(sentence, surface) {
   const text = String(sentence ?? "");
@@ -326,6 +372,20 @@ export function readSrsLastNow(ls = globalThis.localStorage) {
 }
 export function writeSrsLastNow(now = Date.now(), ls = globalThis.localStorage) {
   try { ls?.setItem(SRS_LAST_NOW_LS, String(Number(now) || Date.now())); return true; }
+  catch { return false; }
+}
+/* v5.69 (TASK 3): «Авто-усложнение» выключается одним касанием и запоминается
+   на устройстве — без похода в Настройки тренажёра. */
+export const SRS_AUTO_DIFFICULTY_LS = "hub_srs_auto_difficulty_v1";
+export function readAutoDifficultyPref(ls = globalThis.localStorage) {
+  try {
+    const raw = ls?.getItem(SRS_AUTO_DIFFICULTY_LS);
+    if (raw === null || raw === undefined) return null;
+    return !(String(raw) === "0" || String(raw) === "false");
+  } catch { return null; }
+}
+export function writeAutoDifficultyPref(enabled, ls = globalThis.localStorage) {
+  try { ls?.setItem(SRS_AUTO_DIFFICULTY_LS, enabled ? "1" : "0"); return true; }
   catch { return false; }
 }
 const clone = value => structuredClone(value);
@@ -743,10 +803,66 @@ export function makeCloze(card){
   }
   return {text:context,matched:false,noContext:false,answer:card.surface||card.lemma||""};
 }
+/* v5.69 (TASK 3): жёсткая проверка «в тексте есть настоящий пропуск».
+   Cloze без «____» — это слово, которое уже видно в предложении. */
+export function hasClozeBlank(text){return /_{4,}/.test(String(text||""));}
+/* v5.69: все словоформы цели, чтобы подсказка значения не выдавала ответ. */
+export function clozeTargetForms(card){
+  const base=[card?.lemma,card?.surface,...(Array.isArray(card?.forms)?card.forms:[])]
+    .map(value=>String(value||"").trim().toLocaleLowerCase("en")).filter(Boolean);
+  const forms=new Set();
+  for(const item of base){
+    if(!item)continue;
+    forms.add(item);
+    const first=item.split(/\s+/)[0];
+    if(/^[a-z]+$/.test(first))for(const form of wordForms(first))forms.add(form);
+  }
+  return [...forms].filter(Boolean).sort((a,b)=>b.length-a.length);
+}
+export function stripClozeAnswer(text,card){
+  let out=String(text||"").replace(/\s+/g," ").trim();
+  if(!out)return "";
+  for(const form of clozeTargetForms(card)){
+    if(!form)continue;
+    const pattern=escaped(form).replace(/[’']/g,"['’]");
+    const re=new RegExp(`(^|[^\\p{L}\\p{N}])${pattern}(?=$|[^\\p{L}\\p{N}])`,"giu");
+    out=out.replace(re,(_,prefix)=>prefix+"…");
+  }
+  return out.replace(/\s+/g," ").replace(/(?:…\s*){2,}/g,"… ").replace(/^[…\s]+|[…\s]+$/g,"").trim();
+}
+export const CLOZE_CUE_MAX = 120;
+/* v5.69 (TASK 3): осмысленная подсказка к пропуску — русский перевод и/или
+   краткое английское определение, очищенные от самого целевого слова. */
+export function buildClozeMeaningCue(card){
+  if(!card||typeof card!=="object")return "";
+  const sources=[card.ru,card.translation,card.meaning,card.en_def,card.definition]
+    .filter(value=>typeof value==="string"&&value.trim());
+  for(const raw of sources){
+    const text=stripClozeAnswer(raw,card);
+    if(!text)continue;
+    const letters=text.replace(/[^\p{L}\p{N}]/gu,"");
+    if(letters.length<2)continue;
+    if(text.length<=CLOZE_CUE_MAX)return text;
+    const cut=text.slice(0,CLOZE_CUE_MAX);
+    const soft=cut.includes(" ")?cut.slice(0,cut.lastIndexOf(" ")):cut;
+    return soft.trim()+"…";
+  }
+  return "";
+}
 export function activePrompt(card){
-  const cloze=makeCloze(card);if(cloze.matched)return {kind:"cloze",text:cloze.text,answer:cloze.answer};
-  if(card.en_def){const masked=makeCloze({...card,context:card.en_def});return {kind:"definition",text:masked.text,answer:card.lemma};}
-  return {kind:"translation",text:card.translation||"Вспомните слово по смыслу",answer:card.lemma};
+  const cue=buildClozeMeaningCue(card);
+  const cloze=makeCloze(card);
+  if(cloze.matched&&hasClozeBlank(cloze.text)){
+    /* v5.69: без значения Cloze превращается в угадайку — показываем слово. */
+    if(!cue)return {kind:"recognition",text:"",answer:cloze.answer||card.lemma||"",cue:""};
+    return {kind:"cloze",text:cloze.text,answer:cloze.answer,cue};
+  }
+  if(card.en_def){
+    const masked=makeCloze({...card,context:card.en_def});
+    /* v5.69: страховка — определение без реального пропуска не показываем. */
+    if(masked.matched&&hasClozeBlank(masked.text))return {kind:"definition",text:masked.text,answer:card.lemma,cue};
+  }
+  return {kind:"translation",text:card.translation||"Вспомните слово по смыслу",answer:card.lemma,cue:""};
 }
 export function spellingDiff(input,answer){
   const a=Array.from(keyText(input)).slice(0,240),b=Array.from(keyText(answer)).slice(0,240);const n=a.length,m=b.length;
@@ -2075,6 +2191,28 @@ export function mountSRS(container,app,service){
   }
   service.openChapterTinder = openChapterTinder;
 
+  /* v5.69 (TASK 4): заметная карточка Word Tinder на главном экране «Слова».
+     Пул B2–C1 собирается из частотного консенсуса и пропускает всё, что уже
+     в базе известных слов или в SRS. Свайп-движок — тот же, что в v5.58:
+     вправо «Знаю» пишет лемму в базу известных, влево «Учить» — в очередь SRS. */
+  async function openWordTinder() {
+    await ensureTriageData();
+    const candidates = buildTinderFrequencyCandidates({
+      freqData: triageCache.freq,
+      knownWords: readKnownWords(),
+      srsWords: service.cards,
+      cefrMap: triageCache.cefr,
+      limit: 60
+    });
+    if (!candidates.length) {
+      app.notify("Пул B2–C1 уже разобран: все слова знакомы или ждут в SRS.");
+      return { count: 0 };
+    }
+    openTriage({ candidates, sourceLabel: `Пул B2–C1 · ${candidates.length} слов` });
+    return { count: candidates.length };
+  }
+  service.openWordTinder = openWordTinder;
+
   function renderHome(){
     if(!alive)return;updateBadge();if(activeView!=="home"||study.open||hfDialog.open||ewaDialog.open)return;
     const o=service.options,now=Date.now(),date=dayKey(),done=o.history[date]||0,all=service.getDeckStats(now),todayAll=all[0];
@@ -2120,7 +2258,13 @@ export function mountSRS(container,app,service){
     {const il=button("🎓 IELTS · 3–5 мин",()=>{if(app.ielts?.open)app.ielts.open();else app.notify("IELTS Lab ещё загружается.");},"srs-ielts-card");il.append(node("small",ieltsLabel()));il.id="srs-ielts-entry";extras.push(il);}
     const cpairs=contrastPairs();
     if(cpairs.length){const ct=button(`Различение похожих (${cpairs.length})`,()=>runContrast(cpairs),"srs-contrast-tile");ct.id="srs-contrasts-v21";extras.push(ct);}
-    home.replaceChildren(hero,...extras,seg,counts,modes,bar);
+    /* v5.69 (TASK 4): свайп слов виден сразу на главном экране «Слова». */
+    const knownBase=readKnownWords();
+    const knownCount=Array.isArray(knownBase?.lemmas)?knownBase.lemmas.length:int(knownBase?.calibratedCount);
+    const wordTinder=button("",()=>{void openWordTinder();},"srs-word-tinder");
+    wordTinder.setAttribute("data-testid","srs-word-tinder-open");
+    wordTinder.append(node("strong","Свайп слов · Знаю / Учить"),node("small",`База известных: ${knownCount} слов · листайте вправо/влево`));
+    home.replaceChildren(hero,wordTinder,...extras,seg,counts,modes,bar);
     if(plan.state==="done"&&done>0)void mountHabitBridgeSlot(home);
   }
   /* v4.0 Stage 1: «✍️ Своё предложение» — свой текст, разбор от ИИ по 4 критериям. */
@@ -2460,7 +2604,7 @@ export function mountSRS(container,app,service){
     const token=++audioToken;const result=await playAudioFirst(card,{excerpt,dictionary:app.dictionary,storage:app.storage,mainAudio:app.audio,onlyWord,rate,isCurrent:()=>alive&&token===audioToken&&!!session&&study.open&&isSrsVisible()});if(audioBadge?.isConnected&&token===audioToken){if(result==="book")audioBadge.textContent="Источник звука: Голос книги";else if(result==="tts")audioBadge.textContent="Источник звука: TTS";}return result;
   }
   async function startStudy(deck="Все слова",kind="day"){
-    const request=++viewRequest;stopAll();await service.refresh();if(!alive||request!==viewRequest||document.hidden)return;selectedDeck=deck;mode=service.options.autoDifficulty?"auto":"passive";
+    const request=++viewRequest;stopAll();await service.refresh();if(!alive||request!==viewRequest||document.hidden)return;selectedDeck=deck;mode=readAutoDifficultyPref()===false?"active":service.options.autoDifficulty?"auto":"passive";
     session={deck,kind,queue:buildQueue(service.cards,service.options,deck,Date.now(),kind).map(c=>c.key),completed:0,repeat:false,startedAt:Date.now()};localUndo=null;
     app.audio.cancelShadowing?.("srs-study");app.audio.pause();renderStudy();openDialog(study);if(session.queue.length&&studyStage(service.cards.find(c=>c.key===session.queue[0]),mode,service.options)==="audio"&&isSrsVisible())void audioCard(service.cards.find(c=>c.key===session.queue[0]));
   }
@@ -2526,8 +2670,23 @@ export function mountSRS(container,app,service){
     ipaEl.hidden=!ipaEl.textContent;ctxEl.hidden=!ctxText;let clozeEl=null,promptKind="";
     if(stage==="passive")front.append(wordEl,ipaEl,ctxEl,sound);
     else if(stage==="active"){
-      const prompt=activePrompt(ce);promptKind=prompt.kind;wordEl.hidden=true;ipaEl.hidden=true;ctxEl.hidden=true;clozeEl=node("p",prompt.text,"srs-cloze");
-      front.append(wordEl,ipaEl,node("p",prompt.kind==="cloze"?"Восстановите пропуск":prompt.kind==="definition"?"Which word fits this meaning?":"Вспомните английское слово","srs-muted"),clozeEl,ctxEl);
+      const prompt=activePrompt(ce);
+      /* v5.69 (TASK 3): Cloze без настоящего пропуска в тексте не показываем. */
+      const blind=prompt.kind==="cloze"&&!hasClozeBlank(prompt.text);
+      promptKind=blind?"recognition":prompt.kind;
+      wordEl.hidden=promptKind!=="recognition";ipaEl.hidden=true;ctxEl.hidden=true;
+      clozeEl=node("p",prompt.text,"srs-cloze");
+      const head=[wordEl,ipaEl];
+      /* v5.69: значение слова стоит над предложением с пропуском — догадка перестаёт быть слепой. */
+      if(prompt.cue&&promptKind!=="recognition"){
+        const cueEl=node("p","Значение: "+prompt.cue,"srs-cloze-cue");
+        cueEl.setAttribute("data-testid","srs-cloze-cue");
+        head.push(cueEl);
+      }
+      const label=promptKind==="cloze"?"Восстановите пропуск":promptKind==="definition"?"Which word fits this meaning?":promptKind==="recognition"?"Вспомните значение слова":"Вспомните английское слово";
+      front.append(...head,node("p",label,"srs-muted"));
+      if(prompt.text)front.append(clozeEl);
+      front.append(ctxEl);
       const hint=node("p",`${Array.from(prompt.answer)[0]||""}… · ${Array.from(prompt.answer).length} символов`,"srs-muted");hint.hidden=true;front.append(button("Подсказка (1-я буква)",()=>{hint.hidden=false;hintUsed=true;}),hint);if(bookPhrase)front.append(bookPhrase,srcBadge);
     }else if(L1){
       wordEl.hidden=true;ipaEl.hidden=true;ctxEl.hidden=true;
@@ -2584,7 +2743,7 @@ export function mountSRS(container,app,service){
     }
     function reveal(){
       if(revealed||session?.queue[0]!==cardKey)return;revealed=true;try{activeDict?.stop?.();}catch{}answerMs=Date.now()-session.startedAt;
-      wordEl.hidden=false;if(ipaEl.textContent)ipaEl.hidden=false;if(ctxText){ctxEl.hidden=false;if(clozeEl&&promptKind==="cloze")clozeEl.hidden=true;}
+      wordEl.hidden=false;if(ipaEl.textContent)ipaEl.hidden=false;if(ctxText){ctxEl.hidden=false;if(clozeEl&&(promptKind==="cloze"||promptKind==="recognition"))clozeEl.hidden=true;}
       back.hidden=false;back.classList.add("srs-answer-in");showBtn.hidden=true;if(shouldAutoShowTranslation(c))setRu(true);void attachSrsPackExtras(back,c.lemma);if(!swipeMode)classicRow.hidden=false;fxSound("flip");
       if(typed){const diff=node("p",undefined,"srs-spelling-diff");for(const part of spellingDiff(typed,stage==="active"?activePrompt(ce).answer:c.lemma)){const x=node("span",part.text,part.ok?"srs-letter-ok":"srs-letter-error");if(!part.ok)x.title="Ожидалось: "+(part.expected||"без символа");diff.append(x);}back.prepend(diff);}
       {let r=null;if(L1&&typed.trim())r=checkMeaningAnswer(typed,c,{activeSense,direction:"en"});else if((stage==="passive"||stage==="audio")&&typedRu.trim())r=checkMeaningAnswer(typedRu,c,{activeSense,direction:"ru"});
@@ -2619,7 +2778,22 @@ export function mountSRS(container,app,service){
       for(const [r,t]of [["again","Снова"],["hard","Трудно"],["good","Хорошо"],["easy","Легко"]]){const b=button("",()=>grade(r),"srs-grade srs-grade-"+r);b.append(node("span",t),node("small",label(r)));gradeEls.set(r,b);classicRow.append(b);}
       grades.append(classicRow);
     }
-    body.append(front,back);wrap.append(body,stampGood,stampAgain);modeSelect.classList.add("srs-mode-bottom");study.replaceChildren(top,wrap,modeSelect,grades);
+    body.append(front,back);wrap.append(body,stampGood,stampAgain);modeSelect.classList.add("srs-mode-bottom");
+    /* v5.69 (TASK 3): «Авто-усложнение» гасится одним касанием прямо в сессии. */
+    const autoToggle=button("",()=>toggleAutoDifficulty(),"srs-auto-toggle");
+    autoToggle.setAttribute("data-testid","srs-auto-difficulty");
+    autoToggle.setAttribute("type","button");
+    const paintAuto=()=>{const on=readAutoDifficultyPref()!==false;autoToggle.textContent=on?"Авто-усложнение · вкл":"Авто-усложнение · выкл";autoToggle.dataset.state=on?"on":"off";autoToggle.setAttribute("aria-pressed",on?"true":"false");};
+    const toggleAutoDifficulty=()=>{
+      const next=readAutoDifficultyPref()===false;
+      writeAutoDifficultyPref(next);
+      if(next&&mode!=="auto"){mode="auto";renderStudy();return;}
+      if(!next&&mode==="auto"){mode="active";renderStudy();return;}
+      paintAuto();
+    };
+    paintAuto();
+    const modeRow=node("div",undefined,"srs-mode-row");modeRow.append(modeSelect,autoToggle);
+    study.replaceChildren(top,wrap,modeRow,grades);
     function commit(rating){
       if(ratingBusy||session?.queue[0]!==cardKey)return;ratingBusy=true;const sign=rating==="good"?1:-1;
       fxSound("flip");fxVibe("pocket");body.classList.add("srs-flying");body.style.transform=swipeTransform(sign*(window.innerWidth+240));body.style.opacity="0";
@@ -3201,6 +3375,7 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 
 
 

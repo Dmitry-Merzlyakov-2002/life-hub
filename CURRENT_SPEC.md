@@ -1,4 +1,15 @@
-# CURRENT_SPEC — earApp v5.68
+# CURRENT_SPEC — earApp v5.69
+
+## v5.69 — Pronunciation Audio & Tabs Fix, Clean Reader Bottom, Meaningful Cloze & Prominent Word Tinder
+
+- Произношение: панель ракурсов звука (`.pron-view-switch`) в арте студии получила `flex: 0 0 auto; min-height: 48px; height: auto; overflow-x: auto; overflow-y: visible; padding: 4px`, а `.pron-view-tab` — `min-height: 44px; line-height: 1.2; white-space: nowrap`: вкладки «Профиль | В зеркало | Карта | Все виды» больше не режутся по вертикали. Полоса `.pron-tabs` держит `padding-inline: 6px; scroll-padding-inline: 8px`, а активная вкладка подкручивается через `tab.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" })`.
+- Разбор аудио идёт по `AUDIO_MODEL_PREFERENCE` (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, затем 2.0 Flash), `thinkingBudget: 0` и таймауту `AUDIO_ATTEMPT_TIMEOUT_MS = 15000` на попытку в рамках общего `45 с`; при 400 про thinking настройка снимается и запрос повторяется. Любая отмена, таймаут или ошибка отправляют терминальное `ear:aistatus` `{ phase: "cancel" | "fail" }`, а строка статуса имеет жёсткий потолок `AI_STATUS_MAX_ACTIVE_MS = 60000` — счётчик больше не доживает до «203 с». Сообщение «ИИ не ответил за 45 с.» больше не получает вторую точку.
+- Ридер: плавающая кнопка «Слова главы» переезжает в поток сразу под `#reader-scroll` (`app.js`), `#view-reader .reader-chapter-tinder.is-in-flow` держит `position: static` и `min-height: 44px`, поэтому над прозой нет наложения. `#reader-scroll` получает `padding-bottom: max(30vh, calc(var(--nav-h, 84px) + 56px))`, а `.read-progress` и `.bottom-nav` — `opacity: 1` и `z-index: 45`.
+- SRS Cloze: экспортированы `buildClozeMeaningCue(card)`, `hasClozeBlank(text)`, `clozeTargetForms(card)` и `stripClozeAnswer(text, card)`. Значение (`card.ru`, `card.translation`, `card.meaning` и краткое EN-определение) очищается от целевого слова и его словоформ и показывается над пропуском как `srs-cloze-cue` (`data-testid="srs-cloze-cue"`, «Значение: …»). `activePrompt` возвращает Cloze только при реальном пропуске `_{4,}` и наличии значения; иначе — узнавание слова или перевод. Карточка `.srs-study-card` получила `justify-content: flex-start`, `padding` и `overflow-y: auto` и больше не обрезает верх.
+- «Авто-усложнение» выключается одним касанием (`srs-auto-difficulty`) и хранится в `localStorage` под `hub_srs_auto_difficulty_v1` (`readAutoDifficultyPref` / `writeAutoDifficultyPref`).
+- Word Tinder: на главном экране «Слова» появилась карточка `srs-word-tinder-open` («Свайп слов · Знаю / Учить», «База известных: N слов · листайте вправо/влево», `min-height: 44px`). Пул собирает `buildTinderFrequencyCandidates` из частотного консенсуса (`zipf 2.8–4.8`), пропуская известные и SRS-слова; свайп-движок, база известных слов и отмена — прежние из v5.58.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.69`, `SHELL_CACHE=ear-shell-v569-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
+- Проверки: `tests/v569_pronunciation_reader_srs_tinder.test.mjs`.
 
 ## v5.68 — On-Device Clayden .zip Installer into Persistent Cache API
 
@@ -906,6 +917,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

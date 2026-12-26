@@ -181,10 +181,10 @@ test("v5.55 TOASTS: #hub-toast и .hub-toast непрозрачны во все�
 
 test("v5.55 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.68");
+  assert.equal(version, "5.69");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v568-1");
+  assert.equal(shell, "ear-shell-v569-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -248,6 +248,7 @@ test("v5.55 FILES: новые и изменённые файлы на месте
   }
   assert.ok(readText("tests/v555_ergonomics_polish.test.mjs").includes("v5.55 HUB"));
 });
+
 
 
 

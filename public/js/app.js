@@ -748,6 +748,16 @@ async function start() {
         chapterTinderBtn.disabled = false;
       }
     });
+    /* v5.69 (TASK 2): «Слова главы» больше не висит поверх текста. Кнопка остаётся
+       в разметке и в работе, но переезжает в поток сразу под областью чтения —
+       чистый нижний ряд, который не перекрывает ни строки, ни нижнюю навигацию. */
+    const readerScroll = $("reader-scroll");
+    if (readerScroll && readerScroll.parentNode) {
+      try {
+        readerScroll.parentNode.insertBefore(chapterTinderBtn, readerScroll.nextSibling);
+        chapterTinderBtn.classList.add("is-in-flow");
+      } catch { /* нестандартная разметка — кнопка остаётся на своём месте */ }
+    }
   }
 
   async function beforeAudioChange(bookId) {
@@ -2173,6 +2183,7 @@ try {
     } catch { /* журнал не критичен */ }
   });
 } catch { /* среда без DOM */ }
+
 
 
 
