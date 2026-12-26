@@ -3,6 +3,7 @@
 
 
 
+
 /* v5.60: дедупликация новостей, честный ИИ-чат по карточке, ясный дайджест
    и голосовой разбор сумм в быстрой записи. Пути из URL берём строго через
    fileURLToPath — на Windows `.pathname` даёт битый путь. */
@@ -185,14 +186,12 @@ test("v5.60 NEWS CHAT: thinking-части не считаются ответо�
   assert.match(newsSource, /newsChatSourceLabel\(item\)/, "контекст карточки подписан коротким доменом");
 });
 
-test("v5.60 NEWS UI: счётчики сфер, строка дайджеста и подпись селектора", () => {
-  assert.match(newsSource, /chip\.dataset\.count = String\(sphereCount\)/, "у сфер живой счётчик");
-  assert.match(newsSource, /allChip\.dataset\.count/, "у «Все» живой счётчик");
-  assert.match(newsCss, /attr\(data-count\)/, "счётчик рисуется через CSS, текст узлов не меняется");
-  assert.match(newsSource, /"data-testid": "news-digest-line"/);
-  assert.match(newsSource, /news-digest-translated/);
+test("v5.60 NEWS UI: счётчики матрицы, строка метаданных и подпись селектора", () => {
+  assert.match(newsSource, /"data-testid": "news-matrix-status"/, "у матрицы живая строка метаданных");
+  assert.match(newsCss, /attr\(data-count\)/, "исторический CSS-счётчик сфер сохранён");
+  assert.match(newsSource, /news-translate-inline/, "перевод доступен из строки метаданных");
   assert.match(newsSource, /Откуда новости\?/);
-  assert.match(newsSource, /RSS\/Worker/);
+  assert.match(newsSource, /Worker URL и RSS/);
   assert.match(newsSource, /text: "Карточек:"/, "селектор 1 · 3 · 5 подписан");
   assert.match(newsSource, /\.dataset\.newsToast = "1"/, "новостной тост помечает состояние");
   assert.match(newsCss, /html\[data-news-toast="1"\] \.ai-status-host/, "ИИ-пилюля не накладывается на новостной тост");
@@ -332,10 +331,10 @@ test("v5.60 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.60 VERSION: 5.60 синхронна в коде, документации, CI и руководстве", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.65");
+  assert.equal(version, "5.66");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v565-1");
+  assert.equal(shell, "ear-shell-v566-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -354,11 +353,13 @@ test("v5.60 VERSION: 5.60 синхронна в коде, документаци
   assert.ok(pages.includes(`APP_VERSION = "${version}"`));
   assert.ok(pages.includes(`MONOLITH v${version}`));
   assert.ok(pages.includes("sleep 20"));
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.65"));
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.66"));
   assert.ok(readText("CURRENT_SPEC.md").includes("APP_RELEASE=5.33"), "историческая строка v5.33 потеряна");
   assert.ok(readText("README.md").includes("## MONOLITH v5.60"));
   assert.equal((readText("README.md").match(/```/g) || []).length % 2, 0);
 });
+
+
 
 
 

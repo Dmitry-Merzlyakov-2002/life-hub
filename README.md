@@ -7,7 +7,8 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.65
+
+# English Audio Reader (`earApp`) · MONOLITH v5.66
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -138,6 +139,14 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v565-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.66 — Editorial News Redesign: Single Unified 3 × 7 Screen, Real Clear-All & Strict Topic Relevance
+- Версии: `APP_VERSION=APP_RELEASE=5.66`, `SHELL_CACHE=ear-shell-v566-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` идентичны.
+- Новости — один редакционный экран 3 × 7 без второго дайджеста и дублирующего хрома. Шапка 50 px, три действия 44 × 44, сегментированные регионы, тихие подчёркнутые темы и одна строка метаданных.
+- «Очистить сводку» теперь стирает и дайджест, и матрицу через `clearAllNewsState`: остаётся спокойное «Сводка очищена» с кнопкой «Собрать 21 новость».
+- Карточки получили однострочный kicker, домен и время справа и `formatEditorialMeta`: охват только при двух и более изданиях, иначе настоящая ИИ-причина или ничего.
+- `matchesTopicRelevance` строго фильтрует темы по словарям RU/EN/sr: широкая лента не попадёт в ИИ, биотех, науку или культуру без тематического совпадения.
+- Проверки: `tests/v566_editorial_news_redesign.test.mjs` покрывает единый экран, очистку, редакционную мету, релевантность и CI-гарды. Подробности — в `CURRENT_SPEC.md`, раздел «v5.66».
 
 ## MONOLITH v5.65 — 3 × 7 News Matrix & Massive-Source Cloudflare Worker
 - Версии: `APP_VERSION=APP_RELEASE=5.65`, `SHELL_CACHE=ear-shell-v565-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
@@ -525,6 +534,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 

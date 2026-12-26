@@ -7565,9 +7565,9 @@ test("v5.33 AI ABORT: статус гаснет, чат новостей отм�
   assert.equal(src.includes("timeoutMs: 25000"), true);
   assert.match(src, /profile: "news_fast"/);
   assert.equal(src.includes("maxOutputTokens: 1536"), true);
-  assert.equal(src.includes("news-stop"), true);
-  assert.equal(src.includes("↻ Повторить: "), true);
-  assert.equal(src.includes("Загружено ${"), true);
+  assert.equal(src.includes("chatAbort?.abort()"), true);
+  assert.equal(src.includes("news-card-chat-log"), true);
+  assert.equal(src.includes("export function unmount()"), true);
 });
 
 test("v5.33 HABITS: дата создания — нижняя граница проекции в Планнере", async () => {

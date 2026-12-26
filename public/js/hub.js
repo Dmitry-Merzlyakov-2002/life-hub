@@ -11,6 +11,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -615,7 +616,7 @@ export function localDayKeyFor(date = new Date()) {
 export const HUB_MORNING_SEEN_LS = "hub_morning_seen_v1";
 export const HUB_EVENING_DONE_LS = "hub_evening_done_v1";
 
-/* v5.65: одна чистая точка правды для видимости ритма. Утро живёт с 04:00 до 15:00,
+/* v5.66: одна чистая точка правды для видимости ритма. Утро живёт с 04:00 до 15:00,
    вечер — с 18:00 до 04:00; между ними Хаб молчит и не показывает ни одной кнопки. */
 export function getVisibleRhythmSlot({ now = new Date(), morningSeenDate = "", eveningDoneDate = "" } = {}) {
   const value = now instanceof Date ? now : new Date(now);
@@ -2695,7 +2696,7 @@ export function installHub(app, options = {}) {
   }
   async function openMorningBriefing() {
     const shell = rhythmDialog("hub-rhythm-dialog hub-morning-dialog", "hub-morning-dialog", "Экран дня за 60 секунд");
-    /* v5.65: закрытие утреннего экрана тоже считается спокойным «увидел» — кнопка уходит сразу. */
+    /* v5.66: закрытие утреннего экрана тоже считается спокойным «увидел» — кнопка уходит сразу. */
     shell.dialog.addEventListener("close", () => {
       rhythmWriteDay(HUB_MORNING_SEEN_LS);
       refreshRhythmRow();
@@ -3880,7 +3881,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.65" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.66" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5458,6 +5459,8 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
+
+
 
 
 

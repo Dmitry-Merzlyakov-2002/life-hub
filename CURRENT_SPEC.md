@@ -1,5 +1,15 @@
-# CURRENT_SPEC — earApp v5.65
+# CURRENT_SPEC — earApp v5.66
 
+## v5.66 — Editorial News Redesign: Single Unified 3 × 7 Screen, Real Clear-All & Strict Topic Relevance
+
+- Один экран новостей: матрица 3 × 7 остаётся единственной лентой. Удалены второй набор сфер, старый тулбар, отдельный поиск темы и пустой блок «Дайджест пока пуст»; `paint()` собирает только `matrixSection()`.
+- `clearAllNewsState(storage)` удаляет `hub_news_digest_v1`, `hub_news_matrix_v1` и чистит состояние в памяти. Кнопка «Очистить сводку» показывает спокойное состояние «Сводка очищена» и одну кнопку «Собрать 21 новость».
+- Хром не выше 25% высоты телефона: одна шапка 50 px с домашней кнопкой, заголовком «Новости» и тремя действиями 44 × 44 — обновление, поиск и настройки. Поиск темы по умолчанию свёрнут; сегментированный трек регионов `Все | Мир | Сербия | Россия` показывает счётчики только когда они больше нуля, темы оформлены тихими подчёркнутыми вкладками, ниже идёт одна строка метаданных с честными счётчиками и ghost-кнопкой перевода.
+- Редакционные карточки: однострочный uppercase kicker, домен и время справа, без переносимого бейджа. `formatEditorialMeta(card)` показывает охват только при `coverageCount >= 2`, иначе настоящую ИИ-причину, иначе ничего; роботизированные fallback-фразы `whyTop` удалены.
+- `matchesTopicRelevance(article, topicId)` содержит словари RU/EN/sr и не пропускает широкие ленты в тему без совпадения. Локальный fallback не кладёт отключение электричества в Дагестане в `ai`, `biotech`, `science` или `culture`, но принимает OpenAI для `ai`, ставку ЦБ для `economy` и вакцину для `biotech`.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.66`, `SHELL_CACHE=ear-shell-v566-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS` без новых JS/CSS в `public/`, Zero-XSS и Safari safety без lookbehind, сбалансированный CSS и 12 палитр WCAG AA. Проверки — `tests/v566_editorial_news_redesign.test.mjs`.
+
+## v5.65 — 3 × 7 News Matrix & Massive-Source Cloudflare Worker
 ## v5.65 — 3 × 7 News Matrix & Massive-Source Cloudflare Worker
 
 - Матрица: ровно 21 ячейка `regionId:topicId` для регионов `world` («Мир»), `serbia` («Сербия»), `russia` («Россия») и тем `ai`, `tech`, `science`, `economy`, `biotech`, `culture`, `unexpected`. Карточка несёт `cellId`, `regionId`, `topicId`, `sphereId`, `coverageCount`, `corroboratingSources` (до 4 доменов), `authorityScore`, `importanceScore`, `whyTop` и честный `horizonUsed` (`24h | 72h | 7d`).
@@ -875,6 +885,8 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+
 
 
 

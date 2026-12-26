@@ -1,4 +1,4 @@
-/* MONOLITH v5.65 — 3 × 7 News Matrix Worker.
+/* MONOLITH v5.66 — 3 × 7 News Matrix Worker.
    Cloudflare Workers Free Tier: budget below 50 subrequests per invocation. */
 
 export const NEWS_REGIONS = Object.freeze([
@@ -371,14 +371,10 @@ function coverageNewsLabel(value) {
   const word = mod10 === 1 && mod100 !== 11 ? "издание" : [2,3,4].includes(mod10) && ![12,13,14].includes(mod100) ? "издания" : "изданий";
   return `${count} ${word}`;
 }
-function newsMatrixWhyTop(cluster, topicId) {
-  const topic = NEWS_TOPICS.find(item => item.id === topicId) || { title: "теме" };
-  if (cluster.coverageCount > 1) {
-    const authority = cluster.authorityScore >= 1.5 ? "среди них авторитетные издания" : "независимые издания";
-    return `Подтверждено: ${coverageNewsLabel(cluster.coverageCount)}; ${authority}; ${topic.title} — главный сюжет дня.`;
-  }
-  if (cluster.horizonUsed !== "24h") return `Единственный сильный материал по теме «${topic.title}» за ${cluster.horizonUsed === "7d" ? "неделю" : "72 часа"}.`;
-  return `Свежий материал по теме «${topic.title}» без дублей в других изданиях.`;
+function newsMatrixWhyTop(cluster) {
+  /* v5.66: никаких роботизированных причин — только честный охват. */
+  if (cluster.coverageCount > 1) return `Подтверждено: ${coverageNewsLabel(cluster.coverageCount)}.`;
+  return "";
 }
 function matrixCandidate(raw, now) {
   if (!raw || typeof raw !== "object") return null;
@@ -591,7 +587,7 @@ async function fetchText(url, budget, timeoutMs = 8000) {
   try {
     const response = await fetch(url, {
       signal: controller.signal,
-      headers: { "user-agent": "MONOLITH-News-Matrix/5.65 (+https://monolith.local)", accept: "application/rss+xml, application/xml, application/json, text/xml, */*" }
+      headers: { "user-agent": "MONOLITH-News-Matrix/5.66 (+https://monolith.local)", accept: "application/rss+xml, application/xml, application/json, text/xml, */*" }
     });
     if (!response.ok) return "";
     return await response.text();
@@ -756,7 +752,7 @@ async function handleMatrix(request, url) {
     }
     return jsonResponse(result, 200, {
       "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`,
-      "x-monolith-worker": "5.65",
+      "x-monolith-worker": "5.66",
       "x-monolith-subrequests": String(budget.used)
     });
   });
@@ -780,8 +776,8 @@ async function handleDigest(request, url) {
     return jsonResponse({
       items, cards: items, generatedAt: matrix.generatedAt,
       totalPoolScanned: matrix.totalPoolScanned, outlets: matrix.outlets,
-      regionId: region, version: "5.65"
-    }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`, "x-monolith-worker": "5.65" });
+      regionId: region, version: "5.66"
+    }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`, "x-monolith-worker": "5.66" });
   });
 }
 
@@ -791,7 +787,7 @@ async function handleFeed(request, url) {
   try { payload = await request.json(); } catch { return jsonResponse({ error: "invalid json", items: [] }, 400); }
   const urls = Array.isArray(payload?.urls) ? payload.urls : [];
   const feeds = [...new Set(urls.map(value => String(value || "").trim()).filter(value => /^https?:\/\//i.test(value)))].slice(0, 12);
-  if (!feeds.length) return jsonResponse({ ok: true, items: [], generatedAt: new Date().toISOString(), version: "5.65" });
+  if (!feeds.length) return jsonResponse({ ok: true, items: [], generatedAt: new Date().toISOString(), version: "5.66" });
   const limit = Math.max(1, Math.min(20, Number(payload?.limit) || 12));
   const budget = createBudget(14);
   const settled = await Promise.allSettled(feeds.map(async feedUrl => {
@@ -811,8 +807,8 @@ async function handleFeed(request, url) {
   }
   return jsonResponse({
     ok: true, items: items.slice(0, limit * feeds.length), generatedAt: new Date().toISOString(),
-    version: "5.65", feeds: feeds.length, subrequests: budget.used
-  }, 200, { "cache-control": "no-store", "x-monolith-worker": "5.65" });
+    version: "5.66", feeds: feeds.length, subrequests: budget.used
+  }, 200, { "cache-control": "no-store", "x-monolith-worker": "5.66" });
 }
 
 async function handleTopic(request, url) {
@@ -825,7 +821,7 @@ async function handleTopic(request, url) {
     const searchUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:24h`)}&hl=ru&gl=RU&ceid=RU:ru`;
     const xml = await fetchText(searchUrl, budget, 9000);
     const items = parseFeedXml(xml, { regionId: "world", topicId: inferNewsTopic(query) }).slice(0, Math.max(1, Math.min(10, Number(url.searchParams.get("limit")) || 10)));
-    return jsonResponse({ items, query, generatedAt: new Date().toISOString(), version: "5.65" }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}` });
+    return jsonResponse({ items, query, generatedAt: new Date().toISOString(), version: "5.66" }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}` });
   });
 }
 
@@ -841,7 +837,7 @@ export default {
     try {
       if (path === "/health" || path === "/") {
         return jsonResponse({
-          ok: true, version: "5.65", matrix: NEWS_MATRIX_CELLS.length,
+          ok: true, version: "5.66", matrix: NEWS_MATRIX_CELLS.length,
           regions: NEWS_REGIONS.length, topics: NEWS_TOPICS.length,
           curatedOutlets: NEWS_CURATED_FEEDS.length, maxSubrequests: NEWS_MAX_SUBREQUESTS,
           cacheTtlSeconds: NEWS_CACHE_TTL_SECONDS, layers: ["google-news", "gdelt", "tier1-rss"]
@@ -852,7 +848,7 @@ export default {
       if (path === "/topic") return await handleTopic(request, url);
       return jsonResponse({ error: "not found", endpoints: ["/matrix", "/digest", "/feed", "/topic", "/health"] }, 404);
     } catch {
-      return jsonResponse({ error: "news worker failed", version: "5.65" }, 500);
+      return jsonResponse({ error: "news worker failed", version: "5.66" }, 500);
     }
   }
 };

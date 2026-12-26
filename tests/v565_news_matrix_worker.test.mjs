@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -95,7 +96,7 @@ test("v5.65: 72-часовой запасной горизонт и кросс-�
   const old = candidate("Single science discovery changes everything", "https://www.nature.com/articles/one", "Nature", "2026-12-24T12:00:00Z");
   const ranked = scoreAndClusterNewsCandidates([old], { regionId: "world", topicId: "science", now: NOW });
   assert.equal(ranked[0].horizonUsed, "72h");
-  assert.match(ranked[0].whyTop, /72 часа/);
+  assert.equal(ranked[0].whyTop, "", "роботизированная причина для одиночного материала удалена");
   const first = { title: "OpenAI releases GPT-6 model for researchers", url: "https://www.reuters.com/tech/openai-gpt6", cellId: "world:ai", regionId: "world", topicId: "ai" };
   const second = { title: "OpenAI releases GPT-6 model for researchers", url: "https://www.bbc.com/news/gpt6", cellId: "world:tech", regionId: "world", topicId: "tech" };
   const unique = dedupeMatrixStories([first, second]);
@@ -192,7 +193,7 @@ test("v5.65: Worker отвечает на /health без сети", async () => 
   assert.equal(response.status, 200);
   const data = await response.json();
   assert.equal(data.ok, true);
-  assert.equal(data.version, "5.65");
+  assert.equal(data.version, "5.66");
   assert.equal(data.matrix, 21);
   assert.equal(data.maxSubrequests, 50);
   assert.ok(data.curatedOutlets >= 60);
@@ -201,17 +202,17 @@ test("v5.65: Worker отвечает на /health без сети", async () => 
 test("v5.65: интерфейс матрицы, статус, охват и CSS-гарды", () => {
   const news = readPublic("js/modules/news.js");
   const css = readPublic("css/modules/news.css");
-  assert.match(news, /Новости · 3 × 7/);
+  assert.match(news, /text: "Новости"/);
   for (const id of ["news-region-all", "news-region-world", "news-region-serbia", "news-region-russia"]) assert.ok(news.includes(id));
   for (const id of Object.values(NEWS_TOPIC_PILL_TEST_IDS)) assert.ok(news.includes(id));
   assert.match(news, /Откуда новости\?/);
-  assert.match(news, /Охват:/);
+  assert.match(news, /Подтверждено в/);
   assert.match(news, /news-why-top/);
   assert.match(news, /horizonUsed/);
   assert.match(news, /Google News \+ GDELT \+ Tier-1 RSS/);
   assert.match(news, /loadNewsMatrix/);
   assert.match(news, /Promise\.all\(NEWS_REGIONS/);
-  assert.match(css, /\.news-matrix-regions\s*\{[\s\S]*?flex-wrap:\s*wrap/);
+  assert.match(css, /\.news-matrix-regions\s*\{[\s\S]*?flex-wrap:\s*nowrap/);
   assert.match(css, /\.news-matrix-region\s*\{[\s\S]*?min-height:\s*44px/);
   assert.match(css, /\.news-matrix-topic-pill\s*\{[\s\S]*?min-height:\s*44px/);
   assert.match(css, /\.news-matrix-topics\s*\{[\s\S]*?overflow-x:\s*auto/);
@@ -245,26 +246,28 @@ test("v5.65: Zero-XSS, отсутствие lookbehind и CSS-баланс", () 
 });
 
 test("v5.65: версия, документация, CI и 119 путей синхронны", () => {
-  assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.65"/);
-  assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.65"/);
-  assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.65"/);
-  assert.match(readPublic("js/guide.js"), /v5\.65/);
+  assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.66"/);
+  assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.66"/);
+  assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.66"/);
+  assert.match(readPublic("js/guide.js"), /v5\.66/);
   for (const label of ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]) assert.ok(readPublic("js/guide.js").includes(`label: "${label}"`));
-  assert.match(readPublic("sw.js"), /ear-shell-v565-1/);
-  assert.match(readPublic("js/offline.js"), /ear-shell-v565-1/);
+  assert.match(readPublic("sw.js"), /ear-shell-v566-1/);
+  assert.match(readPublic("js/offline.js"), /ear-shell-v566-1/);
   const swPaths = shellPaths(readPublic("sw.js"));
   const offlinePaths = shellPaths(readPublic("js/offline.js"));
   assert.equal(swPaths.length, 119);
   assert.deepEqual(swPaths, offlinePaths);
   assert.equal(swPaths[swPaths.length - 1], "./data/library.json");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.65"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.66"));
   const readme = read("README.md");
-  assert.match(readme, /^## MONOLITH v5\.65/m);
+  assert.match(readme, /^## MONOLITH v5\.66/m);
   assert.equal((readme.match(/^```/gm) || []).length % 2, 0);
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.65"));
+  assert.ok(pages.includes("MONOLITH v5.66"));
   assert.match(pages, /sleep 20/);
   assert.match(read("workers/wrangler.toml"), /main = "monolith-news-worker\.js"/);
   assert.ok(!readPublic("js/modules/news.js").includes("innerHTML"));
 });
+
+
