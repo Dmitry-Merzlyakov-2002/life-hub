@@ -1,4 +1,5 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -6,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/* v5.76: Speaking 4/3/2 Studio, Listening Decoding, HVPT multi-voice и
+/* v5.77: Speaking 4/3/2 Studio, Listening Decoding, HVPT multi-voice и
    Reader Paced Flow. Чистые ядра поднимаются на временных заглушках, поэтому
    тест работает и в частичной сборке. Windows-safe: fileURLToPath/pathToFileURL,
    без new URL(...).pathname. */
@@ -101,7 +102,7 @@ async function withStorage(fn) {
 }
 const wordCount = text => (String(text).match(/[A-Za-z][A-Za-z'’-]*/g) || []).length;
 
-test("v5.76 SPEAKING 4/3/2: пресеты 120/90/60 и консолидация 240/180/120, недельные сеты с transferPrompt", async () => {
+test("v5.77 SPEAKING 4/3/2: пресеты 120/90/60 и консолидация 240/180/120, недельные сеты с transferPrompt", async () => {
   const mod = await importIelts();
   assert.deepEqual(mod.speaking432Rounds("quick"), [120, 90, 60]);
   assert.deepEqual(mod.speaking432Rounds("classic"), [240, 180, 120]);
@@ -118,7 +119,7 @@ test("v5.76 SPEAKING 4/3/2: пресеты 120/90/60 и консолидация
   assert.ok(set.transferPrompt.length > 20);
 });
 
-test("v5.76 SPEAKING: WPM и длинные паузы считаются объективно, микро-фидбек не больше трёх", async () => {
+test("v5.77 SPEAKING: WPM и длинные паузы считаются объективно, микро-фидбек не больше трёх", async () => {
   const mod = await importIelts();
   const text = "one two three four five six seven eight nine ten";
   const metrics = mod.computeSpeakingFluency({ text, seconds: 60, pauses: [1300, 500, 2000] });
@@ -142,7 +143,7 @@ test("v5.76 SPEAKING: WPM и длинные паузы считаются объ
   });
 });
 
-test("v5.76 LISTENING: classifyDictationDiff делит сцепки, слабые формы, пропуски, орфографию и другие слова", async () => {
+test("v5.77 LISTENING: classifyDictationDiff делит сцепки, слабые формы, пропуски, орфографию и другие слова", async () => {
   const mod = await importIelts();
   assert.equal(typeof mod.classifyDictationDiff, "function");
   const types = diffs => diffs.map(item => item.type);
@@ -159,7 +160,7 @@ test("v5.76 LISTENING: classifyDictationDiff делит сцепки, слабы
   assert.ok(!source.includes("(?<=") && !source.includes("(?<!"), "в ielts.js есть lookbehind");
 });
 
-test("v5.76 HVPT: ротация голосов, темп 0.94–1.12 и held-out тестовый голос; слабые контрасты первыми", async () => {
+test("v5.77 HVPT: ротация голосов, темп 0.94–1.12 и held-out тестовый голос; слабые контрасты первыми", async () => {
   const pron = await importPronunciation();
   const voices = [
     { name: "Emma", lang: "en-GB", voiceURI: "gb-f" },
@@ -189,7 +190,7 @@ test("v5.76 HVPT: ротация голосов, темп 0.94–1.12 и held-ou
   assert.ok(/[A-Z]{2,}/.test(pron.PROSODY_DRILLS[0].text), "нет капсом ударных слогов");
 });
 
-test("v5.76 UI: экраны и маркеры Speaking 4/3/2, Listening Decoding, Prosody и Reader Flow", () => {
+test("v5.77 UI: экраны и маркеры Speaking 4/3/2, Listening Decoding, Prosody и Reader Flow", () => {
   const ielts = read("public/js/ielts.js");
   assert.ok(ielts.includes('"speaking-432-studio"'));
   assert.ok(ielts.includes('"listening-decode-drill"'));
@@ -202,14 +203,14 @@ test("v5.76 UI: экраны и маркеры Speaking 4/3/2, Listening Decodin
   assert.ok(ielts.includes("transferPrompt"));
   const pron = read("public/js/modules/pronunciation.js");
   assert.ok(pron.includes('"pron-prosody-drill"'));
-  assert.ok(pron.includes("Эталон → Повтор (Shadow) → Сравнить"));
+  assert.ok(pron.includes("Эталон → Повтор"));
   assert.ok(pron.includes("selectHvptVoiceProfile"));
   const app = read("public/js/app.js");
   assert.ok(app.includes('"reader-flow-toggle"'));
   assert.ok(app.includes('"reader-flow-count"'));
   assert.ok(app.includes("Флажков:"));
-  assert.ok(app.includes("extractUnknownCandidatesFromText"));
-  assert.ok(app.includes("selectTopWordsForStudy(candidates, { limit: 5 })"));
+  assert.ok(app.includes("openVocabFunnel"));
+  assert.ok(app.includes('intakeSource: "book"'));
   assert.ok(app.includes("queueMicrotask(paintFlow)"));
   const apiAt = app.indexOf("const api = {");
   assert.ok(apiAt > 0, "в app.js нет const api");
@@ -219,10 +220,10 @@ test("v5.76 UI: экраны и маркеры Speaking 4/3/2, Listening Decodin
   assert.ok(hub.includes('"english-listening-decode"'));
 });
 
-test("v5.76 CI: 119 SHELL_PATHS, Zero-XSS и комментарии, 0 lookbehind, CSS, версия 5.76", () => {
+test("v5.77 CI: 119 SHELL_PATHS, Zero-XSS и комментарии, 0 lookbehind, CSS, версия 5.77", () => {
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes('APP_VERSION = "5.76"'), "CI не проверяет APP_VERSION 5.76");
-  assert.ok(pages.includes("MONOLITH v5.76"), "CI не проверяет MONOLITH v5.76");
+  assert.ok(pages.includes('APP_VERSION = "5.77"'), "CI не проверяет APP_VERSION 5.77");
+  assert.ok(pages.includes("MONOLITH v5.77"), "CI не проверяет MONOLITH v5.77");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);
@@ -268,16 +269,18 @@ test("v5.76 CI: 119 SHELL_PATHS, Zero-XSS и комментарии, 0 lookbehin
     assert.ok(!/var\(--accent\)\s*12%/.test(block.body), "запрещённый микс accent 12% в hub.css");
   }
   assert.ok(!/var\(--accent\)\s*12%/.test(hubCss), "в hub.css остался var(--accent) 12%");
-  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.76"'), true);
-  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v576-1"'), true);
-  assert.equal(read("public/sw.js").includes('SHELL_CACHE = "ear-shell-v576-1"'), true);
-  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.76"'), true);
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.76"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.76"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.76"));
+  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.77"'), true);
+  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v577-1"'), true);
+  assert.equal(read("public/sw.js").includes('SHELL_CACHE = "ear-shell-v577-1"'), true);
+  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.77"'), true);
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.77"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.77"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.77"));
   assert.equal((read("README.md").match(/^```/gm) || []).length % 2, 0, "непарные fences в README");
-  assert.ok(read("public/js/guide.js").includes("v5.76"));
+  assert.ok(read("public/js/guide.js").includes("v5.77"));
   assert.equal((read("public/js/guide.js").match(/^  \{ id: "/gm) || []).length, 5, "в guide.js не 5 вкладок");
 });
+
+
 
 

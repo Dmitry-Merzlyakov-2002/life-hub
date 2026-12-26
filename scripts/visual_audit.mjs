@@ -1,4 +1,5 @@
 
+
 ﻿import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -544,6 +545,8 @@ async function main() {
 
       // 2. Hub Overlays: Weather, Search, Quick Capture
       const weatherBtn = page.locator('[data-testid="hub-weather-pill"]').first();
+      const chestClose = page.locator('[data-testid="hub-chest"] .hub-chest-close').first();
+      if (await chestClose.isVisible().catch(() => false)) { await chestClose.click().catch(() => {}); await page.waitForTimeout(200); }
       if (await weatherBtn.isVisible().catch(() => false)) {
         await weatherBtn.click().catch(() => {});
         await page.waitForTimeout(600);
@@ -698,5 +701,7 @@ main().catch(err => {
   console.error(err);
   process.exit(1);
 });
+
+
 
 

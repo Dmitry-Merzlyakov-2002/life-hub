@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
@@ -158,10 +159,10 @@ export const SECTION_FIELDS = Object.freeze({
      Мёртвые имена (bookId/chapterIndex/positionMs, srs stats/phrases/profile,
      hub theme/quotes/c1Phrases/habitsWindow, pronunciation sessions) удалены. */
   reading_state: ["books", "bookmarks", "settings", "ru", "updatedAt", "deviceId"],
-  srs_summary: ["cards", "updatedAt", "deviceId"],
+  srs_summary: ["cards", "options", "updatedAt", "deviceId"],
   /* v5.76 (P1-1): режим и даты плана — часть Roadmap, а не только days. */
   roadmap: ["version", "kind", "title", "days", "startDate", "examDate", "paceMode", "trackMode", "updatedAt", "deviceId"],
-  hub_prefs: ["typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "weatherCity", "updatedAt", "deviceId"],
+  hub_prefs: ["typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "weatherCity", "focusLog", "focusAutoplay", "ambientFavs", "gentleEnglish", "updatedAt", "deviceId"],
   math: ["progress", "updatedAt", "deviceId"],
   /* v5.67: журнал изменений Clayden одной строкой — закладки, заметки, позиция. */
   clayden: ["progress", "updatedAt", "deviceId"],
@@ -1029,6 +1030,8 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
+
+
 
 
 

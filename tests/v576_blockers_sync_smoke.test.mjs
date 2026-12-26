@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
@@ -5,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/* v5.76: P0 Study Blockers, Full Learning-Data Sync/Backup & Real DOM Smoke Gate.
+/* v5.77: P0 Study Blockers, Full Learning-Data Sync/Backup & Real DOM Smoke Gate.
    Тесты поднимают настоящие модули на минимальных заглушках и проверяют
    поведение, а не только строки. Windows-safe: fileURLToPath/pathToFileURL. */
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -97,7 +98,7 @@ async function importMerge() {
   return await import(pathToFileURL(path.join(ROOT, "public/js/sync_merge.js")).href);
 }
 
-test("v5.76 SRS P0-1: раскрытие без подсказки не наказывает, Good в тот же день не режет стабильность", async () => {
+test("v5.77 SRS P0-1: раскрытие без подсказки не наказывает, Good в тот же день не режет стабильность", async () => {
   const srs = await importSrs();
   assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, typed: "answer", typedRu: "ответ", stage: "recall" }), false);
   assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, stage: "recall", peekedBeforeAttempt: true }), true);
@@ -114,7 +115,7 @@ test("v5.76 SRS P0-1: раскрытие без подсказки не нака
   assert.ok(src.includes("await service.refresh()"), "монтирование должно обновлять через service.refresh");
 });
 
-test("v5.76 P0-2: конвейер слов использует input с 44px и 16px на сенсорных экранах", () => {
+test("v5.77 P0-2: конвейер слов использует input с 44px и 16px на сенсорных экранах", () => {
   const src = read("public/js/srs.js");
   assert.equal(src.includes('input("", "text")'), false);
   assert.ok(src.includes('input("")'));
@@ -124,7 +125,7 @@ test("v5.76 P0-2: конвейер слов использует input с 44px �
   assert.match(css, /@media \(pointer: coarse\)[\s\S]*?\.srs-pipeline-body input[^}]*font-size:\s*16px/);
 });
 
-test("v5.76 P0-4: h() вставляет настоящие DOM-узлы и массивы, не превращая их в строку", async () => {
+test("v5.77 P0-4: h() вставляет настоящие DOM-узлы и массивы, не превращая их в строку", async () => {
   const created = [];
   const makeNode = (nodeType, text = "") => ({
     nodeType, textContent: text, children: [], className: "",
@@ -155,7 +156,7 @@ test("v5.76 P0-4: h() вставляет настоящие DOM-узлы и ма
   }
 });
 
-test("v5.76 P0-5: фокус Roadmap не стирает отметки вне фокуса", async () => {
+test("v5.77 P0-5: фокус Roadmap не стирает отметки вне фокуса", async () => {
   const roadmap = await importRoadmap();
   const full = roadmap.buildIeltsRoadmap(null);
   assert.ok(full.days.length > 10);
@@ -179,7 +180,7 @@ test("v5.76 P0-5: фокус Roadmap не стирает отметки вне �
   assert.equal(roadmap.focusRoadmapView(full, "full"), full);
 });
 
-test("v5.76 P0-6: девять ключей прогресса сливаются по смыслу, а не перезаписываются", async () => {
+test("v5.77 P0-6: девять ключей прогресса сливаются по смыслу, а не перезаписываются", async () => {
   const merge = await importMerge();
   assert.deepEqual([...merge.LEARNING_REGISTRY_KEYS], [
     "hub_daily_vocab_pipeline_v1", "hub_srs_revlog_v1", "hub_srs_auto_difficulty_v1",
@@ -222,7 +223,7 @@ test("v5.76 P0-6: девять ключей прогресса сливаютс�
   assert.equal(merged.hub_srs_auto_difficulty_v1, "1");
 });
 
-test("v5.76 P0-6: USB/облако/выход используют один реестр и не теряют локальные записи", async () => {
+test("v5.77 P0-6: USB/облако/выход используют один реестр и не теряют локальные записи", async () => {
   const merge = await importMerge();
   await withStorage(() => {
     const entries = {
@@ -253,7 +254,7 @@ test("v5.76 P0-6: USB/облако/выход используют один ре
   assert.ok(read("public/js/sync_merge.js").includes('learning_progress: "Учебный прогресс"'));
 });
 
-test("v5.76 P1-3/P1-4: карточка SRS сливается по расписанию и содержимому, 1500 карточек шардируются без потерь", async () => {
+test("v5.77 P1-3/P1-4: карточка SRS сливается по расписанию и содержимому, 1500 карточек шардируются без потерь", async () => {
   const merge = await importMerge();
   const local = { key: "focus", lemma: "focus", stability: 5, difficulty: 6, last_review_at: 100, updated_at: 100, mnemonic: "old", activeUseDates: ["2026-12-01"] };
   const remote = { key: "focus", lemma: "focus", stability: 9, difficulty: 5, last_review_at: 200, updated_at: 50, mnemonic: "new", activeUseDates: ["2026-12-02"] };
@@ -282,7 +283,7 @@ test("v5.76 P1-3/P1-4: карточка SRS сливается по распис
   assert.equal(legacy.length, 2);
 });
 
-test("v5.76 P1-2: ZIP-восстановление Roadmap и произношения сливает свежие записи", () => {
+test("v5.77 P1-2: ZIP-восстановление Roadmap и произношения сливает свежие записи", () => {
   const hub = read("public/js/hub.js");
   const pron = read("public/js/modules/pronunciation.js");
   assert.ok(hub.includes('mergeSyncPayload("roadmap", localRoadmap, data)'));
@@ -290,7 +291,7 @@ test("v5.76 P1-2: ZIP-восстановление Roadmap и произноше
   assert.match(pron, /new Map\(\)[\s\S]*?sessions[\s\S]*?sort\(\(a, b\) => Number\(b\.at\) - Number\(a\.at\)\)\.slice\(0, 50\)/);
 });
 
-test("v5.76 P0-7: нижний ряд действий Ридера стоит в потоке между текстом и плеером", () => {
+test("v5.77 P0-7: нижний ряд действий Ридера стоит в потоке между текстом и плеером", () => {
   const html = read("public/index.html");
   const scroll = html.indexOf('id="reader-scroll"');
   const strip = html.indexOf('id="reader-action-strip"');
@@ -307,7 +308,7 @@ test("v5.76 P0-7: нижний ряд действий Ридера стоит �
   assert.equal(app.includes("readerScroll.parentNode.insertBefore(chapterTinderBtn"), false);
 });
 
-test("v5.76 P2-25: visual audit проверяет плитки, реальные экраны и отсутствие строковых узлов", () => {
+test("v5.77 P2-25: visual audit проверяет плитки, реальные экраны и отсутствие строковых узлов", () => {
   const audit = read("scripts/visual_audit.mjs");
   assert.ok(audit.includes("tiles.length < 12") || audit.includes("tiles.length >= 12"));
   assert.ok(audit.includes("writing-pass1-btn"));
@@ -318,7 +319,7 @@ test("v5.76 P2-25: visual audit проверяет плитки, реальны�
   assert.ok(audit.includes("consoleErrors.length"));
 });
 
-test("v5.76 CI: 119 путей оболочки, Zero-XSS, 0 lookbehind, CSS и версии 5.76", () => {
+test("v5.77 CI: 119 путей оболочки, Zero-XSS, 0 lookbehind, CSS и версии 5.77", () => {
   const sw = read("public/sw.js");
   const offline = read("public/js/offline.js");
   const cacheList = src => (src.match(/SHELL_PATHS\s*=\s*\[([\s\S]*?)\]/) || [])[1] || "";
@@ -327,16 +328,16 @@ test("v5.76 CI: 119 путей оболочки, Zero-XSS, 0 lookbehind, CSS и 
   assert.equal(paths.length, 119);
   assert.deepEqual(offPaths, paths);
   assert.equal(String(paths[paths.length - 1]).replace(/^["']|["']$/g, ""), "./data/library.json");
-  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v576-1"'), true);
-  assert.equal(sw.includes('SHELL_CACHE = "ear-shell-v576-1"'), true);
-  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.76"'), true);
-  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.76"'), true);
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.76"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.76"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.76"));
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.76"));
+  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v577-1"'), true);
+  assert.equal(sw.includes('SHELL_CACHE = "ear-shell-v577-1"'), true);
+  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.77"'), true);
+  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.77"'), true);
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.77"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.77"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.77"));
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.77"));
   const pages = read(".github/workflows/pages.yml");
-  for (const needle of ["MONOLITH v5.76", "ear-shell-v576-1", 'APP_VERSION = "5.76"', "sleep 20"]) assert.ok(pages.includes(needle), needle);
+  for (const needle of ["MONOLITH v5.77", "ear-shell-v577-1", 'APP_VERSION = "5.77"', "sleep 20"]) assert.ok(pages.includes(needle), needle);
   for (const file of jsFiles("public/js")) {
     const src = read(path.join("public/js", file));
     for (const banned of ["inner" + "HTML", "outer" + "HTML", "insertAdjacent" + "HTML", "eval(", "new " + "Function", "document." + "write"]) {
@@ -357,3 +358,5 @@ test("v5.76 CI: 119 путей оболочки, Zero-XSS, 0 lookbehind, CSS и 
     assert.equal(src.includes("system-ui"), false, `${file}: raw system-ui`);
   }
 });
+
+

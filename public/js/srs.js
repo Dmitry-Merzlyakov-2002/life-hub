@@ -5,6 +5,7 @@
 
 
 
+
 import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
@@ -69,13 +70,23 @@ export function inflectedCandidates(word) {
   const push = value => { if (value && value.length >= 2 && !out.includes(value)) out.push(value); };
   if (!w) return out;
   push(w);
+  /* v5.77: compounds keep their real surface. Stripping a suffix from
+     «well-funded» or «fastest-growing» used to invent «well-funde»/«fastest-growe». */
+  if (w.includes("-")) return out;
   if (w.endsWith("ies") && w.length > 4) push(w.slice(0, -3) + "y");
   if (w.endsWith("ves") && w.length > 4) { push(w.slice(0, -3) + "f"); push(w.slice(0, -3) + "fe"); }
   if (w.endsWith("ied") && w.length > 4) push(w.slice(0, -3) + "y");
   if (w.endsWith("es") && w.length > 3) push(w.slice(0, -2));
   if (w.endsWith("s") && w.length > 3 && !/(?:ss|us|is)$/.test(w)) push(w.slice(0, -1));
-  if (w.endsWith("ed") && w.length > 3) { push(w.slice(0, -1)); push(w.slice(0, -2)); }
-  if (w.endsWith("ing") && w.length > 4) { push(w.slice(0, -3) + "e"); push(w.slice(0, -3)); }
+  if (w.endsWith("ed") && w.length > 3) {
+    push(w.slice(0, -2));
+    /* Restore a final e only for clear -ate/-ite/-ize/-ive/-ure patterns. */
+    if (/(?:at|it|iz|is|iv|ur|as|us|ac|ic|ag|ug|s|z|v|c|g)e?d$/.test(w) && /^[a-z]+$/.test(w.slice(0, -1))) push(w.slice(0, -1));
+  }
+  if (w.endsWith("ing") && w.length > 4) {
+    if (w.length <= 9) push(w.slice(0, -3) + "e");
+    push(w.slice(0, -3));
+  }
   if (w.endsWith("er") && w.length > 4) { push(w.slice(0, -2)); push(w.slice(0, -1)); }
   if (w.endsWith("est") && w.length > 5) push(w.slice(0, -3));
   const stem = w.replace(/(?:ed|ing)$/, "");
@@ -152,7 +163,9 @@ function chooseLemma(variants, freqData, cefrMap, awlSet) {
   }
   if (freqEntryOf(raw, freqData)) return raw;
   if (awlSet.has(raw) || cefrOf(raw, cefrMap)) return raw;
-  return inflected ? variants[1] : raw;
+  /* v5.77: never return an invented stem. If no corpus/list evidence exists,
+     the original surface stays intact. */
+  return raw;
 }
 
 /* Полезность: максимум у частотных слов, подтверждённых несколькими корпусами и
@@ -222,6 +235,7 @@ export function extractUnknownWordsFromText(text, {
       if (word.length < 3) continue;
       const lower = lexText(word);
       if (!lower || !ASCII_LEMMA.test(lower)) continue;
+      if (isTextFunnelStopword(lower)) continue;
       const capitalized = /^[A-Z]/.test(surface);
       if (capitalized && i > 0 && !forms.has(lower) && !freqEntryOf(lower, freqData) && !cefrOf(lower, cefrMap)) continue;
       const variants = inflectedCandidates(lower);
@@ -383,6 +397,17 @@ their mine yours hers ours theirs myself yourself himself herself itself ourselv
 which what when where why how all any both each either neither no none some many much more most few
 little less least several every other another such same own so than as like unlike according despite besides however therefore
 moreover thus otherwise instead meanwhile anyway
+bathroom toilet shower mirror toothbrush toothpaste soap shampoo towel blanket pillow sheet refrigerator fridge oven stove pan pot plate bowl cup glass bottle knife fork spoon
+onion garlic pepper butter cheese yogurt cream honey jam cereal pasta noodles pizza sandwich salad soup snack dessert
+passport ticket luggage suitcase airport station platform ticket office hospital pharmacy medicine headache stomach shoulder knee finger skin hair face neck chest heart
+calendar deadline meeting project report manager customer client employee colleague interview salary contract invoice receipt wallet coin note
+bicycle motorcycle taxi truck boat ship helicopter
+nephew niece cousin uncle aunt grandparent grandson granddaughter husband wife partner neighbour neighbor
+borrow return repair replace measure weigh count compare prefer suggest explain describe discuss argue complain apologize thank congratulate invite accept refuse
+promise decide choose hope wish dream remember forget recognize realize understand mean agree disagree believe doubt expect imagine suppose wonder
+quiet noisy safe dangerous careful careless polite rude honest friendly unfriendly helpful useless useful possible impossible
+century decade season weekday weekend holiday festival birthday wedding funeral
+north south east west left right straight corner traffic traffic light crossing roundabout
 `;
 export const BASIC_KNOWN_SEED_WORDS = Object.freeze([...new Set(BASIC_KNOWN_SEED_SOURCE.trim().split(/\s+/))]);
 export const BASIC_KNOWN_SEED_SIZE = BASIC_KNOWN_SEED_WORDS.length;
@@ -390,7 +415,31 @@ export const BASIC_KNOWN_SEED_LS = "hub_known_seed_v570";
 
 /* Один тап: вся база A1–B1 уходит в Known-Words DB (ручные пометки не стираются). */
 export function seedKnownWordsBase(store = undefined) {
-  return addKnownLemmas([...BASIC_KNOWN_SEED_WORDS], store);
+  const result = addKnownLemmas([...BASIC_KNOWN_SEED_WORDS], store);
+  try { globalThis.localStorage?.setItem?.(BASIC_KNOWN_SEED_LS, "done"); } catch { /* приватный режим */ }
+  return result;
+}
+
+/* v5.77: the A1–B1 base is enabled automatically the first time the funnel is
+   opened. An explicit reset writes «cleared», so it is never re-seeded behind
+   the learner's back. */
+export function knownSeedState(store = undefined) {
+  try {
+    const target = store || globalThis.localStorage;
+    const raw = target?.getItem?.(BASIC_KNOWN_SEED_LS);
+    return raw === "cleared" ? "cleared" : raw ? "done" : "new";
+  } catch { return "new"; }
+}
+export function markKnownSeedCleared(store = undefined) {
+  try { (store || globalThis.localStorage)?.setItem?.(BASIC_KNOWN_SEED_LS, "cleared"); } catch { /* приватный режим */ }
+  return false;
+}
+export function maybeAutoSeedKnownWords(store = undefined) {
+  if (knownSeedState(store) !== "new") return false;
+  try {
+    seedKnownWordsBase(store);
+    return true;
+  } catch { return false; }
 }
 
 /* Полезность слова: частота в тексте важнее, Zipf-частотность языка — тай-брейк.
@@ -409,6 +458,42 @@ export function funnelPriorityScore({ textCount = 1, zipfScore = 0 } = {}) {
    а также триграммы с артиклем («play a role») и «take into account».
    Никаких lookbehind-регулярк и HTML-строк — только разбор массива токенов. */
 export const TEXT_FUNNEL_DEFAULT_LIMIT = 5;
+/* v5.77: function words and high-frequency glue never enter the Top-5. This list
+   is deliberately broader than COLLOCATION_SKIP because learners' texts bring
+   modal, pronoun and archaic forms that a dictionary may still return. */
+export const TEXT_FUNNEL_STOPWORDS = Object.freeze(new Set(`
+a an the this that these those there here
+i me my mine myself you your yours yourself yourselves he him his himself she her hers herself
+it its itself we us our ours ourselves they them their theirs themselves
+who whom whose which what when where why how
+am is are was were be been being have has had having do does did doing done
+will would shall should can could may might must ought need dare
+and or but nor so yet for because although though whereas while if unless whether
+as than then thus hence therefore however moreover furthermore nevertheless nonetheless
+of in on at to from by with without within into onto upon about above below under over
+between among through during before after since until across along around behind beside besides
+against toward towards via per off out up down back again also just only even very too quite rather
+not no none never always often sometimes usually already still soon later now today tomorrow yesterday
+thee thou thy thine ye
+one ones such same other another each every both either neither all any some few many much more most
+less least several own said says say get got make made take took come came go went
+`.split(/\s+/).filter(Boolean)));
+export const isTextFunnelStopword = word => TEXT_FUNNEL_STOPWORDS.has(lexText(word));
+/* v5.77: glosses from learner dictionaries sometimes prefer a homonym note
+   («diminutive of», «archaic», «proper noun») over the everyday sense. Keep the
+   first regular Russian gloss when one exists; otherwise return an empty string. */
+export function isNoisyGloss(value) {
+  const text = String(value || "").trim();
+  if (!text) return true;
+  return /(?:diminutive of|archaic|obsolete|proper noun|proper name|variant of|plural of|past (?:tense|participle) of|third[- ]person singular of|уменьш\.? от|устар\.| obsolete)/i.test(text);
+}
+export function cleanGloss(value) {
+  const text = String(value || "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  const parts = text.split(/\s*[;,|]\s*/).map(part => part.trim()).filter(Boolean);
+  const useful = parts.find(part => !isNoisyGloss(part));
+  return useful || "";
+}
 const COLLOCATION_PREPS = new Set([
   "on", "in", "to", "with", "for", "of", "at", "by", "from", "into", "about", "over",
   "under", "after", "before", "against", "through", "upon", "without", "within",
@@ -452,15 +537,20 @@ export function extractTextCollocations(text, lemma) {
   if (!target || !body) return [];
   const chunks = [];
   const seen = new Set();
+  const conjunctions = new Set(["and", "or", "but", "nor", "so", "yet", "whereas", "although", "though", "because", "while", "if", "unless", "whether", "however", "therefore", "thus", "moreover", "furthermore", "nevertheless", "nonetheless"]);
   const push = (phrase, rank) => {
     const clean = String(phrase || "").replace(/\s+/g, " ").trim().toLowerCase();
     if (!clean || clean.length > 80) return;
-    if (clean.split(" ").length < 2 || clean.split(" ").length > 4) return;
+    const parts = clean.split(" ");
+    if (parts.length < 2 || parts.length > 4) return;
+    /* v5.77: never keep a cross-clause fragment or a conjunction-only pair. */
+    if (parts.some(part => conjunctions.has(part))) return;
     if (seen.has(clean)) return;
     seen.add(clean);
     chunks.push({ phrase: clean, rank });
   };
-  for (const sentence of splitSentencesSafe(body)) {
+  /* v5.77: clause punctuation is a hard boundary, unlike ordinary sentence end. */
+  for (const sentence of body.split(/\s*[,;:.!?()—–]+\s*/).map(part => part.trim()).filter(Boolean)) {
     const tokens = collocationTokens(sentence);
     for (let i = 0; i < tokens.length; i += 1) {
       if (collocationStem(tokens[i].word) !== target) continue;
@@ -606,9 +696,9 @@ export const DAILY_PIPELINE_LS = "hub_daily_vocab_pipeline_v1";
 export const DAILY_PIPELINE_LIMIT = 10;
 export const DAILY_PIPELINE_STEPS = Object.freeze([
   Object.freeze({ id: "selected", title: "Шаг 1 · Отбор 10 слов", subtitle: "Воронка текста или свайп B2–C1: сегодняшние десять слов." }),
-  Object.freeze({ id: "spoken", title: "Шаг 2 · Звук вслух", subtitle: "Production Effect: слушаем и произносим каждое слово вслух." }),
-  Object.freeze({ id: "recalled", title: "Шаг 3 · Коллокации и смысловой Cloze", subtitle: "Retrieval Practice: значение на виду, слово спрятано." }),
-  Object.freeze({ id: "activated", title: "Шаг 4 · Вывод в актив", subtitle: "Involvement Load: 2–4 своих предложения с сегодняшними словами." })
+  Object.freeze({ id: "spoken", title: "Шаг 2 · Звук вслух", subtitle: "Слушаем и произносим каждое слово вслух." }),
+  Object.freeze({ id: "recalled", title: "Шаг 3 · Слово по смыслу", subtitle: "Значение на виду, слово спрятано — вспоминаем по памяти." }),
+  Object.freeze({ id: "activated", title: "Шаг 4 · Свои предложения", subtitle: "2–4 своих предложения с сегодняшними словами." })
 ]);
 
 const pipelineWordOf = card => String(card?.word || card?.lemma || card?.surface || "").replace(/\s+/g, " ").trim();
@@ -649,15 +739,40 @@ export function recordDailyPipelineTouch(dailyLog, todayIso, stepId, lemmas = []
   return log;
 }
 
+/* v5.77: real inflections, not blind suffix guesses. */
+const PIPELINE_IRREGULAR = Object.freeze({ make: ["made"], go: ["went"], take: ["took"], come: ["came"], see: ["saw"], write: ["wrote"], speak: ["spoke"], read: ["read"], run: ["ran"], begin: ["began"], feel: ["felt"], keep: ["kept"], leave: ["left"], mean: ["meant"], pay: ["paid"], meet: ["met"], lose: ["lost"], win: ["won"], buy: ["bought"], bring: ["brought"], think: ["thought"], teach: ["taught"], catch: ["caught"], build: ["built"], send: ["sent"], spend: ["spent"], hold: ["held"], find: ["found"], tell: ["told"], say: ["said"], have: ["has", "had"], be: ["am", "is", "are", "was", "were", "been", "being"] });
+export function pipelineWordForms(lemma) {
+  const raw = lexText(lemma).replace(/[^a-z0-9'-]+/g, " ").trim();
+  if (!raw) return [];
+  const parts = raw.split(" ");
+  const head = parts.shift();
+  const tail = parts.join(" ");
+  const forms = new Set([head]);
+  const add = value => { if (value) forms.add(value); };
+  if (PIPELINE_IRREGULAR[head]) for (const form of PIPELINE_IRREGULAR[head]) add(form);
+  if (/[^aeiou]y$/.test(head)) {
+    add(head.slice(0, -1) + "ies"); add(head.slice(0, -1) + "ied"); add(head + "ing");
+  } else if (/e$/.test(head)) {
+    add(head + "s"); add(head + "d"); add(head.slice(0, -1) + "ing");
+  } else {
+    add(head + "s"); add(head + "ed"); add(head + "ing");
+  }
+  if (/[^aeiou][aeiou][^aeiouwxy]$/.test(head)) {
+    const doubled = head + head.slice(-1);
+    add(doubled + "ed"); add(doubled + "ing");
+  }
+  const list = [...forms];
+  return tail ? list.map(form => form + " " + tail) : list;
+}
 /* Какие из сегодняшних слов человек реально использовал в своём тексте. */
 export function findPipelineWordsInText(text, lemmas = []) {
-  const haystack = ` ${String(text || "").toLowerCase().replace(/[^a-z0-9'-]+/g, " ").replace(/\s+/g, " ").trim()} `;
+  const haystack = ` ${String(text || "").toLowerCase().replace(/[’‘ʼ]/g, "'").replace(/[^a-z0-9'-]+/g, " ").replace(/\s+/g, " ").trim()} `;
   const hits = [];
   if (haystack.trim() === "") return hits;
   for (const lemmaRaw of pipelineLemmaList(lemmas)) {
-    const lemma = lemmaRaw.replace(/[^a-z0-9'-]+/g, " ").trim();
-    if (!lemma) continue;
-    if (haystack.includes(` ${lemma} `) || haystack.includes(` ${lemma}s `) || haystack.includes(` ${lemma}d `) || haystack.includes(` ${lemma}ed `) || haystack.includes(` ${lemma}ing `)) hits.push(lemmaRaw);
+    const forms = pipelineWordForms(lemmaRaw);
+    if (!forms.length) continue;
+    if (forms.some(form => haystack.includes(` ${form} `))) hits.push(lemmaRaw);
   }
   return [...new Set(hits)];
 }
@@ -818,6 +933,26 @@ export function buildDailyVocabPipeline({ cards = [], dailyLog = {}, todayIso = 
     currentStep,
     steps
   };
+}
+
+/* v5.77: hide the target inside its collocation cue until «Подсмотреть». */
+export function maskCollocationTarget(collocation, lemma) {
+  const chunk = String(collocation || "").replace(/\s+/g, " ").trim();
+  const target = String(lemma || "").toLowerCase().trim();
+  if (!chunk || !target) return chunk;
+  const stem = target.replace(/[^a-z'-]+/g, "");
+  if (!stem) return chunk;
+  let masked = false;
+  const words = chunk.split(" ").map(word => {
+    if (masked) return word;
+    const clean = word.toLowerCase().replace(/[^a-z'-]+/g, "");
+    if (clean === stem || clean.startsWith(stem) || (stem.length > 3 && clean.startsWith(stem.slice(0, -1)))) {
+      masked = true;
+      return "____";
+    }
+    return word;
+  });
+  return words.join(" ");
 }
 
 /* v5.73 (TASK 3): чанк-карточка из верхней коллокации текста.
@@ -1344,7 +1479,10 @@ export function reviewPassRate7d(revlog, nowMs = Date.now()) {
 /* Умный предохранитель (правило 80%): сначала разгрести повторения. */
 export function evaluateSrsLoadGuard({ cards = [], revlog = [], nowMs = Date.now(), maxDue = 60, minPassRate = 0.80 } = {}) {
   const list = Array.isArray(cards) ? cards : [];
+  /* v5.77: only cards already seen count as due; brand-new cards are intake,
+     not a backlog. */
   const dueCount = list.filter(card => card && card.status !== "known" && !card.deleted && !card.deletedAt
+    && Math.max(0, Number(card.reps ?? card.repetitions) || 0) > 0
     && Number(card.due_at) > 0 && Number(card.due_at) <= Number(nowMs)).length;
   const passRate7d = reviewPassRate7d(revlog, nowMs);
   const dueBacklog = dueCount > Number(maxDue);
@@ -1416,7 +1554,9 @@ export function scheduleCard(raw,rating,settings={},now=Date.now(),trainingMode=
     if(wasReview||!firstReview){
       next.fsrs_state=wasReview?"relearning":"learning";
       next.active_passes=0;
-      ms=Math.max(1,fsrs6NextInterval(next.stability,retention))*DAY;
+      /* v5.77: a lapse returns the same day for a short relearning pass; only a
+         successful pass promotes the card back to a multi-day interval. */
+      ms=(steps[0]||10)*MINUTE;
     }else{
       next.fsrs_state="learning";
       ms=(steps[0]||10)*MINUTE;
@@ -2513,7 +2653,7 @@ export function mountSRS(container,app,service){
       step: chapterMode ? 2 : 1, text: chapterMode ? String(preload.text || "") : "",
       candidates: chapterMode ? preload.candidates.slice() : [], index: 0, filtered: chapterMode,
       knownN: 0, unknownN: 0, skipN: 0, history: [], peek: null,
-      selected: new Set(), takeLimit: 10, busy: false, stats: null,
+      selected: new Set(), takeLimit: 10, busy: false, stats: null, chunkOptIn: false,
       chapterMode, chapterSource: chapterMode ? String(preload.sourceLabel || "") : "",
       intakeSource: chapterMode ? INTAKE_SOURCE_BOOK : INTAKE_SOURCE_TEXT
     };
@@ -2639,6 +2779,7 @@ export function mountSRS(container,app,service){
 
     function resetCalibration() {
       for (const lemma of readKnownWords().lemmas) removeKnownLemma(lemma);
+      markKnownSeedCleared();
       triageSync();
       renderSteps(); renderStep1();
     }
@@ -2713,7 +2854,7 @@ export function mountSRS(container,app,service){
           let info = null;
           try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
           peekBox.replaceChildren();
-          const ru = String(info?.bestTranslation || "").trim();
+          const ru = cleanGloss(info?.bestTranslation || "");
           const en = String(info?.enDef || info?.enCore?.d || "").trim();
           const pos = String(info?.pos || info?.enCore?.p || "").trim();
           if (info?.ipa && ipa.textContent === "…") ipa.textContent = info.ipa;
@@ -2894,7 +3035,13 @@ export function mountSRS(container,app,service){
       const limit = Math.min(state.takeLimit || 10, picked.length);
       const cta = button(`+ Взять Топ-${limit} в изучение (SRS)`, () => void promote(picked, limit), "srs-triage-primary srs-triage-promote");
       cta.disabled = !picked.length || state.busy;
-      foot.append(counts, cta);
+      const chunkLabel = node("label", "", "srs-chunk-optin");
+      const chunkCheck = node("input");
+      chunkCheck.type = "checkbox"; chunkCheck.checked = state.chunkOptIn === true;
+      chunkCheck.setAttribute("data-testid", "vocab-chunk-optin");
+      chunkCheck.addEventListener("change", () => { state.chunkOptIn = chunkCheck.checked; });
+      chunkLabel.append(chunkCheck, node("span", "Добавить карточки-чанки"));
+      foot.append(counts, chunkLabel, cta);
       wrap.append(foot);
       body.replaceChildren(wrap);
     }
@@ -2910,7 +3057,7 @@ export function mountSRS(container,app,service){
           for (const item of chosen) {
             let info = null;
             try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
-            const ru = String(info?.bestTranslation || "").trim();
+            const ru = cleanGloss(info?.bestTranslation || "");
             const en = String(info?.enDef || info?.enCore?.d || "").trim();
             const record = {
               lemma: item.lemma,
@@ -2932,8 +3079,10 @@ export function mountSRS(container,app,service){
             };
             try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
           /* v5.73: из верхней коллокации — чанк-карточка (смысл + контекст с пропуском). */
-          const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
-          if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
+          if (state.chunkOptIn) {
+            const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
+            if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
+          }
           }
         }
       } finally {
@@ -3039,7 +3188,7 @@ export function mountSRS(container,app,service){
     return Array.isArray(known?.lemmas) ? known.lemmas.length : 0;
   }
 
-  function openVocabFunnel(seedText = "") {
+  function openVocabFunnel(seedText = "", options = {}) {
     stopAll();
     const dialog = node("dialog", undefined, "srs-fullscreen srs-triage srs-funnel");
     dialog.setAttribute("aria-label", "Воронка и свайп");
@@ -3077,7 +3226,10 @@ export function mountSRS(container,app,service){
     dialog.append(head, knownLine, base, body);
     document.body.append(dialog);
 
-    const state = { step: 1, text: String(seedText || "").slice(0, 6000), candidates: [], index: 0, knownN: 0, unknownN: 0, knownInText: 0, history: [], unknown: [], busy: false, done: 0 };
+    const state = { step: 1, text: String(seedText || "").slice(0, 6000), candidates: [], index: 0, knownN: 0, unknownN: 0, knownInText: 0, history: [], unknown: [], busy: false, chunkOptIn: false, intakeSource: options?.intakeSource === INTAKE_SOURCE_BOOK ? INTAKE_SOURCE_BOOK : INTAKE_SOURCE_TEXT, done: 0 };
+
+    /* First funnel visit preloads the calm A1–B1 baseline once. */
+    try { maybeAutoSeedKnownWords(); } catch { /* приватный режим */ }
 
     function paintKnown() {
       const count = funnelKnownCount();
@@ -3301,6 +3453,13 @@ export function mountSRS(container,app,service){
       const takeLabel = state.unknown.length >= DAILY_TEXT_PER_BATCH
         ? "Взять 5 самых частых"
         : (result.selected.length === 3 ? "Взять 3 слова" : `Взять ${result.selected.length} ${funnelWordNoun(result.selected.length)}`);
+      const chunkLabel = node("label", "", "srs-chunk-optin");
+      const chunkCheck = node("input");
+      chunkCheck.type = "checkbox"; chunkCheck.checked = state.chunkOptIn === true;
+      chunkCheck.setAttribute("data-testid", "vocab-chunk-optin");
+      chunkCheck.addEventListener("change", () => { state.chunkOptIn = chunkCheck.checked; });
+      chunkLabel.append(chunkCheck, node("span", "Добавить карточки-чанки"));
+      wrap.append(chunkLabel);
       const promote = button(takeLabel, () => void promoteTop(result.selected, promote), "srs-triage-primary srs-funnel-promote");
       promote.setAttribute("data-testid", "vocab-funnel-promote");
       promote.disabled = !result.selected.length || state.busy;
@@ -3317,7 +3476,7 @@ export function mountSRS(container,app,service){
         for (const item of selected) {
           let info = null;
           try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
-          const ru = String(info?.bestTranslation || "").trim();
+          const ru = cleanGloss(info?.bestTranslation || "");
           const en = String(info?.enDef || info?.enCore?.d || "").trim();
           const record = {
             lemma: item.lemma,
@@ -3331,16 +3490,18 @@ export function mountSRS(container,app,service){
             example: item.sampleSentence || "",
             context: item.sampleSentence || "",
             collocations: collocationPillList(item.collocations),
-            intakeSource: INTAKE_SOURCE_TEXT,
+            intakeSource: state.intakeSource,
             addedDate: dayKey(),
-            tags: ["Из текста"],
+            tags: [state.intakeSource === INTAKE_SOURCE_BOOK ? "Из книги" : "Из текста"],
             status: "active",
             zipf: item.zipf || null
           };
           try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
-          /* v5.73: из верхней коллокации — чанк-карточка (смысл + контекст с пропуском). */
-          const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
-          if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
+          /* v5.77: chunk cards are strictly opt-in and unchecked by default. */
+          if (state.chunkOptIn) {
+            const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
+            if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
+          }
         }
       } finally {
         state.busy = false;
@@ -3567,8 +3728,8 @@ export function mountSRS(container,app,service){
     const data = dailyPipeline();
     const words = data.cohort.slice(0, data.limit);
     if (!words.length) { pipelineEmpty(); return; }
-    const { dialog, body } = pipelineFrame("daily-step-cloze", "Шаг 3 · Коллокации и смысловой Cloze");
-    body.append(node("p", "Retrieval Practice: значение всегда на виду, слово спрятано. Впишите слово по памяти — это не экзамен.", "srs-pipeline-hint"));
+    const { dialog, body } = pipelineFrame("daily-step-cloze", "Шаг 3 · Слово по смыслу");
+    body.append(node("p", "Значение всегда на виду, слово спрятано. Впишите слово по памяти — это не экзамен.", "srs-pipeline-hint"));
     const recalled = new Set(data.recalledLemmas);
     const list = node("div", undefined, "srs-pipeline-list");
     for (const item of words) {
@@ -3620,8 +3781,8 @@ export function mountSRS(container,app,service){
     const data = dailyPipeline();
     const words = data.cohort.slice(0, data.limit);
     if (!words.length) { pipelineEmpty(); return; }
-    const { dialog, body } = pipelineFrame("daily-step-4", "Шаг 4 · Вывод в актив");
-    body.append(node("p", "Involvement Load: 2–4 своих предложения с сегодняшними словами. Английские формы спрятаны — сначала смысл, потом слово.", "srs-pipeline-hint"));
+    const { dialog, body } = pipelineFrame("daily-step-4", "Шаг 4 · Свои предложения");
+    body.append(node("p", "2–4 своих предложения с сегодняшними словами. Английские формы спрятаны — сначала смысл, потом слово.", "srs-pipeline-hint"));
     const lemmas = words.map(item => item.lemma);
     const chipRow = node("div", undefined, "srs-pipeline-chips");
     chipRow.setAttribute("data-testid", "active-hidden-targets");
@@ -3632,7 +3793,7 @@ export function mountSRS(container,app,service){
       chip.setAttribute("data-testid", "daily-output-chip");
       const collocation = Array.isArray(item.card?.collocations) && item.card.collocations.length ? String(item.card.collocations[0] || "") : "";
       chip.append(node("strong", pipelineCueOf(item.card) || "Слово", "srs-pipeline-meaning"));
-      if (collocation) chip.append(node("small", String(collocation).trim(), "srs-pipeline-colloc"));
+      if (collocation) chip.append(node("small", maskCollocationTarget(collocation, item.word || item.lemma), "srs-pipeline-colloc"));
       const peek = button("Подсмотреть", () => {
         if (peeked.has(item.lemma)) return;
         peeked.add(item.lemma);
@@ -4135,7 +4296,7 @@ export function mountSRS(container,app,service){
     session.startedAt=Date.now();let revealed=false,hintUsed=false,answerMs=null,typed="",typedRu="";const gradeEls=new Map();
     const counts={new:0,learning:0,review:0};for(const key of session.queue){const q=byKey.get(key);counts[q.fsrs_state==="new"?"new":["learning","relearning"].includes(q.fsrs_state)?"learning":"review"]++;}
     const top=makeTop(`🔵 ${counts.new} · 🔴 ${counts.learning} · 🟢 ${counts.review} · ${minutesLabel(estimateMinutes(session.queue.length,o))}`,true);
-    const modeSelect=node("select");modeSelect.setAttribute("aria-label","Режим этой сессии");for(const [v,t]of [["auto","Авто-усложнение"],["passive","Пассив"],["active","Актив"],["audio","На слух"],["l1_to_l2","L1 → L2"]]){const x=node("option",t);x.value=v;modeSelect.append(x);}modeSelect.value=mode;
+    const modeSelect=node("select");modeSelect.setAttribute("aria-label","Режим этой сессии");for(const [v,t]of [["passive","Пассив"],["active","Актив"],["audio","На слух"],["l1_to_l2","L1 → L2"]]){const x=node("option",t);x.value=v;modeSelect.append(x);}modeSelect.value=mode==="auto"?"active":mode;
     modeSelect.addEventListener("change",()=>{mode=modeSelect.value;renderStudy();if(mode==="audio")void audioCard(ce);});
     const wrap=node("div",undefined,"srs-card-wrap"),body=node("section",undefined,"srs-study-card");
     const stampGood=node("span","ПОМНЮ","srs-stamp srs-stamp-good"),stampAgain=node("span","СНОВА","srs-stamp srs-stamp-again");
@@ -4179,7 +4340,7 @@ export function mountSRS(container,app,service){
       front.append(node("h2","Узнайте на слух","srs-audio-prompt"),node("p","1. Послушай и вспомни смысл/слово → 2. Проверь себя","srs-muted srs-audio-steps"),button("🎧 Послушать снова",()=>audioCard(ce),"srs-audio-big"),button("0.75× Медленнее",()=>audioCard(ce,{rate:.75})),sound,button("Подсказка (показать написание)",()=>{wordEl.hidden=false;}),wordEl,ipaEl,ctxEl,button("Стоп",stopStudyAudio));
     }
     {const nb=needActiveBadge(c);if(nb)front.prepend(nb);}
-    const spelling=input();spelling.placeholder="Можно ввести слово — необязательно";spelling.maxLength=180;spelling.autocomplete="off";spelling.spellcheck=false;spelling.setAttribute("autocapitalize","none");
+    const spelling=input();spelling.classList.add("srs-spelling-input");spelling.placeholder="Можно ввести слово — необязательно";spelling.maxLength=180;spelling.autocomplete="off";spelling.spellcheck=false;spelling.setAttribute("autocapitalize","none");
     spelling.addEventListener("input",()=>typed=spelling.value);if(L1){spelling.placeholder="Английское слово или выражение";front.append(field("Ваш ответ (EN)",spelling));const row=node("div",undefined,"srs-actions srs-mic-row"),mic=button("🎤 Надиктовать (EN)",()=>{},"srs-secondary");row.append(mic);front.append(row);attachMic(mic,spelling);}
     else if(stage!=="passive")front.append(field("Проверка орфографии",spelling));
     const ruIn=input();ruIn.placeholder="Свой перевод (необязательно)";ruIn.maxLength=120;ruIn.autocomplete="off";ruIn.addEventListener("input",()=>typedRu=ruIn.value);
@@ -4862,6 +5023,8 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
+
 
 
 

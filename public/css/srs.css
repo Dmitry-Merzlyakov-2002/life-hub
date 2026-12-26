@@ -4,6 +4,7 @@
 
 
 
+
 /* Block 8: theme-native surfaces; no dictionary/card data in generated CSS. */
 .srs-root { color:var(--text); font:16px/1.6 var(--font-ui); padding:0; --srs-new:var(--speaker-ibrahim); --srs-learn:var(--danger); --srs-review:var(--speaker-chris); }
 .srs-root *, .offline-panel * { box-sizing:border-box; }
@@ -1162,3 +1163,10 @@
 .srs-pipeline-badge { display: inline-block; margin-top: 4px; font-size: 11px; opacity: 0.8; }
 
 
+
+
+
+/* v5.77: chunk cards are opt-in and spelling input never clips descenders. */
+.srs-chunk-optin { display:flex; align-items:center; gap:8px; min-height:44px; margin:8px 0; color:var(--muted); font:600 13.5px/1.35 var(--font-ui); cursor:pointer; }
+.srs-chunk-optin input { flex:0 0 auto; width:24px; height:24px; accent-color:var(--accent); }
+.srs-root .srs-spelling-input { min-height:52px; height:auto; padding-block:14px; line-height:1.45; overflow:visible; }

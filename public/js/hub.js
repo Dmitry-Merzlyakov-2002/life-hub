@@ -13,6 +13,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -483,7 +484,7 @@ export const HUB_MODULES = Object.freeze([
   { id: "reader_ru", icon: "book_ru", title: "Книги", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Английский и русский ридеры" },
   { id: "translator", icon: "translator", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
   { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 44 звука" },
-  { id: "math", icon: "math", title: "Живая математика", group: "tools", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман и Clayden · офлайн" },
+  { id: "math", icon: "math", title: "Учебники", group: "tools", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Живая математика и Clayden · офлайн" },
   { id: "expenses", icon: "expenses", title: "Расходы", group: "personal", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "notes", icon: "notes", title: "Заметки", group: "personal", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
   { id: "vault", icon: "vault", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
@@ -1755,6 +1756,10 @@ export function installHub(app, options = {}) {
   function closeQuote(seen) {
     if (quoteLayer.hidden) return;
     const kind = quoteLayer.dataset.kind || "chest";
+    const appRoot = document.getElementById("app");
+    if (appRoot) appRoot.inert = false;
+    const hubRootEl = document.querySelector(".hub-root");
+    if (hubRootEl) hubRootEl.inert = false;
     quoteLayer.hidden = true;
     quoteLayer.replaceChildren();
     quoteLayer.classList.remove("is-monolith", "is-chest");
@@ -1921,6 +1926,12 @@ export function installHub(app, options = {}) {
     quoteLayer.classList.add("is-chest");
     quoteLayer.replaceChildren(renderChest(today, shift));
     quoteLayer.hidden = false;
+    quoteLayer.setAttribute("role", "dialog");
+    quoteLayer.setAttribute("aria-modal", "true");
+    const appRoot = document.getElementById("app");
+    if (appRoot) appRoot.inert = true;
+    const hubRootEl = document.querySelector(".hub-root");
+    if (hubRootEl) hubRootEl.inert = true;
     state.quoteShown = true;
     markQuoteShown();
     void animateIn(quoteLayer.firstElementChild);
@@ -1933,6 +1944,10 @@ export function installHub(app, options = {}) {
     if (force) return openChest();
     if (mode === "off") return false;
     if (!quoteLayer.hidden) return false;
+    /* v5.77: Сундучок дня не всплывает поверх уже открытого слоя. */
+    try {
+      if (document.querySelector("dialog[open], .hub-quick-overlay:not([hidden]), .hub-module-view:not([hidden]), [role=\"dialog\"]:not([hidden]), .hub-weather-sheet:not([hidden])")) return false;
+    } catch { /* среда без querySelector */ }
     let last = "";
     try { last = localStorage.getItem(DAILY_QUOTE_DATE_LS) || ""; } catch { last = ""; }
     if (mode === "daily" && !shouldShowDailyQuote(last, localDayKey())) return false;
@@ -2295,12 +2310,17 @@ export function installHub(app, options = {}) {
       void refreshSyncChip();
       paintSyncPopover();
     });
-    /* v5.41: попап синка закрывается кликом мимо — как обычный поповер, а не «залипает». */
-    document.addEventListener("pointerdown", event => {
-      if (!syncPopover || syncPopover.hidden) return;
-      if (event.target === syncDot || syncPopover.contains(event.target) || event.target?.closest?.("#hub-sync-indicator")) return;
-      closeSyncPopover();
-    }, globalOpts());
+    /* v5.41: попап синка закрывается кликом мимо — как обычный поповер, а не «залипает».
+       v5.77: слушатель ставится ровно один раз, сколько бы раз ни пересобирался чип. */
+    if (!buildSyncChip.outsideBound) {
+      buildSyncChip.outsideBound = true;
+      document.addEventListener("pointerdown", event => {
+        const popover = document.getElementById("hub-sync-popover");
+        if (!popover || popover.hidden) return;
+        if (event.target?.closest?.("#hub-sync-indicator") || popover.contains(event.target)) return;
+        closeSyncPopover();
+      }, globalOpts());
+    }
     void refreshSyncChip();
     return syncDot;
   }
@@ -3109,14 +3129,14 @@ export function installHub(app, options = {}) {
       "aria-label": "Английский: студия"
     });
     const head = el("div", { class: "hub-settings-head hub-studio-head" });
-    head.append(
-      el("h2", { class: "hub-studio-title", text: "Английский" }),
-      el("p", { class: "hub-muted", text: "10 слов в актив · воронка · IELTS Lab" })
-    );
     const close = el("button", { type: "button", class: "hub-studio-close", text: "×" });
     close.setAttribute("aria-label", "Закрыть");
     close.addEventListener("click", () => { try { dialog.close(); } catch { /* уже закрыт */ } });
-    head.append(close);
+    head.append(
+      el("h2", { class: "hub-studio-title", text: "Английский" }),
+      close,
+      el("p", { class: "hub-muted", text: "Слова дня · текст · IELTS Lab" })
+    );
     const tabs = el("div", { class: "hub-studio-tabs", role: "tablist", "aria-label": "Разделы английского" });
     const body = el("div", { class: "hub-settings-body hub-studio-body" });
 
@@ -3144,9 +3164,9 @@ export function installHub(app, options = {}) {
         try { if (api && typeof api.dailyPipeline === "function") pipeline = api.dailyPipeline(); } catch { pipeline = null; }
         const fallbackSteps = [
           { id: "selected", order: 1, title: "Шаг 1 · Отбор 10 слов", subtitle: "Воронка текста или свайп B2–C1: сегодняшние десять слов.", progressLabel: "0 / 10", done: false },
-          { id: "spoken", order: 2, title: "Шаг 2 · Звук вслух", subtitle: "Production Effect: слушаем и произносим каждое слово вслух.", progressLabel: "0 / 10", done: false },
-          { id: "recalled", order: 3, title: "Шаг 3 · Коллокации и смысловой Cloze", subtitle: "Retrieval Practice: значение на виду, слово спрятано.", progressLabel: "0 / 10", done: false },
-          { id: "activated", order: 4, title: "Шаг 4 · Вывод в актив", subtitle: "Involvement Load: 2–4 своих предложения с сегодняшними словами.", progressLabel: "0 / 10", done: false }
+          { id: "spoken", order: 2, title: "Шаг 2 · Звук вслух", subtitle: "Слушаем и произносим каждое слово вслух.", progressLabel: "0 / 10", done: false },
+          { id: "recalled", order: 3, title: "Шаг 3 · Слово по смыслу", subtitle: "Значение на виду, слово спрятано — вспоминаем по памяти.", progressLabel: "0 / 10", done: false },
+          { id: "activated", order: 4, title: "Шаг 4 · Свои предложения", subtitle: "2–4 своих предложения с сегодняшними словами.", progressLabel: "0 / 10", done: false }
         ];
         const steps = Array.isArray(pipeline?.steps) && pipeline.steps.length ? pipeline.steps : fallbackSteps;
         const active = Number(pipeline?.activeWordsCount) || 0;
@@ -3162,7 +3182,7 @@ export function installHub(app, options = {}) {
         panel.append(el("p", {
           class: "hub-muted hub-studio-intake",
           "data-testid": "daily-intake-split",
-          text: `Тексты: ${intakeText} / 10 (2 × 5) · Книги: ${intakeBook} / 5`
+          text: `Тексты: ${intakeText} · до 5 слов с текста · Книги: ${intakeBook} / 5`
         }));
         /* v5.73 (TASK 2): спокойный предохранитель нагрузки в «Плане дня». */
         let guard = null;
@@ -3195,12 +3215,35 @@ export function installHub(app, options = {}) {
         const quizWords = Array.isArray(quiz?.words) ? quiz.words : [];
         sunday.append(
           el("h4", { class: "hub-sunday-title", text: "Воскресный кумулятивный квиз" }),
-          el("p", { class: "hub-muted", text: quiz?.prompt || "60 секунд: расскажите историю вслух, используя слова недели." }),
+          el("p", { class: "hub-muted", text: quiz?.prompt || "Расскажите короткую историю, используя слова недели." }),
           el("p", {
             class: "hub-muted hub-sunday-words",
             text: quizWords.length ? `Слова: ${quizWords.map(item => item.word).join(" · ")}` : "Сначала добавьте слова на этой неделе — квиз соберётся сам."
           })
         );
+        if (quizWords.length) {
+          const answer = el("textarea", { class: "hub-sunday-input", rows: "3", "data-testid": "sunday-quiz-answer", "aria-label": "Ваша история со словами недели", placeholder: "Напишите 2–3 предложения со словами выше…" });
+          const check = el("button", { type: "button", class: "hub-studio-cta", "data-testid": "sunday-quiz-check", text: "Проверить историю" });
+          const result = el("p", { class: "hub-muted", "data-testid": "sunday-quiz-result", "aria-live": "polite" });
+          check.addEventListener("click", async () => {
+            const text = String(answer.value || "").toLowerCase();
+            if (!text.trim()) { result.textContent = "Сначала напишите короткую историю."; return; }
+            const used = quizWords.filter(item => new RegExp(`\\b${String(item.lemma || item.word || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
+            if (!used.length) { result.textContent = "Пока ни одно слово недели не встретилось — попробуйте вписать хотя бы одно."; return; }
+            check.disabled = true;
+            let updated = 0;
+            for (const item of used) {
+              const card = (Array.isArray(api?.cards) ? api.cards : []).find(entry => String(entry?.lemma || "").toLowerCase() === String(item.lemma || item.word || "").toLowerCase());
+              if (!card?.key) continue;
+              try { await api.rate(card.key, "good", { mode: "active" }); updated += 1; } catch { /* карточка могла измениться */ }
+            }
+            check.disabled = false;
+            result.textContent = updated
+              ? `Использовано ${used.length} из ${quizWords.length} · ${updated} ${updated === 1 ? "слово ушло" : "слов ушли"} в FSRS-6.`
+              : "Слова найдены, но карточки уже обновились — попробуйте ещё раз.";
+          });
+          sunday.append(answer, check, result);
+        }
         if (!quiz || !quiz.isSunday) sunday.hidden = true;
         panel.append(sunday);
         const openStep = step => {
@@ -3219,7 +3262,7 @@ export function installHub(app, options = {}) {
             el("small", { class: "hub-studio-step-sub", text: String(step.subtitle || "") }),
             el("span", { class: "hub-studio-step-progress", text: (step.done ? "✓ " : "") + String(step.progressLabel || "") })
           );
-          if (step.id === "activated") card.append(el("span", { class: "hub-studio-step-badge", text: "В активе" }));
+          if (step.id === "activated" && active > 0) card.append(el("span", { class: "hub-studio-step-badge", text: "В активе" }));
           card.addEventListener("click", () => openStep(step));
           stepList.append(card);
         });
@@ -3764,8 +3807,8 @@ export function installHub(app, options = {}) {
     if (weatherTitle) weatherTitle.textContent = weatherCity.name;
     if (weatherRegion) weatherRegion.textContent = weatherCityRegion(weatherCity);
     setWeatherCityDrawer(false);
-    renderWeatherSheet();
     if (!weatherDialog.open) weatherDialog.showModal();
+    renderWeatherSheet();
     paintWeatherPill();
     if (!weatherConsensus || weatherStale) void refreshWeather(false);
   }
@@ -4218,7 +4261,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.76" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.77" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -4990,11 +5033,11 @@ export function installHub(app, options = {}) {
         }
         /* v5.41: Атмосфера, переключатели «Пульса», режим дат, журнал фокуса и избранное — из архива. */
         if (data?.ambience && typeof data.ambience === "object") {
-          for (const [key, target] of [["customMixes", "hub_ambient_custom_mixes_v1"], ["studioMix", "hub_ambient_studio_mix_v1"]]) {
+          for (const [key, target] of [["presets", "hub_ambience_presets_v1"], ["mix", "hub_ambience_mix_v1"], ["volume", "hub_ambience_volume_v1"], ["duck", "hub_ambience_duck_v1"], ["layerGain", "hub_ambience_layer_gain_v1"], ["customMixes", "hub_ambient_custom_mixes_v1"], ["studioMix", "hub_ambient_studio_mix_v1"]]) {
             if (data.ambience[key] !== undefined) { writeJsonLS(target, data.ambience[key]); touched += 1; }
           }
         }
-        for (const [field, key] of [["habitsDateMode", "hub_habits_datemode_v1"], ["focusLog", "hub_focus_log_v1"], ["focusAutoplay", "hub_focus_autoplay_v1"], ["ambientFavs", "hub_ambient_favs_v1"]]) {
+        for (const [field, key] of [["habitsDateMode", "hub_habits_datemode_v1"], ["focusLog", "hub_focus_log_v1"], ["focusAutoplay", "hub_focus_autoplay_v1"], ["ambientFavs", "hub_ambient_favs_v1"], ["weatherCity", "hub_weather_city_v1"], ["gentleEnglish", "hub_gentle_english_v1"]]) {
           if (data?.[field] !== undefined && data[field] !== null) { writeJsonLS(key, data[field]); touched += 1; }
         }
         for (const [field, key] of [["pulseOpen", "hub_pulse_open_v1"], ["pulseMoney", "hub_pulse_money_v1"], ["pulseMode", "hub_pulse_mode_v1"], ["pulseMath", "hub_pulse_math_v1"]]) {
@@ -5391,6 +5434,7 @@ export function installHub(app, options = {}) {
   if (trigger) trigger.addEventListener("click", () => openHub());
 
   const onEscape = event => {
+    if (event.defaultPrevented) return;
     if (event.key !== "Escape") return;
     /* Открытая модалка внутри модуля закрывается сама: не уводим пользователя из модуля. */
     if (document.querySelector("dialog[open]")) return;
@@ -5801,6 +5845,8 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
+
+
 
 
 

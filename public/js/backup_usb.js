@@ -13,6 +13,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js";
 /* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
@@ -30,7 +31,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.76";
+export const APP_VERSION = "5.77";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -321,7 +322,8 @@ export function exportLearningProgressBackup() {
     version: 5.76,
     exportedAt: new Date().toISOString(),
     entries: readLearningRegistry(),
-    reading: { goalDone, lastSeen }
+    reading: { goalDone, lastSeen },
+    hvptStats: (() => { try { const r = localStorage.getItem("hub_hvpt_contrast_stats_v1"); const p = r ? JSON.parse(r) : {}; return p && typeof p === "object" && !Array.isArray(p) ? p : {}; } catch { return {}; } })()
   };
 }
 export function importLearningProgressBackup(payload = {}) {
@@ -329,6 +331,20 @@ export function importLearningProgressBackup(payload = {}) {
   const incoming = payload?.entries && typeof payload.entries === "object" && !Array.isArray(payload.entries) ? payload.entries : {};
   const merged = mergeLearningRegistry(local, incoming, { prefer: "local" });
   writeLearningRegistry(merged);
+  try {
+    const incH = payload?.hvptStats && typeof payload.hvptStats === "object" && !Array.isArray(payload.hvptStats) ? payload.hvptStats : null;
+    if (incH) {
+      const rawH = localStorage.getItem("hub_hvpt_contrast_stats_v1");
+      const locH = rawH ? JSON.parse(rawH) : {};
+      const outH = Object.assign({}, locH && typeof locH === "object" ? locH : {});
+      for (const [k, v] of Object.entries(incH)) {
+        if (!v || typeof v !== "object") continue;
+        const cur = outH[k] && typeof outH[k] === "object" ? outH[k] : { attempts: 0, errors: 0 };
+        outH[k] = { attempts: Math.max(Number(cur.attempts) || 0, Number(v.attempts) || 0), errors: Math.max(Number(cur.errors) || 0, Number(v.errors) || 0) };
+      }
+      localStorage.setItem("hub_hvpt_contrast_stats_v1", JSON.stringify(outH));
+    }
+  } catch { /* quota */ }
   let goalDone = "";
   try { goalDone = String(localStorage.getItem("ear_goal_done_v1") || ""); } catch { /* приватный режим */ }
   const incomingGoal = String(payload?.reading?.goalDone || "");
@@ -667,8 +683,15 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
     focusLog: readJsonLS("hub_focus_log_v1", null),
     focusAutoplay: readJsonLS("hub_focus_autoplay_v1", null),
     ambientFavs: readJsonLS("hub_ambient_favs_v1", null),
+    weatherCity: readJsonLS("hub_weather_city_v1", null),
+    gentleEnglish: readJsonLS("hub_gentle_english_v1", null),
     usb: readUsbBackupState(),
     ambience: {
+      presets: readJsonLS("hub_ambience_presets_v1", null),
+      mix: readJsonLS("hub_ambience_mix_v1", null),
+      volume: readJsonLS("hub_ambience_volume_v1", null),
+      duck: readJsonLS("hub_ambience_duck_v1", null),
+      layerGain: readJsonLS("hub_ambience_layer_gain_v1", null),
       customMixes: readJsonLS("hub_ambient_custom_mixes_v1", []),
       studioMix: readJsonLS("hub_ambient_studio_mix_v1", [])
     }
@@ -729,6 +752,8 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
+
+
 
 
 

@@ -1,4 +1,5 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -104,7 +105,7 @@ test("v5.69 РИДЕР: «Слова главы» без наложения и �
   assert.ok(nav.length && nav.some(block => /opacity\s*:\s*1/.test(block.body)), "нижняя навигация должна быть непрозрачной");
   assert.ok(nav.some(block => /z-index\s*:\s*45/.test(block.body)), "у нижней навигации должен быть свой z-index");
   assert.ok(appJs.includes("chapterTinderBtn.classList.add(\"is-in-flow\")"));
-  /* v5.76 (P0-7): кнопка живёт в отдельной полосе действий, а не прыгает после скролла. */
+  /* v5.77 (P0-7): кнопка живёт в отдельной полосе действий, а не прыгает после скролла. */
   assert.ok(appJs.includes('const actionStrip = $("reader-action-strip")'));
   assert.ok(appJs.includes("if (chapterTinderBtn.parentNode !== actionStrip) actionStrip.append(chapterTinderBtn)"));
   /* Прежние мосты v5.58 остаются на месте. */
@@ -166,26 +167,26 @@ test("v5.69 WORD TINDER: заметная карточка на «Словах»
 });
 
 test("v5.69 ГИГИЕНА: версии, оболочка, документация и CI-маркеры", () => {
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.76";'));
-  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.76";'));
-  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v576-1";'));
-  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v576-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.76";'));
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.76"'));
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.77";'));
+  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.77";'));
+  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v577-1";'));
+  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v577-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.77";'));
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.77"'));
   const guide = read("public/js/guide.js");
   assert.ok(guide.includes("Что нового в v5.69"));
   assert.equal((guide.match(/^ {2}\{ id: "/gm) || []).length, 5, "в руководстве должно остаться ровно 5 вкладок");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.76"), "CURRENT_SPEC.md начинается с заголовка v5.69");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v576-1"));
-  assert.ok(spec.includes("APP_RELEASE=5.76"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.77"), "CURRENT_SPEC.md начинается с заголовка v5.69");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v577-1"));
+  assert.ok(spec.includes("APP_RELEASE=5.77"));
   assert.ok(spec.includes("tests/v569_pronunciation_reader_srs_tinder.test.mjs"));
   const readme = read("README.md");
-  assert.ok(readme.includes("## MONOLITH v5.76"));
+  assert.ok(readme.includes("## MONOLITH v5.77"));
   assert.equal((readme.match(/^```/gm) || []).length % 2, 0, "код-фенсы в README должны быть парными");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.76"));
-  assert.ok(pages.includes("ear-shell-v576-1"));
+  assert.ok(pages.includes("MONOLITH v5.77"));
+  assert.ok(pages.includes("ear-shell-v577-1"));
   assert.ok(pages.includes("sleep 20"));
   /* Оболочка не выросла: те же 119 путей и ./data/library.json последним. */
   for (const source of [swJs, offlineJs]) {
@@ -223,5 +224,7 @@ test("v5.69 БЕЗОПАСНОСТЬ: ноль XSS-вызовов, ноль look
   }
   assert.equal(srsCss.includes("var(--accent) 12%"), false);
 });
+
+
 
 

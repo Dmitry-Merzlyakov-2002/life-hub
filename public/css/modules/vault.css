@@ -5,6 +5,7 @@
 
 
 
+
 /* v4.3 «🔐 Сейф и Карты» — документы под Паролем №2 и скидочные карты со штрихкодами. */
 
 .vault-root {
@@ -676,5 +677,7 @@
 @media (pointer: coarse) {
   .vault-radar-plan { min-height: 44px; }
 }
+
+
 
 

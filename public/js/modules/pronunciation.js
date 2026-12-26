@@ -4,6 +4,7 @@
 
 
 
+
 /* v4.2 MONOLITH: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
@@ -120,7 +121,10 @@ export function checkBlindPair(round, choice) {
 export function buildBlindPairSession(rng = Math.random, count = 10, options = {}) {
   const requested = typeof options === "string" ? options : String(options?.contrastId || "");
   const pool = BLIND_PAIR_CONTRASTS.filter(c => !requested || c.id === requested);
-  const contrasts = pool.length ? pool : BLIND_PAIR_CONTRASTS;
+  const base = pool.length ? pool : BLIND_PAIR_CONTRASTS;
+  const order = Array.isArray(options?.order) ? options.order.map(String) : [];
+  const ranked = order.map(id => base.find(item => item.id === id)).filter(Boolean);
+  const contrasts = ranked.length ? [...ranked, ...base.filter(item => !ranked.includes(item))] : base;
   const total = Math.max(0, Math.min(60, Math.trunc(Number(count)) || 0));
   const out = []; let last = "";
   for (let i = 0; i < total; i++) {
@@ -138,7 +142,10 @@ export const HVPT_RATE_MAX = 1.12;
 export const PROSODY_DRILLS = Object.freeze([
   Object.freeze({ id: "contrast", text: "I RATHER stay at HOME tonight ↗, if that's ALL right ↘.", tipRu: "Ударные слоги — капсом; стрелки показывают подъём и падение тона." }),
   Object.freeze({ id: "list", text: "We need THREE things: TIME ↗, MONEY ↗, and a CLEAR plan ↘.", tipRu: "Список держит ровный подъём, финал падает." }),
-  Object.freeze({ id: "question", text: "You DID send the FILE ↗, didn't you ↘?", tipRu: "Проверочный вопрос: подъём в середине, падение в хвосте." })
+  Object.freeze({ id: "question", text: "You DID send the FILE ↗, didn't you ↘?", tipRu: "Проверочный вопрос: подъём в середине, падение в хвосте." }),
+  Object.freeze({ id: "ielts-intro", text: "I'd LIKE to talk about a SKILL I learned ↗, and why it MATTERS ↘.", tipRu: "IELTS Part 1: ровный ритм, заметное ударение на смысловых словах." }),
+  Object.freeze({ id: "ielts-contrast", text: "Some people PREFER cities ↗, while OTHERS value QUIET ↘.", tipRu: "IELTS Part 3: контраст держит подъём, вывод падает." }),
+  Object.freeze({ id: "ielts-example", text: "For EXAMPLE ↗, my BROTHER started a small BUSINESS ↘.", tipRu: "IELTS: пример начинается с подъёма и завершается спокойным падением." })
 ]);
 function hvptHash(text) {
   let hash = 0;
@@ -189,6 +196,26 @@ export function prioritizeWeakContrasts(contrasts, stats) {
   return list.map((contrast, index) => ({ contrast, index, rate: rateFor(contrast) }))
     .sort((a, b) => b.rate - a.rate || a.index - b.index)
     .map(item => item.contrast);
+}
+
+export const HVPT_STATS_LS = "hub_hvpt_contrast_stats_v1";
+export function readHvptContrastStats(storage = globalThis.localStorage) {
+  try {
+    const raw = storage?.getItem?.(HVPT_STATS_LS);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
+}
+export function recordHvptContrastResult(storage, contrastId, correct) {
+  const id = String(contrastId || "").trim();
+  if (!id) return readHvptContrastStats(storage);
+  const stats = readHvptContrastStats(storage);
+  const previous = stats[id] && typeof stats[id] === "object" ? stats[id] : {};
+  const attempts = Math.max(0, Number(previous.attempts) || 0) + 1;
+  const errors = Math.max(0, Number(previous.errors) || 0) + (correct ? 0 : 1);
+  stats[id] = { attempts, errors, errorRate: Math.round((errors / attempts) * 1000) / 1000, updatedAt: Date.now() };
+  try { storage?.setItem?.(HVPT_STATS_LS, JSON.stringify(stats)); } catch { /* локальное хранилище может быть недоступно */ }
+  return stats;
 }
 
 /* ---------- v5.38: сравнение контура голоса без оценок и процентов ---------- */
@@ -759,6 +786,8 @@ export async function mount(container, ctx = {}) {
   const root = el("div", { class: "pron-root" });
   let prefs = readPrefs();
   let mode = "diag";
+  let prosodyOpen = false;
+  let prosodyIndex = 0;
   /* v5.43 (AUDIT-W3): текст диагностики живёт вне diagView — иначе «Отработать этот
      звук» открывал чужую фразу. */
   const preload = readPronPreload();
@@ -877,7 +906,7 @@ export async function mount(container, ctx = {}) {
     for (const item of PRON_MODES) {
       const btn = el("button", { type: "button", class: "pron-tab", role: "tab", "aria-selected": String(mode === item.id), "data-testid": "pron-mode-" + item.id, text: item.label });
       if (mode === item.id) btn.classList.add("is-active");
-      btn.addEventListener("click", () => { mode = item.id; paint(); });
+      btn.addEventListener("click", () => { mode = item.id; prosodyOpen = false; paint(); });
       tabs.append(btn);
     }
     return tabs;
@@ -887,6 +916,9 @@ export async function mount(container, ctx = {}) {
     const wrap = el("div", { class: "pron-panel", "data-testid": "pron-diag" });
     wrap.append(el("h2", { class: "pron-h2", text: "Диагностика текста" }));
     wrap.append(el("p", { class: "pron-muted", text: "Прочитайте вслух короткую фразу. Запись остаётся на устройстве; разбор — по кнопке." }));
+    const prosodyEntry = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-prosody-entry", text: "🎚 Ритм и ударение · отдельная практика" });
+    prosodyEntry.addEventListener("click", () => { prosodyOpen = true; paint(); });
+    wrap.append(prosodyEntry);
     const input = el("textarea", { class: "pron-text", rows: "3", "data-testid": "pron-text", "aria-label": "Текст для чтения", placeholder: "Think about this thing, then thank the three thinkers." });
     input.value = diagText;
     wrap.append(input);
@@ -1381,7 +1413,7 @@ export async function mount(container, ctx = {}) {
       if (!synth) return speakBritish(phrase, badge, 0.88 * rate);
       const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
       const round = earState?.rounds?.[earState.index] || null;
-      const profile = selectHvptVoiceProfile({ voices, contrastId: round?.contrastId || "", trialIndex: earState?.index || 0, heldOut: false });
+      const profile = selectHvptVoiceProfile({ voices, contrastId: round?.contrastId || "", trialIndex: earState?.index || 0, heldOut: Boolean(earState?.heldOut) });
       if (!profile) return speakBritish(phrase, badge, 0.88 * rate);
       playback.claimFocus("pronunciation");
       synth.cancel();
@@ -2126,7 +2158,7 @@ export async function mount(container, ctx = {}) {
 
   /* v5.38: спокойный тренажёр минимальных пар — раунды или спринт, без фейковых баллов. */
   let earState = null;
-  let earSetup = { mode: "rounds", contrastId: "" };
+  let earSetup = { mode: "rounds", contrastId: "", heldOut: false };
 
   /* v5.43 (AUDIT-W3): ждём фактический конец воспроизведения, а не фиксированную
      паузу — иначе «Сравнить A → B» обрезало слово A на полуслове. */
@@ -2216,9 +2248,10 @@ export async function mount(container, ctx = {}) {
     if (earState?.timer) { clearInterval(earState.timer); earState.timer = 0; }
     const sprint = earSetup.mode === "sprint";
     const total = sprint ? 24 : 10;
-    const rounds = buildBlindPairSession(Math.random, total, { contrastId: earSetup.contrastId });
+    const weakOrder = prioritizeWeakContrasts(BLIND_PAIR_CONTRASTS, readHvptContrastStats()).map(item => item.id);
+    const rounds = buildBlindPairSession(Math.random, total, { contrastId: earSetup.contrastId, order: weakOrder });
     earState = {
-      mode: earSetup.mode, contrastId: earSetup.contrastId, started: true,
+      mode: earSetup.mode, contrastId: earSetup.contrastId, heldOut: Boolean(earSetup.heldOut), started: true,
       rounds, index: 0, score: 0, answered: false, answeredCount: 0,
       mistakes: new Map(), deadline: sprint ? Date.now() + BLIND_PAIR_SECONDS * 1000 : 0, timer: 0
     };
@@ -2249,9 +2282,12 @@ export async function mount(container, ctx = {}) {
         button.addEventListener("click", () => { earSetup = { ...earSetup, contrastId: contrast.id }; paint(); });
         filters.append(button);
       }
+      const held = el("button", { type: "button", class: "pron-ear-mode", "data-testid": "pron-ear-heldout", "aria-pressed": String(Boolean(earSetup.heldOut)), text: "Тест (новый голос)" });
+      if (earSetup.heldOut) held.classList.add("is-active");
+      held.addEventListener("click", () => { earSetup = { ...earSetup, heldOut: !earSetup.heldOut }; paint(); });
       const start = el("button", { type: "button", class: "pron-primary", "data-testid": "pron-ear-start", text: earSetup.mode === "sprint" ? "Начать спринт" : "Начать 10 раундов" });
       start.addEventListener("click", startEarSession);
-      wrap.append(modes, filters, start);
+      wrap.append(modes, filters, held, start);
       return wrap;
     }
     const st = earState;
@@ -2315,6 +2351,7 @@ export async function mount(container, ctx = {}) {
         const ok = checkBlindPair(round, word);
         if (ok) st.score += 1;
         else st.mistakes.set(round.contrastId, (st.mistakes.get(round.contrastId) || 0) + 1);
+        recordHvptContrastResult(localStorage, round.contrastId, ok);
         for (const child of options.children) {
           child.disabled = true;
           if (checkBlindPair(round, child.textContent)) child.classList.add("is-correct");
@@ -2415,20 +2452,23 @@ export async function mount(container, ctx = {}) {
 
   function prosodyDrill() {
     const wrap = el("section", { class: "pron-prosody", "data-testid": "pron-prosody-drill" });
+    const index = Math.max(0, Math.min(PROSODY_DRILLS.length - 1, prosodyIndex));
+    const drill = PROSODY_DRILLS[index];
     wrap.append(el("h3", { class: "pron-prosody-title", text: "Ритм и ударение" }));
-    wrap.append(el("p", { class: "pron-prosody-steps", text: "Эталон → Повтор (Shadow) → Сравнить" }));
-    const drill = PROSODY_DRILLS[0];
+    wrap.append(el("p", { class: "pron-prosody-steps", text: "Эталон → Повтор" }));
     wrap.append(el("p", { class: "pron-prosody-line", text: drill.text }));
     wrap.append(el("p", { class: "pron-muted", text: drill.tipRu }));
     const status = el("p", { class: "pron-prosody-status", role: "status", text: "" });
     const row = el("div", { class: "pron-prosody-row" });
     const model = el("button", { type: "button", class: "pron-secondary", text: "1 · Эталон" });
     model.addEventListener("click", () => { speakBritish(drill.text.replace(/[↗↘]/g, ""), null, 0.9); status.textContent = "Слушайте ударные слоги и движение тона."; });
-    const shadow = el("button", { type: "button", class: "pron-secondary", text: "2 · Повтор (Shadow)" });
+    const shadow = el("button", { type: "button", class: "pron-secondary", text: "2 · Повтор" });
     shadow.addEventListener("click", () => { status.textContent = "Повторите вслух сразу за эталоном, не читая с листа."; });
-    const compare = el("button", { type: "button", class: "pron-secondary", text: "3 · Сравнить" });
-    compare.addEventListener("click", () => { status.textContent = "Сравните: совпали ли ударные слоги и финальное падение тона."; });
-    row.append(model, shadow, compare); wrap.append(row, status);
+    const next = el("button", { type: "button", class: "pron-secondary", "data-testid": "pron-prosody-next", text: "Следующая фраза" });
+    next.addEventListener("click", () => { prosodyIndex = (index + 1) % PROSODY_DRILLS.length; paint(); });
+    const close = el("button", { type: "button", class: "pron-btn", text: "Свернуть" });
+    close.addEventListener("click", () => { prosodyOpen = false; paint(); });
+    row.append(model, shadow, next, close); wrap.append(row, status);
     return wrap;
   }
 
@@ -2440,7 +2480,7 @@ export async function mount(container, ctx = {}) {
     cleanupScope(paintVoiceScope);
     paintVoiceScope = [];
     const body = mode === "sound" ? soundView() : mode === "srs" ? srsView() : mode === "ear" ? earView() : mode === "l1" ? l1View() : diagView();
-    const extra = mode === "ear" ? prosodyDrill() : null;
+    const extra = (mode === "ear" || prosodyOpen) ? prosodyDrill() : null;
     const studioNote = studioChecked && !pronManifest
       ? el("p", { class: "pron-muted pron-studio-note", "data-testid": "pron-studio-note", role: "status", text: "Студийные эталоны пока не установлены — слова озвучивает системный голос устройства. Всё остальное работает как обычно." })
       : null;
@@ -2485,6 +2525,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

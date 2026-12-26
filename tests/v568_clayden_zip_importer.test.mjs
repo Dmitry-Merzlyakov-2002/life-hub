@@ -1,4 +1,5 @@
 
+
 /* v5.68: установка Clayden из личного .zip в monolith-clayden-v1 и отдача из кэша. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -283,9 +284,9 @@ test("v5.68 clear: удаляется только кэш книги и мета
   };
   const storage = memoryStorage({ ...kept, hub_clayden_install_v1: "{}" });
   await install(caches);
-  await caches.open("ear-shell-v576-1");
+  await caches.open("ear-shell-v577-1");
   assert.equal(await books.clearClaydenOfflineCache({ cachesApi: caches, storage }), true);
-  assert.deepEqual(await caches.keys(), ["ear-shell-v576-1"]);
+  assert.deepEqual(await caches.keys(), ["ear-shell-v577-1"]);
   assert.deepEqual(storage.dump(), kept);
   assert.equal(await books.probeClaydenOffline(caches, BASE, null), false);
 });
@@ -407,10 +408,10 @@ test("v5.68 release sync: версия, документы, CI и пять вк�
   assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.\d+"/);
   assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.\d+"/);
   assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.\d+"/);
-  assert.match(readPublic("sw.js"), /ear-shell-v576-1/);
-  assert.match(readPublic("js/offline.js"), /ear-shell-v576-1/);
-  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.76"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.76"));
+  assert.match(readPublic("sw.js"), /ear-shell-v577-1/);
+  assert.match(readPublic("js/offline.js"), /ear-shell-v577-1/);
+  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.77"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.77"));
   const readme = read("README.md");
   assert.match(readme, /^## MONOLITH v5\.\d+/m);
   assert.equal((readme.match(/```/g) || []).length % 2, 0);
@@ -418,8 +419,10 @@ test("v5.68 release sync: версия, документы, CI и пять вк�
   assert.ok(guide.includes("Что нового в v5.68"));
   for (const tab of ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]) assert.ok(guide.includes(tab), tab);
   const ci = read(".github/workflows/pages.yml");
-  for (const needle of ["MONOLITH v5.76", "ear-shell-v576-1", 'APP_VERSION = "5.76"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
+  for (const needle of ["MONOLITH v5.77", "ear-shell-v577-1", 'APP_VERSION = "5.77"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
 });
+
+
 
 
 

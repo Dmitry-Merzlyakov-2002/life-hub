@@ -1,4 +1,5 @@
 
+
 // Release v2.4: IELTS Lab — Academic Collocation Cloze & Paraphrase Match.
 // Весь DOM строится через createElement / textContent / createTextNode. Без небезопасной HTML-вставки.
 
@@ -50,13 +51,36 @@ export function countLongPauses(pauses, minMs = 1200) {
     return Number.isFinite(ms) && ms >= floor;
   }).length;
 }
-export function computeSpeakingFluency({ text = "", words = null, seconds = 0, pauses = [], minPauseMs = 1200 } = {}) {
+export const SPEAKING_MAX_WPM = 240;
+export function pluralizeRuWords(count) {
+  const n = Math.abs(Math.trunc(Number(count) || 0)) % 100;
+  const tail = n % 10;
+  const word = (n > 10 && n < 20) ? "слов" : tail === 1 ? "слово" : tail >= 2 && tail <= 4 ? "слова" : "слов";
+  return `${Math.trunc(Number(count) || 0)} ${word}`;
+}
+export function formatSpeakingTransfer(prompt) {
+  const clean = String(prompt || "").trim()
+    .replace(/^Завтра(?:\s+перенос)?\s*:\s*/i, "")
+    .replace(/^Tomorrow\s*:\s*/i, "")
+    .trim();
+  return clean ? `Завтра: ${clean}` : "";
+}
+export function computeSpeakingFluency({ text = "", words = null, seconds = 0, pauses = [], minPauseMs = 1200, mode = "speech", startedAt = 0, firstInputAt = 0, lastInputAt = 0, endedAt = 0 } = {}) {
   const wordCount = Array.isArray(words) ? words.length : (words !== null && words !== undefined && Number.isFinite(Number(words)) ? Math.max(0, Number(words)) : countSpeakingWords(text));
   const total = Math.max(0, Number(seconds) || 0);
-  const wpm = total > 0 ? Math.round(wordCount / (total / 60)) : 0;
-  const longPauseCount = countLongPauses(pauses, minPauseMs);
+  const floor = Math.max(0, Number(minPauseMs) || 0);
+  const pauseList = Array.isArray(pauses) ? [...pauses] : [];
+  const start = Number(startedAt) || 0, first = Number(firstInputAt) || 0, last = Number(lastInputAt) || 0, end = Number(endedAt) || 0;
+  /* v5.77: the silence before the first word and after the last word is still
+     part of the answer; both now count as long pauses when the gap is real. */
+  if (start > 0 && first >= start && first - start >= floor) pauseList.push({ ms: first - start, edge: "initial" });
+  if (end > 0 && last > 0 && end - last >= floor) pauseList.push({ ms: end - last, edge: "final" });
+  const rawWpm = total > 0 ? Math.round(wordCount / (total / 60)) : 0;
+  const wpm = Math.min(SPEAKING_MAX_WPM, rawWpm);
+  const longPauseCount = countLongPauses(pauseList, floor);
   const longPausesPerMin = total > 0 ? Math.round((longPauseCount / (total / 60)) * 10) / 10 : 0;
-  return { wordCount, seconds: Math.round(total), wpm, longPauseCount, longPausesPerMin };
+  const typed = String(mode || "") === "typed";
+  return { wordCount, seconds: Math.round(total), wpm, rawWpm, capped: rawWpm > SPEAKING_MAX_WPM, mode: typed ? "typed" : "speech", wpmLabel: typed ? "Темп набора" : "Темп речи", longPauseCount, longPausesPerMin };
 }
 const SPEAKING_FILLERS = Object.freeze(["um", "uh", "erm", "like", "actually", "basically", "you know"]);
 export function buildSpeakingMicroFeedback(text, { limit = 3 } = {}) {
@@ -121,8 +145,20 @@ export function levenshteinDistance(a, b) {
   }
   return prev[right.length];
 }
+const NUMBER_WORDS_0_100 = Object.freeze(["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty","twenty one","twenty two","twenty three","twenty four","twenty five","twenty six","twenty seven","twenty eight","twenty nine","thirty","thirty one","thirty two","thirty three","thirty four","thirty five","thirty six","thirty seven","thirty eight","thirty nine","forty","forty one","forty two","forty three","forty four","forty five","forty six","forty seven","forty eight","forty nine","fifty","fifty one","fifty two","fifty three","fifty four","fifty five","fifty six","fifty seven","fifty eight","fifty nine","sixty","sixty one","sixty two","sixty three","sixty four","sixty five","sixty six","sixty seven","sixty eight","sixty nine","seventy","seventy one","seventy two","seventy three","seventy four","seventy five","seventy six","seventy seven","seventy eight","seventy nine","eighty","eighty one","eighty two","eighty three","eighty four","eighty five","eighty six","eighty seven","eighty eight","eighty nine","ninety","ninety one","ninety two","ninety three","ninety four","ninety five","ninety six","ninety seven","ninety eight","ninety nine","one hundred","hundred"]);
+const DICTATION_CONTRACTIONS = Object.freeze([["won't", "will not"], ["can't", "can not"], ["cannot", "can not"], ["don't", "do not"], ["doesn't", "does not"], ["didn't", "did not"], ["isn't", "is not"], ["aren't", "are not"], ["wasn't", "was not"], ["weren't", "were not"], ["haven't", "have not"], ["hasn't", "has not"], ["hadn't", "had not"], ["wouldn't", "would not"], ["shouldn't", "should not"], ["couldn't", "could not"], ["it's", "it is"], ["i'm", "i am"], ["they're", "they are"], ["we're", "we are"], ["you're", "you are"], ["he's", "he is"], ["she's", "she is"], ["that's", "that is"], ["there's", "there is"], ["let's", "let us"], ["i've", "i have"], ["you've", "you have"], ["we've", "we have"], ["they've", "they have"], ["i'd", "i would"], ["you'd", "you would"], ["he'd", "he would"], ["she'd", "she would"], ["we'd", "we would"], ["they'd", "they would"], ["i'll", "i will"], ["you'll", "you will"], ["he'll", "he will"], ["she'll", "she will"], ["we'll", "we will"], ["they'll", "they will"]]);
+export function normalizeDictationText(text) {
+  let value = String(text || "").toLowerCase().replace(/[’‘ʼ]/g, "'").replace(/[^a-z0-9' ]+/g, " ");
+  value = value.replace(/\b(\d{1,3})\b/g, (match, digits) => {
+    const number = Number(digits);
+    return number >= 0 && number <= 100 ? NUMBER_WORDS_0_100[number] : match;
+  });
+  for (const [short, full] of DICTATION_CONTRACTIONS) value = value.replace(new RegExp("\\b" + short.replace("'", "\\'") + "\\b", "g"), full);
+  value = value.replace(/\b([a-z]+)-(one|two|three|four|five|six|seven|eight|nine)\b/g, "$1 $2");
+  return value.replace(/\s+/g, " ").trim();
+}
 function dictationTokens(text) {
-  return String(text || "").toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean);
+  return normalizeDictationText(text).replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean);
 }
 export function classifyDictationDiff(expected, typed) {
   const expectedText = String(expected || "").trim();
@@ -362,6 +398,48 @@ export function appendErrorLedger(existing = [], newItems = [], todayIso = "") {
     seen.add(key); merged.push(item);
   }
   return merged.slice(0, 200);
+}
+/* v5.77: a ledger answer is accepted only as the full corrected sentence or a
+   95% token match. A random six-character fragment is never enough. */
+export function errorLedgerAnswerMatches(input, fixed) {
+  const target = normalizeBuggy(fixed);
+  const typed = normalizeBuggy(input);
+  if (!target || !typed) return false;
+  if (typed === target) return true;
+  const left = target.split(" ").filter(Boolean), right = typed.split(" ").filter(Boolean);
+  if (!left.length || !right.length) return false;
+  const rows = left.length + 1, cols = right.length + 1;
+  const dp = Array.from({ length: rows }, () => Array(cols).fill(0));
+  for (let i = 0; i < rows; i += 1) dp[i][0] = i;
+  for (let j = 0; j < cols; j += 1) dp[0][j] = j;
+  for (let i = 1; i < rows; i += 1) {
+    for (let j = 1; j < cols; j += 1) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
+  }
+  return 1 - dp[left.length][right.length] / Math.max(left.length, right.length) >= 0.95;
+}
+export function splitWritingSentences(text) {
+  return String(text || "").split(/[.!?]+/).map(part => part.trim()).filter(Boolean);
+}
+/* v5.77: store only real buggy → fixed sentence pairs. AI-provided corrections
+   win; otherwise the learner's own edited sentence at the same position is the
+   honest source. Entries with no fixed sentence are never written. */
+export function buildWritingLedgerEntries({ originalText = "", editedText = "", tags = [], remaining = [], source = "user" } = {}) {
+  const list = Array.isArray(tags) ? tags : [];
+  const stillThere = new Set((Array.isArray(remaining) ? remaining : []).map(tag => String(tag?.quote || "").toLowerCase()));
+  const original = splitWritingSentences(originalText);
+  const edited = splitWritingSentences(editedText);
+  const entries = [];
+  for (const tag of list) {
+    const quote = String(tag?.quote || "").trim();
+    if (!quote || stillThere.has(quote.toLowerCase())) continue;
+    const fixedDirect = String(tag?.fixed || tag?.corrected || "").trim();
+    const at = original.findIndex(sentence => sentence.toLowerCase().includes(quote.toLowerCase()));
+    const buggy = at >= 0 ? original[at] : quote;
+    const fixed = fixedDirect || (at >= 0 ? String(edited[at] || "") : String(edited[0] || "")).trim();
+    if (!fixed || normalizeBuggy(fixed) === normalizeBuggy(buggy)) continue;
+    entries.push({ category: tag.category, buggy, fixed, rule: writingRuleFor(tag), source });
+  }
+  return entries;
 }
 export function readErrorLedger() {
   try {
@@ -1457,15 +1535,17 @@ export function installIelts(app) {
   function hub() {
     const body = h("div", "ielts-body");
     const tiles = h("div", "ielts-tiles");
+    const groups = new Map([["writing", []], ["speaking", []], ["listening", []], ["vocab", []]]);
+    const addTile = (group, tile) => { (groups.get(group) || groups.get("vocab")).push(tile); };
     for (const [type, title, sub] of [["collocation_cloze", "Academic Collocation Cloze", "Reading / Writing · Ввод → 1 из 4"], ["paraphrase_match", "Paraphrase Match", "Reading T/F/NG & Headings"], ["speaking_prompt", "Speaking 45s", "Part 2 / Part 3 · 2–3 слова дня"], ["register_upgrade", "Register Upgrade", "Writing Task 2 · B1 → C1 + hedging"]]) {
       const t = btn("", "ielts-tile", () => (type === "speaking_prompt" ? startSpeaking() : type === "register_upgrade" ? startRegister() : startType(type)).catch(e => app.notify(e.message)));
       t.append(h("strong", "", title), h("span", "ielts-sub", sub), h("span", "ielts-count", type === "speaking_prompt" ? `Готово: ${snapshot[type]} · офлайн-вопросов: ${OFFLINE_QUESTIONS.length}` : `Готово офлайн: ${snapshot[type]}`));
-      tiles.append(t);
+      addTile(type === "speaking_prompt" ? "speaking" : type === "register_upgrade" ? "writing" : "vocab", t);
     }
     const part2 = btn("", "ielts-tile", () => startPart2());
     part2.dataset.testid = "ielts-part2-tile"; part2.setAttribute("data-testid", "ielts-part2-tile");
     part2.append(h("strong", "", "Speaking Part 2 (2 мин)"), h("span", "ielts-sub", "Cue card · 60 с подготовки · разбор по 4 критериям"), h("span", "ielts-count", `Карточек: ${PART2_CUE_CARDS.length} · без Band score`));
-    tiles.append(part2);
+    addTile("speaking", part2);
     for (const [id, title, sub, fn] of [
       ["bank", "Part 2 · банк 60 тем", "8 категорий · шпаргалка C1 · случайная тема", () => startBank()],
       ["ref", "Связки и формулы", "60 discourse markers · академические формулы", () => startRef()],
@@ -1475,13 +1555,25 @@ export function installIelts(app) {
       ["traps", "Listening Traps", "Диктант · омофоны и UK · Self-Correction", () => startTraps()],
       ["writingloop", "⏱ Writing Loop · 6 этапов", "Таймер · самоправка · модель · повтор +7 дней", () => { writingLoop = newWritingLoopState("task2"); renderWritingLoop(); }],
       ["errorledger", "🧩 Банк ошибок", "Артикли · согласование · вперемешку", () => { startErrorDrill("interleaved", ""); }],
-      ["speaking432", "🗣 Speaking 4/3/2 Studio", "План 2 мин · 3 раунда · WPM и паузы без оценок", () => { startSpeaking432("quick"); }],
+      ["speaking432", "🗣 Speaking 4/3/2 Studio", "План 2 мин · 3 раунда · темп и паузы без оценок", () => { startSpeaking432("quick"); }],
       ["decode", "🎧 Listening Decoding", "30 с прогноз · один прослух · разбор сцепок", () => { startDecodeDrill(); }]
     ]) {
       const t = btn("", "ielts-tile", () => { Promise.resolve(fn()).catch(e => app.notify(e?.message || "Раздел недоступен")); });
       t.setAttribute("data-testid", "ielts-pack-" + id);
       t.append(h("strong", "", title), h("span", "ielts-sub", sub));
-      tiles.append(t);
+      const group = ({ bank: "speaking", ref: "speaking", upgrade: "writing", runglish: "vocab", writing: "writing", traps: "listening", writingloop: "writing", errorledger: "writing", speaking432: "speaking", decode: "listening" })[id] || "vocab";
+      addTile(group, t);
+    }
+    for (const [skill, label] of [["writing", "Writing"], ["speaking", "Speaking"], ["listening", "Listening"], ["vocab", "Лексика и точность"]]) {
+      const list = groups.get(skill) || [];
+      if (!list.length) continue;
+      const section = h("section", "ielts-skill-section");
+      section.setAttribute("data-skill", skill);
+      const head = h("h3", "ielts-skill-head", label);
+      const grid = h("div", "ielts-tiles ielts-skill-tiles");
+      for (const tile of list) grid.append(tile);
+      section.append(head, grid);
+      tiles.append(section);
     }
     body.append(tiles);
     const prep = h("section", "ielts-prep");
@@ -2587,7 +2679,12 @@ export function installIelts(app) {
     } else if (state.stage === 4) {
       wrap.append(h("h3", "writing-loop-title", "Оставшиеся правки и правило одной строкой"));
       const remaining = Array.isArray(state.remaining) ? state.remaining : [];
-      if (!remaining.length) wrap.append(h("p", "ielts-muted", "Все размеченные ошибки исправлены — отличная самоправка."));
+      if (!remaining.length) {
+        const copy = !Array.isArray(state.tags) || !state.tags.length
+          ? "Офлайн-проверка не нашла явных меток — для полного разбора используйте ИИ"
+          : "Все размеченные ошибки исправлены — отличная самоправка.";
+        wrap.append(h("p", "ielts-muted", copy));
+      }
       const list = h("ul", "writing-tags");
       for (const tag of remaining) {
         const li = h("li", "writing-tag writing-tag-fix");
@@ -2595,9 +2692,10 @@ export function installIelts(app) {
         list.append(li);
       }
       if (remaining.length) wrap.append(list);
-      const appended = appendErrorLedger(readErrorLedger(), remaining.map(tag => ({ category: tag.category, buggy: tag.quote, fixed: "", rule: writingRuleFor(tag), source: "user" })), new Date().toISOString().slice(0, 10));
+      const correctedEntries = buildWritingLedgerEntries({ originalText: state.text, editedText: state.editText, tags: state.tags, remaining, source: "user" });
+      const appended = appendErrorLedger(readErrorLedger(), correctedEntries, new Date().toISOString().slice(0, 10));
       writeErrorLedger(appended);
-      wrap.append(h("p", "ielts-muted", `В банк ошибок добавлено: ${remaining.length}. Повторяйте их вперемешку, чтобы не заучить порядок.`));
+      wrap.append(h("p", "ielts-muted", `В банк ошибок добавлено: ${correctedEntries.length}. Повторяйте их вперемешку, чтобы не заучить порядок.`));
       wrap.append(h("div", "ielts-row", btn("Сравнить с моделью", "ielts-primary", () => { writingLoop.stage = 5; renderWritingLoop(); })));
     } else if (state.stage === 5) {
       const chosen = currentWritingPrompt(state);
@@ -2728,8 +2826,7 @@ export function installIelts(app) {
       const check = btn("Проверить", "ielts-primary", () => {
         const typed = normalizeDrillAnswer(answer.value);
         if (!typed) { verdict.textContent = "Сначала введите исправление."; return; }
-        const target = normalizeDrillAnswer(item.fixed);
-        const ok = typed === target || (typed.length > 6 && target.includes(typed));
+        const ok = errorLedgerAnswerMatches(answer.value, item.fixed);
         errorDrill.answer = answer.value;
         errorDrill.checked = true;
         errorDrill.correct = ok;
@@ -2764,7 +2861,7 @@ export function installIelts(app) {
     speaking432 = {
       preset, rounds: speaking432Rounds(preset), phase: "plan", round: 0,
       prompt: set.questions[0], set, notes: "", text: "", results: [], feedback: [],
-      pauses: [], lastInputAt: 0, roundStartedAt: 0,
+      pauses: [], lastInputAt: 0, firstInputAt: 0, roundStartedAt: 0,
       planDeadline: Date.now() + SPEAKING_432_PLAN_SECONDS * 1000, roundDeadline: 0
     };
     session = null; out = null; errorDrill = null; writingLoop = null; decodeDrill = null;
@@ -2773,7 +2870,7 @@ export function installIelts(app) {
   }
   function beginSpeaking432Round(st, index) {
     stopSpeaking432Timer();
-    st.round = index; st.phase = "round"; st.text = ""; st.pauses = []; st.lastInputAt = 0;
+    st.round = index; st.phase = "round"; st.text = ""; st.pauses = []; st.lastInputAt = 0; st.firstInputAt = 0;
     st.roundStartedAt = Date.now(); st.roundDeadline = st.roundStartedAt + st.rounds[index] * 1000;
     render();
   }
@@ -2795,7 +2892,7 @@ export function installIelts(app) {
   function finishSpeaking432Round(st) {
     const planned = st.rounds[st.round];
     const seconds = Math.min(planned, Math.max(1, Math.round((Date.now() - st.roundStartedAt) / 1000)));
-    const metrics = computeSpeakingFluency({ text: st.text, seconds, pauses: st.pauses });
+    const metrics = computeSpeakingFluency({ text: st.text, seconds, pauses: st.pauses, mode: "typed", startedAt: st.roundStartedAt, firstInputAt: st.firstInputAt, lastInputAt: st.lastInputAt, endedAt: Date.now() });
     st.results.push({ round: st.round + 1, plannedSeconds: planned, ...metrics });
     if (st.round === 0) {
       st.feedback = buildSpeakingMicroFeedback(st.text, { limit: 3 });
@@ -2826,7 +2923,7 @@ export function installIelts(app) {
     body.append(presetRow);
     const setBox = h("section", "ielts-432-weekly");
     setBox.append(h("p", "ielts-muted", `Недельный сет · ${st.set.part}`), h("p", "ielts-anchor", st.set.questions.join(" · ")));
-    setBox.append(h("p", "ielts-note", "Завтра перенос: " + st.set.transferPrompt));
+    setBox.append(h("p", "ielts-note", formatSpeakingTransfer(st.set.transferPrompt)));
     body.append(setBox);
     body.append(h("p", "ielts-stem", st.prompt));
     body.append(h("p", "ielts-muted", `Пресет: ${SPEAKING_432_PRESETS[st.preset]?.label || st.preset} · раунды ${st.rounds.join(" / ")} сек.`));
@@ -2846,10 +2943,11 @@ export function installIelts(app) {
       clock.setAttribute("data-testid", "speaking-432-round-clock");
       const roundRow = h("div", "ielts-row ielts-timer"); roundRow.append(clock, h("span", "ielts-muted", `Раунд ${st.round + 1} из 3 · тот же вопрос · ${st.rounds[st.round]} сек.`)); body.append(roundRow);
       const ta = h("textarea", "ielts-input ielts-textarea ielts-432-transcript");
-      ta.rows = 6; ta.maxLength = 2400; ta.placeholder = "Говорите или печатайте — текст нужен только для WPM и пауз.";
+      ta.rows = 6; ta.maxLength = 2400; ta.placeholder = "Печатайте ответ: это честный темп набора, а не темп речи.";
       ta.value = st.text; ta.setAttribute("data-testid", "speaking-432-transcript");
       ta.addEventListener("input", () => {
         const now = Date.now();
+        if (!st.firstInputAt) st.firstInputAt = now;
         if (st.lastInputAt && now - st.lastInputAt >= 1200) st.pauses.push(now - st.lastInputAt);
         st.lastInputAt = now; st.text = ta.value;
       });
@@ -2861,18 +2959,18 @@ export function installIelts(app) {
       if (st.feedback.length) for (const item of st.feedback) box.append(h("p", "ielts-anchor", "· " + item.message));
       else box.append(h("p", "ielts-muted", "Явных повторов и заполнителей не видно — держите тот же темп."));
       const m = st.results[0];
-      box.append(h("p", "ielts-muted", `Объективно: ${m.wpm} слов/мин · длинных пауз ${m.longPausesPerMin}/мин.`));
+      box.append(h("p", "ielts-muted", `Объективно: ${m.wpmLabel} ${m.wpm} слов/мин · длинных пауз ${m.longPausesPerMin}/мин.`));
       box.append(btn("К раунду 2 · " + st.rounds[1] + " сек", "ielts-primary", () => beginSpeaking432Round(st, 1)));
       body.append(box);
     } else if (st.phase === "done") {
       const box = h("div", "ielts-feedback");
       box.append(h("p", "ielts-verdict", "Три раунда завершены"));
-      for (const r of st.results) box.append(h("p", "ielts-anchor", `Раунд ${r.round} · ${r.wordCount} слов · ${r.wpm} WPM · пауз ≥1.2 с: ${r.longPauseCount} (${r.longPausesPerMin}/мин)`));
+      for (const r of st.results) box.append(h("p", "ielts-anchor", `Раунд ${r.round} · ${pluralizeRuWords(r.wordCount)} · ${r.wpmLabel || "Темп речи"} ${r.wpm} слов/мин · пауз ≥1.2 с: ${r.longPauseCount} (${r.longPausesPerMin}/мин)`));
       const history = Array.isArray(st.history) ? st.history : readSpeaking432Sessions();
       const previous = history.length > 1 ? history[history.length - 2] : null;
       if (previous && Number.isFinite(Number(previous.avgWpm)) && Number.isFinite(Number(history[history.length - 1]?.avgWpm))) {
         const delta = Math.round(history[history.length - 1].avgWpm) - Math.round(previous.avgWpm);
-        box.append(h("p", "ielts-muted", `Тренд WPM к прошлой сессии: ${delta >= 0 ? "+" : ""}${delta}. Это темп, не оценка.`));
+        box.append(h("p", "ielts-muted", `Тренд темпа к прошлой сессии: ${delta >= 0 ? "+" : ""}${delta}. Это темп, не оценка.`));
       }
       box.append(btn("Ещё круг", "ielts-secondary", () => startSpeaking432(st.preset)), btn("К режимам", "ielts-secondary", () => { speaking432 = null; stopSpeaking432Timer(); render(); }));
       body.append(box);
@@ -2888,19 +2986,58 @@ export function installIelts(app) {
     if (!dlg.open) dlg.showModal();
     render();
   }
-  function playDecodeAudio(text) {
+  function decodeVoices(synth) {
+    try { return typeof synth.getVoices === "function" ? synth.getVoices() : []; }
+    catch { return []; }
+  }
+  function waitForDecodeVoices(synth) {
+    const existing = decodeVoices(synth);
+    if (existing.length) return Promise.resolve(existing);
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        try { synth.removeEventListener?.("voiceschanged", finish); } catch { /* Safari */ }
+        resolve(decodeVoices(synth));
+      };
+      try { synth.addEventListener?.("voiceschanged", finish, { once: true }); } catch { /* fallback timeout */ }
+      setTimeout(finish, 450);
+    });
+  }
+  async function playDecodeAudio(text, { onStart = null, onFail = null } = {}) {
     try {
       const synth = window.speechSynthesis;
-      if (!synth) return false;
+      if (!synth) { if (onFail) onFail(); return false; }
       synth.cancel();
+      const voices = await waitForDecodeVoices(synth);
       const utterance = new SpeechSynthesisUtterance(String(text || ""));
-      const voices = typeof synth.getVoices === "function" ? synth.getVoices() : [];
+      /* v5.77: Safari needs an explicit en-GB language even when no en-GB voice
+         is listed yet; the voice list often arrives after the first tap. */
+      utterance.lang = "en-GB";
       const chosen = voices.find(v => /^en[-_]GB/i.test(v.lang || "")) || voices.find(v => /^en[-_]/i.test(v.lang || ""));
       if (chosen) utterance.voice = chosen;
       utterance.rate = 0.96; utterance.pitch = 1;
-      synth.speak(utterance);
-      return true;
-    } catch { return false; }
+      return await new Promise(resolve => {
+        let started = false, settled = false;
+        const fail = () => {
+          if (settled) return;
+          settled = true;
+          if (!started && onFail) onFail();
+          resolve(started);
+        };
+        utterance.onstart = () => {
+          if (settled) return;
+          started = true; settled = true;
+          if (onStart) onStart();
+          resolve(true);
+        };
+        utterance.onerror = fail;
+        utterance.onend = () => { if (!started) fail(); };
+        try { synth.speak(utterance); } catch { fail(); return; }
+        setTimeout(() => { if (!started) fail(); }, 1600);
+      });
+    } catch { if (onFail) onFail(); return false; }
   }
   function paintDecodeClock() {
     if (!decodeDrill || decodeDrill.step !== "predict") return;
@@ -2929,11 +3066,22 @@ export function installIelts(app) {
     } else {
       body.append(h("p", "ielts-muted", "Шаг 2 · один прослух 5–10 секунд. Текст откроется только после первой попытки."));
       const note = h("p", "ielts-status", ""); note.setAttribute("aria-live", "polite");
-      const play = btn(st.played ? "Прослушано (один раз)" : "Слушать один раз", "ielts-primary", () => {
+      const play = btn(st.played ? "Прослушано (один раз)" : "Слушать один раз", "ielts-primary", async () => {
         if (st.played) return;
-        const ok = playDecodeAudio(st.phrase);
-        st.played = true; play.disabled = true; play.textContent = "Прослушано (один раз)";
-        note.textContent = ok ? "" : "Синтез речи недоступен — попробуйте в браузере с поддержкой TTS.";
+        play.disabled = true;
+        note.textContent = "Готовим голос…";
+        await playDecodeAudio(st.phrase, {
+          onStart: () => {
+            st.played = true;
+            play.disabled = true;
+            play.textContent = "Прослушано (один раз)";
+            note.textContent = "";
+          },
+          onFail: () => {
+            play.disabled = false;
+            note.textContent = "Синтез речи не ответил — нажмите ещё раз или проверьте голоса браузера.";
+          }
+        });
       });
       play.setAttribute("data-testid", "listening-play-once");
       play.disabled = st.played;
@@ -3010,5 +3158,7 @@ export function installIelts(app) {
 function boot(app) { try { installIelts(app); } catch (error) { app?.notify?.("IELTS Lab: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e.detail || window.earApp), { once: true });
+
+
 
 

@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.0 MONOLITH: модуль «🗺️ Roadmap».
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
@@ -2451,6 +2452,16 @@ export async function mount(container, ctx = {}) {
     const card = el("section", { class: "roadmap-focus", "aria-label": "Задачи на сегодня" });
     card.append(el("p", { class: "roadmap-kicker", text: `Сегодня · ${formatRuDate(today)}` }));
     card.append(paceBar());
+    /* v5.77: режим плана виден прямо в Today, а не только на карте маршрута. */
+    const todayTrack = roadmapTrackMode();
+    const trackRow = el("div", { class: "roadmap-focus-track", role: "group", "aria-label": "Режим плана" });
+    for (const [id, label, testId] of [["full", "Полный план (129)", "roadmap-today-track-full"], ["focus8020", "Фокус 80/20 (~39 ч)", "roadmap-today-track-focus"]]) {
+      const btn = el("button", { type: "button", class: "roadmap-focus-track-btn", text: label, "data-testid": testId, "aria-pressed": String(todayTrack === id) });
+      if (todayTrack === id) btn.classList.add("is-active");
+      btn.addEventListener("click", () => { if (roadmapTrackMode() === id) return; setRoadmapTrackMode(id); save(); rerender(); });
+      trackRow.append(btn);
+    }
+    card.append(trackRow);
     const habitChip = linkedHabitChip();
     if (habitChip) card.append(habitChip);
     card.append(el("h2", { class: "roadmap-focus-day", "data-testid": "roadmap-today-headline", text: roadmapTodayLabel(queue.visible.length) }));
@@ -2854,17 +2865,17 @@ export async function mount(container, ctx = {}) {
       el("h3", { class: "roadmap-h3", text: "Восстановление и точка старта" }),
       el("p", { class: "roadmap-muted", text: "Удалили уроки или перепутали прогресс? Верните все 131 урок плана IELTS или отметьте этап, который уже пройден ранее: такие отметки не займут сегодняшние слоты." })
     );
-    const restore = el("button", { type: "button", class: "roadmap-btn", "data-testid": "roadmap-restore-curriculum", text: "Восстановить все 131 урок" });
+    const restore = el("button", { type: "button", class: "roadmap-btn", "data-testid": "roadmap-restore-curriculum", text: "Восстановить все 129 уроков" });
     restore.addEventListener("click", () => {
       roadmap = restoreRoadmapCurriculum(roadmap);
       save();
       rerender();
-      if (typeof ctx.notify === "function") ctx.notify("Все 131 урок восстановлены. Отметки сохранены.");
+      if (typeof ctx.notify === "function") ctx.notify("Все 129 уроков восстановлены. Отметки сохранены.");
     });
     block.append(restore);
     const batch = el("div", { class: "roadmap-recovery-batch" });
     const input = el("input", {
-      type: "number", min: "0", max: "131", step: "1", value: "4",
+      type: "number", min: "0", max: "129", step: "1", value: "4",
       class: "roadmap-start-point", "data-testid": "roadmap-start-point",
       "aria-label": "Сколько уроков уже пройдено"
     });
@@ -2872,7 +2883,7 @@ export async function mount(container, ctx = {}) {
     preset.addEventListener("click", () => { input.value = "4"; });
     const apply = el("button", { type: "button", class: "roadmap-primary", "data-testid": "roadmap-apply-start", text: "Применить точку старта" });
     apply.addEventListener("click", () => {
-      const count = Math.max(0, Math.min(131, Math.trunc(Number(input.value) || 0)));
+      const count = Math.max(0, Math.min(129, Math.trunc(Number(input.value) || 0)));
       roadmap = calibrateRoadmapStart(roadmap, count);
       save();
       view = "today";
@@ -2880,7 +2891,7 @@ export async function mount(container, ctx = {}) {
       if (typeof ctx.notify === "function") ctx.notify(`Точка старта: ${count} ${roadmapPluralRu(count, "урок", "урока", "уроков")} пройдено ранее.`);
     });
     const label = el("label", { class: "roadmap-field roadmap-field-inline" });
-    label.append(el("span", { text: "Сколько уроков уже пройдено (0–131)" }), input);
+    label.append(el("span", { text: "Сколько уроков уже пройдено (0–129)" }), input);
     batch.append(label, preset, apply);
     block.append(batch);
     return block;
@@ -3180,6 +3191,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

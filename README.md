@@ -9,6 +9,7 @@
 
 
 
+
 # English Audio Reader (`earApp`) · MONOLITH v5.69
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
@@ -140,6 +141,15 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v565-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.77 — Study Accuracy, Mobile/Desktop Polish, Honest UX & Code Freeze
+
+- SRS не предлагает служебные слова и шумные переводы, чанки включаются только по желанию, а забытая зрелая карточка FSRS-6 уходит в 10-минутное повторное обучение.
+- Ридер держит «Поток» отдельно для каждой книги и главы, передаёт ровно пять слов и не теряет пометки при сбое; верхние действия не обрезаются на 384 px.
+- IELTS Lab: точный банк ошибок, надёжный Safari TTS `en-GB`, честная диктовка и Speaking 4/3/2 без выдуманного темпа речи; таймер показывает только время, навыки сгруппированы.
+- Произношение ведёт HVPT по слабым контрастам и хранит статистику, ритм открывается отдельной практикой; Roadmap не выходит за экран на телефоне.
+- Хаб предсказуемо закрывает слои, сразу показывает кэш погоды, синхронизирует настройки SRS и `hub_prefs`; руководство сохраняет пять вкладок.
+- Версии: `APP_VERSION=APP_RELEASE=5.77`, `SHELL_CACHE=ear-shell-v577-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет. Проверки: `tests/v577_grand_polish_freeze.test.mjs`.
 
 ## MONOLITH v5.76 — P0 Study Blockers, Full Learning-Data Sync/Backup & Real DOM Smoke Gate
 
@@ -612,6 +622,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 

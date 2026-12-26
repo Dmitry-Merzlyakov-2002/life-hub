@@ -1,6 +1,7 @@
 
 
 
+
 /* Block 9A layout: contextual top bar, 4-tab navigation, overlay reader chrome. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -1685,3 +1686,19 @@ body.hub-open .topbar { display: none; }
 
 /* v5.59-fix: ambient-fog inset 0 */
 #app #ambient-fog, #ambient-fog { inset: 0; max-width: 100%; overflow: hidden; }
+
+
+
+/* v5.77: 384px header keeps the gear fully visible and every target at 44px. */
+#topbar, .topbar, .topbar-actions, #topbar-actions { min-width: 0; box-sizing: border-box; }
+.topbar-actions { flex: 0 1 auto; }
+#app[data-screen="reader"] .tb-shelf { min-width: 0; max-width: 108px; overflow: hidden; }
+#app[data-screen="reader"] .tb-shelf .tb-shelf-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 420px) {
+  #topbar, .topbar { gap: 2px; padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px)); overflow: visible; }
+  .topbar-actions, #topbar-actions { gap: 1px; flex: 0 0 auto; }
+  .topbar-actions .tb-button, #topbar .tb-button:not(.tb-shelf) { width: 44px; min-width: 44px; height: 44px; min-height: 44px; flex: 0 0 44px; }
+  #app[data-screen="reader"] .tb-shelf { max-width: 82px; padding-inline: 5px; }
+  #app[data-screen="reader"] .tb-shelf .tb-shelf-label { max-width: 62px; }
+  #app[data-screen="reader"] #chapter-title.topbar-title { min-width: 0; max-width: none; flex: 1 1 0; }
+}

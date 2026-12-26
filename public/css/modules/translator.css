@@ -1,5 +1,6 @@
 
 
+
 /* v4.2 Life Hub: «🔤 Переводчик EN ⇄ RU».
    Только theme-токены: тема модуля переключается независимо и целиком. */
 
@@ -310,3 +311,11 @@
 
 /* v5.52: минимальная тач-зона 44px. */
 .tr-dir, .tr-swap, .tr-clear, .tr-action, .tr-ruen-chip, .tr-word-block .pron-bridge-chip, .tr-word-block .pron-bridge-link { min-height: 44px; }
+
+
+
+/* v5.77: светлая тема переводчика — подписи и история без бледного серого. */
+:root[data-theme="editorial-light"] .translator-root :is(.tr-sub, .tr-status, .tr-ipa, .tr-entry-label, .tr-sense-num, .tr-miss-hint, .tr-online-kicker, .tr-online-nuance, .tr-history-title, .tr-muted, .tr-history-dir, .tr-history-result, .tr-pos, .tr-swatch-hex) {
+  color: color-mix(in srgb, var(--text) 82%, transparent);
+}
+.translator-root :is(.tr-sub, .tr-status, .tr-ipa, .tr-muted, .tr-history-result) { font-size: max(12px, 1em); }

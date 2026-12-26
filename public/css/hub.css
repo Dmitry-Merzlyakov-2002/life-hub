@@ -7,6 +7,7 @@
 
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -285,8 +286,9 @@ body.hub-open { overflow: hidden; }
   inset: 0;
   z-index: 90;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
   color: var(--text);
   background: var(--bg);
@@ -2991,5 +2993,37 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 
 /* v5.74: карточка «Банк ошибок» в «Дополнительно» English Studio. */
 .hub-studio-pill[data-testid="open-error-ledger"] {
+  min-height: 44px;
+}
+
+
+
+/* v5.77: нативный крестик поиска не дублирует нашу кнопку «Очистить». */
+.hub-search-input::-webkit-search-cancel-button,
+.hub-search-input::-webkit-search-decoration,
+.hub-weather-city-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.hub-search-input { appearance: none; -webkit-appearance: none; }
+
+/* v5.77: цитата центрируется безопасно — высокий текст не уезжает под верхний край. */
+.hub-quote-layer { align-items: safe center; }
+.hub-quote-card { margin-block: auto; max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; }
+
+/* v5.77: тач-цели Хаба не меньше 44px, включая настройки, быстрый захват и фильтры. */
+@media (pointer: coarse) {
+  .hub-root :is(.hub-icon-btn, .hub-quick-capture, .hub-filter-chip, .hub-settings-btn, .hub-notes-chip, .hub-vault-chip, .hub-reader-chip, .hub-search-cat, .hub-search-clear, .hub-search-close, .hub-chest-btn-open, .hub-theme-dot) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+/* v5.77: нижняя граница читаемости — 12px даже для мелких подписей. */
+.hub-root :is(.hub-quote-card-kicker, .hub-quote-source, .hub-search-result-meta, .hub-search-foot, .hub-weather-status, .hub-tile-sub, .hub-tile-meta, .hub-badge) { font-size: max(12px, 1em); }
+
+/* v5.77: явный тач-размер кнопки закрытия поиска (сначала ширина, затем высота). */
+.hub-search-close {
+  min-width: 44px;
   min-height: 44px;
 }

@@ -1,11 +1,12 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/* v5.76: «Unified Books Tile, English Studio Hub with IELTS Lab & Smart
+/* v5.77: «Unified Books Tile, English Studio Hub with IELTS Lab & Smart
    Text-to-Top-10 Vocab Funnel». Тест читает только файлы репозитория — без DOM
    и без сетевых модулей, поэтому работает и в частичной сборке.
    Windows-safe: fileURLToPath. */
@@ -47,7 +48,7 @@ const spec = read("CURRENT_SPEC.md");
 const readme = read("README.md");
 const pages = read(".github/workflows/pages.yml");
 
-test("v5.76 ПЛИТКИ: «Книги» объединяют ридеры, «Английский» открывает студию", () => {
+test("v5.77 ПЛИТКИ: «Книги» объединяют ридеры, «Английский» открывает студию", () => {
   /* Одна плитка «Книги» на слоте reader_ru и флагманская «Английский» на слоте reader_en. */
   assert.ok(/id: "reader_ru"[^}]*title: "Книги"/.test(hubJs), "плитка «Книги» не найдена");
   assert.ok(hubJs.includes('subtitle: "Английский и русский ридеры"'), "подзаголовок «Книги» не обновился");
@@ -65,7 +66,7 @@ test("v5.76 ПЛИТКИ: «Книги» объединяют ридеры, «А
   assert.ok(!/import\s+[^;]*from\s+"\.\/modules\//.test(hubJs), "hub.js не должен статически импортировать модули");
 });
 
-test("v5.76 СТУДИЯ: четыре вкладки, счётчик 0/10, словарь, воронка и IELTS Lab", () => {
+test("v5.77 СТУДИЯ: четыре вкладки, счётчик 0/10, словарь, воронка и IELTS Lab", () => {
   assert.ok(hubJs.includes('"data-testid": "english-studio"'), "нет контейнера студии");
   for (const key of ["plan", "funnel", "srs", "ielts"]) {
     assert.ok(hubJs.includes(`"english-studio-tab-" + key`), "вкладки студии не собираются динамически");
@@ -81,7 +82,7 @@ test("v5.76 СТУДИЯ: четыре вкладки, счётчик 0/10, сл
   assert.ok(hubJs.includes("ielts") || hubJs.includes("IELTS"), "нет упоминания IELTS");
 });
 
-test("v5.76 ИКОНКА: двойной учебник собран на createElementNS без innerHTML", () => {
+test("v5.77 ИКОНКА: двойной учебник собран на createElementNS без innerHTML", () => {
   assert.ok(iconsJs.includes("DUAL_TEXTBOOK_PARTS"), "нет сборки двойной иконки");
   assert.ok(iconsJs.includes("export function createDualTextbookIcon"), "нет экспорта createDualTextbookIcon");
   assert.ok(hubJs.includes("createDualTextbookIcon"), "хаб не использует двойную иконку");
@@ -96,7 +97,7 @@ test("v5.76 ИКОНКА: двойной учебник собран на create
   assert.ok(iconsJs.includes('fill: "var(--accent)"'), "акцентная заливка из audit-теста пропала");
 });
 
-test("v5.76 SRS: база A1–B1, извлечение кандидатов и Top-10", () => {
+test("v5.77 SRS: база A1–B1, извлечение кандидатов и Top-10", () => {
   assert.ok(srsJs.includes("export const BASIC_KNOWN_SEED_WORDS"), "нет BASIC_KNOWN_SEED_WORDS");
   assert.ok(srsJs.includes("export function extractUnknownCandidatesFromText"), "нет extractUnknownCandidatesFromText");
   assert.ok(srsJs.includes("export function selectTopWordsForStudy"), "нет selectTopWordsForStudy");
@@ -123,7 +124,7 @@ test("v5.76 SRS: база A1–B1, извлечение кандидатов и 
   assert.ok(!srsJs.includes("(?<=") && !srsJs.includes("(?<!"), "srs.js содержит lookbehind");
 });
 
-test("v5.76 ВОРОНКА: три шага, свайп с отменой и подтверждение Top-10", () => {
+test("v5.77 ВОРОНКА: три шага, свайп с отменой и подтверждение Top-10", () => {
   for (const id of [
     "vocab-funnel-input", "vocab-funnel-parse", "vocab-funnel-finish",
     "vocab-funnel-known", "vocab-funnel-seed", "vocab-funnel-tinder", "vocab-funnel-undo", "vocab-funnel-promote"
@@ -144,30 +145,30 @@ test("v5.76 ВОРОНКА: три шага, свайп с отменой и п�
   assert.ok(/44px/.test(joined), "кнопки воронки меньше 44px");
 });
 
-test("v5.76 СЕЙФ: строка «Файл: …» больше не обрезается", () => {
+test("v5.77 СЕЙФ: строка «Файл: …» больше не обрезается", () => {
   const dialog = cssBlockFor(vaultCss, ".vault-card-dialog");
   assert.ok(dialog, "нет правил .vault-card-dialog");
   assert.ok(/overflow-y\s*:\s*auto/.test(dialog.body), "нет собственной прокрутки");
   assert.ok(/padding-bottom\s*:\s*max\(20px,\s*env\(safe-area-inset-bottom\)\)/.test(dialog.body), "нет нижнего отступа с safe-area");
 });
 
-test("v5.76 ГИГИЕНА: версии, оболочка, документация и CI-маркеры", () => {
-  assert.ok(profileJs.includes('export const APP_VERSION = "5.76";'));
-  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.76";'));
-  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v576-1";'));
-  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v576-1";'));
-  assert.ok(backupJs.includes('export const APP_VERSION = "5.76";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.76"'));
-  assert.ok(guideJs.includes("Что нового в v5.76"));
+test("v5.77 ГИГИЕНА: версии, оболочка, документация и CI-маркеры", () => {
+  assert.ok(profileJs.includes('export const APP_VERSION = "5.77";'));
+  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.77";'));
+  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v577-1";'));
+  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v577-1";'));
+  assert.ok(backupJs.includes('export const APP_VERSION = "5.77";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.77"'));
+  assert.ok(guideJs.includes("Что нового в v5.77"));
   assert.equal((guideJs.match(/^ {2}\{ id: "/gm) || []).length, 5, "в руководстве должно остаться ровно 5 вкладок");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.76"), "CURRENT_SPEC.md начинается с заголовка v5.76");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v576-1"));
-  assert.ok(spec.includes("APP_RELEASE=5.76"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.77"), "CURRENT_SPEC.md начинается с заголовка v5.77");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v577-1"));
+  assert.ok(spec.includes("APP_RELEASE=5.77"));
   assert.ok(spec.includes("tests/v570_english_studio_vocab_funnel.test.mjs"));
-  assert.ok(readme.includes("## MONOLITH v5.76"));
+  assert.ok(readme.includes("## MONOLITH v5.77"));
   assert.ok(readme.includes("## MONOLITH v5.69"), "история v5.69 должна остаться");
-  assert.ok(pages.includes("MONOLITH v5.76"));
-  assert.ok(pages.includes("ear-shell-v576-1"));
+  assert.ok(pages.includes("MONOLITH v5.77"));
+  assert.ok(pages.includes("ear-shell-v577-1"));
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   /* Ровно 119 путей оболочки, ./data/library.json последним. */
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
@@ -180,7 +181,7 @@ test("v5.76 ГИГИЕНА: версии, оболочка, документац
   }
 });
 
-test("v5.76 БЕЗОПАСНОСТЬ: ноль XSS-вызовов, ноль lookbehind, чистый CSS", () => {
+test("v5.77 БЕЗОПАСНОСТЬ: ноль XSS-вызовов, ноль lookbehind, чистый CSS", () => {
   for (const file of ["public/js/hub.js", "public/js/srs.js", "public/js/icons.js", "public/js/guide.js"]) {
     const source = stripJsComments(read(file));
     for (const token of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "new Function"]) {
@@ -211,5 +212,7 @@ test("v5.76 БЕЗОПАСНОСТЬ: ноль XSS-вызовов, ноль look
   }
   assert.ok(!/var\(--accent\)\s*12%/.test(hubCss), "в hub.css остался var(--accent) 12%");
 });
+
+
 
 

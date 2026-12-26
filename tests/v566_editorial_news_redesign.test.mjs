@@ -1,4 +1,5 @@
 
+
 /* v5.66: один редакционный экран новостей, честная очистка и строгая
    тематическая релевантность. Пути — только через fileURLToPath. */
 import { fileURLToPath } from "node:url";
@@ -157,25 +158,27 @@ test("v5.66 release sync: версия, документы, CI, 119 путей �
   assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.\d+"/);
   assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.\d+"/);
   assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.\d+"/);
-  assert.match(readPublic("sw.js"), /ear-shell-v576-1/);
-  assert.match(readPublic("js/offline.js"), /ear-shell-v576-1/);
+  assert.match(readPublic("sw.js"), /ear-shell-v577-1/);
+  assert.match(readPublic("js/offline.js"), /ear-shell-v577-1/);
   const swPaths = shellPaths(readPublic("sw.js"));
   const offlinePaths = shellPaths(readPublic("js/offline.js"));
   assert.equal(swPaths.length, 119);
   assert.deepEqual(swPaths, offlinePaths);
   assert.equal(swPaths[swPaths.length - 1], "./data/library.json");
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.76"));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.77"));
   assert.ok(read("README.md").includes("## MONOLITH v5.66"));
   const guide = readPublic("js/guide.js");
   assert.ok(guide.includes("Что нового в v5.66"));
   assert.ok(guide.includes("ear-shell-v566-1"));
   for (const label of ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]) assert.ok(guide.includes(`label: "${label}"`));
   const ci = read(".github/workflows/pages.yml");
-  assert.ok(ci.includes("MONOLITH v5.76"));
-  assert.ok(ci.includes("ear-shell-v576-1"));
-  assert.ok(ci.includes('APP_VERSION = "5.76"'));
+  assert.ok(ci.includes("MONOLITH v5.77"));
+  assert.ok(ci.includes("ear-shell-v577-1"));
+  assert.ok(ci.includes('APP_VERSION = "5.77"'));
   assert.ok(ci.includes("sleep 20"));
 });
+
+
 
 
 

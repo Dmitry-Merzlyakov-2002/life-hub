@@ -3,6 +3,7 @@
 
 
 
+
 /* v5.0 MONOLITH — Планнер: тактильные сферы, список и календарь.
    Все цвета — только из токенов темы, чтобы 6 тем × День/Ночь держали WCAG AA. */
 
@@ -146,8 +147,8 @@
   border-radius: 50%;
   border: 1.5px solid color-mix(in srgb, var(--pl-c) 72%, transparent);
   background:
-    radial-gradient(circle at 30% 20%, rgb(255 255 255 / .32), transparent 34%),
-    radial-gradient(circle at 36% 30%, color-mix(in srgb, var(--pl-c) 30%, var(--surface-raised, var(--surface))), color-mix(in srgb, var(--pl-c) 44%, var(--surface-raised, var(--surface))) 100%);
+    radial-gradient(circle at 30% 20%, rgb(255 255 255 / .22), transparent 34%),
+    radial-gradient(circle at 36% 30%, color-mix(in srgb, var(--pl-c) 14%, var(--surface-raised, var(--surface))), color-mix(in srgb, var(--pl-c) 24%, var(--surface-raised, var(--surface))) 100%);
   color: var(--text);
   box-shadow:
     0 0 20px -4px color-mix(in srgb, var(--pl-c) 60%, transparent),
@@ -168,14 +169,15 @@
   overflow-wrap: break-word;
   hyphens: none;
   -webkit-hyphens: none;
-  padding: 0 3px;
+  padding: 2px 7px;
   text-wrap: balance;
-  font-size: clamp(11px, 3vw, 13.5px);
+  font-size: clamp(12px, 3vw, 13.5px);
   line-height: 1.22;
   font-weight: 600;
   color: var(--text);
 }
 .planner-sphere.is-main .planner-sphere-title { font-size: 14.5px; }
+.planner-sphere-title, .planner-sphere-time { color: var(--text); text-shadow: 0 1px 0 color-mix(in srgb, var(--surface) 65%, transparent); }
 .planner-sphere-time { font-size:12px; line-height: 1; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
 .planner-sphere.is-done { opacity: .55; }
 .planner-sphere.is-popping { z-index: 3; pointer-events: none; }
@@ -974,3 +976,19 @@
 }
 
 
+
+
+
+/* v5.77: сфера планировщика — контрастный текст, читаемый кегль и честные 44px. */
+.planner-sphere-title { min-height: 1.22em; }
+.planner-sphere-time { font-size: 12px; }
+.planner-sphere-body { padding: 2px 4px; }
+@media (pointer: coarse) {
+  .planner-sphere { min-width: 112px; min-height: 112px; }
+  .planner-sphere.is-main { min-width: 148px; min-height: 148px; }
+  .planner-root :is(.module-settings-button, .planner-ics-btn, .planner-reminder-badge, .planner-filter, .planner-chip) { min-height: 44px; min-width: 44px; }
+}
+.planner-root :is(.planner-hint, .planner-meta, .planner-label, .planner-time, .planner-empty) { font-size: max(12px, 1em); }
+
+/* v5.77: бейдж напоминания остаётся строчным и выровненным по тексту. */
+.planner-reminder-badge { display: inline-flex; align-items: center; }

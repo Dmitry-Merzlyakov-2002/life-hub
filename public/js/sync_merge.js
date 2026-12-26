@@ -2,6 +2,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography } from "./module_settings.js";
 /* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
    Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
@@ -743,11 +744,35 @@ export function mergeShardedSrsDocs(docs) {
   return mergeSrsCards([], cards);
 }
 
+export function normalizeSrsOptionsForSync(raw) {
+  if (!plain(raw)) return null;
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (key === "updatedAt" || value == null) continue;
+    if (typeof value === "number" && !Number.isFinite(value)) continue;
+    if (typeof value === "function") continue;
+    out[key] = plain(value) || Array.isArray(value) ? JSON.parse(JSON.stringify(value)) : value;
+  }
+  return Object.keys(out).length ? out : null;
+}
+export function mergeSrsOptions(local, remote) {
+  const l = normalizeSrsOptionsForSync(local) || {};
+  const r = normalizeSrsOptionsForSync(remote) || {};
+  if (!Object.keys(l).length) return Object.keys(r).length ? r : null;
+  if (!Object.keys(r).length) return l;
+  const remoteNewer = timeOf(remote) > timeOf(local);
+  const out = { ...l, ...r };
+  for (const key of Object.keys(l)) if (key in r) out[key] = remoteNewer ? r[key] : l[key];
+  return Object.keys(out).length ? out : null;
+}
+
 function mergeSrs(local, remote, now) {
   const l = stripInlineImages(plain(local) ? local : {});
   const r = stripInlineImages(plain(remote) ? remote : {});
+  const options = mergeSrsOptions(l.options, r.options);
   return {
     ...(timeOf(r) > timeOf(l) ? r : l),
+    ...(options ? { options } : {}),
     cards: mergeSrsCards(l.cards, r.cards),
     updatedAt: Math.max(timeOf(l), timeOf(r), now)
   };
@@ -1431,6 +1456,16 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
       } else if (section === "reading_state" || section === "srs_summary") {
         const ear = await applyEarData(merged, section, now);
         if (ear.skipped) soft = true; else mark(ear.ok);
+        if (section === "srs_summary" && plain(merged.options)) {
+          const db = await openLocalDb(IDB_DB.ear);
+          if (db) {
+            const rows = await idbAll(db, "settings");
+            const current = rows.find(row => String(row?.key || "") === "srs");
+            const value = { ...(plain(current?.value) ? current.value : {}), ...merged.options };
+            mark(await idbApply(db, "settings", [{ key: "srs", value }]));
+            db.close();
+          } else soft = true;
+        }
         if (section === "reading_state" && plain(merged.ru)) {
           mark(writeLS(store, "hub_ru_reader_prefs_v1", plain(merged.ru.prefs) ? merged.ru.prefs : {}));
           mark(writeLS(store, "hub_ru_shelf_v1", normalizeShelf(merged.ru.shelf)));
@@ -1473,6 +1508,9 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
         if (merged.dailyQuotePref !== undefined) mark(writeLS(store, "hub_daily_quote_pref", merged.dailyQuotePref));
         if (merged.inspiration !== undefined) mark(writeLS(store, "hub_inspiration_board_v1", merged.inspiration));
         if (merged.weatherCity !== undefined) mark(writeLS(store, "hub_weather_city_v1", merged.weatherCity));
+        for (const [field, target] of [["focusLog", "hub_focus_log_v1"], ["focusAutoplay", "hub_focus_autoplay_v1"], ["ambientFavs", "hub_ambient_favs_v1"], ["gentleEnglish", "hub_gentle_english_v1"]]) {
+          if (merged[field] !== undefined) mark(writeLS(store, target, merged[field]));
+        }
         if (plain(merged.ambience)) {
           for (const [key, target] of [["presets", "hub_ambience_presets_v1"], ["mix", "hub_ambience_mix_v1"], ["volume", "hub_ambience_volume_v1"], ["duck", "hub_ambience_duck_v1"], ["layerGain", "hub_ambience_layer_gain_v1"], ["customMixes", "hub_ambient_custom_mixes_v1"], ["studioMix", "hub_ambient_studio_mix_v1"]]) {
             if (merged.ambience[key] !== undefined) mark(writeLS(store, target, merged.ambience[key]));
@@ -1581,8 +1619,12 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     const spec = IDB_DB.ear, db = await openLocalDb(spec);
     if (!db) return null;
     const cards = stripInlineImages(await idbAll(db, "srs_cards"));
+    const settings = await idbAll(db, "settings");
     db.close();
-    return cards.length ? { cards } : null;
+    const row = settings.find(item => String(item?.key || "") === "srs");
+    const options = normalizeSrsOptionsForSync(row?.value);
+    if (!cards.length && !options) return null;
+    return { cards, ...(options ? { options } : {}) };
   }
   if (section === "pronunciation") {
     const progress = readLS(store, "hub_pronunciation_progress_v1", null);
@@ -1622,6 +1664,10 @@ export async function collectLocalSection(section, { storage = null } = {}) {
       dailyQuotePref: readLS(store, "hub_daily_quote_pref", null),
       inspiration: readLS(store, "hub_inspiration_board_v1", null),
       weatherCity: readLS(store, "hub_weather_city_v1", null),
+      focusLog: readLS(store, "hub_focus_log_v1", null),
+      focusAutoplay: readLS(store, "hub_focus_autoplay_v1", null),
+      ambientFavs: readLS(store, "hub_ambient_favs_v1", null),
+      gentleEnglish: readLS(store, "hub_gentle_english_v1", null),
       ambience: {
         presets: readLS(store, "hub_ambience_presets_v1", null),
         mix: readLS(store, "hub_ambience_mix_v1", null),
@@ -1708,6 +1754,8 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
+
+
 
 
 

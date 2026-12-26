@@ -20,7 +20,7 @@
   <title>MONOLITH</title>
   <style>
     /* v5.27a: critical first-paint splash; stays inert and can never trap input. */
-    #boot-splash { position: fixed; inset: 0; z-index: 999999; display: flex; align-items: center; justify-content: center; background: linear-gradient(180deg, #050707 0%, #0e1513 46%, #5f716a 100%); pointer-events: none; opacity: 1; transition: opacity 420ms ease; }
+    #boot-splash { position: fixed; inset: 0; z-index: 999999; display: flex; align-items: center; justify-content: center; background: var(--bg, #050707); pointer-events: none; opacity: 1; transition: opacity 420ms ease; }
     #boot-splash img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
     #boot-splash.is-out { opacity: 0; }
     @media (min-width: 700px), (orientation: landscape) {

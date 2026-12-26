@@ -1,4 +1,5 @@
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -6,7 +7,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-/* v5.76: «Deduplicated 13-Week Roadmap with Direct Kajabi Links & 4-Step
+/* v5.77: «Deduplicated 13-Week Roadmap with Direct Kajabi Links & 4-Step
    Active-Vocab Pipeline». Тест читает файлы репозитория и поднимает чистые
    модули на временных заглушках, поэтому работает и в частичной сборке.
    Windows-safe: только fileURLToPath / pathToFileURL. */
@@ -93,7 +94,7 @@ const lessons = [...roadmapJs.matchAll(lessonRe)].map(match => ({
   id: match[1], week: Number(match[2]), date: match[3], skill: match[4], title: match[5], minutes: Number(match[6]), url: match[7]
 }));
 
-test("v5.76 РОАДМАП: 129 уроков, ноль дублей и точные ссылки Kajabi", () => {
+test("v5.77 РОАДМАП: 129 уроков, ноль дублей и точные ссылки Kajabi", () => {
   assert.equal(lessons.length, 129, `уроков ${lessons.length} вместо 129`);
   assert.ok(roadmapJs.includes("export const ROADMAP_LESSONS"), "нет ROADMAP_LESSONS");
   assert.ok(roadmapJs.includes("ROADMAP_LESSON_COUNT = ROADMAP_LESSONS.length"), "нет ROADMAP_LESSON_COUNT");
@@ -121,7 +122,7 @@ test("v5.76 РОАДМАП: 129 уроков, ноль дублей и точн�
   }
 });
 
-test("v5.76 РОАДМАП: дедуп и перенос отметок сохраняют выполненные уроки", async () => {
+test("v5.77 РОАДМАП: дедуп и перенос отметок сохраняют выполненные уроки", async () => {
   const mod = await loadRoadmap();
   assert.equal(typeof mod.dedupeRoadmapLessons, "function", "нет dedupeRoadmapLessons");
   assert.equal(typeof mod.migrateRoadmapProgress, "function", "нет migrateRoadmapProgress");
@@ -151,7 +152,7 @@ test("v5.76 РОАДМАП: дедуп и перенос отметок сохр
   assert.equal(empty.doneCount, 0);
 });
 
-test("v5.76 РОАДМАП: у каждого урока ссылка «Открыть ↗» и быстрые ссылки курса", () => {
+test("v5.77 РОАДМАП: у каждого урока ссылка «Открыть ↗» и быстрые ссылки курса", () => {
   assert.ok(roadmapJs.includes('"data-testid": "roadmap-open-link"'), "нет data-testid roadmap-open-link");
   assert.ok(roadmapJs.includes('"target": "_blank"') || roadmapJs.includes('target: "_blank"'), "ссылка не открывается в новой вкладке");
   assert.ok(roadmapJs.includes('"rel": "noopener noreferrer"') || roadmapJs.includes('rel: "noopener noreferrer"'), "нет rel=noopener noreferrer");
@@ -164,14 +165,14 @@ test("v5.76 РОАДМАП: у каждого урока ссылка «Откр
   assert.ok(cssMinHeightOk(roadmapCss, ".roadmap-quicklink", 44), "ссылка курса ниже 44px");
 });
 
-test("v5.76 СЕТКА: роадмап остаётся отдельной плиткой «Ежедневное»", () => {
+test("v5.77 СЕТКА: роадмап остаётся отдельной плиткой «Ежедневное»", () => {
   const tile = /id:\s*"roadmap"[^\n]*group:\s*"daily"/.exec(hubJs);
   assert.ok(tile, "плитка roadmap не в группе daily");
   assert.ok(/roadmap:\s*\(\)\s*=>\s*import\("\.\/modules\/roadmap\.js"\)/.test(hubJs), "плитка roadmap не грузит модуль");
   assert.ok(!/id:\s*"roadmap"[\s\S]{0,200}?dependency/.test(hubJs), "плитка roadmap стала зависимостью");
 });
 
-test("v5.76 КОНВЕЙЕР: четыре шага, десять слов и честный счётчик актива", async () => {
+test("v5.77 КОНВЕЙЕР: четыре шага, десять слов и честный счётчик актива", async () => {
   const srs = await loadSrs();
   assert.equal(typeof srs.buildDailyVocabPipeline, "function", "нет buildDailyVocabPipeline");
   assert.equal(srs.DAILY_PIPELINE_LIMIT, 10);
@@ -237,7 +238,7 @@ test("v5.76 КОНВЕЙЕР: четыре шага, десять слов и ч
   assert.deepEqual(srs.findPipelineWordsInText("", ["mitigate"]), []);
 });
 
-test("v5.76 КОНВЕЙЕР: «План дня» показывает прогресс, четыре шага и свободные ссылки", () => {
+test("v5.77 КОНВЕЙЕР: «План дня» показывает прогресс, четыре шага и свободные ссылки", () => {
   assert.ok(hubJs.includes('"data-testid": "daily-pipeline-progress"'), "нет заголовка прогресса");
   assert.ok(hubJs.includes("/ 10 слов в активе"), "нет счётчика «X / 10 слов в активе»");
   assert.ok(hubJs.includes('"data-testid": "daily-step-" + number'), "шаги не собираются динамически");
@@ -259,7 +260,7 @@ test("v5.76 КОНВЕЙЕР: «План дня» показывает прог�
   assert.ok(!/data-testid="srs-grade"/.test(srsJs), "в конвейере появились оценки");
 });
 
-test("v5.76 Cloze: значение видно, целевое слово скрыто, оценок нет", async () => {
+test("v5.77 Cloze: значение видно, целевое слово скрыто, оценок нет", async () => {
   const srs = await loadSrs();
   const card = { key: "c1", lemma: "mitigate", ru: "смягчать", translation: "смягчать", context: "We need to mitigate the risk now.", status: "active", tags: ["Из текста"] };
   const prompt = srs.activePrompt(card);
@@ -270,23 +271,23 @@ test("v5.76 Cloze: значение видно, целевое слово скр
   assert.ok(!/grade|band|score/i.test(String(prompt.cue)), "в подсказке появились оценки");
 });
 
-test("v5.76 ГИГИЕНА: версии 5.76, 119 путей оболочки и чистый код", () => {
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.76";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.76";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v576-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v576-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.76";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.76"'), "подпись версии в Хабе не 5.76");
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.76"), "нет записи в справке");
+test("v5.77 ГИГИЕНА: версии 5.77, 119 путей оболочки и чистый код", () => {
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.77";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.77";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v577-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v577-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.77";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.77"'), "подпись версии в Хабе не 5.77");
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.77"), "нет записи в справке");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.76"), "CURRENT_SPEC.md начинается не с v5.76");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v576-1"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.77"), "CURRENT_SPEC.md начинается не с v5.77");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v577-1"));
   assert.ok(spec.includes("tests/v571_roadmap_links_active_pipeline.test.mjs"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.76"), "в README нет v5.76");
+  assert.ok(read("README.md").includes("## MONOLITH v5.77"), "в README нет v5.77");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.76"), "CI не знает подпись версии");
-  assert.ok(pages.includes("ear-shell-v576-1"), "CI не знает версию оболочки");
-  assert.ok(pages.includes('APP_VERSION = "5.76"'), "CI не проверяет APP_VERSION");
+  assert.ok(pages.includes("MONOLITH v5.77"), "CI не знает подпись версии");
+  assert.ok(pages.includes("ear-shell-v577-1"), "CI не знает версию оболочки");
+  assert.ok(pages.includes('APP_VERSION = "5.77"'), "CI не проверяет APP_VERSION");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);
@@ -332,5 +333,7 @@ test("v5.76 ГИГИЕНА: версии 5.76, 119 путей оболочки �
   }
   assert.ok(!/var\(--accent\)\s*12%/.test(hubCss), "в hub.css остался var(--accent) 12%");
 });
+
+
 
 

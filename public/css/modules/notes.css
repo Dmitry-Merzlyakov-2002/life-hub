@@ -1,6 +1,7 @@
 
 
 
+
 /* v4.3 «📝 Заметки» — обычные и секретная папка.
    Все цвета берутся из темы Хаба, поэтому модуль живёт в любой из 6 тем. */
 
@@ -487,3 +488,12 @@
   .notes-reset-checks,
   [data-testid="notes-templates-btn"] { min-height: 44px; }
 }
+
+
+
+/* v5.77: светлая редакционная тема — вторичный текст читается не хуже 4.5:1. */
+:root[data-theme="editorial-light"] .notes-root :is(.notes-hint, .notes-meta, .notes-empty, .notes-card-progress, .notes-card-meta, .notes-e2e-pill, .notes-coach-quiet) {
+  color: color-mix(in srgb, var(--text) 82%, transparent);
+}
+:root[data-theme="editorial-light"] .notes-root :is(.notes-card, .notes-preview, .notes-checklist-item) { color: var(--text); }
+.notes-root :is(.notes-hint, .notes-meta, .notes-empty, .notes-card-progress, .notes-card-meta) { font-size: max(12px, 1em); }

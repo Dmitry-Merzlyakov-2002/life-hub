@@ -1,6 +1,7 @@
 
 
 
+
 import { openInspector } from "./inspector.js";
 import {
   storage,
@@ -42,6 +43,26 @@ const fontGrid = (picker) => { picker.style.gridTemplateColumns = FONT_GRID_COLU
 
 
 export const READER_RATE_MIN = 0.7, READER_RATE_MAX = 1.25, READER_RATE_STEP = 0.05;
+/* v5.77: reader flow marks are scoped to one book + chapter and survive reloads. */
+export const READER_FLOW_FLAGS_LS = "hub_reader_flow_flags_v1";
+export function readerFlowScopeKey(bookId, chapterIndex) {
+  const book = String(bookId || "").trim();
+  const chapter = Math.max(0, Math.trunc(Number(chapterIndex) || 0));
+  return `${book}::${chapter}`;
+}
+export function normalizeReaderFlowFlags(value) {
+  const list = Array.isArray(value) ? value : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const word = String(typeof item === "string" ? item : item?.word || "").trim();
+    const key = word.toLowerCase();
+    if (!word || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ word, sentence: String(typeof item === "object" ? item?.sentence || "" : "").slice(0, 500) });
+  }
+  return out;
+}
 export function clampReaderRate(value) {
   const n = Number(value);
   const safe = Number.isFinite(n) ? n : 1;
@@ -787,7 +808,7 @@ async function start() {
   queueMicrotask(paintBookQuotaChip);
   /* v5.75: «Поток» — один тап, без словаря и без прерывания чтения.
      Незнакомое слово тихо помечается, счётчик живёт рядом с книжной нормой. */
-  const flowState = { active: false, flags: new Map() };
+  const flowState = { active: false, flags: new Map(), scope: "" };
   const flowToggle = document.createElement("button");
   flowToggle.type = "button";
   flowToggle.className = "reader-flow-toggle";
@@ -804,7 +825,7 @@ async function start() {
   flowHandoff.className = "reader-flow-handoff";
   flowHandoff.setAttribute("data-testid", "reader-flow-handoff");
   const flowHandoffTitle = document.createElement("h3");
-  flowHandoffTitle.textContent = "В воронку (до 5 слов)";
+  flowHandoffTitle.textContent = "Передать 5 из 5";
   const flowHandoffList = document.createElement("p");
   flowHandoffList.className = "reader-flow-handoff-list";
   const flowHandoffNote = document.createElement("p");
@@ -813,13 +834,56 @@ async function start() {
   const flowHandoffActions = document.createElement("div");
   flowHandoffActions.className = "reader-flow-handoff-actions";
   const flowHandoffSend = document.createElement("button");
-  flowHandoffSend.type = "button"; flowHandoffSend.className = "reader-flow-handoff-send"; flowHandoffSend.textContent = "В воронку";
+  flowHandoffSend.type = "button"; flowHandoffSend.className = "reader-flow-handoff-send"; flowHandoffSend.textContent = "Передать 5";
   const flowHandoffClose = document.createElement("button");
   flowHandoffClose.type = "button"; flowHandoffClose.className = "reader-flow-handoff-close"; flowHandoffClose.textContent = "Закрыть";
   flowHandoffActions.append(flowHandoffSend, flowHandoffClose);
   flowHandoff.append(flowHandoffTitle, flowHandoffList, flowHandoffNote, flowHandoffActions);
   document.body.append(flowHandoff);
-  const flowWords = () => [...flowState.flags.values()].filter(Boolean).slice(0, 5);
+
+  const readFlowStore = () => {
+    try {
+      const raw = globalThis.localStorage?.getItem?.(READER_FLOW_FLAGS_LS);
+      const data = raw ? JSON.parse(raw) : {};
+      return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+    } catch { return {}; }
+  };
+  const writeFlowStore = store => {
+    try { globalThis.localStorage?.setItem?.(READER_FLOW_FLAGS_LS, JSON.stringify(store || {})); return true; }
+    catch { return false; }
+  };
+  const currentFlowScope = () => readerFlowScopeKey(currentBook?.book_id, reader.chapter?.chapter_index ?? 0);
+  const flowEntries = () => [...flowState.flags.values()].filter(entry => entry && entry.word).slice(0, 5);
+  const flowWords = () => flowEntries().map(entry => entry.word);
+  const sentenceAround = element => {
+    try {
+      const host = element?.closest?.("p, li, blockquote, .chunk, .sentence") || element?.parentElement;
+      return String(host?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 500);
+    } catch { return ""; }
+  };
+  const saveFlowScope = () => {
+    if (!flowState.scope) return false;
+    const store = readFlowStore();
+    store[flowState.scope] = [...flowState.flags.values()].map(entry => ({ word: entry.word, sentence: entry.sentence || "" }));
+    return writeFlowStore(store);
+  };
+  const paintFlaggedWords = () => {
+    if (!readerContent) return;
+    for (const node of readerContent.querySelectorAll(".w.is-flow-flagged")) node.classList.remove("is-flow-flagged");
+    for (const wordEl of readerContent.querySelectorAll(".w")) {
+      const word = String(wordEl.textContent || "").trim().replace(/^[^A-Za-z]+|[^A-Za-z'-]+$/g, "").toLowerCase();
+      if (word && flowState.flags.has(word)) wordEl.classList.add("is-flow-flagged");
+    }
+  };
+  const loadFlowScope = () => {
+    flowState.scope = currentFlowScope();
+    const store = readFlowStore();
+    const entries = normalizeReaderFlowFlags(store[flowState.scope]);
+    flowState.flags = new Map(entries.map(entry => [entry.word.toLowerCase(), entry]));
+    paintFlow();
+    queueMicrotask(paintFlaggedWords);
+    return entries;
+  };
   const paintFlow = () => {
     flowCount.textContent = `Флажков: ${flowState.flags.size}`;
     flowCount.hidden = !flowState.active && flowState.flags.size === 0;
@@ -828,9 +892,13 @@ async function start() {
     flowToggle.classList.toggle("is-active", flowState.active);
   };
   const openFlowHandoff = () => {
-    const words = flowWords();
-    if (!words.length) return;
-    flowHandoffList.textContent = words.join(" · ");
+    const entries = flowEntries();
+    if (!entries.length) return;
+    const total = flowState.flags.size;
+    const take = Math.min(5, total);
+    flowHandoffTitle.textContent = `Передать ${take} из ${total}`;
+    flowHandoffSend.textContent = `Передать ${take}`;
+    flowHandoffList.textContent = entries.map(entry => entry.word).join(" · ");
     try { flowHandoff.showModal(); } catch { flowHandoff.setAttribute("open", "open"); }
   };
   flowToggle.addEventListener("click", () => {
@@ -841,28 +909,33 @@ async function start() {
   flowCount.addEventListener("click", openFlowHandoff);
   flowHandoffClose.addEventListener("click", () => { try { flowHandoff.close(); } catch { /* уже закрыт */ } });
   flowHandoffSend.addEventListener("click", async () => {
-    const words = flowWords();
-    if (!words.length) return;
+    const entries = flowEntries();
+    if (!entries.length) return;
+    const words = entries.map(entry => entry.word);
     flowHandoffSend.disabled = true;
+    let opened = false;
     try {
       const srsModule = await import("./srs.js");
       let service = apiRef && apiRef.srs;
       if (typeof service?.openVocabFunnel !== "function") service = apiRef?.srs || await srsModule.installSRS(apiRef);
-      let seed = words;
-      try {
-        const candidates = srsModule.extractUnknownCandidatesFromText(words.join(". "), {});
-        const top = srsModule.selectTopWordsForStudy(candidates, { limit: 5 });
-        const picked = top.map(item => item.surface || item.lemma).filter(Boolean).slice(0, 5);
-        if (picked.length) seed = picked;
-      } catch { /* оставляем исходные пометки */ }
-      if (typeof service?.openVocabFunnel === "function") service.openVocabFunnel(seed.join(". "));
-      else notify("Воронка ещё загружается — слова сохранены в пометках.");
-      flowState.flags.clear();
-      paintFlow();
-      try { flowHandoff.close(); } catch { /* уже закрыт */ }
+      if (typeof service?.openVocabFunnel === "function") {
+        service.openVocabFunnel(words.join(". "), { intakeSource: "book", sourceLabel: "Из книги" });
+        opened = true;
+      }
     } catch (error) {
       notify("Воронка: " + (error?.message || "не удалось открыть"));
     } finally { flowHandoffSend.disabled = false; }
+    if (!opened) {
+      notify("Воронка ещё загружается — пометки сохранены.");
+      return;
+    }
+    for (const entry of entries) {
+      flowState.flags.delete(entry.word.toLowerCase());
+    }
+    saveFlowScope();
+    paintFlow();
+    paintFlaggedWords();
+    try { flowHandoff.close(); } catch { /* уже закрыт */ }
   });
   const readerContent = $("reader-content");
   if (readerContent) {
@@ -874,19 +947,26 @@ async function start() {
       if (!word) return;
       event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation?.();
       const key = word.toLowerCase();
-      if (!flowState.flags.has(key)) {
-        flowState.flags.set(key, word);
+      if (flowState.flags.has(key)) {
+        flowState.flags.delete(key);
+        wordEl.classList.remove("is-flow-flagged");
+      } else {
+        flowState.flags.set(key, { word, sentence: sentenceAround(wordEl) });
         wordEl.classList.add("is-flow-flagged");
       }
+      saveFlowScope();
       paintFlow();
     }, true);
   }
+  document.addEventListener("ear:chapterchange", () => { saveFlowScope(); loadFlowScope(); });
+  document.addEventListener("ear:bookchange", () => { saveFlowScope(); loadFlowScope(); });
   if (chapterTinderBtn && chapterTinderBtn.parentNode) {
     try {
       chapterTinderBtn.parentNode.insertBefore(flowToggle, bookQuotaChip.nextSibling);
       chapterTinderBtn.parentNode.insertBefore(flowCount, flowToggle.nextSibling);
     } catch { /* нестандартная разметка — управление останется скрытым */ }
   }
+  loadFlowScope();
   queueMicrotask(paintFlow);
   async function beforeAudioChange(bookId) {
     if (currentBook?.book_id !== bookId) return;
@@ -2312,6 +2392,8 @@ try {
     } catch { /* журнал не критичен */ }
   });
 } catch { /* среда без DOM */ }
+
+
 
 
 

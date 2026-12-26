@@ -1,3 +1,4 @@
+
 /* ===== Release v2.4: IELTS Lab (360–412 CSS px, Samsung Galaxy S24 FE) ===== */
 .ielts-dialog { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); color: var(--text); overflow: hidden; }
 .ielts-dialog[open] { display: flex; flex-direction: column; }
@@ -196,4 +197,19 @@
 .ielts-decode-script { padding: 10px 12px; border-left: 3px solid var(--border); background: var(--surface-raised); border-radius: 8px; }
 @media (pointer: coarse) {
   .ielts-432-notes, .ielts-432-transcript { font-size: 16px; }
+}
+
+
+
+/* v5.77: timer helper text may wrap; only the clock stays fixed. */
+.ielts-timer > .ielts-clock { flex: 0 0 auto; }
+.ielts-timer > :not(.ielts-clock) { flex: 1 1 200px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+
+/* v5.77: four calm skill sections instead of a flat mode wall. */
+.ielts-skill-section { grid-column: 1 / -1; display: grid; gap: 8px; }
+.ielts-skill-head { margin: 10px 0 0; color: var(--text); font: 700 15px/1.3 var(--font-heading, var(--font-ui)); letter-spacing: .01em; }
+.ielts-skill-tiles { gap: 8px; }
+
+@media (min-width: 768px) {
+  .ielts-body { width: 100%; max-width: 780px; margin-inline: auto; padding-inline: 24px; box-sizing: border-box; }
 }

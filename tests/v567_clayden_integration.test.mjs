@@ -1,4 +1,5 @@
 
+
 /* v5.67: плитка «math» — две интерактивные книги («Живая математика» и Clayden),
    изоляция прогресса, бэкап, облачное слияние и офлайн по требованию. */
 import { test } from "node:test";
@@ -380,7 +381,7 @@ test("v5.67 UI: маркеры выбора и переключателя кни
   }
   assert.ok(src.includes("allow-scripts allow-same-origin"));
   const hub = readPublic("js/hub.js");
-  assert.ok(hub.includes('entry: "math", subtitle: "Перельман и Clayden · офлайн"'));
+  assert.ok(hub.includes('entry: "math", subtitle: "Живая математика и Clayden · офлайн"'));
 });
 
 test("v5.67 files: локальная сборка Clayden (если установлена) проходит правила", () => {
@@ -412,10 +413,10 @@ test("v5.67 release sync: версия, документы, CI и пять вк�
   assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.\d+"/);
   assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.\d+"/);
   assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.\d+"/);
-  assert.match(readPublic("sw.js"), /ear-shell-v576-1/);
-  assert.match(readPublic("js/offline.js"), /ear-shell-v576-1/);
-  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.76"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.76"));
+  assert.match(readPublic("sw.js"), /ear-shell-v577-1/);
+  assert.match(readPublic("js/offline.js"), /ear-shell-v577-1/);
+  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.77"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.77"));
   const readme = read("README.md");
   assert.match(readme, /^## MONOLITH v5\.67/m);
   assert.equal((readme.match(/```/g) || []).length % 2, 0);
@@ -424,8 +425,10 @@ test("v5.67 release sync: версия, документы, CI и пять вк�
   assert.ok(guide.includes("Clayden"));
   for (const tab of ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]) assert.ok(guide.includes(tab), tab);
   const ci = read(".github/workflows/pages.yml");
-  for (const needle of ["MONOLITH v5.76", "ear-shell-v576-1", 'APP_VERSION = "5.76"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
+  for (const needle of ["MONOLITH v5.77", "ear-shell-v577-1", 'APP_VERSION = "5.77"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
 });
+
+
 
 
 
