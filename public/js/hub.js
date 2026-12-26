@@ -480,7 +480,7 @@ export const HUB_MODULES = Object.freeze([
   { id: "reader_ru", icon: "book_ru", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
   { id: "translator", icon: "translator", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
   { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 44 звука" },
-  { id: "math", icon: "math", title: "Живая математика", group: "tools", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман · офлайн-книга" },
+  { id: "math", icon: "math", title: "Живая математика", group: "tools", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман и Clayden · офлайн" },
   { id: "expenses", icon: "expenses", title: "Расходы", group: "personal", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "notes", icon: "notes", title: "Заметки", group: "personal", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
   { id: "vault", icon: "vault", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
@@ -2328,7 +2328,7 @@ export function installHub(app, options = {}) {
        Пустые массивы/объекты больше не затирают непустое облако. */
     /* v5.49 (addendum): "news" — публичный дайджест; ключи ИИ идут отдельным
        запечатанным каналом и в этот список не попадают. */
-    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs", "news", "vocab_triage"];
+    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs", "news", "vocab_triage", "clayden"];
     for (const section of sections) {
       try {
         const payload = await collectLocalSection(section);
@@ -3881,7 +3881,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.66" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.68" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );

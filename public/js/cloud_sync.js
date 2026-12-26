@@ -39,6 +39,10 @@ export const FIREBASE_CONFIG = Object.freeze({
    Никаких секретов: ключи ИИ идут отдельным запечатанным каналом. */
 /* v5.50: vocab_triage — личные знакомые слова и очередь незнакомых слов. */
 export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roadmap", "hub_prefs", "math", "notes", "pronunciation", "expenses_subs", "planner", "habits", "news", "vocab_triage"]);
+/* v5.67: прогресс интерактивных книг сверх «математики». Тот же hub_sync и тот
+   же конвейер (белый список → очередь → слияние), но SYNC_SECTIONS не меняется. */
+export const BOOK_SYNC_SECTIONS = Object.freeze(["clayden"]);
+export const CLOUD_SECTIONS = Object.freeze([...SYNC_SECTIONS, ...BOOK_SYNC_SECTIONS]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -106,7 +110,7 @@ const FORBIDDEN = new Set(FORBIDDEN_KEYS);
 export function syncDocPath(uid, section) {
   const user = String(uid || "").trim();
   if (!user || /[/.]/.test(user)) throw new Error("Некорректный uid.");
-  if (!SYNC_SECTIONS.includes(section)) throw new Error("Неизвестная секция синхронизации: " + section);
+  if (!CLOUD_SECTIONS.includes(section)) throw new Error("Неизвестная секция синхронизации: " + section);
   return `users/${user}/hub_sync/${section}`;
 }
 
@@ -155,6 +159,8 @@ export const SECTION_FIELDS = Object.freeze({
   roadmap: ["version", "title", "days", "updatedAt", "deviceId"],
   hub_prefs: ["typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "weatherCity", "updatedAt", "deviceId"],
   math: ["progress", "updatedAt", "deviceId"],
+  /* v5.67: журнал изменений Clayden одной строкой — закладки, заметки, позиция. */
+  clayden: ["progress", "updatedAt", "deviceId"],
   notes: ["notes", "folders", "tombstones", "updatedAt", "deviceId"],
   pronunciation: ["progress", "accent", "updatedAt", "deviceId"],
   /* v4.7: шаблоны авто-подписок расходов — только личные, НЕ в workspaces/{wsId}. */
@@ -170,7 +176,7 @@ export const SECTION_FIELDS = Object.freeze({
 });
 
 export function sanitizeSyncPayload(section, payload) {
-  if (NEVER_SYNC_SECTIONS.includes(section) || !SYNC_SECTIONS.includes(section)) return null;
+  if (NEVER_SYNC_SECTIONS.includes(section) || !CLOUD_SECTIONS.includes(section)) return null;
   if (!isPlainObject(payload)) return null;
   const allowed = SECTION_FIELDS[section];
   const picked = {};
@@ -273,7 +279,7 @@ export function canPushForOwner(queueOwnerUid, currentUid) {
 
 export const CLOUD_SYNCED_LABELS = Object.freeze([
   "Планнер", "Привычки", "Заметки (обычные)", "Расходы", "Roadmap", "Математика",
-  "SRS", "Чтение и закладки EN/RU", "Произношение", "Темы и Вдохновение"
+  "Органическая химия (прогресс)", "SRS", "Чтение и закладки EN/RU", "Произношение", "Темы и Вдохновение"
 ]);
 export const LOCAL_ONLY_LABELS = Object.freeze([
   "Документы, файлы и карты Сейфа", "Секретная папка", "Ключи ИИ", "Книги и аудио"
@@ -525,6 +531,7 @@ export function createCloudSync(app) {
            сменился в полёте — выходим, не трогая hydratedUid и локальные данные. */
         result = await runHydration({
           uid,
+          sections: CLOUD_SECTIONS,
           pullSection: (section, pullUid) => pull(section, pullUid),
           applySections: (pulled, options) => applyPulledSections(pulled, options),
           isActive
@@ -715,7 +722,7 @@ export function createCloudSync(app) {
      v5.13 (I-03): если очередь не сохранилась на устройстве — честный отказ,
      а не тихая потеря при закрытии вкладки. */
   function enqueue(section, payload) {
-    if (!SYNC_SECTIONS.includes(section)) return { ok: false, reason: "unknown-section" };
+    if (!CLOUD_SECTIONS.includes(section)) return { ok: false, reason: "unknown-section" };
     if (isEmptySyncPayload(payload)) return { ok: false, reason: "empty" };
     const item = { ...payload, updatedAt: Date.now(), ownerUid: String(payload?.ownerUid || user?.uid || ownerUid || "") };
     queue.set(section, item);
@@ -808,7 +815,7 @@ export function createCloudSync(app) {
     const uid = String(user.uid || "");
     const isActive = () => Boolean(user) && String(user.uid || "") === uid;
     const pulled = {};
-    for (const section of SYNC_SECTIONS) {
+    for (const section of CLOUD_SECTIONS) {
       try { pulled[section] = await pull(section, uid); } catch { pulled[section] = null; }
     }
     if (!isActive()) return { ok: false, reason: "uid-changed", pending: queue.size };

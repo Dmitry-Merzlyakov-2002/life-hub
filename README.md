@@ -8,7 +8,7 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.66
+# English Audio Reader (`earApp`) · MONOLITH v5.68
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -139,6 +139,20 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v565-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.68 — On-Device Clayden .zip Installer
+- Версии: `APP_VERSION=APP_RELEASE=5.68`, `SHELL_CACHE=ear-shell-v568-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет.
+- `public/apps/clayden/` в `.gitignore`: учебник не публикуется. На каждом устройстве: «Живая математика» → Clayden → «Установить из .zip» → личный `clayden_app_ready.zip` (около 62 МБ).
+- Архив распаковывается порциями в `monolith-clayden-v1`; `sw.js` отдаёт `./apps/clayden/*` из этого кэша без сети, обновления оболочки его не удаляют.
+- iOS/iPadOS: нужна версия 16.4+; книгу ставят из приложения на экране «Домой» (его хранилище отделено от Safari).
+- «Очистить кэш» удаляет только файлы книги; прогресс, закладки и заметки остаются.
+
+## MONOLITH v5.67 — Interactive Books Slot: Living Math + Clayden Organic Chemistry
+- Версии: `APP_VERSION=APP_RELEASE=5.67`, `SHELL_CACHE=ear-shell-v567-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет.
+- Плитка «Живая математика» открывает выбор из двух книг: Перельман (`public/apps/math/`) и Clayden (`public/apps/clayden/`), с переключателем в шапке.
+- Clayden кешируется по мере чтения в постоянном `monolith-clayden-v1`; кнопка «Скачать» берёт тексты (около 5 МБ) или всю книгу (около 63 МБ).
+- Прогресс, закладки и заметки Clayden входят в ZIP-бэкап и облачную синхронизацию отдельно от `perelman.*`.
+- Важно: Clayden — защищённое авторским правом издание. Не добавляйте `public/apps/clayden/` в публичный репозиторий и на публичный хостинг.
 
 ## MONOLITH v5.66 — Editorial News Redesign: Single Unified 3 × 7 Screen, Real Clear-All & Strict Topic Relevance
 - Версии: `APP_VERSION=APP_RELEASE=5.66`, `SHELL_CACHE=ear-shell-v566-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` идентичны.

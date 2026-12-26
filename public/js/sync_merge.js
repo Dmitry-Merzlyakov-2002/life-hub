@@ -20,6 +20,7 @@ export const SYNC_LABELS = Object.freeze({
   roadmap: "Roadmap",
   hub_prefs: "Настройки Хаба",
   math: "Математика",
+  clayden: "Органическая химия (Clayden)",
   notes: "Заметки",
   pronunciation: "Произношение",
   expenses_subs: "Подписки",
@@ -67,7 +68,9 @@ const SAFE_LOCAL_KEYS = Object.freeze([
   "hub_expenses_prefs_v1", "hub_expenses_queue_v1", "hub_expenses_zombies_v1",
   "hub_expenses_left_ws_v1", "hub_expenses_left_uid_v1", "hub_notes_v1",
   "hub_news_digest_v1", "hub_inspiration_v1", "ear_progress_sync_snap_v1",
-  "hub_focus_log_v1", "hub_focus_autoplay_v1", "hub_ambient_favs_v1"
+  "hub_focus_log_v1", "hub_focus_autoplay_v1", "hub_ambient_favs_v1",
+  /* v5.67: журнал изменений Clayden; сами ключи clayden.* снимаются по префиксу ниже. */
+  "hub_clayden_stamps_v1"
 ]);
 
 const safeStorage = env => {
@@ -737,6 +740,166 @@ export function mergeVocabTriage(localPayload, remotePayload, now = Date.now()) 
 
 /* Детерминированное слияние секции: локальное и облачное объединяются по id/updatedAt,
    надгробия не воскрешают удалённые записи, старые надгробия вычищаются. */
+/* ================= v5.67: «Органическая химия (Clayden)» =================
+   Прогресс, закладки и заметки сливаются поэлементно: у каждого элемента есть
+   время последнего изменения, а удаление хранится пустой отметкой. Поэтому
+   снятая закладка или стёртая заметка не «воскресают» с другого устройства.
+   Журнал отметок — hub_clayden_stamps_v1; сами ключи clayden.* читает книга. */
+export const CLAYDEN_SYNC_KEYS = Object.freeze({
+  progress: "clayden.progress.v1",
+  bookmarks: "clayden.bookmarks.v1",
+  notes: "clayden.notes.v1",
+  last: "clayden.last.v1",
+  prefs: "clayden.prefs.v1"
+});
+export const CLAYDEN_STAMPS_LS = "hub_clayden_stamps_v1";
+const CLAYDEN_ITEM_ID = /^(?:(?:r|p|bs|bm|n):.+|last|prefs)$/;
+
+const claydenGroupOf = id => {
+  if (id === "last" || id === "prefs") return id;
+  if (id.startsWith("n:")) return "notes";
+  return id.startsWith("r:") || id.startsWith("p:") ? "progress" : "bookmarks";
+};
+
+/* Строка с отсортированными ключами: одинаковое содержимое — одинаковая запись. */
+function claydenJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(claydenJson).join(",") + "]";
+  if (plain(value)) {
+    return "{" + Object.keys(value).sort().filter(key => value[key] !== undefined)
+      .map(key => JSON.stringify(key) + ":" + claydenJson(value[key])).join(",") + "}";
+  }
+  return JSON.stringify(value === undefined ? null : value);
+}
+
+function claydenGroupItems(group, value) {
+  const map = (prefix, source, timeField) => Object.entries(plain(source) ? source : {})
+    .map(([id, item]) => [prefix + id, item, timeField ? tonumber(item?.[timeField]) : 0]);
+  if (group === "progress") return [...map("r:", value.read, ""), ...map("p:", value.problems, "")];
+  if (group === "bookmarks") return [...map("bs:", value.sections, "ts"), ...map("bm:", value.schemes, "ts")];
+  if (group === "notes") return map("n:", value, "updatedAt");
+  return [[group, value, group === "last" ? tonumber(value.ts) : 0]];
+}
+
+/* Отсутствующий или повреждённый ключ не попадает в состояние: иначе очищенное
+   браузером хранилище превратилось бы в массовое удаление в облаке. */
+function readClaydenState(store) {
+  const state = {};
+  for (const [group, key] of Object.entries(CLAYDEN_SYNC_KEYS)) {
+    try {
+      const value = JSON.parse(store?.getItem?.(key) ?? "null");
+      if (plain(value)) state[group] = value;
+    } catch { /* книга сама перепишет повреждённый ключ */ }
+  }
+  return state;
+}
+
+export function parseClaydenItems(source) {
+  let data = source;
+  if (typeof source === "string") {
+    try { data = JSON.parse(source); } catch { data = null; }
+  }
+  const out = {};
+  for (const [id, entry] of Object.entries(plain(data) ? data : {})) {
+    if (!CLAYDEN_ITEM_ID.test(id) || !Array.isArray(entry) || !tonumber(entry[0])) continue;
+    if (entry[1] !== null && typeof entry[1] !== "string") continue;
+    out[id] = [Number(entry[0]), entry[1]];
+  }
+  return out;
+}
+
+/* Поэлементно побеждает более позднее изменение; при равенстве — живая запись. */
+export function mergeClaydenItems(localItems, remoteItems, now = Date.now()) {
+  const out = { ...parseClaydenItems(localItems) };
+  for (const [id, entry] of Object.entries(parseClaydenItems(remoteItems))) {
+    const mine = out[id];
+    const tie = mine && entry[0] === mine[0] && entry[1] !== null && (mine[1] === null || entry[1] > mine[1]);
+    if (!mine || entry[0] > mine[0] || tie) out[id] = entry;
+  }
+  for (const [id, entry] of Object.entries(out)) {
+    if (entry[1] === null && now - entry[0] > TOMBSTONE_TTL_MS) delete out[id];
+  }
+  return out;
+}
+
+/* Сверяет ключи clayden.* с журналом и отмечает всё изменившееся с прошлого раза. */
+function stampClaydenLocal(store, now = Date.now()) {
+  const saved = readLS(store, CLAYDEN_STAMPS_LS, null);
+  const known = saved?.init === true;
+  const items = parseClaydenItems(saved?.items);
+  const state = readClaydenState(store);
+  const present = new Set();
+  for (const [group, value] of Object.entries(state)) {
+    for (const [id, item, ownTime] of claydenGroupItems(group, value)) {
+      if (item === undefined || item === null) continue;
+      present.add(id);
+      const json = claydenJson(item);
+      const previous = items[id];
+      if (previous && previous[1] === json) continue;
+      /* Первое знакомство с устройством: записи без даты считаются самыми старыми. */
+      const stamp = previous
+        ? (ownTime > previous[0] ? ownTime : Math.max(now, previous[0] + 1))
+        : (ownTime || (known ? now : 1));
+      items[id] = [stamp, json];
+    }
+  }
+  for (const [id, entry] of Object.entries(items)) {
+    if (entry[1] !== null && !present.has(id) && state[claydenGroupOf(id)]) items[id] = [Math.max(now, entry[0] + 1), null];
+  }
+  const fresh = mergeClaydenItems(items, {}, now);
+  if (!saved || claydenJson(saved.items) !== claydenJson(fresh)) writeLS(store, CLAYDEN_STAMPS_LS, { init: true, items: fresh });
+  return fresh;
+}
+
+/* Синхронная сборка: успевает встать в очередь даже из pagehide. */
+export function collectClaydenSection(storage = null, now = Date.now()) {
+  const store = storage || safeStorage(globalThis);
+  if (!store) return null;
+  const items = stampClaydenLocal(store, now);
+  const times = Object.values(items).map(entry => entry[0]);
+  return times.length ? { progress: claydenJson(items), updatedAt: Math.max(...times) } : null;
+}
+
+/* Локальные ключи заново сверяются прямо перед записью: правки, сделанные в
+   открытой книге, пока шёл запрос в облако, не теряются. */
+function applyClaydenSection(store, merged, now = Date.now()) {
+  if (!store) return false;
+  const items = mergeClaydenItems(stampClaydenLocal(store, now), merged?.progress, now);
+  const next = {};
+  for (const [id, [, json]] of Object.entries(items)) {
+    const group = claydenGroupOf(id);
+    if (group === "progress") next.progress ||= { read: {}, problems: {} };
+    else if (group === "bookmarks") next.bookmarks ||= { sections: {}, schemes: {} };
+    else if (group === "notes") next.notes ||= {};
+    if (json === null) continue;
+    let value;
+    try { value = JSON.parse(json); } catch { continue; }
+    if (group === "last" || group === "prefs") { next[group] = value; continue; }
+    const cut = id.indexOf(":");
+    const kind = id.slice(0, cut), name = id.slice(cut + 1);
+    if (name === "__proto__") continue;
+    if (kind === "r") next.progress.read[name] = value;
+    else if (kind === "p") next.progress.problems[name] = value;
+    else if (kind === "bs") next.bookmarks.sections[name] = value;
+    else if (kind === "bm") next.bookmarks.schemes[name] = value;
+    else next.notes[name] = value;
+  }
+  const current = readClaydenState(store);
+  let ok = true;
+  for (const [group, value] of Object.entries(next)) {
+    if (current[group] && claydenJson(current[group]) === claydenJson(value)) continue;
+    if (!writeLS(store, CLAYDEN_SYNC_KEYS[group], value)) ok = false;
+  }
+  if (!writeLS(store, CLAYDEN_STAMPS_LS, { init: true, items })) ok = false;
+  return ok;
+}
+
+function mergeClayden(local, remote, now) {
+  return {
+    progress: claydenJson(mergeClaydenItems(local?.progress, remote?.progress, now)),
+    updatedAt: Math.max(timeOf(local), timeOf(remote), now)
+  };
+}
+
 export function mergeSyncPayload(section, localPayload, remotePayload, now = Date.now()) {
   if (!section) return null;
   if (remotePayload == null) return pruneTombstones(localPayload || {}, now);
@@ -788,6 +951,7 @@ export function mergeSyncPayload(section, localPayload, remotePayload, now = Dat
   else if (section === "vocab_triage") merged = mergeVocabTriage(localPayload, remotePayload, now);
   else if (section === "hub_prefs") merged = mergeHubPrefs(localPayload, remotePayload);
   else if (section === "math") merged = mergeMath(localPayload, remotePayload, now);
+  else if (section === "clayden") merged = mergeClayden(localPayload, remotePayload, now);
   else merged = mergeValue(localPayload, remotePayload);
   return pruneTombstones(merged, now);
 }
@@ -1007,6 +1171,8 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
           try { store?.setItem?.(key, value); } catch { wrote = false; }
         }
         mark(wrote);
+      } else if (section === "clayden") {
+        mark(applyClaydenSection(store, merged, now));
       }
     } catch { ok = false; }
     if (soft) degraded.push(section);
@@ -1025,6 +1191,7 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     if (plain(value)) return Object.keys(value).length ? value : null;
     return value;
   };
+  if (section === "clayden") return collectClaydenSection(store);
   if (section === "planner") {
     const spec = IDB_DB.planner, db = await openLocalDb(spec);
     let rows = [];
@@ -1197,7 +1364,7 @@ export async function clearSyncedLocalData({ includePrivate = false, storage = n
     const doomed = [];
     for (let i = 0; i < Number(store?.length || 0); i += 1) {
       const key = String(store?.key?.(i) || "");
-      if (key.startsWith("perelman.")) doomed.push(key);
+      if (key.startsWith("perelman.") || key.startsWith("clayden.")) doomed.push(key);
     }
     for (const key of doomed) store?.removeItem?.(key);
   } catch { /* хранилище недоступно */ }

@@ -14,7 +14,7 @@
 
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v566-1";
+const SHELL_CACHE = "ear-shell-v568-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -27,6 +27,10 @@ const PACK_PREFIXES = ["./data/dict_ru_en/", "./data/ielts/", "./data/ielts_pro/
 const PACK_FILES = ["./data/quotes_verified.json"];
 const DATA_CACHE = "ear-data-v551-1";
 const EXT_CACHE = "ear-dict-ext-v7b-1";
+/* v5.67: «Органическая химия (Clayden)» — отдельный постоянный кэш. Имя не связано с
+   версией оболочки и не начинается с ear-, поэтому обновления MONOLITH его не стирают.
+   Главы и схемы попадают сюда по мере открытия; в SHELL_PATHS их нет. */
+const CLAYDEN_CACHE = "monolith-clayden-v1";
 /* v5.2: без этих файлов оболочка не поднимется — остальное (иконки, манифесты тем) необязательно. */
 /* v5.3 (DEV-34): обязательны ВСЕ shell-.js/.css, index и манифест: сбой любого отменяет установку. */
 const SHELL_PATHS = [
@@ -274,6 +278,8 @@ self.addEventListener("activate", event => {
        Скачанные внешние словари (ear-dict-ext-*) не трогаем: они переживают смену имени кэша. */
     const names = await caches.keys();
     await Promise.all(names
+      /* v5.68: установленный из .zip учебник (63 МБ) не удаляется никаким обновлением. */
+      .filter(name => name !== CLAYDEN_CACHE)
       .filter(name => (name.startsWith("ear-shell-") && name !== SHELL_CACHE)
         || (name.startsWith("ear-data-") && name !== DATA_CACHE)
         || (name.startsWith("ear-ambience-") && name !== AMBIENCE_CACHE)
@@ -301,6 +307,7 @@ async function navigation(request) {
   const url = new URL(request.url);
   /* v5.6 (P0-01): даже если навигация дошла сюда, вложенное приложение отдаём его обработчиком. */
   if (isMathPath(url)) return mathApp(request, DATA_CACHE);
+  if (isClaydenPath(url)) return claydenApp(request);
   const appDocument = url.pathname === scope.pathname || url.pathname === new URL("./index.html", scope).pathname;
   const cached = appDocument ? (await shell.match(scoped("./index.html")) || await shell.match(scoped("./"))) : null;
   if (cached) return cached;
@@ -415,6 +422,33 @@ function isMathPath(url) {
   return url.pathname.startsWith(new URL("./apps/math/", scope).pathname);
 }
 
+function isClaydenPath(url) {
+  return url.pathname.startsWith(new URL("./apps/clayden/", scope).pathname);
+}
+
+/* v5.68: строго cache-first. Книга установлена из личного .zip и на сервере (GitHub Pages)
+   отсутствует, поэтому сохранённый файл отдаётся сразу, без сети и фоновой перепроверки.
+   Сеть — только при промахе (локальная разработка); !ok, перенаправления и 206 не кэшируются. */
+async function claydenApp(request) {
+  const cache = await caches.open(CLAYDEN_CACHE);
+  const bare = request.url.split(/[?#]/)[0];
+  const key = bare.endsWith("/") ? bare + "index.html" : bare;
+  const hit = await cache.match(request, { ignoreSearch: true, ignoreVary: true }) || await cache.match(key);
+  if (hit) return hit;
+  try {
+    const response = await fetch(request.url);
+    if (response.ok && !response.redirected && response.status !== 206) {
+      try { await cache.put(key, response.clone()); }
+      catch { /* квота не должна ломать отдачу */ }
+    }
+    return response;
+  } catch {
+    return new Response("Офлайн: этой части книги нет на устройстве.", {
+      status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" }
+    });
+  }
+}
+
 /* v5.41: промах Range-кэша — отдаём сеть сразу и догружаем ПОЛНЫЙ файл в фоне. */
 function rangeCacheTarget(url) {
   if (url.pathname.startsWith(new URL("./audio/ambience/", scope).pathname)) return AMBIENCE_CACHE;
@@ -473,6 +507,11 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (!["http:", "https:"].includes(url.protocol) || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  /* v5.68: ./apps/clayden/* — раньше Range и navigate: только monolith-clayden-v1, затем сеть. */
+  if (url.pathname.includes("/apps/clayden/")) {
+    event.respondWith(claydenApp(request).catch(() => Response.error()));
+    return;
+  }
   const rangeHeader = request.headers.get("Range");
   if (rangeHeader) {
     if (!isRangeablePath(url)) return;

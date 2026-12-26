@@ -1,4 +1,25 @@
-# CURRENT_SPEC — earApp v5.66
+# CURRENT_SPEC — earApp v5.68
+
+## v5.68 — On-Device Clayden .zip Installer into Persistent Cache API
+
+- `public/apps/clayden/` исключён из репозитория (`.gitignore`): на GitHub Pages файлов книги нет.
+- Импорт: `importClaydenZipToCache` (`math_embed.js`) читает архив общим `ZipArchive` из `zip.js` (Store/Deflate, data descriptor, CRC; ZIP64 — только для этой установки). `normalizeClaydenZipPath` снимает префикс `clayden/` и отбрасывает служебные и опасные пути; `claydenMimeType` задаёт Content-Type.
+- До первой записи проверяются `index.html` и `data/clayden/manifest.json`. Запись — порциями по 12, `manifest.json` и `index.html` последними; отмена или сбой убирают только добавленное этой попыткой. Метаданные — `hub_clayden_install_v1`.
+- UI: карточка `clayden-install-card` (`clayden-zip-import`, `clayden-zip-input`, `clayden-zip-progress`), значок «Нужен .zip книги» в выборе книг; в офлайн-панели — переустановка и `clayden-cache-clear` с подтверждением. Установка продолжается при уходе из раздела.
+- `sw.js`: `./apps/clayden/*` — строго cache-first из `monolith-clayden-v1`, сеть только при промахе; фоновой перепроверки нет (обновить локальную сборку — очистить кэш или переустановить).
+- `clearClaydenOfflineCache` не трогает `clayden.*`. Контраст заголовков выносок добавляет `buildMathThemeCss`.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.68`, `SHELL_CACHE=ear-shell-v568-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним.
+- Проверки: `tests/v568_clayden_zip_importer.test.mjs`.
+
+## v5.67 — Interactive Books Slot: Living Math + Clayden Organic Chemistry
+
+- Плитка Хаба сохраняет `id: "math"` и заголовок «Живая математика»; сетка остаётся 3 × 4. Внутри — `books-picker` с карточками `book-pick-perelman` и `book-pick-clayden`, в книге — переключатель `book-switch-perelman` / `book-switch-clayden`. Реестр `INTERACTIVE_BOOKS`, последний выбор — `hub_interactive_book_v1`.
+- Обе книги открываются в iframe и получают палитру и `data-mode` Хаба. Clayden (`public/apps/clayden/`) — локальная сборка; без неё показывается спокойная подсказка.
+- Офлайн: `sw.js` держит постоянный `monolith-clayden-v1` (cache-first; оболочка и JSON перепроверяются в фоне). Файлов Clayden в `SHELL_PATHS` нет. Панель скачивает тексты всех глав или всю книгу порциями по 6, с отменой и продолжением.
+- Бэкап: провайдер `clayden` выгружает все `clayden.*`; восстановление объединяет, а не затирает.
+- Облако: `hub_sync/clayden` (`CLAYDEN_SYNC_DOC`), поэлементное слияние по времени изменения с отметками удаления (`hub_clayden_stamps_v1`); ключи `perelman.*` не затрагиваются.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.67`, `SHELL_CACHE=ear-shell-v567-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS` без новых JS/CSS в `public/`, `./data/library.json` последним.
+- Проверки: `tests/v567_clayden_integration.test.mjs`.
 
 ## v5.66 — Editorial News Redesign: Single Unified 3 × 7 Screen, Real Clear-All & Strict Topic Relevance
 

@@ -6,3 +6,6 @@
 Thumbs.db
 tmp/
 bundle_*.txt
+
+# Local-only copyrighted Clayden book (installed on devices via .zip import)
+public/apps/clayden/

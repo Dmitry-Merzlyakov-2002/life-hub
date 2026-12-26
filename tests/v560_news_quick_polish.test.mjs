@@ -331,10 +331,10 @@ test("v5.60 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.60 VERSION: 5.60 синхронна в коде, документации, CI и руководстве", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.66");
+  assert.equal(version, "5.68");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v566-1");
+  assert.equal(shell, "ear-shell-v568-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -353,7 +353,7 @@ test("v5.60 VERSION: 5.60 синхронна в коде, документаци
   assert.ok(pages.includes(`APP_VERSION = "${version}"`));
   assert.ok(pages.includes(`MONOLITH v${version}`));
   assert.ok(pages.includes("sleep 20"));
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.66"));
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.68"));
   assert.ok(readText("CURRENT_SPEC.md").includes("APP_RELEASE=5.33"), "историческая строка v5.33 потеряна");
   assert.ok(readText("README.md").includes("## MONOLITH v5.60"));
   assert.equal((readText("README.md").match(/```/g) || []).length % 2, 0);

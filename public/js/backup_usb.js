@@ -29,7 +29,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.66";
+export const APP_VERSION = "5.68";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -247,7 +247,7 @@ export function createZipBlob(entries, { now = new Date() } = {}) {
 export const BACKUP_SECTIONS = Object.freeze([
   "reader_en", "roadmap", "expenses", "habits", "ru_reader", "translator",
   "pronunciation", "notes", "notes_secret", "vault_docs", "vault_cards", "news",
-  "vocab_triage", "runglish", "inspiration", "math", "planner"
+  "vocab_triage", "runglish", "inspiration", "math", "clayden", "planner"
 ]);
 export const BACKUP_BUILTIN_SECTIONS = Object.freeze(["reader_en", "roadmap"]);
 
@@ -267,6 +267,8 @@ const PROVIDER_LOADERS = Object.freeze({
   inspiration: () => import("./modules/inspiration.js"),
   notes_secret: () => import("./modules/notes.js"),
   math: () => import("./modules/math_embed.js"),
+  /* v5.67: прогресс Clayden регистрирует тот же модуль интерактивных книг. */
+  clayden: () => import("./modules/math_embed.js"),
   planner: () => import("./modules/planner.js")
 });
 

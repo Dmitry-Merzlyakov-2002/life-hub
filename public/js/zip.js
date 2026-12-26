@@ -29,8 +29,46 @@ const read = async (file, start, length) => {
   return new Uint8Array(await file.slice(start, start + length).arrayBuffer());
 };
 
+/* v5.68: ZIP64 включается только по запросу (установка книги из .zip);
+   импорт обычных книг ведёт себя как раньше. */
+const ZIP64_MARK = 0xFFFFFFFF;
+const readU64 = (view, at) => view.getUint32(at, true) + view.getUint32(at + 4, true) * 0x100000000;
+
+async function readZip64End(file, endOffset) {
+  if (endOffset < 20) return null;
+  const locator = await read(file, endOffset - 20, 20);
+  const locatorView = new DataView(locator.buffer, locator.byteOffset, locator.byteLength);
+  if (locatorView.getUint32(0, true) !== 0x07064B50) return null;
+  if (locatorView.getUint32(4, true) || locatorView.getUint32(16, true) > 1) throw new Error("Многотомные ZIP не поддерживаются.");
+  const at = readU64(locatorView, 8);
+  const record = await read(file, at, 56);
+  const view = new DataView(record.buffer, record.byteOffset, record.byteLength);
+  if (view.getUint32(0, true) !== 0x06064B50) throw new Error("Повреждён ZIP64: не найдена конечная запись.");
+  if (view.getUint32(16, true) || view.getUint32(20, true)) throw new Error("Многотомные ZIP не поддерживаются.");
+  return { countDisk: readU64(view, 24), count: readU64(view, 32), centralSize: readU64(view, 40), centralOffset: readU64(view, 48), recordOffset: at };
+}
+
+/* Extra 0x0001 перечисляет только те поля, что в основном заголовке равны 0xFFFFFFFF. */
+function zip64Fields(extra, values) {
+  const view = new DataView(extra.buffer, extra.byteOffset, extra.byteLength);
+  for (let at = 0; at + 4 <= extra.length;) {
+    const id = view.getUint16(at, true), length = view.getUint16(at + 2, true);
+    if (id !== 1) { at += 4 + length; continue; }
+    let cursor = at + 4;
+    const limit = Math.min(extra.length, cursor + length);
+    return values.map(value => {
+      if (value !== ZIP64_MARK) return value;
+      if (cursor + 8 > limit) throw new Error("Повреждено поле ZIP64.");
+      const wide = readU64(view, cursor);
+      cursor += 8;
+      return wide;
+    });
+  }
+  throw new Error("Повреждено поле ZIP64.");
+}
+
 export class ZipArchive {
-  static async open(file) {
+  static async open(file, { zip64 = false, sanitizePath = safeZipPath } = {}) {
     if (!(file instanceof Blob) || file.size < 22 || file.size > LIMITS.zipBytes) throw new Error("Выберите ZIP книги размером до 512 МиБ, без аудиофайла.");
     const tailOffset = Math.max(0, file.size - 65557);
     const tail = await read(file, tailOffset, file.size - tailOffset);
@@ -41,11 +79,14 @@ export class ZipArchive {
     }
     if (end < 0) throw new Error("Повреждён ZIP: не найдена конечная запись EOCD.");
     const disk = view.getUint16(end + 4, true), centralDisk = view.getUint16(end + 6, true);
-    const count = view.getUint16(end + 10, true), countDisk = view.getUint16(end + 8, true);
-    const centralSize = view.getUint32(end + 12, true), centralOffset = view.getUint32(end + 16, true);
+    let count = view.getUint16(end + 10, true), countDisk = view.getUint16(end + 8, true);
+    let centralSize = view.getUint32(end + 12, true), centralOffset = view.getUint32(end + 16, true);
+    let centralEnd = tailOffset + end;
+    const wide = zip64 ? await readZip64End(file, tailOffset + end) : null;
+    if (wide) ({ count, countDisk, centralSize, centralOffset, recordOffset: centralEnd } = wide);
     if (disk || centralDisk || countDisk !== count) throw new Error("Многотомные ZIP не поддерживаются.");
-    if (count === 65535 || centralSize === 0xFFFFFFFF || centralOffset === 0xFFFFFFFF) throw new Error("ZIP64 не поддерживается. Пересоберите архив обычным ZIP; .m4b кладите внутрь ZIP рядом с meta.json, а не наоборот.");
-    if (!count || count > LIMITS.entries || centralSize > LIMITS.centralBytes || centralOffset + centralSize !== tailOffset + end) throw new Error("Повреждён или слишком большой центральный каталог ZIP.");
+    if (!wide && (count === 65535 || centralSize === 0xFFFFFFFF || centralOffset === 0xFFFFFFFF)) throw new Error("ZIP64 не поддерживается. Пересоберите архив обычным ZIP; .m4b кладите внутрь ZIP рядом с meta.json, а не наоборот.");
+    if (!count || count > LIMITS.entries || centralSize > LIMITS.centralBytes || centralOffset + centralSize !== centralEnd) throw new Error("Повреждён или слишком большой центральный каталог ZIP.");
     const bytes = await read(file, centralOffset, centralSize);
     const central = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const entries = new Map();
@@ -54,15 +95,21 @@ export class ZipArchive {
     for (let index = 0; index < count; index++) {
       if (cursor + 46 > bytes.length || central.getUint32(cursor, true) !== 0x02014B50) throw new Error("Повреждён Central Directory ZIP.");
       const flags = central.getUint16(cursor + 8, true), method = central.getUint16(cursor + 10, true);
-      const checksum = central.getUint32(cursor + 16, true), compressed = central.getUint32(cursor + 20, true), size = central.getUint32(cursor + 24, true);
+      const checksum = central.getUint32(cursor + 16, true);
+      let compressed = central.getUint32(cursor + 20, true), size = central.getUint32(cursor + 24, true);
       const nameSize = central.getUint16(cursor + 28, true), extraSize = central.getUint16(cursor + 30, true), commentSize = central.getUint16(cursor + 32, true);
-      const startDisk = central.getUint16(cursor + 34, true), attributes = central.getUint32(cursor + 38, true), offset = central.getUint32(cursor + 42, true);
+      const startDisk = central.getUint16(cursor + 34, true), attributes = central.getUint32(cursor + 38, true);
+      let offset = central.getUint32(cursor + 42, true);
       if (cursor + 46 + nameSize + extraSize + commentSize > bytes.length) throw new Error("Обрезана запись ZIP.");
       if (flags & 0x41) throw new Error("Зашифрованные ZIP не поддерживаются. Снимите пароль.");
       if (![0, 8].includes(method)) throw new Error("Неподдерживаемое сжатие ZIP: " + method + ". Используйте Store или Deflate.");
+      if (zip64 && [size, compressed, offset].includes(ZIP64_MARK)) {
+        const extra = bytes.subarray(cursor + 46 + nameSize, cursor + 46 + nameSize + extraSize);
+        [size, compressed, offset] = zip64Fields(extra, [size, compressed, offset]);
+      }
       if ([size, compressed, offset].includes(0xFFFFFFFF) || startDisk) throw new Error("ZIP64/многотомный ZIP не поддерживается.");
       if (((attributes >>> 16) & 0xF000) === 0xA000) throw new Error("Символические ссылки в ZIP запрещены.");
-      const path = safeZipPath(decode(bytes.subarray(cursor + 46, cursor + 46 + nameSize)));
+      const path = sanitizePath(decode(bytes.subarray(cursor + 46, cursor + 46 + nameSize)));
       if (entries.has(path) || offsets.has(offset)) throw new Error("Повторяющийся файл/заголовок в ZIP: " + path);
       if (offset >= centralOffset || size > LIMITS.fileBytes) throw new Error("Файл ZIP повреждён или больше 64 МиБ: " + path);
       total += size;
@@ -74,9 +121,11 @@ export class ZipArchive {
     if (cursor !== bytes.length) throw new Error("Лишние данные в центральном каталоге ZIP.");
     const ordered = [...entries.values()].sort((a, b) => a.offset - b.offset);
     ordered.forEach((entry, index) => { entry.bound = ordered[index + 1]?.offset ?? centralOffset; });
-    return new ZipArchive(file, entries);
+    return new ZipArchive(file, entries, { zip64, sanitizePath });
   }
-  constructor(file, entries) { this.file = file; this.entries = entries; }
+  constructor(file, entries, { zip64 = false, sanitizePath = safeZipPath } = {}) {
+    this.file = file; this.entries = entries; this.zip64 = zip64; this.sanitizePath = sanitizePath;
+  }
   async blob(path) {
     const entry = this.entries.get(path);
     if (!entry || entry.directory) throw new Error("Файл отсутствует в ZIP: " + path);
@@ -85,10 +134,11 @@ export class ZipArchive {
     if (view.getUint32(0, true) !== 0x04034B50 || view.getUint16(6, true) !== entry.flags || view.getUint16(8, true) !== entry.method) throw new Error("Повреждён Local File Header: " + path);
     const nameSize = view.getUint16(26, true), extraSize = view.getUint16(28, true);
     const name = decode(await read(this.file, entry.offset + 30, nameSize));
-    if (safeZipPath(name) !== path) throw new Error("Имя Local Header не совпадает с каталогом ZIP.");
+    if (this.sanitizePath(name) !== path) throw new Error("Имя Local Header не совпадает с каталогом ZIP.");
     const start = entry.offset + 30 + nameSize + extraSize;
     if (start + entry.compressed > entry.bound) throw new Error("Перекрывающиеся или обрезанные файлы ZIP.");
-    if (!(entry.flags & 8) && (view.getUint32(14, true) !== entry.checksum || view.getUint32(18, true) !== entry.compressed || view.getUint32(22, true) !== entry.size)) throw new Error("Размер/CRC заголовков ZIP не совпадает.");
+    const wideLocal = (value, expected) => value !== expected && !(this.zip64 && value === ZIP64_MARK);
+    if (!(entry.flags & 8) && (view.getUint32(14, true) !== entry.checksum || wideLocal(view.getUint32(18, true), entry.compressed) || wideLocal(view.getUint32(22, true), entry.size))) throw new Error("Размер/CRC заголовков ZIP не совпадает.");
     let stream = this.file.slice(start, start + entry.compressed).stream();
     if (entry.method === 8) {
       try { stream = stream.pipeThrough(new DecompressionStream("deflate-raw")); }

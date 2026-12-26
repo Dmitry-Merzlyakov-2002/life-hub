@@ -896,6 +896,44 @@ input[type="checkbox"].hub-switch, .hub-switch {
 .hub-set-card.maintenance-panel { margin-top: 0; }
 @media (max-width: 380px) { .hub-set-row select { max-width: 50%; } .hub-set-btn { font-size: 13.5px; padding: 8px 6px; } }
 
+/* v5.67: интерактивные книги — выбор, переключатель и офлайн-панель */
+.math-root [hidden] { display: none !important; }
+.math-nav, .math-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.math-actions { justify-content: flex-end; }
+.math-center { display: flex; align-items: center; justify-content: center; min-width: 0; }
+.math-books { white-space: nowrap; }
+.math-switch { display: inline-flex; gap: 2px; min-width: 0; max-width: 100%; padding: 1px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.math-root .math-switch-btn { min-width: 0; min-height: 44px; padding: 4px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.math-root .math-switch-btn[aria-pressed="true"] { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font-weight: 650; }
+.math-stage { position: relative; }
+.math-loading { margin: auto; font-size: 13.5px; color: var(--muted); }
+.math-picker { flex: 1 1 auto; min-width: 0; overflow-y: auto; display: flex; padding: 16px; }
+.math-picker-grid { margin: auto; width: min(100%, 720px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.math-root .math-card { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; min-width: 0; min-height: 190px; padding: 20px; border-radius: 16px; background: var(--surface); text-align: left; }
+.math-root .math-card:hover { border-color: var(--accent); }
+.math-card-glyph { font-size: 36px; line-height: 1; color: var(--accent); font-family: var(--font-book, Georgia, serif); }
+.math-card-body { display: grid; gap: 6px; min-width: 0; }
+.math-card-title { font-family: var(--font-book, Georgia, serif); font-size: 20px; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+.math-card-author { font-size: 13.5px; line-height: 1.45; color: var(--muted); }
+.math-card-progress { font-size: 13px; color: var(--text); }
+.math-card-last { font-size: 12px; color: var(--muted); }
+.math-dl { position: absolute; z-index: 3; top: 8px; right: 8px; width: min(360px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; overflow-y: auto; display: grid; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-raised, var(--surface)); color: var(--text); box-shadow: 0 16px 40px rgba(0, 0, 0, .28); }
+.math-dl-title { margin: 0; font-size: 16px; }
+.math-dl-note, .math-dl-state { margin: 0; font-size: 13px; line-height: 1.45; }
+.math-dl-note { color: var(--muted); }
+.math-dl-bar { width: 100%; height: 8px; accent-color: var(--accent); }
+.math-dl-actions { display: grid; gap: 8px; }
+@media (max-width: 599px) {
+  .math-top { gap: 6px; padding: 0 6px; }
+  .math-books { display: none; }
+  .math-root .math-switch-btn { padding: 4px 9px; }
+  .math-picker { padding: 12px; }
+  .math-picker-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .math-root .math-card { flex-direction: row; min-height: 0; padding: 16px; }
+  .math-card-glyph { flex: none; width: 36px; text-align: center; }
+}
+@media (max-width: 374px) { .math-reload { display: none; } }
+
 /* v5.7: индикатор офлайн-готовности «Живой математики» */
 .math-offline { padding: 0 12px; border-radius: 999px; font-size: 13px; white-space: nowrap; }
 .math-offline[data-state="ready"] { color: var(--muted); border-color: transparent; background: transparent; }
@@ -2818,4 +2856,17 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   .hub-rhythm-card { padding: 10px 12px; }
 }
 
-
+/* v5.68: установка Clayden из .zip */
+.math-card-badge { justify-self: start; padding: 4px 10px; border: 1px dashed var(--border); border-radius: 999px; font-size: 12px; color: var(--muted); }
+.math-setup { flex: 1 1 auto; min-width: 0; overflow-y: auto; display: flex; padding: 16px; }
+.math-setup-body { margin: auto; width: min(100%, 460px); min-width: 0; box-sizing: border-box; display: grid; gap: 12px; justify-items: center; text-align: center; padding: 24px 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); }
+.math-setup-body p, .math-setup-title { margin: 0; overflow-wrap: anywhere; }
+.math-setup-title { font-family: var(--font-book, Georgia, serif); font-size: 22px; line-height: 1.25; }
+.math-setup-text { font-size: 14px; line-height: 1.55; }
+.math-setup-meta { font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.math-setup-error { font-size: 13.5px; line-height: 1.5; color: var(--text); border-left: 3px solid var(--accent); padding-left: 10px; text-align: left; }
+.math-root .math-setup-cta { min-height: 48px; padding: 0 22px; border-radius: 999px; border-color: transparent; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font-weight: 650; }
+.math-setup-progress { width: 100%; display: grid; gap: 10px; justify-items: center; }
+.math-setup-status { font-size: 14px; font-variant-numeric: tabular-nums; }
+.math-dl-confirm { display: grid; gap: 8px; }
+.math-hint .math-btn { align-self: center; padding: 0 18px; }
