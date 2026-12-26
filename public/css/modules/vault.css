@@ -249,6 +249,14 @@
   .vault-card-dialog { max-height: calc(100dvh - 12px); }
 }
 
+/* v5.70 (TASK 3): нижняя строка «Файл: …» в редакторе карты больше не обрезается —
+   телу диалога даём честный нижний отступ и собственную прокрутку. */
+.vault-card-dialog {
+  overflow-y: auto;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+.vault-card-dialog .vault-hint { margin-bottom: 0; }
+
 
 /* ===== v5.32: QR-карты, документы с обрезкой и спокойная шапка ===== */
 .vault-top { gap: 8px; }

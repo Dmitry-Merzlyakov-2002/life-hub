@@ -29,7 +29,7 @@ import {
   readStorageStatus, resolveModuleLook, SAFARI_BANNER_DISMISS_LS, SAFARI_BANNER_TEXT,
   readTrashItems, removeTrashItem, clearTrash, filterTrashItems, trashDaysRemaining,
   recordDiagEvent, readDiagLog, clearDiagLog, formatDiagReport,
-  readGentleEnglish, writeGentleEnglish
+  readGentleEnglish, writeGentleEnglish, readKnownWords
 } from "./storage.js";
 import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
 import { collectLocalSection, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
@@ -44,6 +44,8 @@ import {
 } from "./backup_usb.js";
 import { ZipArchive } from "./zip.js";
 import { createUiIcon, createHubIcon, createUiArrowSvg } from "./ui_icons.js";
+/* v5.70: двойная иконка «Учебники» — своя SVG-сборка на createElementNS. */
+import { createDualTextbookIcon } from "./icons.js";
 import { mountQuickCapture, parseLaunchAction } from "./quick_capture.js";
 import { getDailyC1PhraseForDate } from "./daily_phrases.js";
 import { buildMaintenancePanel, SHELL_CACHE } from "./offline.js";
@@ -473,11 +475,11 @@ export const HUB_GROUPS = Object.freeze([
 
 export const HUB_MODULES = Object.freeze([
   /* v5.11 (POL-02): три идеально сбалансированные сетки 2×2 — ни одной сиротской плитки. */
-  { id: "reader_en", icon: "book_en", title: "Книги EN", group: "daily", stage: 1, state: "active", kind: "reader", subtitle: "Английский ридер · ежедневный вход" },
+  { id: "reader_en", icon: "book_en", title: "Английский", group: "daily", stage: 1, state: "active", kind: "reader", subtitle: "10 слов в актив · воронка · IELTS Lab" },
   { id: "planner", icon: "planner", title: "Планнер", group: "daily", stage: 5, state: "active", kind: "module", entry: "planner", subtitle: "Сферы дня · список · календарь" },
   { id: "habits", icon: "habits", title: "Привычки", group: "daily", stage: 2, state: "active", kind: "module", entry: "habits", subtitle: "Серии · теплокарта · фокус дня" },
   { id: "roadmap", icon: "roadmap", title: "Roadmap", group: "daily", stage: 1, state: "active", kind: "module", entry: "roadmap", subtitle: "Маршрут B2 → C1 · 1–2 дела в день" },
-  { id: "reader_ru", icon: "book_ru", title: "Книги RU", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Русский ридер · читать и слушать" },
+  { id: "reader_ru", icon: "book_ru", title: "Книги", group: "tools", stage: 3, state: "active", kind: "module", entry: "reader_ru", subtitle: "Английский и русский ридеры" },
   { id: "translator", icon: "translator", title: "Переводчик", group: "tools", stage: 3, state: "active", kind: "module", entry: "translator", subtitle: "EN ⇄ RU · офлайн-ядро" },
   { id: "pronunciation", icon: "pronunciation", title: "Произношение", group: "tools", stage: 3, state: "active", kind: "module", entry: "pronunciation", subtitle: "Слух и голос · 44 звука" },
   { id: "math", icon: "math", title: "Живая математика", group: "tools", stage: 1, state: "active", kind: "module", entry: "math", subtitle: "Перельман и Clayden · офлайн" },
@@ -3008,7 +3010,8 @@ export function installHub(app, options = {}) {
     const tile = el("button", { type: "button", class: "hub-tile", id: "hub-tile-" + module.id, "data-module-id": module.id, "aria-label": module.title });
     tile.dataset.state = module.state;
     const iconHost = el("span", { class: "hub-tile-icon", "aria-hidden": "true" });
-    const icon = createHubIcon(module.icon, 24);
+    /* v5.70 (TASK 1): «Учебники» показывают обе книги — сигма + бензольное кольцо. */
+    const icon = module.id === "math" ? createDualTextbookIcon(24) : createHubIcon(module.icon, 24);
     if (icon) iconHost.append(icon);
     tile.append(
       iconHost,
@@ -3027,8 +3030,257 @@ export function installHub(app, options = {}) {
       setTimeout(() => { if (note.isConnected) note.remove(); }, 4200);
       return;
     }
+    /* v5.70: «Книги» сначала спрашивают язык, «Английский» открывает студию.
+       Прямые ссылки (openModule("reader_en")) по-прежнему ведут в ридер. */
+    if (module.id === "reader_ru") { openReadersPicker(); return; }
+    if (module.id === "reader_en") { openEnglishStudio(); return; }
     if (module.kind === "reader") { enterModuleLifecycle(module.id); closeHub(); return; }
     void openModule(module.id);
+  }
+
+  /* ===== v5.70 (TASK 1): «Книги» — один вход и чистый выбор языка ===== */
+  function openReadersPicker() {
+    const dialog = el("dialog", {
+      class: "hub-settings-dialog bottom-sheet hub-readers-picker",
+      "data-testid": "readers-picker",
+      "aria-label": "Книги: английский или русский ридер"
+    });
+    const head = el("div", { class: "hub-settings-head hub-picker-head" });
+    head.append(
+      el("h2", { text: "Книги" }),
+      el("p", { class: "hub-muted", text: "Английский и русский ридеры" })
+    );
+    const close = el("button", { type: "button", class: "hub-picker-close", text: "Закрыть" });
+    close.addEventListener("click", () => { try { dialog.close(); } catch { /* уже закрыт */ } });
+    head.append(close);
+    const body = el("div", { class: "hub-settings-body hub-picker-body" });
+    const card = (testId, title, subtitle, onPick) => {
+      const button = el("button", { type: "button", class: "hub-picker-card", "data-testid": testId });
+      button.append(el("strong", { class: "hub-picker-title", text: title }), el("small", { class: "hub-picker-sub", text: subtitle }));
+      button.addEventListener("click", onPick);
+      return button;
+    };
+    body.append(
+      card("reader-pick-en", "Книги EN", "Английский ридер · читать и слушать", () => {
+        try { dialog.close(); } catch { /* уже закрыт */ }
+        enterModuleLifecycle("reader_en");
+        closeHub();
+      }),
+      card("reader-pick-ru", "Книги RU", "Русский ридер · читать и слушать", () => {
+        try { dialog.close(); } catch { /* уже закрыт */ }
+        void openModule("reader_ru");
+      })
+    );
+    dialog.append(head, body);
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+  }
+
+  /* ===== v5.70 (TASK 1): «Английский» — единая студия языка в 4 вкладки ===== */
+  function englishActiveToday() {
+    const cards = Array.isArray(app?.srs?.cards) ? app.srs.cards : [];
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const from = start.getTime();
+    let count = 0;
+    for (const card of cards) {
+      const stamp = Number(card?.created_at || 0);
+      if (stamp >= from) count += 1;
+    }
+    return count;
+  }
+
+  function openIeltsLab() {
+    const lab = app?.ielts;
+    if (lab && typeof lab.open === "function") { lab.open(); return; }
+    void import("./ielts.js").then(mod => {
+      const api = typeof mod.installIelts === "function" ? mod.installIelts(app) : null;
+      if (api && typeof api.open === "function") api.open();
+      else notify("IELTS Lab ещё загружается.");
+    }).catch(() => notify("IELTS Lab недоступен офлайн."));
+  }
+
+  function openEnglishStudio() {
+    const dialog = el("dialog", {
+      class: "hub-settings-dialog bottom-sheet hub-studio",
+      "data-testid": "english-studio",
+      "aria-label": "Английский: студия"
+    });
+    const head = el("div", { class: "hub-settings-head hub-studio-head" });
+    head.append(
+      el("h2", { class: "hub-studio-title", text: "Английский" }),
+      el("p", { class: "hub-muted", text: "10 слов в актив · воронка · IELTS Lab" })
+    );
+    const close = el("button", { type: "button", class: "hub-studio-close", text: "×" });
+    close.setAttribute("aria-label", "Закрыть");
+    close.addEventListener("click", () => { try { dialog.close(); } catch { /* уже закрыт */ } });
+    head.append(close);
+    const tabs = el("div", { class: "hub-studio-tabs", role: "tablist", "aria-label": "Разделы английского" });
+    const body = el("div", { class: "hub-settings-body hub-studio-body" });
+
+    const openSrsView = () => {
+      try { dialog.close(); } catch { /* уже закрыт */ }
+      closeHub();
+      try { app?.navigate?.("srs"); } catch { /* Ридер останется доступен из нижнего меню */ }
+    };
+    const withFunnel = call => () => {
+      const api = app?.srs;
+      if (api && typeof api[call] === "function") { api[call](); return; }
+      notify("Слова ещё загружаются — попробуйте через секунду.");
+    };
+    const button = (text, testId, onClick) => {
+      const b = el("button", { type: "button", class: "hub-studio-cta", "data-testid": testId, text });
+      b.addEventListener("click", onClick);
+      return b;
+    };
+
+    const panels = {
+      plan: () => {
+        const panel = el("section", { class: "hub-studio-panel", "data-testid": "english-studio-plan" });
+        const api = app?.srs;
+        let pipeline = null;
+        try { if (api && typeof api.dailyPipeline === "function") pipeline = api.dailyPipeline(); } catch { pipeline = null; }
+        const fallbackSteps = [
+          { id: "selected", order: 1, title: "Шаг 1 · Отбор 10 слов", subtitle: "Воронка текста или свайп B2–C1: сегодняшние десять слов.", progressLabel: "0 / 10", done: false },
+          { id: "spoken", order: 2, title: "Шаг 2 · Звук вслух", subtitle: "Production Effect: слушаем и произносим каждое слово вслух.", progressLabel: "0 / 10", done: false },
+          { id: "recalled", order: 3, title: "Шаг 3 · Коллокации и смысловой Cloze", subtitle: "Retrieval Practice: значение на виду, слово спрятано.", progressLabel: "0 / 10", done: false },
+          { id: "activated", order: 4, title: "Шаг 4 · Вывод в актив", subtitle: "Involvement Load: 2–4 своих предложения с сегодняшними словами.", progressLabel: "0 / 10", done: false }
+        ];
+        const steps = Array.isArray(pipeline?.steps) && pipeline.steps.length ? pipeline.steps : fallbackSteps;
+        const active = Number(pipeline?.activeWordsCount) || 0;
+        panel.append(el("div", { class: "hub-studio-plan-head" }, [
+          el("h3", { class: "hub-studio-plan-title", "data-testid": "daily-pipeline-progress", text: `План дня · ${active} / 10 слов в активе` }),
+          el("p", { class: "hub-muted", "data-testid": "english-studio-active", text: `Сегодня добавлено: ${englishActiveToday()} слов · цель 10 в активе` })
+        ]));
+        const openStep = step => {
+          const number = Number(step?.order) || 1;
+          if (api && typeof api.openPipelineStep === "function") { api.openPipelineStep(number); return; }
+          if (number <= 1) { withFunnel("openVocabFunnel")(); return; }
+          notify("Слова ещё загружаются — попробуйте через секунду.");
+        };
+        const stepList = el("div", { class: "hub-studio-steps" });
+        steps.forEach((step, index) => {
+          const number = Number(step.order) || index + 1;
+          const card = el("button", { type: "button", class: "hub-studio-step", "data-testid": "daily-step-" + number });
+          card.dataset.done = step.done ? "true" : "false";
+          card.append(
+            el("strong", { class: "hub-studio-step-title", text: String(step.title || "") }),
+            el("small", { class: "hub-studio-step-sub", text: String(step.subtitle || "") }),
+            el("span", { class: "hub-studio-step-progress", text: (step.done ? "✓ " : "") + String(step.progressLabel || "") })
+          );
+          if (step.id === "activated") card.append(el("span", { class: "hub-studio-step-badge", text: "В активе" }));
+          card.addEventListener("click", () => openStep(step));
+          stepList.append(card);
+        });
+        panel.append(stepList);
+        const quick = el("div", { class: "hub-studio-quick" });
+        quick.append(
+          button("Повторить SRS сейчас", "english-studio-review", openSrsView),
+          button("Active Recall · 3 мин", "english-studio-recall", () => {
+            if (api && typeof api.openActiveRecall === "function") { api.openActiveRecall(); return; }
+            openSrsView();
+          })
+        );
+        panel.append(quick);
+        const extras = el("section", { class: "hub-studio-extras", "data-testid": "english-free-extras" });
+        extras.append(el("p", { class: "hub-muted hub-studio-extras-label", text: "Дополнительно по настроению" }));
+        const strip = el("div", { class: "hub-studio-pills" });
+        const pill = (label, testId, onClick) => {
+          const b = el("button", { type: "button", class: "hub-studio-pill", "data-testid": testId, text: label });
+          b.addEventListener("click", onClick);
+          return b;
+        };
+        strip.append(
+          pill("IELTS Lab", "english-free-ielts", openIeltsLab),
+          pill("Воронка текста", "english-free-funnel", withFunnel("openVocabFunnel")),
+          pill("Свайп B2–C1", "english-free-swipe", withFunnel("openWordTinder")),
+          pill("Произношение", "english-studio-pron", () => {
+            try { dialog.close(); } catch { /* уже закрыт */ }
+            void openModule("pronunciation");
+          }),
+          pill("Книги EN", "english-free-books", () => {
+            try { dialog.close(); } catch { /* уже закрыт */ }
+            enterModuleLifecycle("reader_en");
+            closeHub();
+          })
+        );
+        extras.append(strip);
+        panel.append(extras);
+        return panel;
+      },
+      funnel: () => {
+        const panel = el("section", { class: "hub-studio-panel", "data-testid": "english-studio-funnel" });
+        let known = 0;
+        try { known = readKnownWords().lemmas.length; } catch { known = 0; }
+        panel.append(
+          el("strong", { class: "hub-studio-metric", text: `База известных: ${known} слов` }),
+          el("p", { class: "hub-muted", text: "Вставьте любой английский текст: знакомое отсекаем, незнакомое свайпаем, Топ-10 уходит в изучение." }),
+          button("Открыть воронку текста", "english-studio-funnel-open", withFunnel("openVocabFunnel")),
+          button("Свайп из словаря (B2–C1)", "english-studio-tinder", withFunnel("openWordTinder"))
+        );
+        return panel;
+      },
+      srs: () => {
+        const panel = el("section", { class: "hub-studio-panel", "data-testid": "english-studio-srs" });
+        const cards = Array.isArray(app?.srs?.cards) ? app.srs.cards : [];
+        const now = Date.now();
+        const due = cards.filter(card => card?.status !== "known" && Number(card?.due_at) <= now).length;
+        panel.append(
+          el("strong", { class: "hub-studio-metric", text: `Слова: ${cards.length} · к повторению: ${due}` }),
+          el("p", { class: "hub-muted", text: "Колоды, повторы и свайп слов живут в одном месте — «Слова»." }),
+          button("Открыть Слова (SRS)", "english-studio-srs-open", openSrsView),
+          button("Свайп слов · Знаю / Учить", "english-studio-word-tinder", withFunnel("openWordTinder"))
+        );
+        return panel;
+      },
+      ielts: () => {
+        const panel = el("section", { class: "hub-studio-panel", "data-testid": "english-studio-ielts" });
+        let status = "Подготовьте пакет для офлайн-тренировки";
+        try {
+          const snap = app?.ielts?.statusSnapshot?.();
+          if (snap && Number(snap.total) > 0) status = `Готово офлайн: ${snap.total} заданий`;
+        } catch { /* статус необязателен */ }
+        panel.append(
+          el("strong", { class: "hub-studio-metric", text: "IELTS Lab" }),
+          el("p", { class: "hub-muted hub-studio-ielts-status", "data-testid": "english-studio-ielts-status", text: status }),
+          button("Открыть IELTS Lab", "english-studio-ielts-open", openIeltsLab)
+        );
+        return panel;
+      }
+    };
+
+    const tabDefs = [["plan", "План дня"], ["funnel", "Воронка и свайп"], ["srs", "Словарь SRS"], ["ielts", "IELTS Lab"]];
+    const tabButtons = new Map();
+    let currentTab = "plan";
+    const showTab = name => {
+      currentTab = name;
+      for (const [key, tabButton] of tabButtons) {
+        const active = key === name;
+        tabButton.dataset.active = active ? "true" : "false";
+        tabButton.setAttribute("aria-selected", active ? "true" : "false");
+      }
+      body.replaceChildren(panels[name]());
+    };
+    for (const [key, label] of tabDefs) {
+      const tab = el("button", { type: "button", class: "hub-studio-tab", role: "tab", "data-testid": "english-studio-tab-" + key, text: label });
+      tab.dataset.tab = key;
+      tab.addEventListener("click", () => showTab(key));
+      tabButtons.set(key, tab);
+      tabs.append(tab);
+    }
+    dialog.append(head, tabs, body);
+    document.body.append(dialog);
+    const onSrsChange = () => {
+      try { if (dialog.open && currentTab === "plan") body.replaceChildren(panels.plan()); } catch { /* рендер обновится при следующем открытии */ }
+    };
+    document.addEventListener("ear:srschange", onSrsChange);
+    dialog.addEventListener("close", () => {
+      document.removeEventListener("ear:srschange", onSrsChange);
+      dialog.remove();
+    });
+    showTab("plan");
+    try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
   }
 
   /* v5.0: одна тема на все модули, пока пользователь не включит «свою тему». */
@@ -3881,7 +4133,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.69" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.71" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );

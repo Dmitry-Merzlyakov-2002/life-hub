@@ -1569,102 +1569,270 @@ const IELTS_SECTIONS = Object.freeze({
   L: "Listening", R: "Reading", S: "Speaking", W2: "Writing Task 2", W1: "Writing Task 1 Academic",
   GM: "Grammar Mastery", AVB: "Advanced Vocabulary Builder", GEC: "General English Course", PE: "Pronunciation Enhancement", X: "Итоги"
 });
-/* Задача: «Название ~ раздел ~ пояснение ~ минуты»; задачи дня разделены « ;; ». Все занятия по 60 минут, если не указано иное. */
-const IELTS_WEEKS = [
-  ["Неделя 1 · Listening: основы", [
-    ["2026-12-01", "Listening — Are you ready? (self-assessment) ~ L ;; Reading — Are you ready? (self-assessment) ~ R"],
-    ["2026-12-02", "Summary Completion ~ L ;; Multiple Choice ~ L"],
-    ["2026-12-03", "Table Completion ~ L ;; Sentence Completion ~ L"],
-    ["2026-12-04", "Matching ~ L ;; Labelling Maps or Plans ~ L"],
-    ["2026-12-05", "Short Answer ~ L"]]],
-  ["Неделя 2 · Listening: приёмы", [
-    ["2026-12-07", "Form Filling ~ L"],
-    ["2026-12-08", "Prediction ~ L ;; Synonyms and Paraphrasing ~ L"],
-    ["2026-12-09", "Word Limit ~ L ;; Numbers ~ L"],
-    ["2026-12-10", "Letters ~ L ;; Addresses ~ L"],
-    ["2026-12-11", "Dates ~ L ;; Connected Speech ~ L"],
-    ["2026-12-12", "Signposting ~ L"]]],
-  ["Неделя 3 · Listening → Speaking", [
-    ["2026-12-14", "Vocabulary ~ L"],
-    ["2026-12-15", "Practice ~ L ~ финальный модуль Listening ;; Overview ~ S"],
-    ["2026-12-16", "Think Like an Examiner ~ S ;; Everything You Need to Know About Part 1 ~ S"],
-    ["2026-12-17", "My Unique Part 2 Strategy ~ S ;; Everything You Need to Know About Part 3 ~ S"],
-    ["2026-12-18", "Vocabulary ~ S ;; Grammar ~ S"],
-    ["2026-12-19", "Pronunciation ~ S"]]],
-  ["Неделя 4 · Speaking → Reading", [
-    ["2026-12-21", "Fluency and Coherence ~ S"],
-    ["2026-12-22", "Practice and Final Test Day ~ S ~ финальный модуль Speaking ;; Short Answer ~ R"],
-    ["2026-12-23", "Matching Headings ~ R ;; Multiple Choice ~ R"],
-    ["2026-12-24", "True/False/Not Given ~ R ;; Labelling a Diagram ~ R"],
-    ["2026-12-25", "Matching Names ~ R ;; Matching Information ~ R"],
-    ["2026-12-26", "Table Completion ~ R"]]],
-  ["Неделя 5 · Reading → Writing Task 2", [
-    ["2026-12-28", "Yes/No/Not Given ~ R"],
-    ["2026-12-29", "Summary Completion ~ R ;; Matching Sentences ~ R"],
-    ["2026-12-30", "Sentence Completion ~ R ~ финальный модуль Reading ;; Welcome And Overview ~ W2"],
-    ["2026-12-31", "Understand and Analyse ANY Task 2 Question ~ W2 ;; How to Think Like an Examiner ~ W2"],
-    ["2027-01-01", "Ideas and Reducing Language Errors ~ W2 ;; Introductions ~ W2 ~ формула из двух предложений"],
-    ["2027-01-02", "Main Body Paragraphs ~ W2 ~ Topic → Explanation → Example"]]],
-  ["Неделя 6 · Writing Task 2 → Task 1", [
-    ["2027-01-04", "Conclusions and Review ~ W2"],
-    ["2027-01-05", "Opinion Essays ~ W2 ;; Discussion Essays ~ W2"],
-    ["2027-01-06", "Problems/Causes and Solutions ~ W2 ;; Advantages and Disadvantages ~ W2"],
-    ["2027-01-07", "Double Questions ~ W2 ~ финальный модуль Writing Task 2 ;; Welcome ~ W1"],
-    ["2027-01-08", "Question Types and Marking Criteria ~ W1 ;; Analyse Graphs, Charts and Tables ~ W1"],
-    ["2027-01-09", "Planning, Structure and Identifying Key Features ~ W1"]]],
-  ["Неделя 7 · Writing Task 1 Academic", [
-    ["2027-01-11", "Introductions and Overviews ~ W1"],
-    ["2027-01-12", "Details Paragraphs ~ W1 ;; Line Graphs and Bar Charts ~ W1"],
-    ["2027-01-13", "Pie Charts and Tables ~ W1 ;; Multiple Graphs ~ W1"],
-    ["2027-01-14", "Grammar and Vocabulary Guide ~ W1 ;; Process Questions ~ W1"],
-    ["2027-01-15", "Maps Questions ~ W1 ~ финальный модуль Writing Task 1 Academic ;; ★ Writing Feedback Session 1 — Submit Task 1 Academic ~ W1"],
-    ["2027-01-16", "Marking Criteria, Common Errors and Proofreading ~ GM"]]],
-  ["Неделя 8 · Grammar Mastery", [
-    ["2027-01-18", "Simple vs. Complex Sentences ~ GM"],
-    ["2027-01-19", "Practice — Complex Sentences 1 ~ GM ;; Practice — Complex Sentences 2 ~ GM"],
-    ["2027-01-20", "Relative Clauses ~ GM ;; Practice — Relative Clauses ~ GM"],
-    ["2027-01-21", "Conditionals ~ GM ;; Practice — Conditionals ~ GM"],
-    ["2027-01-22", "Punctuation ~ GM ;; ★ Writing Feedback Session 2 — Submit Task 2 (Opinion or Discussion) ~ W2"],
-    ["2027-01-23", "Practice — Punctuation ~ GM"]]],
-  ["Неделя 9 · Grammar Mastery: приоритет №1", [
-    ["2027-01-25", "Subject-Verb Agreement ~ GM ~ приоритет №1"],
-    ["2027-01-26", "Practice — Subject-Verb Agreement ~ GM ;; Tenses ~ GM"],
-    ["2027-01-27", "Practice — Tenses ~ GM ;; -ing or to + infinitive ~ GM"],
-    ["2027-01-28", "Practice — -ing or to + infinitive ~ GM ;; Passive vs. Active ~ GM"],
-    ["2027-01-29", "Prepositions ~ GM ;; Practice — Prepositions ~ GM"],
-    ["2027-01-30", "Nouns ~ GM"]]],
-  ["Неделя 10 · Vocabulary", [
-    ["2027-02-01", "Practice — Countable and Uncountable Nouns ~ GM"],
-    ["2027-02-02", "Articles ~ GM ;; Practice — Articles ~ GM ~ финальный модуль Grammar Mastery"],
-    ["2027-02-03", "Improvement Plan ~ AVB ;; Vocabulary Habit ~ AVB"],
-    ["2027-02-04", "Paraphrasing ~ AVB ;; Using Higher-Level Vocabulary ~ AVB"],
-    ["2027-02-05", "Accuracy ~ AVB ;; ★ Writing Feedback Session 3 — Submit Task 2 (Problems/Solutions or Adv/Disadv) ~ W2"],
-    ["2027-02-06", "Collocations ~ AVB"]]],
-  ["Неделя 11 · Vocabulary и Speaking", [
-    ["2027-02-08", "Reviewing Vocabulary ~ AVB"],
-    ["2027-02-09", "Synonyms ~ AVB ;; Keeping It Simple ~ AVB"],
-    ["2027-02-10", "★ One-to-One Lesson 1 — Mock Speaking Test ~ S ~ ~ 30 ;; The Environment ~ AVB"],
-    ["2027-02-11", "Health ~ AVB ;; Business ~ AVB"],
-    ["2027-02-12", "★ Writing Feedback Session 4 — Submit Task 1 Academic (hardest type) ~ W1 ;; Describing Feelings ~ AVB"],
-    ["2027-02-13", "Improving Your Vocabulary ~ GEC"]]],
-  ["Неделя 12 · Pronunciation", [
-    ["2027-02-15", "Improving Your Pronunciation ~ GEC"],
-    ["2027-02-16", "Common Mistakes and Useful Resources ~ PE ;; The Individual Sounds of English ~ PE"],
-    ["2027-02-17", "Pronouncing Each Sound Correctly ~ PE ;; Sentences and Pronunciation Features ~ PE"],
-    ["2027-02-18", "Noticing Pronunciation Features ~ PE ;; ★ Writing Feedback Session 5 — Submit Task 2 (final polish) ~ W2"],
-    ["2027-02-19", "Producing Features Accurately ~ PE ;; Grammatical Intonation ~ PE"],
-    ["2027-02-20", "Maintaining Improvements and Test Day ~ PE"]]],
-  ["Неделя 13 · Повторение и финал", [
-    ["2027-02-22", "Paraphrasing in Task 2 Essays ~ GEC"],
-    ["2027-02-23", "Formal vs. Informal Language ~ GEC ;; Sounding More Fluent ~ GEC"],
-    ["2027-02-24", "★ One-to-One Lesson 2 — Final Mock Speaking Test ~ S ~ ~ 30 ;; Improving Your English Every Day ~ GEC"],
-    ["2027-02-25", "Improving Your Speaking ~ GEC ;; Improving Your Writing ~ GEC"],
-    ["2027-02-26", "Improving Your Grammar ~ GEC ;; Sentence Stress ~ GEC"],
-    ["2027-02-27", "Light review of 5 writing feedback reports & 2 mock Speaking notes ~ X"],
-    ["2027-02-28", "День отдыха перед экзаменом (без зубрёжки) ~ X ~ ~ 0"],
-    ["2027-03-01", "★ День экзамена IELTS ~ X ~ ~ 0"]]]
-];
+/* ---------- v5.71: канонический план IELTS Advantage VIP ---------- */
+/* 129 уроков, 1 дек 2026 → 27 фев 2027; у каждого урока — точная прямая ссылка Kajabi. */
+export const ROADMAP_LESSONS = Object.freeze([
+  Object.freeze({ id: "l01-001", week: 1, date: "2026-12-01", skill: "Listening", title: "Listening - Are you ready?", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696740/posts/2187902458" }),
+  Object.freeze({ id: "l01-002", week: 1, date: "2026-12-01", skill: "Reading", title: "Reading - Are you ready?", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157710113/posts/2187903611" }),
+  Object.freeze({ id: "l01-003", week: 1, date: "2026-12-02", skill: "Listening", title: "Summary Completion", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901573" }),
+  Object.freeze({ id: "l01-004", week: 1, date: "2026-12-02", skill: "Listening", title: "Multiple Choice", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901597" }),
+  Object.freeze({ id: "l01-005", week: 1, date: "2026-12-03", skill: "Listening", title: "Table Completion", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901621" }),
+  Object.freeze({ id: "l01-006", week: 1, date: "2026-12-03", skill: "Listening", title: "Sentence Completion", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901693" }),
+  Object.freeze({ id: "l01-007", week: 1, date: "2026-12-04", skill: "Listening", title: "Matching", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901711" }),
+  Object.freeze({ id: "l01-008", week: 1, date: "2026-12-04", skill: "Listening", title: "Labelling Maps or Plans", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901774" }),
+  Object.freeze({ id: "l01-009", week: 1, date: "2026-12-05", skill: "Listening", title: "Short Answer", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901784" }),
+  Object.freeze({ id: "l02-010", week: 2, date: "2026-12-07", skill: "Listening", title: "Form Filling", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696733/posts/2187901816" }),
+  Object.freeze({ id: "l02-011", week: 2, date: "2026-12-08", skill: "Listening", title: "Prediction", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187901849" }),
+  Object.freeze({ id: "l02-012", week: 2, date: "2026-12-08", skill: "Listening", title: "Synonyms and Paraphrasing", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902002" }),
+  Object.freeze({ id: "l02-013", week: 2, date: "2026-12-09", skill: "Listening", title: "Word Limit", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902028" }),
+  Object.freeze({ id: "l02-014", week: 2, date: "2026-12-09", skill: "Listening", title: "Numbers", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902047" }),
+  Object.freeze({ id: "l02-015", week: 2, date: "2026-12-10", skill: "Listening", title: "Letters", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902075" }),
+  Object.freeze({ id: "l02-016", week: 2, date: "2026-12-10", skill: "Listening", title: "Addresses", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902087" }),
+  Object.freeze({ id: "l02-017", week: 2, date: "2026-12-11", skill: "Listening", title: "Dates", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902121" }),
+  Object.freeze({ id: "l02-018", week: 2, date: "2026-12-11", skill: "Listening", title: "Connected Speech", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902185" }),
+  Object.freeze({ id: "l02-019", week: 2, date: "2026-12-12", skill: "Listening", title: "Signposting", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902194" }),
+  Object.freeze({ id: "l03-020", week: 3, date: "2026-12-14", skill: "Listening", title: "Vocabulary", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696738/posts/2187902211" }),
+  Object.freeze({ id: "l03-021", week: 3, date: "2026-12-15", skill: "Listening", title: "Practice", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696740/posts/2187902274" }),
+  Object.freeze({ id: "l03-022", week: 3, date: "2026-12-15", skill: "Speaking", title: "Overview", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697520/posts/2187903119" }),
+  Object.freeze({ id: "l03-023", week: 3, date: "2026-12-16", skill: "Speaking", title: "Think Like an Examiner", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697522/posts/2187903189" }),
+  Object.freeze({ id: "l03-024", week: 3, date: "2026-12-16", skill: "Speaking", title: "Everything You Need to Know About Part 1", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697523/posts/2187903226" }),
+  Object.freeze({ id: "l03-025", week: 3, date: "2026-12-17", skill: "Speaking", title: "My Unique Part 2 Strategy", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697523/posts/2187903248" }),
+  Object.freeze({ id: "l03-026", week: 3, date: "2026-12-17", skill: "Speaking", title: "Everything You Need to Know About Part 3", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697523/posts/2187903271" }),
+  Object.freeze({ id: "l03-027", week: 3, date: "2026-12-18", skill: "Speaking", title: "Vocabulary", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697565/posts/2187903310" }),
+  Object.freeze({ id: "l03-028", week: 3, date: "2026-12-18", skill: "Speaking", title: "Grammar", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697565/posts/2187903315" }),
+  Object.freeze({ id: "l03-029", week: 3, date: "2026-12-19", skill: "Speaking", title: "Pronunciation", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697565/posts/2187903321" }),
+  Object.freeze({ id: "l04-030", week: 4, date: "2026-12-21", skill: "Speaking", title: "Fluency and Coherence", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697565/posts/2187903328" }),
+  Object.freeze({ id: "l04-031", week: 4, date: "2026-12-22", skill: "Speaking", title: "Practice and Test Day", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697576/posts/2187903614" }),
+  Object.freeze({ id: "l04-032", week: 4, date: "2026-12-22", skill: "Reading", title: "Short Answer", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903074" }),
+  Object.freeze({ id: "l04-033", week: 4, date: "2026-12-23", skill: "Reading", title: "Matching Headings", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903078" }),
+  Object.freeze({ id: "l04-034", week: 4, date: "2026-12-23", skill: "Reading", title: "Multiple Choice", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903088" }),
+  Object.freeze({ id: "l04-035", week: 4, date: "2026-12-24", skill: "Reading", title: "True / False / Not Given", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903090" }),
+  Object.freeze({ id: "l04-036", week: 4, date: "2026-12-24", skill: "Reading", title: "Labelling a Diagram", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903108" }),
+  Object.freeze({ id: "l04-037", week: 4, date: "2026-12-25", skill: "Reading", title: "Matching Names", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903117" }),
+  Object.freeze({ id: "l04-038", week: 4, date: "2026-12-25", skill: "Reading", title: "Matching Information", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903140" }),
+  Object.freeze({ id: "l04-039", week: 4, date: "2026-12-26", skill: "Reading", title: "Table Completion", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903181" }),
+  Object.freeze({ id: "l05-040", week: 5, date: "2026-12-28", skill: "Reading", title: "Yes / No / Not Given", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903190" }),
+  Object.freeze({ id: "l05-041", week: 5, date: "2026-12-29", skill: "Reading", title: "Summary Completion", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903207" }),
+  Object.freeze({ id: "l05-042", week: 5, date: "2026-12-29", skill: "Reading", title: "Matching Sentences", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903210" }),
+  Object.freeze({ id: "l05-043", week: 5, date: "2026-12-30", skill: "Reading", title: "Sentence Completion", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696883/posts/2187903217" }),
+  Object.freeze({ id: "l05-044", week: 5, date: "2026-12-30", skill: "Writing Task 2", title: "Welcome And Overview", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187900428" }),
+  Object.freeze({ id: "l05-045", week: 5, date: "2026-12-31", skill: "Writing Task 2", title: "Understand and Analyse ANY Task 2 Question", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187900597" }),
+  Object.freeze({ id: "l05-046", week: 5, date: "2026-12-31", skill: "Writing Task 2", title: "How to Think Like an Examiner", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187900609" }),
+  Object.freeze({ id: "l05-047", week: 5, date: "2027-01-01", skill: "Writing Task 2", title: "Ideas and Reducing Language Errors", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187900638" }),
+  Object.freeze({ id: "l05-048", week: 5, date: "2027-01-01", skill: "Writing Task 2", title: "Introductions", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187900668" }),
+  Object.freeze({ id: "l05-049", week: 5, date: "2027-01-02", skill: "Writing Task 2", title: "Main Body Paragraphs", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187900689" }),
+  Object.freeze({ id: "l06-050", week: 6, date: "2027-01-04", skill: "Writing Task 2", title: "Conclusions and Review", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187900727" }),
+  Object.freeze({ id: "l06-051", week: 6, date: "2027-01-05", skill: "Writing Task 2", title: "Opinion Essays", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187901322" }),
+  Object.freeze({ id: "l06-052", week: 6, date: "2027-01-05", skill: "Writing Task 2", title: "Discussion Essays", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187901339" }),
+  Object.freeze({ id: "l06-053", week: 6, date: "2027-01-06", skill: "Writing Task 2", title: "Problems / Causes and Solutions", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187901360" }),
+  Object.freeze({ id: "l06-054", week: 6, date: "2027-01-06", skill: "Writing Task 2", title: "Advantages and Disadvantages", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187901369" }),
+  Object.freeze({ id: "l06-055", week: 6, date: "2027-01-07", skill: "Writing Task 2", title: "Double Questions", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996/posts/2187901375" }),
+  Object.freeze({ id: "l06-056", week: 6, date: "2027-01-07", skill: "Writing Task 1 Academic", title: "Welcome", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901576" }),
+  Object.freeze({ id: "l06-057", week: 6, date: "2027-01-08", skill: "Writing Task 1 Academic", title: "Question Types & Marking Criteria", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901588" }),
+  Object.freeze({ id: "l06-058", week: 6, date: "2027-01-08", skill: "Writing Task 1 Academic", title: "Analyse Graphs, Charts and Tables", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901602" }),
+  Object.freeze({ id: "l06-059", week: 6, date: "2027-01-09", skill: "Writing Task 1 Academic", title: "Planning, Structure and Identifying Key Features", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901611" }),
+  Object.freeze({ id: "l07-060", week: 7, date: "2027-01-11", skill: "Writing Task 1 Academic", title: "Introductions and Overviews", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901618" }),
+  Object.freeze({ id: "l07-061", week: 7, date: "2027-01-12", skill: "Writing Task 1 Academic", title: "Details Paragraphs", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901624" }),
+  Object.freeze({ id: "l07-062", week: 7, date: "2027-01-12", skill: "Writing Task 1 Academic", title: "Line Graphs and Bar Charts", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901667" }),
+  Object.freeze({ id: "l07-063", week: 7, date: "2027-01-13", skill: "Writing Task 1 Academic", title: "Pie Charts and Tables", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901692" }),
+  Object.freeze({ id: "l07-064", week: 7, date: "2027-01-13", skill: "Writing Task 1 Academic", title: "Multiple Graphs", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901703" }),
+  Object.freeze({ id: "l07-065", week: 7, date: "2027-01-14", skill: "Writing Task 1 Academic", title: "Grammar and Vocabulary Guide", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901757" }),
+  Object.freeze({ id: "l07-066", week: 7, date: "2027-01-14", skill: "Writing Task 1 Academic", title: "Process Questions", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901765" }),
+  Object.freeze({ id: "l07-067", week: 7, date: "2027-01-15", skill: "Writing Task 1 Academic", title: "Maps Questions", minutes: 60, url: "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094/posts/2187901773" }),
+  Object.freeze({ id: "l07-068", week: 7, date: "2027-01-15", skill: "Feedback", title: "Writing Feedback Session 1 (Task 1 Academic)", minutes: 60, url: "https://pellacademy.mykajabi.com/products/one-on-one-expert-writing-feedback/categories/2157700110/posts/2187865847" }),
+  Object.freeze({ id: "l07-069", week: 7, date: "2027-01-16", skill: "Grammar", title: "Marking Criteria, Common Errors and Proofreading", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716203/posts/2187927742" }),
+  Object.freeze({ id: "l08-070", week: 8, date: "2027-01-18", skill: "Grammar", title: "Simple vs. Complex Sentences", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927753" }),
+  Object.freeze({ id: "l08-071", week: 8, date: "2027-01-19", skill: "Grammar", title: "Practice - Complex Sentences 1", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927764" }),
+  Object.freeze({ id: "l08-072", week: 8, date: "2027-01-19", skill: "Grammar", title: "Practice - Complex Sentences 2", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927767" }),
+  Object.freeze({ id: "l08-073", week: 8, date: "2027-01-20", skill: "Grammar", title: "Relative Clauses", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927776" }),
+  Object.freeze({ id: "l08-074", week: 8, date: "2027-01-20", skill: "Grammar", title: "Practice - Relative Clauses", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927782" }),
+  Object.freeze({ id: "l08-075", week: 8, date: "2027-01-21", skill: "Grammar", title: "Conditionals", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927785" }),
+  Object.freeze({ id: "l08-076", week: 8, date: "2027-01-21", skill: "Grammar", title: "Practice - Conditionals", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927793" }),
+  Object.freeze({ id: "l08-077", week: 8, date: "2027-01-22", skill: "Grammar", title: "Punctuation", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927798" }),
+  Object.freeze({ id: "l08-078", week: 8, date: "2027-01-22", skill: "Feedback", title: "Writing Feedback Session 2 (Task 2 Opinion / Discussion)", minutes: 60, url: "https://pellacademy.mykajabi.com/products/one-on-one-expert-writing-feedback/categories/2157700110/posts/2187865847" }),
+  Object.freeze({ id: "l08-079", week: 8, date: "2027-01-23", skill: "Grammar", title: "Practice - Punctuation", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716204/posts/2187927800" }),
+  Object.freeze({ id: "l09-080", week: 9, date: "2027-01-25", skill: "Grammar", title: "Subject-Verb Agreement", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187927861" }),
+  Object.freeze({ id: "l09-081", week: 9, date: "2027-01-26", skill: "Grammar", title: "Practice - Subject-Verb Agreement", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187927903" }),
+  Object.freeze({ id: "l09-082", week: 9, date: "2027-01-26", skill: "Grammar", title: "Tenses", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187928037" }),
+  Object.freeze({ id: "l09-083", week: 9, date: "2027-01-27", skill: "Grammar", title: "Practice - Tenses", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187928176" }),
+  Object.freeze({ id: "l09-084", week: 9, date: "2027-01-27", skill: "Grammar", title: "-ing or to + infinitive", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187928214" }),
+  Object.freeze({ id: "l09-085", week: 9, date: "2027-01-28", skill: "Grammar", title: "Practice - -ing or to infinitive", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187928220" }),
+  Object.freeze({ id: "l09-086", week: 9, date: "2027-01-28", skill: "Grammar", title: "Passive vs. Active", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187928224" }),
+  Object.freeze({ id: "l09-087", week: 9, date: "2027-01-29", skill: "Grammar", title: "Prepositions", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187928233" }),
+  Object.freeze({ id: "l09-088", week: 9, date: "2027-01-29", skill: "Grammar", title: "Practice - Prepositions", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716207/posts/2187928244" }),
+  Object.freeze({ id: "l09-089", week: 9, date: "2027-01-30", skill: "Grammar", title: "Nouns", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716209/posts/2187928667" }),
+  Object.freeze({ id: "l10-090", week: 10, date: "2027-02-01", skill: "Grammar", title: "Practice - Countable and Uncountable Nouns", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716209/posts/2187928720" }),
+  Object.freeze({ id: "l10-091", week: 10, date: "2027-02-02", skill: "Grammar", title: "Articles", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716209/posts/2187928722" }),
+  Object.freeze({ id: "l10-092", week: 10, date: "2027-02-02", skill: "Grammar", title: "Practice - Articles", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716209/posts/2187928724" }),
+  Object.freeze({ id: "l10-093", week: 10, date: "2027-02-03", skill: "Vocabulary", title: "Improvement Plan", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716152/posts/2187927536" }),
+  Object.freeze({ id: "l10-094", week: 10, date: "2027-02-03", skill: "Vocabulary", title: "Vocabulary Habit", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716152/posts/2187927548" }),
+  Object.freeze({ id: "l10-095", week: 10, date: "2027-02-04", skill: "Vocabulary", title: "Paraphrasing", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716153/posts/2187927566" }),
+  Object.freeze({ id: "l10-096", week: 10, date: "2027-02-04", skill: "Vocabulary", title: "Using Higher-Level Vocabulary", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716153/posts/2187927567" }),
+  Object.freeze({ id: "l10-097", week: 10, date: "2027-02-05", skill: "Vocabulary", title: "Accuracy", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716153/posts/2187927593" }),
+  Object.freeze({ id: "l10-098", week: 10, date: "2027-02-05", skill: "Feedback", title: "Writing Feedback Session 3 (Task 2 Problems / Advantages)", minutes: 60, url: "https://pellacademy.mykajabi.com/products/one-on-one-expert-writing-feedback/categories/2157700110/posts/2187865847" }),
+  Object.freeze({ id: "l10-099", week: 10, date: "2027-02-06", skill: "Vocabulary", title: "Collocations", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716153/posts/2187927598" }),
+  Object.freeze({ id: "l11-100", week: 11, date: "2027-02-08", skill: "Vocabulary", title: "Reviewing Vocabulary", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716153/posts/2187927602" }),
+  Object.freeze({ id: "l11-101", week: 11, date: "2027-02-09", skill: "Vocabulary", title: "Synonyms", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716153/posts/2187927608" }),
+  Object.freeze({ id: "l11-102", week: 11, date: "2027-02-09", skill: "Vocabulary", title: "Keeping It Simple", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716153/posts/2187927616" }),
+  Object.freeze({ id: "l11-103", week: 11, date: "2027-02-10", skill: "Speaking Mock", title: "One-to-One Lesson 1 - Mock Speaking Test", minutes: 30, url: "https://pellacademy.mykajabi.com/products/2-x-1-on-1-lessons/categories/2157729878/posts/2187977494" }),
+  Object.freeze({ id: "l11-104", week: 11, date: "2027-02-10", skill: "Vocabulary", title: "The Environment", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716154/posts/2187927647" }),
+  Object.freeze({ id: "l11-105", week: 11, date: "2027-02-11", skill: "Vocabulary", title: "Health", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716154/posts/2187927667" }),
+  Object.freeze({ id: "l11-106", week: 11, date: "2027-02-11", skill: "Vocabulary", title: "Business", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716154/posts/2187927632" }),
+  Object.freeze({ id: "l11-107", week: 11, date: "2027-02-12", skill: "Feedback", title: "Writing Feedback Session 4 (Task 1 Academic)", minutes: 60, url: "https://pellacademy.mykajabi.com/products/one-on-one-expert-writing-feedback/categories/2157700110/posts/2187865847" }),
+  Object.freeze({ id: "l11-108", week: 11, date: "2027-02-12", skill: "Vocabulary", title: "Describing Feelings", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716154/posts/2187927630" }),
+  Object.freeze({ id: "l11-109", week: 11, date: "2027-02-13", skill: "General English", title: "Improving Your Vocabulary", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714581/posts/2187920601" }),
+  Object.freeze({ id: "l12-110", week: 12, date: "2027-02-15", skill: "General English", title: "Improving Your Pronunciation", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714581/posts/2187920629" }),
+  Object.freeze({ id: "l12-111", week: 12, date: "2027-02-16", skill: "Pronunciation", title: "Common Mistakes and Useful Resources", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927027" }),
+  Object.freeze({ id: "l12-112", week: 12, date: "2027-02-16", skill: "Pronunciation", title: "The Individual Sounds of English", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927029" }),
+  Object.freeze({ id: "l12-113", week: 12, date: "2027-02-17", skill: "Pronunciation", title: "Pronouncing Each Sound Correctly", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927038" }),
+  Object.freeze({ id: "l12-114", week: 12, date: "2027-02-17", skill: "Pronunciation", title: "Sentences and Pronunciation Features", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927053" }),
+  Object.freeze({ id: "l12-115", week: 12, date: "2027-02-18", skill: "Pronunciation", title: "Noticing Pronunciation Features", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927096" }),
+  Object.freeze({ id: "l12-116", week: 12, date: "2027-02-18", skill: "Feedback", title: "Writing Feedback Session 5 (Task 2 Final Polish)", minutes: 60, url: "https://pellacademy.mykajabi.com/products/one-on-one-expert-writing-feedback/categories/2157700110/posts/2187865847" }),
+  Object.freeze({ id: "l12-117", week: 12, date: "2027-02-19", skill: "Pronunciation", title: "Producing Features Accurately", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927107" }),
+  Object.freeze({ id: "l12-118", week: 12, date: "2027-02-19", skill: "Pronunciation", title: "Grammatical Intonation", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927125" }),
+  Object.freeze({ id: "l12-119", week: 12, date: "2027-02-20", skill: "Pronunciation", title: "Maintaining Improvements and Test Day", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032/posts/2187927133" }),
+  Object.freeze({ id: "l13-120", week: 13, date: "2027-02-22", skill: "General English", title: "Paraphrasing in Task 2 Essays", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714645/posts/2187920934" }),
+  Object.freeze({ id: "l13-121", week: 13, date: "2027-02-23", skill: "General English", title: "Formal vs. Informal Language", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714645/posts/2187920943" }),
+  Object.freeze({ id: "l13-122", week: 13, date: "2027-02-23", skill: "General English", title: "Sounding More Fluent", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157715322/posts/2187924306" }),
+  Object.freeze({ id: "l13-123", week: 13, date: "2027-02-24", skill: "Speaking Mock", title: "One-to-One Lesson 2 - Final Mock Speaking Test", minutes: 30, url: "https://pellacademy.mykajabi.com/products/2-x-1-on-1-lessons/categories/2157729878/posts/2187977494" }),
+  Object.freeze({ id: "l13-124", week: 13, date: "2027-02-24", skill: "General English", title: "Improving Your English Every Day", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714581/posts/2187920590" }),
+  Object.freeze({ id: "l13-125", week: 13, date: "2027-02-25", skill: "General English", title: "Improving Your Speaking", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714581/posts/2187920635" }),
+  Object.freeze({ id: "l13-126", week: 13, date: "2027-02-25", skill: "General English", title: "Improving Your Writing", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714581/posts/2187920641" }),
+  Object.freeze({ id: "l13-127", week: 13, date: "2027-02-26", skill: "General English", title: "Improving Your Grammar", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157714581/posts/2187920614" }),
+  Object.freeze({ id: "l13-128", week: 13, date: "2027-02-26", skill: "General English", title: "Sentence Stress", minutes: 60, url: "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157715322/posts/2187924269" }),
+  Object.freeze({ id: "l13-129", week: 13, date: "2027-02-27", skill: "Review", title: "Final Review: 5 Writing Feedbacks & 2 Mock Speaking Notes", minutes: 60, url: "https://pellacademy.mykajabi.com/products/test-ready-certification" }),
+]);
+export const ROADMAP_LESSON_COUNT = ROADMAP_LESSONS.length;
 
+/* Быстрые ссылки курса: библиотека VIP и пять основных разделов. */
+export const ROADMAP_QUICK_LINKS = Object.freeze([
+  Object.freeze(["Курс VIP · библиотека", "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library"]),
+  Object.freeze(["Listening", "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696740"]),
+  Object.freeze(["Reading", "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157710113"]),
+  Object.freeze(["Writing Task 2", "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157696996"]),
+  Object.freeze(["Writing Task 1 Academic", "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697094"]),
+  Object.freeze(["Speaking", "https://pellacademy.mykajabi.com/products/the-complete-vip-system-library/categories/2157697520"]),
+  Object.freeze(["Grammar · Foundations", "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716203"]),
+  Object.freeze(["Pronunciation · Foundations", "https://pellacademy.mykajabi.com/products/english-foundations-pack/categories/2157716032"]),
+  Object.freeze(["Writing Feedback", "https://pellacademy.mykajabi.com/products/one-on-one-expert-writing-feedback/categories/2157700110"]),
+  Object.freeze(["1-on-1 Lessons", "https://pellacademy.mykajabi.com/products/2-x-1-on-1-lessons/categories/2157729878"])
+]);
+
+/* Раздел курса для урока: тихая ссылка в IELTS Lab или Произношение. */
+const LESSON_SECTION = Object.freeze({
+  "Listening": "L", "Reading": "R", "Speaking": "S", "Speaking Mock": "S",
+  "Writing Task 2": "W2", "Writing Task 1 Academic": "W1",
+  "Grammar": "GM", "Vocabulary": "AVB", "General English": "GEC",
+  "Pronunciation": "PE", "Review": "X"
+});
+
+/* Навык урока в человеческом виде: у сессий фидбэка он зависит от задания. */
+export function roadmapLessonSkill(lesson) {
+  const skill = String(lesson?.skill || "");
+  if (skill !== "Feedback") return skill;
+  return /task 1/i.test(String(lesson?.title || "")) ? "Writing Task 1 Academic" : "Writing Task 2";
+}
+
+export function roadmapLessonSection(lesson) {
+  const skill = roadmapLessonSkill(lesson);
+  return LESSON_SECTION[skill] || "";
+}
+
+/* Нормализация названия для сравнения: регистр, тире, скобки, союзы и «final». */
+export function normalizeRoadmapTitle(value) {
+  let text = String(value || "").toLowerCase().replace(/★/g, " ");
+  const feedback = /writing feedback session\s*(\d+)/.exec(text);
+  if (feedback) return `writing feedback session ${feedback[1]}`;
+  if (/review/.test(text) && /writing feedback/.test(text)) return "review writing feedbacks";
+  text = text.replace(/\([^)]*\)/g, " ").replace(/&/g, " and ");
+  text = text.replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  return text.split(" ").filter(word => word && !["the", "a", "an", "final"].includes(word)).join(" ");
+}
+
+/* Нормализация навыка: коды разделов и длинные названия сводятся к одному виду. */
+export function normalizeRoadmapSkill(value) {
+  const raw = String(value || "").trim();
+  const byCode = IELTS_SECTIONS[raw];
+  const text = (byCode || raw).toLowerCase();
+  if (!text) return "";
+  if (/^listening/.test(text)) return "listening";
+  if (/^reading/.test(text)) return "reading";
+  if (/^speaking/.test(text)) return "speaking";
+  if (/^writing task 2/.test(text)) return "writing task 2";
+  if (/^writing task 1/.test(text)) return "writing task 1 academic";
+  if (/grammar/.test(text)) return "grammar";
+  if (/vocab/.test(text)) return "vocabulary";
+  if (/general english/.test(text)) return "general english";
+  if (/pronunciation/.test(text)) return "pronunciation";
+  if (/feedback/.test(text)) return "feedback";
+  if (/review|итог/.test(text)) return "review";
+  return text.replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function roadmapLessonKey(lesson) {
+  const week = Number.isFinite(Number(lesson?.week)) ? Number(lesson.week) : 0;
+  return `${week}|${normalizeRoadmapSkill(roadmapLessonSkill(lesson))}|${normalizeRoadmapTitle(roadmapLessonTitleValue(lesson))}`;
+}
+
+function roadmapLessonTitleValue(lesson) {
+  return String(lesson?.title || "").replace(/^★\s*/u, "");
+}
+
+/* v5.71: ни один дубль не проходит — ни по id, ни по (неделя + навык + название). */
+export function dedupeRoadmapLessons(lessons) {
+  const seenIds = new Set();
+  const seenKeys = new Set();
+  const out = [];
+  for (const lesson of Array.isArray(lessons) ? lessons : []) {
+    if (!lesson || typeof lesson !== "object") continue;
+    const id = String(lesson.id || "");
+    const key = roadmapLessonKey(lesson);
+    if (id && seenIds.has(id)) continue;
+    if (seenKeys.has(key)) continue;
+    if (id) seenIds.add(id);
+    seenKeys.add(key);
+    out.push(lesson);
+  }
+  return out;
+}
+
+/* Перенос отметок: старые уроки (в том числе дубли #5/#7 и подобные) сводятся к канону. */
+export function migrateRoadmapProgress(oldState, canonicalLessons) {
+  const lessons = Array.isArray(canonicalLessons) ? canonicalLessons : [];
+  const bySkillTitle = new Map();
+  const byTitle = new Map();
+  for (const lesson of lessons) {
+    const titleKey = normalizeRoadmapTitle(roadmapLessonTitleValue(lesson));
+    const skillKey = normalizeRoadmapSkill(roadmapLessonSkill(lesson));
+    const pairKey = `${skillKey}|${titleKey}`;
+    if (!bySkillTitle.has(pairKey)) bySkillTitle.set(pairKey, lesson);
+    if (!byTitle.has(titleKey)) byTitle.set(titleKey, []);
+    byTitle.get(titleKey).push(lesson);
+  }
+  const doneIds = new Set();
+  const doneDates = {};
+  const days = Array.isArray(oldState?.days) ? oldState.days : [];
+  for (const day of days) {
+    for (const task of Array.isArray(day?.tasks) ? day.tasks : []) {
+      if (!task || !task.done) continue;
+      const titleKey = normalizeRoadmapTitle(task.title);
+      /* Навык берём из раздела; у старых задач без раздела — из подписи в скобках. */
+      const parenSkill = /\(([^)]*)\)/.exec(String(task.title || ""));
+      const inferred = parenSkill ? normalizeRoadmapSkill(parenSkill[1]) : "";
+      const skillKey = normalizeRoadmapSkill(task.section || task.skill || "") || inferred;
+      /* Неделя старой задачи неизвестна — сопоставляем по (навык + название). */
+      let hit = skillKey ? bySkillTitle.get(`${skillKey}|${titleKey}`) || null : null;
+      if (!hit && !skillKey) {
+        const pool = byTitle.get(titleKey) || [];
+        if (pool.length === 1) hit = pool[0];
+      }
+      if (!hit) continue;
+      doneIds.add(hit.id);
+      if (doneDates[hit.id] === undefined) doneDates[hit.id] = String(task.completedAt ?? "");
+    }
+  }
+  return { doneIds: [...doneIds], doneDates, doneCount: doneIds.size };
+}
 /* Куда ведёт тихая ссылка на задаче: IELTS Lab (письмо, лексика, Listening) или Произношение. */
 export function ieltsLinkFor(section, title = "") {
   if (section === "S" || section === "PE") return "pronunciation";
@@ -1682,45 +1850,78 @@ export function parseIeltsTask(raw) {
   return { title: titleRaw, section: sec, note: noteParts.join(" · "), minutes, link: ieltsLinkFor(sec, titleRaw) };
 }
 
+/* v5.71: звёздочка остаётся визуальным маркером живых занятий с преподавателем,
+   но в канонических данных урока её нет — дедуп и перенос отметок чище. */
+function roadmapDisplayTitle(lesson) {
+  const title = String(lesson?.title || "").trim();
+  if (/^(Writing Feedback Session|One-to-One Lesson)\b/.test(title)) return "★ " + title;
+  return title;
+}
+
 export function buildIeltsRoadmap(previous = null) {
-  /* v5.28: закрытые уроки переносятся вместе со своей датой (или маркером prior),
-     поэтому перенос плана больше не выдаёт старые отметки за «сегодня». */
-  const doneKey = new Map();
-  if (previous && Array.isArray(previous.days) && previous.kind === "ielts") {
-    const start = roadmapStartDate(previous, IELTS_PLAN_START);
-    for (const day of previous.days) for (const task of day.tasks || []) {
-      if (!task.done) continue;
-      const key = dateForDayIndex(start, day.dayIndex) + "|" + task.title;
-      if (!doneKey.has(key)) doneKey.set(key, String(task.completedAt ?? ""));
-    }
+  /* v5.71: канонический список 129 уроков — единственный источник правды. */
+  const lessons = dedupeRoadmapLessons(ROADMAP_LESSONS);
+  /* Закрытые уроки переносятся по (навык + название), поэтому дубли схлопываются. */
+  const migration = previous && Array.isArray(previous.days) && previous.kind === "ielts"
+    ? migrateRoadmapProgress(previous, lessons)
+    : { doneIds: [], doneDates: {}, doneCount: 0 };
+  const doneSet = new Set(migration.doneIds);
+  const byDate = new Map();
+  for (const lesson of lessons) {
+    if (!byDate.has(lesson.date)) byDate.set(lesson.date, []);
+    byDate.get(lesson.date).push(lesson);
   }
+  const dates = [...byDate.keys()];
+  /* Финальные маркеры плана: отдых 28 фев и сам экзамен 1 мар. */
+  dates.push("2027-02-28", "2027-03-01");
   const days = [];
-  IELTS_WEEKS.forEach(([phase, weekDays], weekIndex) => {
-    for (const [iso, tasksRaw] of weekDays) {
-      const dayIndex = Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(IELTS_PLAN_START + "T00:00:00Z")) / 86400000) + 1;
-      const [yy, mm, dd] = iso.split("-").map(Number);
-      const wd = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"][new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay()];
-      const mon = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"][mm - 1];
-      days.push({
-        dayIndex, dateLabel: `${wd} ${dd} ${mon}`, phase, week: weekIndex + 1,
-        tasks: tasksRaw.split(" ;; ").map(parseIeltsTask).map(task => {
-          const key = iso + "|" + task.title;
-          const previousDoneAt = doneKey.has(key) ? doneKey.get(key) : null;
-          return {
-            id: nextId(), title: task.title, note: task.note, url: "", section: task.section, minutes: task.minutes, link: task.link,
-            done: previousDoneAt !== null,
-            completedAt: previousDoneAt === null ? "" : (roadmapCompletionDay(previousDoneAt) || ROADMAP_PRIOR_MARKER)
-          };
-        })
-      });
+  for (const iso of dates) {
+    const dayIndex = Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(IELTS_PLAN_START + "T00:00:00Z")) / 86400000) + 1;
+    const [yy, mm, dd] = iso.split("-").map(Number);
+    const wd = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"][new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay()];
+    const mon = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"][mm - 1];
+    const dayLessons = byDate.get(iso) || [];
+    const week = dayLessons.length ? dayLessons[0].week : 13;
+    const tasks = dayLessons.map(lesson => {
+      const section = roadmapLessonSection(lesson);
+      const skill = roadmapLessonSkill(lesson);
+      const previousAt = migration.doneDates[lesson.id];
+      const isDone = doneSet.has(lesson.id);
+      const minutes = lesson.minutes ? `${lesson.minutes} мин` : "";
+      return {
+        id: lesson.id,
+        title: roadmapDisplayTitle(lesson),
+        note: [skill, minutes].filter(Boolean).join(" · "),
+        url: lesson.url,
+        section,
+        minutes: lesson.minutes,
+        link: ieltsLinkFor(section, lesson.title),
+        done: isDone,
+        completedAt: isDone ? (roadmapCompletionDay(previousAt) || ROADMAP_PRIOR_MARKER) : ""
+      };
+    });
+    if (iso === "2027-02-28") {
+      tasks.push({ id: "l-exam-rest", title: "День отдыха перед экзаменом (без зубрёжки)", note: "Отдых · 0 мин", url: "", section: "X", minutes: 0, link: "", done: false, completedAt: "" });
     }
-  });
+    if (iso === "2027-03-01") {
+      tasks.push({ id: "l-exam-day", title: "★ День экзамена IELTS", note: "Итоги · 0 мин", url: "", section: "X", minutes: 0, link: "", done: false, completedAt: "" });
+    }
+    const phase = `Неделя ${week} · ${dayLessons.length ? roadmapLessonPhase(week) : "Финал"}`;
+    days.push({ dayIndex, dateLabel: `${wd} ${dd} ${mon}`, phase, week, tasks });
+  }
   return {
     version: ROADMAP_VERSION, kind: "ielts", title: IELTS_PLAN_TITLE, startDate: IELTS_PLAN_START, examDate: IELTS_PLAN_EXAM,
     target: IELTS_PLAN_TARGET, weeklyHours: IELTS_PLAN_WEEKLY_HOURS, totalHours: IELTS_PLAN_TOTAL_HOURS,
     source: "Личный план Dmitrii по курсу IELTS Advantage VIP. Воскресенья — отдых. Без оценок и серий: просто следующий шаг.",
     days
   };
+}
+
+/* Название недели для шапки дня — коротко и по делу. */
+function roadmapLessonPhase(week) {
+  return ["Listening: основы", "Listening: приёмы", "Listening → Speaking", "Speaking → Reading",
+    "Reading → Writing Task 2", "Writing Task 2 → Task 1", "Writing Task 1 Academic", "Grammar",
+    "Grammar: приоритет", "Vocabulary", "Vocabulary и Speaking", "Pronunciation", "Повторение и финал"][week - 1] || "План";
 }
 
 /* «До экзамена: N дн. (1 мар 2027)» — спокойно, без давления. */
@@ -1763,6 +1964,19 @@ function normalizeRoadmap(raw) {
       link: task.link === "ielts" || task.link === "pronunciation" ? task.link : ""
     })).filter(task => task.title)
   }));
+  /* v5.71: дубли не возвращаются ни через синхронизацию, ни после перезагрузки. */
+  const seenTaskIds = new Set();
+  const seenTaskKeys = new Set();
+  for (const day of days) {
+    day.tasks = day.tasks.filter(task => {
+      const key = `${day.week || 0}|${normalizeRoadmapSkill(task.section)}|${normalizeRoadmapTitle(task.title)}`;
+      if (task.id && seenTaskIds.has(task.id)) return false;
+      if (seenTaskKeys.has(key)) return false;
+      if (task.id) seenTaskIds.add(task.id);
+      seenTaskKeys.add(key);
+      return true;
+    });
+  }
   return {
     version: ROADMAP_VERSION,
     title: cleanText(raw.title || "Roadmap", 90),
@@ -1921,7 +2135,16 @@ export async function mount(container, ctx = {}) {
     body.append(el("p", { class: "roadmap-task-title", text: task.title }));
     if (task.note) body.append(el("p", { class: "roadmap-task-note", text: task.note }));
     if (task.url) {
-      const link = el("a", { class: "roadmap-task-link", href: task.url, target: "_blank", rel: "noopener noreferrer", text: "↗ Открыть материал" });
+      /* v5.71: прямая ссылка на урок курса — отдельно от галочки «сделано». */
+      const link = el("a", {
+        class: "roadmap-task-link roadmap-open-link",
+        href: task.url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        "data-testid": "roadmap-open-link",
+        text: "Открыть ↗"
+      });
+      link.setAttribute("aria-label", "Открыть урок в курсе: " + task.title);
       body.append(link);
     }
     if (task.link) {
@@ -2810,12 +3033,27 @@ export async function mount(container, ctx = {}) {
     return card;
   }
 
+  /* v5.71: компактные быстрые ссылки курса — всегда под рукой, но не мешают. */
+  function quickLinksCard() {
+    const wrap = el("details", { class: "roadmap-quicklinks", "data-testid": "roadmap-quick-links" });
+    wrap.append(el("summary", { class: "roadmap-quicklinks-head", text: "Быстрые ссылки курса" }));
+    const list = el("div", { class: "roadmap-quicklinks-list" });
+    for (const [label, href] of ROADMAP_QUICK_LINKS) {
+      list.append(el("a", {
+        class: "roadmap-quicklink", href, target: "_blank", rel: "noopener noreferrer",
+        "data-testid": "roadmap-quick-link", text: label
+      }));
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
   function paint() {
     const body = el("div", { class: "roadmap-body" });
     if (view === "manage") body.append(manageView());
     else if (view === "calendar") body.append(viewSwitcher(), progressBlock(), calendarView());
     else if (view === "map") body.append(viewSwitcher(), mapView());
-    else body.append(viewSwitcher(), todayView(), microEnglishCard(), progressBlock());
+    else body.append(viewSwitcher(), todayView(), microEnglishCard(), progressBlock(), quickLinksCard());
     root.replaceChildren(header(), body);
   }
 

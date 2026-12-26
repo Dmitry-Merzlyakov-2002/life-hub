@@ -127,6 +127,26 @@ export function icon(name, { size = 22, className = "", strokeWidth = uiIconStro
   return svg;
 }
 
+/* ===== v5.70 (TASK 1): иконка плитки «Учебники» — обе книги в одном знаке:
+   слева сигма (живая математика Перельмана), справа бензольное кольцо
+   (органическая химия Clayden). Собирается только через createElementNS. */
+export const DUAL_TEXTBOOK_PARTS = Object.freeze([
+  ["path", { d: "M9.6 4.5H3.9L8.1 12l-4.2 7.5h5.7" }],
+  ["path", { d: "M17 5.5l3.6 2.1v8.8L17 18.5l-3.6-2.1V7.6z" }],
+  ["circle", { cx: 17, cy: 12, r: 2 }]
+]);
+
+export function createDualTextbookIcon(size = 24) {
+  const svg = create("svg", {
+    viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
+    "stroke-width": 1.9, "stroke-linecap": "round", "stroke-linejoin": "round",
+    "aria-hidden": "true", focusable: "false"
+  });
+  svg.setAttribute("class", "ui-icon ui-icon-dual-textbook");
+  for (const [tag, attrs] of DUAL_TEXTBOOK_PARTS) svg.append(create(tag, attrs));
+  return svg;
+}
+
 export function setIcon(button, name, { label, size = 22 } = {}) {
   if (label) { button.setAttribute("aria-label", label); button.title = label; }
   const old = button.querySelector(":scope > .ui-icon");

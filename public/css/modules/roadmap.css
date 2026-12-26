@@ -882,3 +882,53 @@
   .roadmap-micro-act,
   .roadmap-micro-chip { min-height: 44px; }
 }
+
+/* ===== v5.71: прямые ссылки на уроки и быстрые ссылки курса ===== */
+.roadmap-open-link {
+  min-height: 44px;
+  min-width: 44px;
+  font-weight: 600;
+  color: var(--text);
+  border-color: var(--accent-fill, var(--accent));
+  background: var(--surface-raised);
+}
+.roadmap-open-link:hover, .roadmap-open-link:focus-visible { border-color: var(--accent-fill, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }
+.roadmap-quicklinks {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface);
+}
+.roadmap-quicklinks-head {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+.roadmap-quicklinks-head::-webkit-details-marker { display: none; }
+.roadmap-quicklinks-head::after { content: "⌄"; margin-left: auto; font-size: 15px; color: var(--muted); }
+.roadmap-quicklinks[open] .roadmap-quicklinks-head::after { content: "⌃"; }
+.roadmap-quicklinks-list { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+.roadmap-quicklink {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.25;
+  text-decoration: none;
+}
+.roadmap-quicklink:hover, .roadmap-quicklink:focus-visible { border-color: var(--accent-fill, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }
+@media (pointer: coarse) {
+  .roadmap-quicklink { font-size: 16px; }
+}

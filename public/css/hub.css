@@ -2870,3 +2870,85 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .math-setup-status { font-size: 14px; font-variant-numeric: tabular-nums; }
 .math-dl-confirm { display: grid; gap: 8px; }
 .math-hint .math-btn { align-self: center; padding: 0 18px; }
+
+/* ===== v5.70 (TASK 1): единая плитка «Книги», выбор языка и Английский студия ===== */
+.hub-picker-head, .hub-studio-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.hub-picker-head h2, .hub-studio-head h2 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 17px; }
+.hub-picker-head p, .hub-studio-head p { flex: 1 1 100%; margin: 0; font-size: 12.5px; }
+.hub-picker-close, .hub-studio-close { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 13.5px/1 var(--font-ui); cursor: pointer; }
+.hub-studio-close { padding: 0; font-size: 18px; }
+.hub-picker-body { display: grid; gap: 10px; padding: 14px 16px max(20px, env(safe-area-inset-bottom)); }
+.hub-picker-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 64px; padding: 14px 16px; text-align: left; border-radius: 16px; border: 1px solid var(--accent-fill, var(--accent)); background: var(--surface); color: var(--text); cursor: pointer; }
+.hub-picker-title { font-size: 15.5px; font-weight: 700; color: var(--text); }
+.hub-picker-sub { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.hub-studio-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; }
+.hub-studio-tab { min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 13px/1.2 var(--font-ui); cursor: pointer; }
+.hub-studio-tab[data-active="true"] { border-color: var(--accent-fill, var(--accent)); background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.hub-studio-body { display: grid; gap: 10px; padding: 0 16px max(20px, env(safe-area-inset-bottom)); }
+.hub-studio-panel { display: grid; gap: 10px; align-content: start; }
+.hub-studio-metric { font-size: 17px; line-height: 1.3; font-weight: 700; color: var(--text); }
+.hub-studio-cta { min-height: 48px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-raised, var(--surface)); color: var(--text); font: 600 14.5px/1.25 var(--font-ui); text-align: left; cursor: pointer; }
+.hub-studio-cta:active { background: var(--active); }
+@media (pointer: coarse) {
+  .hub-picker-close, .hub-studio-close, .hub-studio-tab { min-height: 44px; font-size: 16px; }
+  .hub-studio-cta { font-size: 16px; }
+}
+
+/* ===== v5.71: «План дня» — 4 шага активации слов и быстрые ссылки ===== */
+.hub-studio-plan-head { display: grid; gap: 4px; }
+.hub-studio-plan-title { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 700; color: var(--text); }
+.hub-studio-steps { display: grid; gap: 8px; grid-template-columns: 1fr; }
+.hub-studio-step {
+  display: grid;
+  gap: 2px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--text);
+  font: 400 13.5px/1.4 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.hub-studio-step:active { background: var(--active); }
+.hub-studio-step[data-done="true"] { border-color: var(--accent-fill, var(--accent)); }
+.hub-studio-step-title { font-size: 14.5px; line-height: 1.3; font-weight: 700; }
+.hub-studio-step-sub { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.hub-studio-step-progress { font-size: 12px; line-height: 1.35; font-weight: 600; color: var(--muted); }
+.hub-studio-step-badge {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.hub-studio-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.hub-studio-quick .hub-studio-cta { flex: 1 1 190px; }
+.hub-studio-extras { display: grid; gap: 8px; margin-top: 4px; }
+.hub-studio-extras-label { margin: 0; font-size: 12.5px; }
+.hub-studio-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.hub-studio-pill {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: 600 13px/1.2 var(--font-ui);
+  cursor: pointer;
+}
+.hub-studio-pill:active { background: var(--active); }
+@media (min-width: 560px) {
+  .hub-studio-steps { grid-template-columns: 1fr 1fr; }
+}
+@media (pointer: coarse) {
+  .hub-studio-step { min-height: 72px; font-size: 15px; }
+  .hub-studio-step-sub, .hub-studio-step-progress { font-size: 13.5px; }
+  .hub-studio-pill { font-size: 15px; }
+}

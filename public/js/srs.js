@@ -324,6 +324,274 @@ export function buildTinderFrequencyCandidates({ freqData = null, knownWords = [
   return out.slice(0, cap);
 }
 
+/* ================= v5.70: воронка «Текст → Свайп → Топ-10» =================
+   Научная опора: Nation's Four Strands (10 слов в актив каждый день),
+   Laufer & Hulstijn Involvement Load (свой текст = нужда и поиск),
+   частотный порядок усвоения. Всё офлайн, без ИИ-токенов: лемматизация,
+   отсечение знакомого и ранжирование — чистые функции. */
+
+/* Встроенная база A1–B1: самые частые бытовые слова, которые взрослый
+   учащийся почти наверняка уже знает. Загружается одним касанием, чтобы
+   свайп не тратился на «the», «house» и «water». */
+const BASIC_KNOWN_SEED_SOURCE = `
+the be to of and in that have it for not on with as you do at this but by
+from they we say her she or an will my one all would there their what so up out if
+about who get which go me when make can like time no just him know take people into year your
+good some could them see other than then now look only come its over think also back after use two
+how our work first well way even new want because any these give day most us is are was were
+been being has had did does done said says going got gets made makes takes took came seen saw known
+knew thought tell told ask asked try tried need needed feel felt find found leave left put keep kept let
+begin began run ran move moved live lived believe held bring brought happen happened write wrote sit sat stand stood
+lose lost pay paid meet met include continue set learn learned change changed lead led understand understood watch watched follow
+followed stop stopped create created speak spoke read allow add spend grow open walk win offer remember love consider appear
+buy wait serve die send expect build stay fall cut reach kill remain suggest raise pass sell require report decide
+pull return explain hope develop carry break receive agree support hit produce eat cover catch draw choose point listen realize
+place close involve increase reduce sound seem help start play turn call show hear use tell work try ask feel
+become mean keep hold provide lose meet include continue set learn change lead understand watch follow stop create speak read
+allow add spend grow open walk win offer remember love consider appear buy wait serve die send expect build stay
+fall cut reach kill remain suggest raise pass sell require report decide pull return explain hope develop carry break receive
+agree support hit produce eat cover catch draw choose point listen realize place close involve increase reduce house home room
+door window table chair bed kitchen garden street city town country village school class teacher student book page word name
+number letter question answer story picture music film movie game sport ball team friend family mother father sister brother son
+daughter child baby man woman boy girl person men women water food bread milk coffee tea apple fruit meat fish
+egg rice soup salt sugar cake juice breakfast lunch dinner money price shop store market bank card job office company
+business computer phone internet email message photo camera car bus train plane bike road bridge park tree flower grass animal
+dog cat bird horse farm sun moon star sky rain snow wind cloud weather summer winter spring autumn morning evening
+night today tomorrow yesterday week month hour minute second clock early late always never often sometimes usually already still yet
+soon again only together alone here there where why how much many little big small long short high low old
+young good bad right wrong easy hard fast slow hot cold warm clean dirty happy sad angry tired hungry thirsty
+busy free open closed full empty ready kind nice funny beautiful ugly strong weak rich poor cheap expensive quiet loud
+light dark red blue green yellow black white brown grey pink orange go come put take give see look make
+do have keep let set bring hold turn move play run walk sit stand sleep wake eat drink cook wash
+wear drive ride fly swim jump climb fall drop carry push pull open close start stop finish begin end wait
+stay leave arrive return travel visit meet help show teach learn study read write speak talk listen hear watch feel
+touch smell taste think know understand remember forget believe hope wish want need like love hate prefer choose decide try
+plan agree refuse allow ask answer call explain tell say speak repeat describe imagine create build break fix clean buy
+sell pay spend save cost borrow lend win lose earn work rest relax enjoy laugh smile cry sing dance draw
+paint count measure cut mix fill empty add remove send receive find search hide hold throw catch lift happy sad
+angry tired bored excited scared surprised proud shy calm kind gentle brave honest polite rude lazy smart clever silly serious
+funny quiet loud busy free ready safe dangerous difficult simple important interesting boring popular famous rich poor strong weak healthy
+sick clean dirty new old young hot cold warm cool dry wet soft hard smooth rough light heavy fast slow
+early late cheap expensive easy near far high low deep shallow wide narrow thick thin long short tall small big
+huge tiny empty full very really quite rather too enough almost always usually often sometimes rarely never again already still
+just only even also perhaps maybe probably certainly definitely finally first next last soon later now then today tomorrow yesterday
+here there everywhere somewhere nowhere inside outside above below near between around through across along behind beside under over up
+down in out on off about for with without to from by at during before after since until while because
+although if unless whether you he she it we they me him her us them my your his its our
+their mine yours hers ours theirs myself yourself himself herself itself ourselves themselves this that these those who whom whose
+which what when where why how all any both each either neither no none some many much more most few
+little less least several every other another such same own so than as like unlike according despite besides however therefore
+moreover thus otherwise instead meanwhile anyway
+`;
+export const BASIC_KNOWN_SEED_WORDS = Object.freeze([...new Set(BASIC_KNOWN_SEED_SOURCE.trim().split(/\s+/))]);
+export const BASIC_KNOWN_SEED_SIZE = BASIC_KNOWN_SEED_WORDS.length;
+export const BASIC_KNOWN_SEED_LS = "hub_known_seed_v570";
+
+/* Один тап: вся база A1–B1 уходит в Known-Words DB (ручные пометки не стираются). */
+export function seedKnownWordsBase(store = undefined) {
+  return addKnownLemmas([...BASIC_KNOWN_SEED_WORDS], store);
+}
+
+/* Полезность слова: частота в тексте важнее, Zipf-частотность языка — тай-брейк.
+   Формула нарочно простая и объяснимая: 2.5 за каждое вхождение в текст,
+   1.5 за балл Zipf (0…7.5). Округляем, чтобы значения были стабильны в тестах. */
+export function funnelPriorityScore({ textCount = 1, zipfScore = 0 } = {}) {
+  const count = Math.max(1, Math.trunc(Number(textCount) || 1));
+  const zipf = Math.max(0, Number(zipfScore) || 0);
+  return Math.round((count * 2.5 + zipf * 1.5) * 1000) / 1000;
+}
+
+/* Текст → только незнакомые слова. Всё, что есть в Known-Words DB или уже
+   стоит в SRS, отсекается строго: свайп не должен тратиться впустую. */
+export const VOCAB_FUNNEL_TOP_LIMIT = 10;
+export function extractUnknownCandidatesFromText(text, {
+  knownSet = null, srsSet = null, formsMap = null, freqData = null, cefrMap = null, awlSet = AWL_WORDS
+} = {}) {
+  const raw = extractUnknownWordsFromText(text, { knownSet, srsSet, formsMap, freqData, cefrMap, awlSet });
+  const out = [];
+  for (const item of raw) {
+    const textCount = Math.max(1, Math.trunc(Number(item.occurrences) || 1));
+    const zipfScore = Math.max(0, Number(item.zipf) || 0);
+    out.push({
+      lemma: item.lemma,
+      textCount,
+      zipfScore,
+      priorityScore: funnelPriorityScore({ textCount, zipfScore }),
+      sampleSentence: String(item.sentence || ""),
+      surface: String(item.surface || item.lemma || ""),
+      occurrences: textCount,
+      rank: Number(item.rank) || 0,
+      zipf: zipfScore,
+      corpusCount: Number(item.corpusCount) || 0,
+      flags: Number(item.flags) || 0,
+      cefr: String(item.cefr || ""),
+      score: Number(item.score) || 0
+    });
+  }
+  out.sort((a, b) => (b.priorityScore - a.priorityScore) || (b.zipfScore - a.zipfScore) || (b.textCount - a.textCount) || a.lemma.localeCompare(b.lemma));
+  return out;
+}
+
+/* Свайп закончен → Топ-10 самых полезных в изучение, остальное — в запас. */
+export function selectTopWordsForStudy(unknownList, { limit = VOCAB_FUNNEL_TOP_LIMIT } = {}) {
+  const list = Array.isArray(unknownList) ? unknownList.filter(item => item && typeof item.lemma === "string" && item.lemma) : [];
+  const cap = Math.max(0, Math.trunc(Number(limit) || 0));
+  const ranked = list.map(item => {
+    const textCount = Math.max(1, Math.trunc(Number(item.textCount ?? item.occurrences) || 1));
+    const zipfScore = Math.max(0, Number(item.zipfScore ?? item.zipf) || 0);
+    const given = Number(item.priorityScore);
+    return { ...item, textCount, zipfScore, priorityScore: Number.isFinite(given) && given > 0 ? given : funnelPriorityScore({ textCount, zipfScore }) };
+  });
+  ranked.sort((a, b) => (b.priorityScore - a.priorityScore) || (b.zipfScore - a.zipfScore) || (b.textCount - a.textCount) || String(a.lemma).localeCompare(String(b.lemma)));
+  return { selected: ranked.slice(0, cap), backlog: ranked.slice(cap) };
+}
+
+/* ===== v5.71: ежедневный конвейер «10 слов из пассива в актив» ===== */
+export const DAILY_PIPELINE_LS = "hub_daily_vocab_pipeline_v1";
+export const DAILY_PIPELINE_LIMIT = 10;
+export const DAILY_PIPELINE_STEPS = Object.freeze([
+  Object.freeze({ id: "selected", title: "Шаг 1 · Отбор 10 слов", subtitle: "Воронка текста или свайп B2–C1: сегодняшние десять слов." }),
+  Object.freeze({ id: "spoken", title: "Шаг 2 · Звук вслух", subtitle: "Production Effect: слушаем и произносим каждое слово вслух." }),
+  Object.freeze({ id: "recalled", title: "Шаг 3 · Коллокации и смысловой Cloze", subtitle: "Retrieval Practice: значение на виду, слово спрятано." }),
+  Object.freeze({ id: "activated", title: "Шаг 4 · Вывод в актив", subtitle: "Involvement Load: 2–4 своих предложения с сегодняшними словами." })
+]);
+
+const pipelineWordOf = card => String(card?.word || card?.lemma || card?.surface || "").replace(/\s+/g, " ").trim();
+const pipelineDayKey = value => {
+  const text = String(value || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
+};
+const pipelineLemmaList = value => (Array.isArray(value) ? value : [])
+  .map(item => String(item || "").trim().toLowerCase())
+  .filter(item => item && item.length <= 60);
+
+/* Дневник конвейера: { "YYYY-MM-DD": { selected: [], spoken: [], recalled: [], activated: [] } } */
+export function normalizeDailyPipelineLog(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [date, entry] of Object.entries(raw)) {
+    const iso = pipelineDayKey(date);
+    if (!iso || !entry || typeof entry !== "object") continue;
+    out[iso] = {
+      selected: [...new Set(pipelineLemmaList(entry.selected))],
+      spoken: [...new Set(pipelineLemmaList(entry.spoken))],
+      recalled: [...new Set(pipelineLemmaList(entry.recalled))],
+      activated: [...new Set(pipelineLemmaList(entry.activated))]
+    };
+  }
+  return out;
+}
+
+/* Отметка шага: возвращает новый дневник, старый не мутируется. */
+export function recordDailyPipelineTouch(dailyLog, todayIso, stepId, lemmas = []) {
+  const log = normalizeDailyPipelineLog(dailyLog);
+  const iso = pipelineDayKey(todayIso);
+  const step = DAILY_PIPELINE_STEPS.some(item => item.id === stepId) ? stepId : "";
+  if (!iso || !step) return log;
+  const day = log[iso] || { selected: [], spoken: [], recalled: [], activated: [] };
+  day[step] = [...new Set([...(day[step] || []), ...pipelineLemmaList(lemmas)])].slice(0, 60);
+  log[iso] = day;
+  return log;
+}
+
+/* Какие из сегодняшних слов человек реально использовал в своём тексте. */
+export function findPipelineWordsInText(text, lemmas = []) {
+  const haystack = ` ${String(text || "").toLowerCase().replace(/[^a-z0-9'-]+/g, " ").replace(/\s+/g, " ").trim()} `;
+  const hits = [];
+  if (haystack.trim() === "") return hits;
+  for (const lemmaRaw of pipelineLemmaList(lemmas)) {
+    const lemma = lemmaRaw.replace(/[^a-z0-9'-]+/g, " ").trim();
+    if (!lemma) continue;
+    if (haystack.includes(` ${lemma} `) || haystack.includes(` ${lemma}s `) || haystack.includes(` ${lemma}d `) || haystack.includes(` ${lemma}ed `) || haystack.includes(` ${lemma}ing `)) hits.push(lemmaRaw);
+  }
+  return [...new Set(hits)];
+}
+
+/* Ранжирование сегодняшнего пула: сначала слова из воронки, потом новые и близкие к повторению. */
+function pipelineCardScore(card) {
+  const tags = Array.isArray(card?.tags) ? card.tags.map(tag => String(tag)) : [];
+  let score = 0;
+  if (tags.some(tag => /из текста|funnel|воронк/i.test(tag))) score += 30;
+  if (tags.some(tag => /roadmap|tinder|свайп/i.test(tag))) score += 18;
+  const state = String(card?.fsrs_state || "");
+  if (state === "new") score += 12;
+  else if (state === "learning") score += 8;
+  else if (state === "relearning") score += 6;
+  const due = Number(card?.due_at) || 0;
+  if (due > 0 && due <= Date.now()) score += 4;
+  return score;
+}
+
+export function buildDailyVocabPipeline({ cards = [], dailyLog = {}, todayIso = "", limit = DAILY_PIPELINE_LIMIT } = {}) {
+  const cap = Math.max(1, Math.min(DAILY_PIPELINE_LIMIT, Math.trunc(Number(limit) || DAILY_PIPELINE_LIMIT)));
+  const iso = pipelineDayKey(todayIso) || pipelineDayKey(dayKey());
+  const log = normalizeDailyPipelineLog(dailyLog);
+  const day = log[iso] || { selected: [], spoken: [], recalled: [], activated: [] };
+  /* Пул: живые карточки без архива, по одному слову на лемму. */
+  const pool = [];
+  const byLemma = new Map();
+  for (const card of Array.isArray(cards) ? cards : []) {
+    if (!card || typeof card !== "object" || card.status === "known" || card.deleted) continue;
+    const word = pipelineWordOf(card);
+    if (!word) continue;
+    const lemma = word.toLowerCase();
+    if (byLemma.has(lemma)) continue;
+    const entry = { lemma, word, card, score: pipelineCardScore(card) };
+    byLemma.set(lemma, entry);
+    pool.push(entry);
+  }
+  pool.sort((a, b) => (b.score - a.score) || a.lemma.localeCompare(b.lemma));
+  /* Сегодняшний набор стабилен: сначала уже выбранные слова, затем лучшие из пула. */
+  const cohort = [];
+  const taken = new Set();
+  for (const lemma of day.selected) {
+    const entry = byLemma.get(lemma);
+    if (!entry || taken.has(lemma)) continue;
+    taken.add(lemma);
+    cohort.push(entry);
+    if (cohort.length >= cap) break;
+  }
+  for (const entry of pool) {
+    if (cohort.length >= cap) break;
+    if (taken.has(entry.lemma)) continue;
+    taken.add(entry.lemma);
+    cohort.push(entry);
+  }
+  const cohortLemmas = cohort.map(entry => entry.lemma);
+  const intersect = list => cohortLemmas.filter(lemma => list.includes(lemma));
+  const spoken = intersect(day.spoken);
+  const recalled = intersect(day.recalled);
+  const activated = intersect(day.activated);
+  const activeWordsCount = Math.min(cap, activated.length);
+  const coverage = (list, done) => ({
+    done: cohortLemmas.length > 0 && done >= cohortLemmas.length,
+    progressLabel: `${done} / ${cohortLemmas.length || cap}`
+  });
+  const steps = DAILY_PIPELINE_STEPS.map((step, index) => {
+    if (step.id === "selected") {
+      return { ...step, order: index + 1, done: cohortLemmas.length >= 1, progressLabel: `${cohortLemmas.length} / ${cap}` };
+    }
+    if (step.id === "spoken") return { ...step, order: index + 1, ...coverage(spoken, spoken.length) };
+    if (step.id === "recalled") return { ...step, order: index + 1, ...coverage(recalled, recalled.length) };
+    return { ...step, order: index + 1, ...coverage(activated, activeWordsCount), badge: "В активе" };
+  });
+  const firstOpen = steps.findIndex(step => !step.done);
+  const currentStep = firstOpen === -1 ? 4 : firstOpen + 1;
+  return {
+    todayIso: iso,
+    limit: cap,
+    cohort: cohort.map(entry => ({ lemma: entry.lemma, word: entry.word, card: entry.card })),
+    cohortLemmas,
+    selectedLemmas: cohortLemmas,
+    spokenLemmas: spoken,
+    recalledLemmas: recalled,
+    activatedLemmas: activated,
+    activeWordsCount,
+    currentStep,
+    steps
+  };
+}
+
 /* Подсветка: возвращает куски предложения и флаг совпадения — без HTML-строк. */
 export function splitForHighlight(sentence, surface) {
   const text = String(sentence ?? "");
@@ -2212,6 +2480,526 @@ export function mountSRS(container,app,service){
     return { count: candidates.length };
   }
   service.openWordTinder = openWordTinder;
+
+  /* v5.70 (TASK 2): «Воронка и свайп» — вставить текст → свайпнуть только незнакомое →
+     Топ-10 по частотности в изучение. База известных пополняется одним касанием,
+     право «Знаю →» пишет лемму в Known-Words DB навсегда, лево «← Не знаю» — в очередь. */
+  function funnelKnownCount() {
+    const known = readKnownWords();
+    return Array.isArray(known?.lemmas) ? known.lemmas.length : 0;
+  }
+
+  function openVocabFunnel() {
+    stopAll();
+    const dialog = node("dialog", undefined, "srs-fullscreen srs-triage srs-funnel");
+    dialog.setAttribute("aria-label", "Воронка и свайп");
+    dialog.setAttribute("data-testid", "vocab-funnel");
+    const head = node("header", undefined, "srs-triage-head");
+    const titles = node("div", undefined, "srs-triage-titles");
+    titles.append(
+      node("h2", "Воронка и свайп", "srs-triage-title"),
+      node("p", "Текст → только незнакомое → Топ-10 в изучение", "srs-muted")
+    );
+    const closeBtn = button("Закрыть", () => { try { dialog.close(); } catch { /* уже закрыт */ } }, "srs-triage-close");
+    head.append(titles, closeBtn);
+    const knownLine = node("p", "", "srs-muted srs-funnel-known");
+    knownLine.setAttribute("data-testid", "vocab-funnel-known");
+    const seedBtn = button("+ База A1–B1", () => {
+      try {
+        seedKnownWordsBase();
+        triageSync();
+        paintKnown();
+        app.notify(`База A1–B1 загружена: ${BASIC_KNOWN_SEED_SIZE} слов`);
+      } catch { app.notify("Не удалось загрузить базу A1–B1: хранилище недоступно."); }
+    }, "srs-funnel-seed");
+    seedBtn.setAttribute("data-testid", "vocab-funnel-seed");
+    /* v5.70: полная подпись для скринридера — «Загрузить базу A1–B1». */
+    seedBtn.setAttribute("aria-label", "Загрузить базу A1–B1");
+    seedBtn.setAttribute("title", "Загрузить базу A1–B1");
+    const tinderBtn = button("Свайп из словаря (B2–C1)", () => {
+      try { dialog.close(); } catch { /* уже закрыт */ }
+      void openWordTinder();
+    }, "srs-funnel-tinder-btn");
+    tinderBtn.setAttribute("data-testid", "vocab-funnel-tinder");
+    const base = node("div", undefined, "srs-funnel-actions");
+    base.append(seedBtn, tinderBtn);
+    const body = node("section", undefined, "srs-triage-body");
+    dialog.append(head, knownLine, base, body);
+    document.body.append(dialog);
+
+    const state = { step: 1, text: "", candidates: [], index: 0, knownN: 0, unknownN: 0, knownInText: 0, history: [], unknown: [], busy: false, done: 0 };
+
+    function paintKnown() {
+      const count = funnelKnownCount();
+      knownLine.textContent = `База известных: ${count} слов`;
+      seedBtn.hidden = count >= BASIC_KNOWN_SEED_SIZE;
+    }
+
+    function candidatesFor(text) {
+      return extractUnknownCandidatesFromText(text, {
+        knownSet: readKnownWords().lemmas,
+        srsSet: triageSrsSet(),
+        formsMap: triageCache.forms,
+        freqData: triageCache.freq,
+        cefrMap: triageCache.cefr,
+        awlSet: AWL_WORDS
+      });
+    }
+
+    /* ---------- Шаг 1: вставить текст ---------- */
+    function renderStep1() {
+      const wrap = node("div", undefined, "srs-triage-step-body");
+      const ta = document.createElement("textarea");
+      ta.className = "srs-triage-text srs-funnel-input";
+      ta.rows = 8;
+      ta.placeholder = "Вставьте статью, главу или любой английский текст…";
+      ta.value = state.text;
+      ta.setAttribute("data-testid", "vocab-funnel-input");
+      ta.setAttribute("aria-label", "Английский текст для разбора");
+      ta.addEventListener("input", () => { state.text = ta.value; });
+      const parse = button("Найти новые слова", () => void parseText(parse), "srs-triage-primary srs-funnel-parse");
+      parse.setAttribute("data-testid", "vocab-funnel-parse");
+      wrap.append(
+        ta,
+        parse,
+        node("p", "Знакомое отсекаем сразу: слова из базы «Знаю» и из SRS в свайп не попадают.", "srs-muted srs-funnel-hint")
+      );
+      body.replaceChildren(wrap);
+    }
+
+    async function parseText(trigger) {
+      if (trigger) trigger.disabled = true;
+      try {
+        await ensureTriageData();
+        if (!String(state.text || "").trim()) { app.notify("Сначала вставьте текст."); return; }
+        const candidates = candidatesFor(state.text);
+        if (!candidates.length) { app.notify("Новых слов не нашлось: текст либо короткий, либо всё знакомо."); return; }
+        let knownInText = 0;
+        try { knownInText = Math.max(0, triageTextStats(state.text).known); } catch { knownInText = 0; }
+        state.candidates = candidates;
+        state.index = 0;
+        state.knownN = 0;
+        state.unknownN = 0;
+        state.knownInText = knownInText;
+        state.history = [];
+        state.unknown = [];
+        state.step = 2;
+        renderAll();
+      } finally { if (trigger) trigger.disabled = false; }
+    }
+
+    /* ---------- Шаг 2: свайп только неизвестных ---------- */
+    function renderStep2() {
+      const wrap = node("div", undefined, "srs-triage-step-body");
+      const total = state.candidates.length;
+      const found = node("p", `Найдено ${total} новых слова (${state.knownInText} уже в базе «Знаю»)`, "srs-muted srs-funnel-found");
+      found.setAttribute("data-testid", "vocab-funnel-found");
+      const counter = node("div", undefined, "srs-triage-counter-row");
+      counter.append(node("span", `${Math.min(state.index + 1, total)} / ${total}`, "srs-triage-counter"));
+      const undo = button("↩ Отменить", () => undoLast(), "srs-triage-undo");
+      undo.setAttribute("data-testid", "vocab-funnel-undo");
+      undo.disabled = state.history.length === 0;
+      counter.append(undo);
+      const progress = node("div", undefined, "srs-triage-progress");
+      const fill = node("div", undefined, "srs-triage-progress-fill");
+      fill.style.width = `${Math.round((state.index / Math.max(1, total)) * 100)}%`;
+      progress.append(fill);
+      wrap.append(found, counter, progress);
+      if (state.index < total) {
+        const item = state.candidates[state.index];
+        const card = node("article", undefined, "srs-triage-card");
+        card.dataset.tilt = "idle";
+        card.dataset.lemma = item.lemma;
+        const top = node("div", undefined, "srs-triage-card-top");
+        top.append(node("span", item.lemma, "srs-triage-lemma"));
+        if (item.textCount > 1) top.append(node("span", `×${item.textCount}`, "srs-triage-repeat"));
+        const badge = node("span", consensusBadge(item), "srs-triage-badge");
+        const sentence = node("p", undefined, "srs-triage-sentence");
+        for (const part of splitForHighlight(item.sampleSentence, item.surface)) {
+          if (part.hit) sentence.append(node("mark", part.text, "srs-triage-hit"));
+          else sentence.append(document.createTextNode(part.text));
+        }
+        card.append(top, badge, sentence);
+        let startX = 0, dx = 0, dragging = false;
+        card.addEventListener("pointerdown", event => {
+          if (event.target?.closest?.("button, a, input, textarea, select, label")) return;
+          if (event.button !== undefined && event.button !== 0) return;
+          dragging = true; startX = event.clientX; dx = 0;
+          card.classList.add("is-dragging");
+          try { card.setPointerCapture(event.pointerId); } catch { /* не критично */ }
+        });
+        card.addEventListener("pointermove", event => {
+          if (!dragging) return;
+          dx = event.clientX - startX;
+          const shift = Math.max(-180, Math.min(180, dx));
+          card.style.transform = `translateX(${shift}px) rotate(${shift / 26}deg)`;
+          card.dataset.tilt = dx > 24 ? "know" : dx < -24 ? "unknown" : "idle";
+        });
+        const finishDrag = () => {
+          if (!dragging) return;
+          dragging = false;
+          card.classList.remove("is-dragging");
+          card.style.transform = "";
+          if (dx > 72) { void answer("know"); return; }
+          if (dx < -72) { void answer("unknown"); return; }
+          card.dataset.tilt = "idle";
+          dx = 0;
+        };
+        card.addEventListener("pointerup", finishDrag);
+        card.addEventListener("pointercancel", finishDrag);
+        card.addEventListener("pointerleave", () => { if (dragging) finishDrag(); });
+        const actions = node("div", undefined, "srs-triage-actions");
+        actions.append(
+          button("← Не знаю", () => void answer("unknown"), "srs-triage-btn srs-triage-no"),
+          button("Знаю →", () => void answer("know"), "srs-triage-btn srs-triage-yes")
+        );
+        wrap.append(card, actions);
+      } else {
+        const done = node("div", undefined, "srs-triage-done");
+        done.append(
+          node("h3", "Свайп закончен", "srs-triage-sub"),
+          node("p", `Знаю: ${state.knownN} · Не знаю: ${state.unknownN}`, "srs-muted")
+        );
+        wrap.append(done);
+      }
+      const finish = button("Завершить и взять Топ-10", () => goTop(), "srs-triage-primary srs-funnel-finish");
+      finish.setAttribute("data-testid", "vocab-funnel-finish");
+      finish.disabled = !state.unknown.length;
+      wrap.append(finish);
+      body.replaceChildren(wrap);
+    }
+
+    async function answer(kind) {
+      if (state.busy) return;
+      const item = state.candidates[state.index];
+      if (!item) return;
+      state.busy = true;
+      try {
+        if (kind === "know") {
+          addKnownLemmas([item.lemma]);
+          removeUnknownQueueLemmas([item.lemma]);
+          state.knownN += 1;
+        } else {
+          upsertUnknownQueueItems([{
+            lemma: item.lemma, surface: item.surface, sentence: item.sampleSentence,
+            occurrences: item.textCount, rank: item.rank, zipf: item.zipf,
+            corpusCount: item.corpusCount, flags: item.flags, cefr: item.cefr,
+            score: item.score, addedAt: Date.now()
+          }]);
+          state.unknownN += 1;
+          if (!state.unknown.some(entry => entry.lemma === item.lemma)) state.unknown.push(item);
+        }
+        state.history.push({ kind, lemma: item.lemma });
+        triageSync();
+        paintKnown();
+      } finally { state.busy = false; }
+      state.index += 1;
+      if (state.index >= state.candidates.length && state.unknown.length) { goTop(); return; }
+      renderStep2();
+    }
+
+    function undoLast() {
+      const last = state.history.pop();
+      if (!last) return;
+      if (last.kind === "know") { removeKnownLemma(last.lemma); state.knownN = Math.max(0, state.knownN - 1); }
+      else {
+        removeUnknownQueueLemmas([last.lemma]);
+        state.unknownN = Math.max(0, state.unknownN - 1);
+        state.unknown = state.unknown.filter(entry => entry.lemma !== last.lemma);
+      }
+      state.index = Math.max(0, state.index - 1);
+      triageSync();
+      paintKnown();
+      renderStep2();
+    }
+
+    /* ---------- Шаг 3: авто-Топ-10 по частотности ---------- */
+    function goTop() {
+      state.step = 3;
+      renderStep3();
+    }
+
+    function renderStep3() {
+      const wrap = node("div", undefined, "srs-triage-step-body");
+      const result = selectTopWordsForStudy(state.unknown, { limit: VOCAB_FUNNEL_TOP_LIMIT });
+      const head3 = node("div", undefined, "srs-triage-queue-head");
+      head3.append(
+        node("h3", `Топ-${result.selected.length} по частотности`, "srs-triage-sub"),
+        node("p", `В запасе на следующие дни: ${result.backlog.length}`, "srs-muted srs-funnel-backlog")
+      );
+      wrap.append(head3);
+      const list = node("div", undefined, "srs-triage-queue srs-funnel-top");
+      for (const item of result.selected) {
+        const row = node("div", undefined, "srs-triage-row");
+        row.dataset.lemma = item.lemma;
+        const text = node("div", undefined, "srs-triage-row-text");
+        text.append(node("strong", item.lemma), node("span", consensusBadge(item), "srs-triage-badge"));
+        if (item.sampleSentence) text.append(node("small", item.sampleSentence, "srs-triage-row-sentence"));
+        row.append(text);
+        list.append(row);
+      }
+      if (!result.selected.length) wrap.append(node("p", "Незнакомых слов пока нет — вернитесь к тексту.", "srs-muted"));
+      wrap.append(list);
+      const promote = button(`Взять Топ-${result.selected.length} в изучение (SRS)`, () => void promoteTop(result.selected, promote), "srs-triage-primary srs-funnel-promote");
+      promote.setAttribute("data-testid", "vocab-funnel-promote");
+      promote.disabled = !result.selected.length || state.busy;
+      wrap.append(promote);
+      body.replaceChildren(wrap);
+    }
+
+    async function promoteTop(selected, trigger) {
+      if (state.busy || !selected.length) return;
+      state.busy = true;
+      if (trigger) trigger.disabled = true;
+      const added = [];
+      try {
+        for (const item of selected) {
+          let info = null;
+          try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
+          const ru = String(info?.bestTranslation || "").trim();
+          const en = String(info?.enDef || info?.enCore?.d || "").trim();
+          const record = {
+            lemma: item.lemma,
+            surface: item.surface || item.lemma,
+            ipa: String(info?.ipa || ""),
+            pos: String(info?.pos || info?.enCore?.p || ""),
+            en_def: en.slice(0, 240),
+            en: en.slice(0, 240),
+            ru: ru.slice(0, 240),
+            translation: ru.slice(0, 240),
+            example: item.sampleSentence || "",
+            context: item.sampleSentence || "",
+            tags: ["Из текста"],
+            status: "active",
+            zipf: item.zipf || null
+          };
+          try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+        }
+      } finally {
+        state.busy = false;
+        if (trigger) trigger.disabled = false;
+      }
+      if (added.length) {
+        removeUnknownQueueLemmas(added);
+        try { await service.refresh(); } catch { /* обновимся при следующем рендере */ }
+        app.notify(`Добавлено в Слова (SRS): ${added.length} слов`);
+        triageSync(["vocab_triage", "srs_summary"]);
+      }
+      state.step = 1;
+      state.text = "";
+      state.candidates = [];
+      state.unknown = [];
+      state.history = [];
+      state.index = 0;
+      state.done = added.length;
+      paintKnown();
+      renderStep1();
+    }
+
+    function renderAll() {
+      paintKnown();
+      if (state.step === 2) renderStep2();
+      else if (state.step === 3) renderStep3();
+      else renderStep1();
+    }
+
+    dialog.addEventListener("close", () => { dialog.remove(); renderHome(); });
+    renderAll();
+    try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+    void ensureTriageData().then(() => { if (state.step === 1) renderStep1(); });
+  }
+  service.openVocabFunnel = openVocabFunnel;
+  /* v5.70: «План дня» в Английском студии запускает тот же Active Recall. */
+  service.openActiveRecall = openActiveRecall;
+  /* ===== v5.71: 4-шаговый конвейер «10 слов из пассива в актив» ===== */
+  function readPipelineLog() {
+    try { const raw = globalThis.localStorage?.getItem(DAILY_PIPELINE_LS); return raw ? JSON.parse(raw) : {}; }
+    catch { return {}; }
+  }
+  function writePipelineLog(log) {
+    try { globalThis.localStorage?.setItem(DAILY_PIPELINE_LS, JSON.stringify(log)); return true; }
+    catch { return false; }
+  }
+  function dailyPipeline() {
+    let log = {};
+    try { log = normalizeDailyPipelineLog(readPipelineLog()); } catch { log = {}; }
+    return buildDailyVocabPipeline({ cards: service.cards, dailyLog: log, todayIso: dayKey(), limit: DAILY_PIPELINE_LIMIT });
+  }
+  function markPipelineStep(stepId, lemmas) {
+    const next = recordDailyPipelineTouch(readPipelineLog(), dayKey(), stepId, lemmas);
+    writePipelineLog(next);
+    try { emit("ear:srschange", { action: "pipeline", stepId }); } catch { /* сигнал не критичен */ }
+    try { return buildDailyVocabPipeline({ cards: service.cards, dailyLog: next, todayIso: dayKey(), limit: DAILY_PIPELINE_LIMIT }); }
+    catch { return null; }
+  }
+  service.dailyPipeline = dailyPipeline;
+  service.markPipelineStep = markPipelineStep;
+
+  function pipelineFrame(testid, titleText) {
+    const dialog = node("dialog", undefined, "srs-pipeline-dialog");
+    dialog.setAttribute("data-testid", testid);
+    dialog.setAttribute("aria-label", titleText);
+    const head = node("div", undefined, "srs-pipeline-head");
+    head.append(node("h2", titleText, "srs-pipeline-title"));
+    const close = button("×", () => { try { dialog.close(); } catch { /* уже закрыт */ } }, "srs-pipeline-close");
+    close.setAttribute("aria-label", "Закрыть");
+    head.append(close);
+    const body = node("div", undefined, "srs-pipeline-body");
+    dialog.append(head, body);
+    dialog.addEventListener("close", () => dialog.remove());
+    return { dialog, body };
+  }
+  function showPipelineDialog(dialog) {
+    document.body.append(dialog);
+    try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+  }
+  function pipelineEmpty() {
+    app.notify("Сначала отберите слова на Шаге 1 — дальше они пойдут по всем шагам.");
+  }
+
+  function openPipelineSpeech() {
+    const data = dailyPipeline();
+    const words = data.cohort.slice(0, data.limit);
+    if (!words.length) { pipelineEmpty(); return; }
+    const { dialog, body } = pipelineFrame("daily-step-speech", "Шаг 2 · Звук вслух");
+    body.append(node("p", "Production Effect: слушаем и произносим вслух — слово оставляет моторный след.", "srs-pipeline-hint"));
+    const said = new Set(data.spokenLemmas);
+    const list = node("div", undefined, "srs-pipeline-list");
+    for (const item of words) {
+      const row = node("div", undefined, "srs-pipeline-row");
+      row.setAttribute("data-testid", "daily-speech-row");
+      row.append(node("strong", item.word, "srs-pipeline-word"));
+      const tools = node("div", undefined, "srs-pipeline-tools");
+      const listen = button("▶ Слушать", () => {
+        try {
+          const spoken = app.dictionary?.speak?.(item.word, { rate: 0.95 });
+          if (spoken && typeof spoken.catch === "function") spoken.catch(() => app.notify("Озвучка недоступна — просто произнесите слово вслух."));
+        } catch { app.notify("Озвучка недоступна — просто произнесите слово вслух."); }
+      }, "srs-pipeline-ghost");
+      listen.setAttribute("aria-label", "Прослушать: " + item.word);
+      const toggle = button(said.has(item.lemma) ? "✓ Сказал" : "Сказал вслух", () => {
+        said.add(item.lemma);
+        toggle.textContent = "✓ Сказал";
+        toggle.classList.add("is-on");
+        markPipelineStep("spoken", [item.lemma]);
+      }, said.has(item.lemma) ? "srs-pipeline-chip is-on" : "srs-pipeline-chip");
+      toggle.setAttribute("data-testid", "daily-speech-done");
+      tools.append(listen, toggle);
+      row.append(tools);
+      list.append(row);
+    }
+    body.append(list);
+    const foot = node("div", undefined, "srs-pipeline-foot");
+    foot.append(button("Готово · Шаг 2 закрыт", () => {
+      markPipelineStep("spoken", [...said]);
+      try { dialog.close(); } catch { /* уже закрыт */ }
+      app.notify("Шаг 2 отмечен. Слова звучат — идут дальше.");
+    }, "srs-primary"));
+    body.append(foot);
+    showPipelineDialog(dialog);
+  }
+
+  function openPipelineCloze() {
+    const data = dailyPipeline();
+    const words = data.cohort.slice(0, data.limit);
+    if (!words.length) { pipelineEmpty(); return; }
+    const { dialog, body } = pipelineFrame("daily-step-cloze", "Шаг 3 · Коллокации и смысловой Cloze");
+    body.append(node("p", "Retrieval Practice: значение всегда на виду, слово спрятано. Это не экзамен.", "srs-pipeline-hint"));
+    const recalled = new Set(data.recalledLemmas);
+    const list = node("div", undefined, "srs-pipeline-list");
+    for (const item of words) {
+      const prompt = activePrompt(item.card);
+      const cue = buildClozeMeaningCue(item.card) || String(item.card?.translation || item.card?.ru || "");
+      const row = node("div", undefined, "srs-pipeline-row srs-pipeline-cloze");
+      row.setAttribute("data-testid", "daily-cloze-row");
+      row.append(node("p", cue || "Вспомните слово по смыслу", "srs-cloze-cue srs-pipeline-cue"));
+      const sentence = String(prompt.text || "").trim();
+      row.append(node("p", sentence || "Смысл: " + (cue || item.word), "srs-pipeline-sentence"));
+      const tools = node("div", undefined, "srs-pipeline-tools");
+      const reveal = button("Показать слово", () => {
+        reveal.textContent = item.word;
+        reveal.classList.add("is-on");
+        reveal.disabled = true;
+      }, "srs-pipeline-ghost");
+      const known = button(recalled.has(item.lemma) ? "✓ Вспомнил" : "Вспомнил", () => {
+        recalled.add(item.lemma);
+        known.textContent = "✓ Вспомнил";
+        known.classList.add("is-on");
+        markPipelineStep("recalled", [item.lemma]);
+      }, recalled.has(item.lemma) ? "srs-pipeline-chip is-on" : "srs-pipeline-chip");
+      known.setAttribute("data-testid", "daily-cloze-done");
+      tools.append(reveal, known);
+      row.append(tools);
+      list.append(row);
+    }
+    body.append(list);
+    const foot = node("div", undefined, "srs-pipeline-foot");
+    foot.append(button("Готово · Шаг 3 закрыт", () => {
+      markPipelineStep("recalled", [...recalled]);
+      try { dialog.close(); } catch { /* уже закрыт */ }
+      app.notify("Шаг 3 отмечен. Теперь — вывод в актив.");
+    }, "srs-primary"));
+    body.append(foot);
+    showPipelineDialog(dialog);
+  }
+
+  function openPipelineOutput() {
+    const data = dailyPipeline();
+    const words = data.cohort.slice(0, data.limit);
+    if (!words.length) { pipelineEmpty(); return; }
+    const { dialog, body } = pipelineFrame("daily-step-output", "Шаг 4 · Вывод в актив");
+    body.append(node("p", "Involvement Load: 2–4 своих предложения с сегодняшними словами. Смысл важнее формы.", "srs-pipeline-hint"));
+    const lemmas = words.map(item => item.lemma);
+    const chipRow = node("div", undefined, "srs-pipeline-chips");
+    const chips = new Map();
+    for (const item of words) {
+      const chip = node("span", item.word, "srs-pipeline-chip is-idle");
+      chip.setAttribute("data-testid", "daily-output-chip");
+      chips.set(item.lemma, chip);
+      chipRow.append(chip);
+    }
+    body.append(chipRow);
+    const area = input("", "textarea");
+    area.rows = 5;
+    area.placeholder = "Write 2–4 sentences with these words…";
+    area.setAttribute("data-testid", "daily-output-input");
+    area.setAttribute("aria-label", "Ваши предложения с сегодняшними словами");
+    const status = node("p", "", "srs-pipeline-note");
+    const submit = button("Проверить и забрать в актив", () => {}, "srs-primary");
+    submit.setAttribute("data-testid", "daily-output-submit");
+    area.addEventListener("input", () => {
+      const used = new Set(findPipelineWordsInText(area.value, lemmas));
+      for (const [lemma, chip] of chips) {
+        chip.classList.toggle("is-used", used.has(lemma));
+        chip.classList.toggle("is-idle", !used.has(lemma));
+      }
+    });
+    submit.addEventListener("click", () => {
+      const used = findPipelineWordsInText(area.value, lemmas);
+      if (!used.length) { status.textContent = "Добавьте одно предложение с любым словом из списка — этого достаточно."; return; }
+      markPipelineStep("activated", used);
+      status.textContent = "В активе: " + used.join(", ");
+      for (const lemma of used) {
+        const badge = node("small", "В активе", "srs-pipeline-badge");
+        badge.setAttribute("data-testid", "daily-output-active-badge");
+        const chip = chips.get(lemma);
+        if (chip && !chip.querySelector(".srs-pipeline-badge")) chip.append(badge);
+      }
+      app.notify("Слова в активе. Без оценок — просто живой английский.");
+    });
+    const foot = node("div", undefined, "srs-pipeline-foot");
+    foot.append(submit);
+    body.append(area, foot, status);
+    showPipelineDialog(dialog);
+  }
+
+  service.openPipelineStep = step => {
+    const n = Math.trunc(Number(step) || 0);
+    if (n <= 1) { openVocabFunnel(); return; }
+    if (n === 2) { openPipelineSpeech(); return; }
+    if (n === 3) { openPipelineCloze(); return; }
+    openPipelineOutput();
+  };
 
   function renderHome(){
     if(!alive)return;updateBadge();if(activeView!=="home"||study.open||hfDialog.open||ewaDialog.open)return;

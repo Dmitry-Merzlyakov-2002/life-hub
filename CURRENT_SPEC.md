@@ -1,4 +1,26 @@
-# CURRENT_SPEC — earApp v5.69
+# CURRENT_SPEC — earApp v5.71
+
+## v5.71 — Deduplicated 13-Week Roadmap with Direct Kajabi Links & 4-Step Active-Vocab Pipeline
+
+- Роадмап: `ROADMAP_LESSONS` — ровно 129 канонических уроков (`ROADMAP_LESSON_COUNT`), по одному на `(week, skill, title)`; повторы и тройные копии (`Summary Completion`, `Multiple Choice`, `Sentence Completion`, `Table Completion`) устранены. Каждый урок несёт точный `url` курса `https://pellacademy.mykajabi.com/...` без пробелов и переносов.
+- `dedupeRoadmapLessons(lessons)` — чистая функция: уникальные `id` и уникальные ключи `(week, skill, normalizeRoadmapTitle(title))`; `migrateRoadmapProgress(oldState, canonicalLessons)` переносит выполненные уроки по нормализованной паре `(skill + title)`, схлопывая старые дубли (возвращает `{ doneIds, doneDates, doneCount }`).
+- Сетка: 79 дней и 131 задача (129 уроков + маркеры «День отдыха перед экзаменом» и «★ День экзамена IELTS»), последний `dayIndex` = 91, 5 `★ Writing Feedback Session`, 2 `★ One-to-One`, `stats.total` = 131 — прежние тесты роадмапа остаются зелёными. Каждая строка урока рисует `roadmap-open-link` (`href`, `target="_blank"`, `rel="noopener noreferrer"`, текст «Открыть ↗», `min-height: 44px`) и блок `roadmap-quick-links` («Быстрые ссылки курса»).
+- Конвейер дня (SRS): экспортированы `DAILY_PIPELINE_LS = "hub_daily_vocab_pipeline_v1"`, `DAILY_PIPELINE_LIMIT = 10`, `DAILY_PIPELINE_STEPS` (4 шага), `buildDailyVocabPipeline({ cards, dailyLog, todayIso, limit = 10 })` → `{ cohort, activeWordsCount, currentStep, steps[] }`, где `steps[]` = `{ id, title, subtitle, done, progressLabel }`, плюс `normalizeDailyPipelineLog`, `recordDailyPipelineTouch`, `findPipelineWordsInText`. Шаги: `selected` (Отбор 10 слов), `spoken` (Звук вслух · Production Effect), `recalled` (Коллокации и смысловой Cloze · Retrieval Practice), `activated` (Вывод в актив · Involvement Load). Дневник хранится по ключу `YYYY-MM-DD` в `localStorage`.
+- Студия «Английский» → «План дня»: заголовок `daily-pipeline-progress` («План дня · X / 10 слов в активе»), четыре тапабельные карточки `daily-step-1` … `daily-step-4` (≥ 44px), быстрые действия `english-studio-review` / `english-studio-recall` и полоса `english-free-extras` («Дополнительно по настроению»): IELTS Lab, Воронка текста, Свайп B2–C1, Произношение, Книги EN.
+- Аудит Cloze: `activePrompt` отдаёт Cloze только при реальном пропуске `_{4,}` и непустом значении; значение всегда показывается как `srs-cloze-cue`, целевое слово и его формы замаскированы; слова Шага 4 получают видимый бейдж «В активе». Оценок, баллов и штрафов нет.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.71`, `SHELL_CACHE=ear-shell-v571-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
+- Проверки: `tests/v571_roadmap_links_active_pipeline.test.mjs`.
+
+## v5.70 — Unified Books Tile, English Studio Hub with IELTS Lab & Smart Text-to-Top-10 Vocab Funnel
+
+- Плитки: `reader_ru` теперь «Книги» с подзаголовком «Английский и русский ридеры», `reader_en` — «Английский» с подзаголовком «10 слов в актив · воронка · IELTS Lab». Оба сохраняют прежние `id` и `kind`, поэтому прямые ссылки `openModule("reader_en")` и `openModule("reader_ru")` работают как раньше. Клик по «Книги» открывает `readers-picker` (`reader-pick-en`, `reader-pick-ru`), клик по «Английский» — `english-studio`.
+- Английский студия: `english-studio` с вкладками `english-studio-tab-plan` / `-funnel` / `-srs` / `-ielts`; «План дня» считает `activeToday` из 10 слов, «Воронка и свайп» открывает `app.srs.openVocabFunnel()`, «Словарь SRS» — `app.srs.openWordTinder()` / `openActiveRecall()`, «IELTS Lab» монтирует существующий `public/js/ielts.js`.
+- Иконка: `createDualTextbookIcon(size)` в `public/js/icons.js` строит две книги на `createElementNS` (`DUAL_TEXTBOOK_PARTS`) — сигма и бензольное кольцо; в плитке `math` заменяет `createHubIcon`. Ноль `innerHTML`.
+- SRS: экспортированы `BASIC_KNOWN_SEED_WORDS` (659 чистых лемм A1–B1 в нижнем регистре), `seedKnownWordsBase`, `extractUnknownCandidatesFromText(text, { knownSet, srsSet })` → `{ lemma, textCount, zipfScore, priorityScore, sampleSentence }` по убыванию пользы, и `selectTopWordsForStudy(unknownList, { limit = 10 })` → `{ selected, backlog }`. Регулярные выражения без lookbehind.
+- Воронка (`openVocabFunnel`): три шага с `vocab-funnel-input` (16px), `vocab-funnel-parse` (44px), `vocab-funnel-finish`, шапкой «База известных: N слов», кнопками «+ База A1–B1» и «Свайп из словаря (B2–C1)», свайпом «← Не знаю» / «Знаю →» с `vocab-funnel-undo` и подтверждением Top-10 с контекстными предложениями (`vocab-funnel-promote`).
+- Сейф: `.vault-card-dialog` получил `overflow-y: auto` и `padding-bottom: max(20px, env(safe-area-inset-bottom))` — нижняя строка «Файл: …» больше не обрезается.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.70`, `SHELL_CACHE=ear-shell-v570-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
+- Проверки: `tests/v570_english_studio_vocab_funnel.test.mjs`.
 
 ## v5.69 — Pronunciation Audio & Tabs Fix, Clean Reader Bottom, Meaningful Cloze & Prominent Word Tinder
 
