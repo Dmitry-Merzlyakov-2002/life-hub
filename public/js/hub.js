@@ -3153,6 +3153,16 @@ export function installHub(app, options = {}) {
           el("h3", { class: "hub-studio-plan-title", "data-testid": "daily-pipeline-progress", text: `План дня · ${active} / 10 слов в активе` }),
           el("p", { class: "hub-muted", "data-testid": "english-studio-active", text: `Сегодня добавлено: ${englishActiveToday()} слов · цель 10 в активе` })
         ]));
+        /* v5.72: две нормы пополнения рядом — 2×5 из текстов и до 5 из книг. */
+        let intake = null;
+        try { if (api && typeof api.dailyIntake === "function") intake = api.dailyIntake(); } catch { intake = null; }
+        const intakeText = Math.max(0, Number(intake?.textCount) || 0);
+        const intakeBook = Math.max(0, Number(intake?.bookCount) || 0);
+        panel.append(el("p", {
+          class: "hub-muted hub-studio-intake",
+          "data-testid": "daily-intake-split",
+          text: `Тексты: ${intakeText} / 10 (2 × 5) · Книги: ${intakeBook} / 5`
+        }));
         const openStep = step => {
           const number = Number(step?.order) || 1;
           if (api && typeof api.openPipelineStep === "function") { api.openPipelineStep(number); return; }
@@ -4133,7 +4143,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.71" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.72" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );

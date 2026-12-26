@@ -760,6 +760,28 @@ async function start() {
     }
   }
 
+  /* v5.72: спокойный счётчик книжной нормы в Ридере — до 5 новых слов в день.
+     Мягкая граница: чтение не блокируется, решение всегда за читателем. */
+  const bookQuotaChip = document.createElement("p");
+  bookQuotaChip.className = "reader-book-quota";
+  bookQuotaChip.setAttribute("data-testid", "book-daily-quota");
+  bookQuotaChip.hidden = true;
+  const paintBookQuotaChip = () => {
+    const service = api.srs;
+    let quota = null;
+    try { if (service && typeof service.bookQuota === "function") quota = service.bookQuota(); } catch { quota = null; }
+    if (!quota) { bookQuotaChip.hidden = true; return; }
+    bookQuotaChip.hidden = false;
+    bookQuotaChip.textContent = String(quota.label || "") + (quota.done ? " · " + String(quota.hint || "") : "");
+    bookQuotaChip.dataset.reached = quota.done ? "true" : "false";
+  };
+  if (chapterTinderBtn && chapterTinderBtn.parentNode) {
+    try { chapterTinderBtn.parentNode.insertBefore(bookQuotaChip, chapterTinderBtn.nextSibling); } catch { /* чип просто останется скрытым */ }
+  }
+  document.addEventListener("ear:srschange", paintBookQuotaChip);
+  document.addEventListener("ear:chapterchange", paintBookQuotaChip);
+  paintBookQuotaChip();
+
   async function beforeAudioChange(bookId) {
     if (currentBook?.book_id !== bookId) return;
     await saveProgress();

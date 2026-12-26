@@ -295,10 +295,10 @@ test("v5.58 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.58 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.71");
+  assert.equal(version, "5.72");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v571-1");
+  assert.equal(shell, "ear-shell-v572-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -309,7 +309,7 @@ test("v5.58 VERSION: profile, offline, sw, backup, hub, guide, docs и CI син
   assert.ok(pages.includes(`APP_VERSION = "${version}"`));
   assert.ok(pages.includes(`MONOLITH v${version}`));
   assert.ok(pages.includes("sleep 20"));
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.71"));
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.72"));
   assert.ok(readText("README.md").includes("## MONOLITH v5.59"));
   assert.equal((readText("README.md").match(/```/g) || []).length % 2, 0);
 });

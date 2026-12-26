@@ -1059,3 +1059,52 @@
   .srs-pipeline-body textarea { font-size: 16px; }
   .srs-pipeline-ghost, .srs-pipeline-chip, .srs-pipeline-foot .srs-primary { font-size: 15.5px; }
 }
+
+/* ===== v5.72: коллокации-пилюли и мягкая книжная норма ===== */
+.srs-collocations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+.srs-collocation-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-secondary, rgba(127, 127, 127, 0.28));
+  background: var(--surface-secondary, rgba(127, 127, 127, 0.08));
+  color: var(--text-secondary, inherit);
+  font-size: 12.5px;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.srs-book-quota {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary, inherit);
+}
+.srs-book-quota[data-reached="true"] {
+  color: var(--text-secondary, inherit);
+  opacity: 0.92;
+}
+@media (pointer: coarse) {
+  .srs-collocation-pill { font-size: 13.5px; padding: 5px 11px; }
+  .srs-book-quota { font-size: 14px; }
+}
+.reader-book-quota {
+  display: block;
+  margin: 8px 0 2px;
+  padding: 0 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-secondary, inherit);
+}
+.reader-book-quota[data-reached="true"] {
+  opacity: 0.92;
+}
+@media (pointer: coarse) {
+  .reader-book-quota { font-size: 14px; }
+}

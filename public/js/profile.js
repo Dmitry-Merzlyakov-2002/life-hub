@@ -19,7 +19,7 @@ import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js
 import { icon } from "./icons.js";
 import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "5.71";
+export const APP_VERSION = "5.72";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";

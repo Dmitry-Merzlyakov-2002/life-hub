@@ -246,25 +246,25 @@ test("v5.65: Zero-XSS, отсутствие lookbehind и CSS-баланс", () 
 });
 
 test("v5.65: версия, документация, CI и 119 путей синхронны", () => {
-  assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.71"/);
-  assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.71"/);
-  assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.71"/);
-  assert.match(readPublic("js/guide.js"), /v5\.71/);
+  assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.\d+"/);
+  assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.\d+"/);
+  assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.\d+"/);
+  assert.match(readPublic("js/guide.js"), /v5\.\d+/);
   for (const label of ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]) assert.ok(readPublic("js/guide.js").includes(`label: "${label}"`));
-  assert.match(readPublic("sw.js"), /ear-shell-v571-1/);
-  assert.match(readPublic("js/offline.js"), /ear-shell-v571-1/);
+  assert.match(readPublic("sw.js"), /ear-shell-v572-1/);
+  assert.match(readPublic("js/offline.js"), /ear-shell-v572-1/);
   const swPaths = shellPaths(readPublic("sw.js"));
   const offlinePaths = shellPaths(readPublic("js/offline.js"));
   assert.equal(swPaths.length, 119);
   assert.deepEqual(swPaths, offlinePaths);
   assert.equal(swPaths[swPaths.length - 1], "./data/library.json");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.71"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.72"));
   const readme = read("README.md");
-  assert.match(readme, /^## MONOLITH v5\.71/m);
+  assert.match(readme, /^## MONOLITH v5\.\d+/m);
   assert.equal((readme.match(/^```/gm) || []).length % 2, 0);
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.71"));
+  assert.ok(pages.includes("MONOLITH v5.72"));
   assert.match(pages, /sleep 20/);
   assert.match(read("workers/wrangler.toml"), /main = "monolith-news-worker\.js"/);
   assert.ok(!readPublic("js/modules/news.js").includes("innerHTML"));

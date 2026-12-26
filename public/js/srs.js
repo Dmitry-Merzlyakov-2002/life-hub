@@ -401,6 +401,88 @@ export function funnelPriorityScore({ textCount = 1, zipfScore = 0 } = {}) {
   return Math.round((count * 2.5 + zipf * 1.5) * 1000) / 1000;
 }
 
+/* ===== v5.72: естественные коллокации из самого текста (офлайн, без ИИ) =====
+   Возвращаем до трёх живых кусков: phrasal/prepositional chunk («rely on»,
+   «cope with», «lead to», «under pressure», «in contrast»), verb+noun и
+   adj+noun биграммы («tackle crime», «root cause», «significant reduction»),
+   а также триграммы с артиклем («play a role») и «take into account».
+   Никаких lookbehind-регулярк и HTML-строк — только разбор массива токенов. */
+export const TEXT_FUNNEL_DEFAULT_LIMIT = 5;
+const COLLOCATION_PREPS = new Set([
+  "on", "in", "to", "with", "for", "of", "at", "by", "from", "into", "about", "over",
+  "under", "after", "before", "against", "through", "upon", "without", "within",
+  "across", "around", "toward", "towards", "off", "out", "up", "down", "back"
+]);
+const COLLOCATION_SKIP = new Set([
+  "a", "an", "the", "this", "that", "these", "those", "his", "her", "its", "their",
+  "our", "your", "my", "some", "any", "no", "every", "each", "both", "all", "more",
+  "most", "such", "than", "then", "and", "or", "but", "so", "because", "if", "when",
+  "while", "as", "is", "are", "was", "were", "be", "been", "being", "has", "have",
+  "had", "do", "does", "did", "will", "would", "can", "could", "must", "may", "might",
+  "shall", "should", "not", "very", "too", "also", "just", "only", "there", "here",
+  "it", "we", "you", "they", "he", "she", "i", "them", "us", "him", "which", "who"
+]);
+const collocationStem = value => {
+  let word = String(value || "").toLowerCase().replace(/[^a-z]/g, "");
+  if (!word) return "";
+  if (word.length > 4 && word.endsWith("ies")) word = word.slice(0, -3) + "y";
+  else if (word.length > 4 && word.endsWith("ied")) word = word.slice(0, -3) + "y";
+  else if (word.length > 5 && word.endsWith("ing")) word = word.slice(0, -3);
+  else if (word.length > 4 && word.endsWith("ed")) word = word.slice(0, -2);
+  else if (word.length > 4 && word.endsWith("es")) word = word.slice(0, -2);
+  else if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) word = word.slice(0, -1);
+  if (word.length > 4 && word.endsWith("e")) word = word.slice(0, -1);
+  return word;
+};
+const collocationTokens = sentence => {
+  const out = [];
+  const re = /[A-Za-z][A-Za-z'’-]*/g;
+  let match = re.exec(sentence);
+  while (match) {
+    out.push({ word: match[0].toLowerCase(), index: match.index });
+    match = re.exec(sentence);
+  }
+  return out;
+};
+const collocationContent = word => Boolean(word) && word.length > 1 && !COLLOCATION_SKIP.has(word) && !COLLOCATION_PREPS.has(word);
+export function extractTextCollocations(text, lemma) {
+  const target = collocationStem(lemma);
+  const body = String(text || "").replace(/\s+/g, " ").trim();
+  if (!target || !body) return [];
+  const chunks = [];
+  const seen = new Set();
+  const push = (phrase, rank) => {
+    const clean = String(phrase || "").replace(/\s+/g, " ").trim().toLowerCase();
+    if (!clean || clean.length > 80) return;
+    if (clean.split(" ").length < 2 || clean.split(" ").length > 4) return;
+    if (seen.has(clean)) return;
+    seen.add(clean);
+    chunks.push({ phrase: clean, rank });
+  };
+  for (const sentence of splitSentencesSafe(body)) {
+    const tokens = collocationTokens(sentence);
+    for (let i = 0; i < tokens.length; i += 1) {
+      if (collocationStem(tokens[i].word) !== target) continue;
+      const word = tokens[i].word;
+      const next = i + 1 < tokens.length ? tokens[i + 1].word : "";
+      const next2 = i + 2 < tokens.length ? tokens[i + 2].word : "";
+      const prev = i > 0 ? tokens[i - 1].word : "";
+      const prev2 = i > 1 ? tokens[i - 2].word : "";
+      if (next && COLLOCATION_PREPS.has(next)) push(word + " " + next, 0);
+      if (prev && COLLOCATION_PREPS.has(prev)) push(prev + " " + word, 0);
+      if (prev && COLLOCATION_PREPS.has(prev) && collocationContent(prev2)) push(prev2 + " " + prev + " " + word, 1);
+      if (next && COLLOCATION_PREPS.has(next) && collocationContent(next2)) push(word + " " + next + " " + next2, 1);
+      if ((next === "a" || next === "an") && collocationContent(next2)) push(word + " " + next + " " + next2, 1);
+      if (collocationContent(next)) push(word + " " + next, 2);
+      if (collocationContent(prev)) push(prev + " " + word, 2);
+      if (collocationContent(next) && collocationContent(next2)) push(word + " " + next + " " + next2, 3);
+      if (collocationContent(prev2) && collocationContent(prev)) push(prev2 + " " + prev + " " + word, 3);
+    }
+  }
+  chunks.sort((a, b) => a.rank - b.rank);
+  return chunks.slice(0, 3).map(item => item.phrase);
+}
+
 /* Текст → только незнакомые слова. Всё, что есть в Known-Words DB или уже
    стоит в SRS, отсекается строго: свайп не должен тратиться впустую. */
 export const VOCAB_FUNNEL_TOP_LIMIT = 10;
@@ -412,11 +494,14 @@ export function extractUnknownCandidatesFromText(text, {
   for (const item of raw) {
     const textCount = Math.max(1, Math.trunc(Number(item.occurrences) || 1));
     const zipfScore = Math.max(0, Number(item.zipf) || 0);
+    const collocations = extractTextCollocations(text, item.lemma);
     out.push({
       lemma: item.lemma,
       textCount,
       zipfScore,
       priorityScore: funnelPriorityScore({ textCount, zipfScore }),
+      collocations,
+      collocationCount: collocations.length,
       sampleSentence: String(item.sentence || ""),
       surface: String(item.surface || item.lemma || ""),
       occurrences: textCount,
@@ -432,19 +517,88 @@ export function extractUnknownCandidatesFromText(text, {
   return out;
 }
 
-/* Свайп закончен → Топ-10 самых полезных в изучение, остальное — в запас. */
-export function selectTopWordsForStudy(unknownList, { limit = VOCAB_FUNNEL_TOP_LIMIT } = {}) {
+/* Свайп закончен → до 5 самых полезных в изучение, остальное — в запас.
+   Композитный ранг: частота в языке (Zipf) + повтор в самом тексте + бонус
+   за коллокационную «богатость» — слово, которое живёт в живых фразах,
+   учить полезнее, чем изолированное. Лимит остаётся настраиваемым: {limit:10}. */
+export function selectTopWordsForStudy(unknownList, { limit = TEXT_FUNNEL_DEFAULT_LIMIT } = {}) {
   const list = Array.isArray(unknownList) ? unknownList.filter(item => item && typeof item.lemma === "string" && item.lemma) : [];
   const cap = Math.max(0, Math.trunc(Number(limit) || 0));
   const ranked = list.map(item => {
     const textCount = Math.max(1, Math.trunc(Number(item.textCount ?? item.occurrences) || 1));
     const zipfScore = Math.max(0, Number(item.zipfScore ?? item.zipf) || 0);
     const given = Number(item.priorityScore);
-    return { ...item, textCount, zipfScore, priorityScore: Number.isFinite(given) && given > 0 ? given : funnelPriorityScore({ textCount, zipfScore }) };
+    const priorityScore = Number.isFinite(given) && given > 0 ? given : funnelPriorityScore({ textCount, zipfScore });
+    const collocations = Array.isArray(item.collocations) ? item.collocations.filter(entry => typeof entry === "string" && entry) : [];
+    const collocationBonus = Math.round(Math.min(3, collocations.length) * 0.6 * 1000) / 1000;
+    return { ...item, collocations, textCount, zipfScore, priorityScore, collocationBonus, studyScore: Math.round((priorityScore + collocationBonus) * 1000) / 1000 };
   });
-  ranked.sort((a, b) => (b.priorityScore - a.priorityScore) || (b.zipfScore - a.zipfScore) || (b.textCount - a.textCount) || String(a.lemma).localeCompare(String(b.lemma)));
+  ranked.sort((a, b) => (b.studyScore - a.studyScore) || (b.priorityScore - a.priorityScore) || (b.zipfScore - a.zipfScore) || (b.textCount - a.textCount) || String(a.lemma).localeCompare(String(b.lemma)));
   return { selected: ranked.slice(0, cap), backlog: ranked.slice(cap) };
 }
+
+/* ===== v5.72: дневные нормы пополнения — 2×5 из текстов и до 5 из книг =====
+   Тексты: 10 слов в день, ровно по 5 с каждого текста (две сессии). Книги:
+   мягкая норма 5 слов в день, которую можно осознанно превысить вручную.
+   Всё считается по самим карточкам: никакой отдельной базы счётчиков. */
+export const DAILY_TEXT_QUOTA = 10;
+export const DAILY_BOOK_QUOTA = 5;
+export const DAILY_TEXT_PER_BATCH = 5;
+export const INTAKE_SOURCE_TEXT = "text";
+export const INTAKE_SOURCE_BOOK = "book";
+export const BOOK_QUOTA_HINT = "Дневная норма из книг (5 слов) выполнена — можно продолжать чтение без перегруза";
+const intakeDayText = value => {
+  const text = String(value || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
+};
+export function cardIntakeSource(card) {
+  const raw = String(card?.intakeSource || "").trim().toLowerCase();
+  if (raw === INTAKE_SOURCE_BOOK || raw === INTAKE_SOURCE_TEXT) return raw;
+  const tags = Array.isArray(card?.tags) ? card.tags.map(tag => String(tag || "")) : [];
+  if (tags.some(tag => /книг/i.test(tag))) return INTAKE_SOURCE_BOOK;
+  if (tags.some(tag => /текст/i.test(tag))) return INTAKE_SOURCE_TEXT;
+  if (card?.book_id) return INTAKE_SOURCE_BOOK;
+  return "";
+}
+export function cardIntakeDay(card) {
+  const explicit = intakeDayText(card?.addedDate);
+  if (explicit) return explicit;
+  for (const field of ["added_at", "created_at", "createdAt", "updated_at"]) {
+    const value = Number(card?.[field]);
+    if (Number.isFinite(value) && value > 0) return dayKey(new Date(value));
+  }
+  return "";
+}
+export function summarizeDailyIntake(cards, todayIso = dayKey()) {
+  const today = intakeDayText(todayIso) || dayKey();
+  let textCount = 0;
+  let bookCount = 0;
+  const list = Array.isArray(cards) ? cards : [];
+  for (const card of list) {
+    if (!card || typeof card !== "object") continue;
+    if (card.deletedAt || card.deleted_at) continue;
+    if (cardIntakeDay(card) !== today) continue;
+    const source = cardIntakeSource(card);
+    if (source === INTAKE_SOURCE_TEXT) textCount += 1;
+    else if (source === INTAKE_SOURCE_BOOK) bookCount += 1;
+  }
+  return {
+    textCount,
+    textQuota: DAILY_TEXT_QUOTA,
+    bookCount,
+    bookQuota: DAILY_BOOK_QUOTA,
+    totalAdded: textCount + bookCount,
+    textRemaining: Math.max(0, DAILY_TEXT_QUOTA - textCount),
+    bookRemaining: Math.max(0, DAILY_BOOK_QUOTA - bookCount)
+  };
+}
+export const dailyIntakeSplitLabel = summary => {
+  const text = Math.max(0, Number(summary?.textCount) || 0);
+  const book = Math.max(0, Number(summary?.bookCount) || 0);
+  return `Тексты: ${text} / ${DAILY_TEXT_QUOTA} (2 × ${DAILY_TEXT_PER_BATCH}) · Книги: ${book} / ${DAILY_BOOK_QUOTA}`;
+};
+export const bookQuotaLabel = summary => `Из книг сегодня: ${Math.max(0, Number(summary?.bookCount) || 0)} / ${DAILY_BOOK_QUOTA}`;
+export const bookQuotaReached = summary => (Math.max(0, Number(summary?.bookCount) || 0) >= DAILY_BOOK_QUOTA);
 
 /* ===== v5.71: ежедневный конвейер «10 слов из пассива в актив» ===== */
 export const DAILY_PIPELINE_LS = "hub_daily_vocab_pipeline_v1";
@@ -668,6 +822,28 @@ const emit = (type,detail) => document.dispatchEvent(new CustomEvent(type,{detai
 const node = (tag,text,className) => {const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(className)e.className=className;return e;};
 const button = (text,fn,className) => {const e=node("button",text,className);e.type="button";e.addEventListener("click",()=>{try{Promise.resolve(fn()).catch(report);}catch(err){report(err);}});return e;};
 const report = e => emit("ear:srserror",e);
+/* v5.72: компактные пилюли коллокаций — под словом на подтверждении Топ-5
+   и на обороте карточки SRS. Мягкий серый вид, чтобы не спорить со словом. */
+export const collocationPillList = value => (Array.isArray(value) ? value : [])
+  .map(entry => String(entry || "").replace(/\s+/g, " ").trim())
+  .filter(entry => entry && entry.length <= 80)
+  .slice(0, 3);
+export function funnelWordNoun(count) {
+  const n = Math.abs(Math.trunc(Number(count) || 0));
+  const tail = n % 10;
+  const hundred = n % 100;
+  if (tail === 1 && hundred !== 11) return "слово";
+  if (tail >= 2 && tail <= 4 && (hundred < 12 || hundred > 14)) return "слова";
+  return "слов";
+}
+const collocationPills = value => {
+  const list = collocationPillList(value);
+  if (!list.length) return null;
+  const box = node("div", undefined, "srs-collocations");
+  box.setAttribute("data-testid", "srs-collocations");
+  for (const phrase of list) box.append(node("span", phrase, "srs-collocation-pill"));
+  return box;
+};
 export function validateIntervals(values) {
   if(!Array.isArray(values)||!values.length||values.length>30||values.some((v,i)=>!Number.isFinite(v)||v<=0||v>MAX_HOURS||(i&&v<=values[i-1])))throw Error("Нужны возрастающие положительные интервалы (до 10 лет).");
   return [...values];
@@ -1960,6 +2136,23 @@ export function mountSRS(container,app,service){
       titles.append(source);
     }
     titles.append(node("p", chapterMode ? "Незнакомые слова главы — в очередь или в SRS" : "Офлайн, без ИИ: знакомое отсекаем, новое — в очередь", "srs-muted"));
+    /* v5.72: спокойный счётчик книжной нормы прямо в «Словах главы». */
+    let bookQuotaEl = null;
+    const paintBookQuota = () => {
+      if (!bookQuotaEl) return;
+      let summary = null;
+      try { summary = summarizeDailyIntake(service.cards, dayKey()); } catch { summary = null; }
+      if (!summary) return;
+      const reached = bookQuotaReached(summary);
+      bookQuotaEl.textContent = bookQuotaLabel(summary) + (reached ? " · " + BOOK_QUOTA_HINT : "");
+      bookQuotaEl.dataset.reached = reached ? "true" : "false";
+    };
+    if (chapterMode) {
+      bookQuotaEl = node("p", "", "srs-muted srs-book-quota");
+      bookQuotaEl.setAttribute("data-testid", "book-daily-quota");
+      titles.append(bookQuotaEl);
+      paintBookQuota();
+    }
     const closeBtn = button("Закрыть", () => { dialog.close(); }, "srs-triage-close");
     const steps = node("div", undefined, "srs-triage-steps");
     const body = node("section", undefined, "srs-triage-body");
@@ -1972,7 +2165,8 @@ export function mountSRS(container,app,service){
       candidates: chapterMode ? preload.candidates.slice() : [], index: 0, filtered: chapterMode,
       knownN: 0, unknownN: 0, skipN: 0, history: [], peek: null,
       selected: new Set(), takeLimit: 10, busy: false, stats: null,
-      chapterMode, chapterSource: chapterMode ? String(preload.sourceLabel || "") : ""
+      chapterMode, chapterSource: chapterMode ? String(preload.sourceLabel || "") : "",
+      intakeSource: chapterMode ? INTAKE_SOURCE_BOOK : INTAKE_SOURCE_TEXT
     };
     const chapterActivity = () => {
       if (!state.chapterMode) return;
@@ -2380,7 +2574,10 @@ export function mountSRS(container,app,service){
               translation: ru.slice(0, 240),
               example: item.sentence || "",
               context: item.sentence || "",
-              tags: ["Из текста"],
+              collocations: collocationPillList(item.collocations || extractTextCollocations(state.text || "", item.lemma)),
+              intakeSource: state.intakeSource,
+              addedDate: dayKey(),
+              tags: [state.intakeSource === INTAKE_SOURCE_BOOK ? "Из книги" : "Из текста"],
               status: "active",
               zipf: item.zipf || null
             };
@@ -2396,6 +2593,7 @@ export function mountSRS(container,app,service){
         try { await service.refresh(); } catch { /* обновимся при следующем рендере */ }
         app.notify(`Добавлено в Слова (SRS): ${added.length} слов`);
         triageSync(["vocab_triage", "srs_summary"]);
+        paintBookQuota();
       }
       renderStep3();
     }
@@ -2498,7 +2696,7 @@ export function mountSRS(container,app,service){
     const titles = node("div", undefined, "srs-triage-titles");
     titles.append(
       node("h2", "Воронка и свайп", "srs-triage-title"),
-      node("p", "Текст → только незнакомое → Топ-10 в изучение", "srs-muted")
+      node("p", "Текст → только незнакомое → до 5 слов в изучение", "srs-muted")
     );
     const closeBtn = button("Закрыть", () => { try { dialog.close(); } catch { /* уже закрыт */ } }, "srs-triage-close");
     head.append(titles, closeBtn);
@@ -2594,6 +2792,8 @@ export function mountSRS(container,app,service){
       const total = state.candidates.length;
       const found = node("p", `Найдено ${total} новых слова (${state.knownInText} уже в базе «Знаю»)`, "srs-muted srs-funnel-found");
       found.setAttribute("data-testid", "vocab-funnel-found");
+      const hiddenLine = node("p", `Скрыто из базы «Знаю»: ${state.knownInText}`, "srs-muted srs-funnel-hidden");
+      hiddenLine.setAttribute("data-testid", "vocab-funnel-hidden");
       const counter = node("div", undefined, "srs-triage-counter-row");
       counter.append(node("span", `${Math.min(state.index + 1, total)} / ${total}`, "srs-triage-counter"));
       const undo = button("↩ Отменить", () => undoLast(), "srs-triage-undo");
@@ -2604,7 +2804,7 @@ export function mountSRS(container,app,service){
       const fill = node("div", undefined, "srs-triage-progress-fill");
       fill.style.width = `${Math.round((state.index / Math.max(1, total)) * 100)}%`;
       progress.append(fill);
-      wrap.append(found, counter, progress);
+      wrap.append(found, hiddenLine, counter, progress);
       if (state.index < total) {
         const item = state.candidates[state.index];
         const card = node("article", undefined, "srs-triage-card");
@@ -2620,6 +2820,8 @@ export function mountSRS(container,app,service){
           else sentence.append(document.createTextNode(part.text));
         }
         card.append(top, badge, sentence);
+        const cardPills = collocationPills(item.collocations);
+        if (cardPills) card.append(cardPills);
         let startX = 0, dx = 0, dragging = false;
         card.addEventListener("pointerdown", event => {
           if (event.target?.closest?.("button, a, input, textarea, select, label")) return;
@@ -2658,11 +2860,11 @@ export function mountSRS(container,app,service){
         const done = node("div", undefined, "srs-triage-done");
         done.append(
           node("h3", "Свайп закончен", "srs-triage-sub"),
-          node("p", `Знаю: ${state.knownN} · Не знаю: ${state.unknownN}`, "srs-muted")
+          node("p", `Добавлено в базу «Знаю»: ${state.knownN} · В работу: ${state.unknownN}`, "srs-muted")
         );
         wrap.append(done);
       }
-      const finish = button("Завершить и взять Топ-10", () => goTop(), "srs-triage-primary srs-funnel-finish");
+      const finish = button("Завершить и взять до 5 слов", () => goTop(), "srs-triage-primary srs-funnel-finish");
       finish.setAttribute("data-testid", "vocab-funnel-finish");
       finish.disabled = !state.unknown.length;
       wrap.append(finish);
@@ -2721,7 +2923,7 @@ export function mountSRS(container,app,service){
 
     function renderStep3() {
       const wrap = node("div", undefined, "srs-triage-step-body");
-      const result = selectTopWordsForStudy(state.unknown, { limit: VOCAB_FUNNEL_TOP_LIMIT });
+      const result = selectTopWordsForStudy(state.unknown, { limit: TEXT_FUNNEL_DEFAULT_LIMIT });
       const head3 = node("div", undefined, "srs-triage-queue-head");
       head3.append(
         node("h3", `Топ-${result.selected.length} по частотности`, "srs-triage-sub"),
@@ -2736,11 +2938,16 @@ export function mountSRS(container,app,service){
         text.append(node("strong", item.lemma), node("span", consensusBadge(item), "srs-triage-badge"));
         if (item.sampleSentence) text.append(node("small", item.sampleSentence, "srs-triage-row-sentence"));
         row.append(text);
+        const rowPills = collocationPills(item.collocations);
+        if (rowPills) row.append(rowPills);
         list.append(row);
       }
       if (!result.selected.length) wrap.append(node("p", "Незнакомых слов пока нет — вернитесь к тексту.", "srs-muted"));
       wrap.append(list);
-      const promote = button(`Взять Топ-${result.selected.length} в изучение (SRS)`, () => void promoteTop(result.selected, promote), "srs-triage-primary srs-funnel-promote");
+      const takeLabel = state.unknown.length >= DAILY_TEXT_PER_BATCH
+        ? "Взять 5 самых частых"
+        : (result.selected.length === 3 ? "Взять 3 слова" : `Взять ${result.selected.length} ${funnelWordNoun(result.selected.length)}`);
+      const promote = button(takeLabel, () => void promoteTop(result.selected, promote), "srs-triage-primary srs-funnel-promote");
       promote.setAttribute("data-testid", "vocab-funnel-promote");
       promote.disabled = !result.selected.length || state.busy;
       wrap.append(promote);
@@ -2769,6 +2976,9 @@ export function mountSRS(container,app,service){
             translation: ru.slice(0, 240),
             example: item.sampleSentence || "",
             context: item.sampleSentence || "",
+            collocations: collocationPillList(item.collocations),
+            intakeSource: INTAKE_SOURCE_TEXT,
+            addedDate: dayKey(),
             tags: ["Из текста"],
             status: "active",
             zipf: item.zipf || null
@@ -2808,6 +3018,25 @@ export function mountSRS(container,app,service){
     try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
     void ensureTriageData().then(() => { if (state.step === 1) renderStep1(); });
   }
+  /* v5.72: дневные нормы пополнения — считаем по самим карточкам, без отдельной БД. */
+  function dailyIntake() {
+    let cards = [];
+    try { cards = Array.isArray(service.cards) ? service.cards : []; } catch { cards = []; }
+    return summarizeDailyIntake(cards, dayKey());
+  }
+  function bookQuota() {
+    const summary = dailyIntake();
+    return {
+      count: summary.bookCount,
+      quota: summary.bookQuota,
+      remaining: summary.bookRemaining,
+      done: bookQuotaReached(summary),
+      label: bookQuotaLabel(summary),
+      hint: BOOK_QUOTA_HINT
+    };
+  }
+  service.dailyIntake = dailyIntake;
+  service.bookQuota = bookQuota;
   service.openVocabFunnel = openVocabFunnel;
   /* v5.70: «План дня» в Английском студии запускает тот же Active Recall. */
   service.openActiveRecall = openActiveRecall;
@@ -3512,6 +3741,9 @@ export function mountSRS(container,app,service){
       const gen=button("✦ Новый пример (ИИ)",async()=>{gen.disabled=true;try{const s=await app.aiTutor.generateTransferExample({lemma:c.lemma,meaning:activeSense?.meaning_ru||c.translation,pos:c.pos});await service.patchCard(c.key,{transfer_example:s});genOut.textContent=s;genOut.hidden=false;app.notify("Пример сохранён в карточке");}catch(e){app.notify(e?.message||"Не удалось получить пример");}finally{gen.disabled=false;}},"srs-secondary srs-ai-gen");
       back.append(gen,genOut);}
     back.append(ruToggle,ru);
+    /* v5.72: на обороте — те же живые коллокации из текста, где слово встретилось. */
+    const backPills=collocationPills(c.collocations);
+    if(backPills)back.append(backPills);
     if(int(c.lapses)>=o.leechThreshold){
       back.append(node("p",`Трудное слово (${c.lapses} ошибок)`,"srs-leech"));
       for(const [key,label]of [["note","Личная ассоциация"],["confusable_with","Не путать с…"]]){const x=input(c[key]||"","textarea");let timer=null;

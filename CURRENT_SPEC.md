@@ -1,4 +1,14 @@
-# CURRENT_SPEC — earApp v5.71
+# CURRENT_SPEC — earApp v5.72
+
+## v5.72 — 2×5 Text Funnel with Auto-Collocations & Up-to-5/Day Book Quota
+
+- Воронка текста: `TEXT_FUNNEL_DEFAULT_LIMIT = 5`, `selectTopWordsForStudy(unknownList, { limit = 5 })` — по умолчанию до 5 слов, кастомный `{ limit: 10 }` работает как раньше. Композитный ранг: Zipf-частотность языка + повтор в тексте + бонус за коллокационную «богатость» (`collocationBonus`), результат — `studyScore`.
+- `extractTextCollocations(text, lemma)` — чистая офлайн-функция без lookbehind: до трёх живых кусков из самого текста (phrasal/prepositional chunks «rely on», «cope with», «lead to», «under pressure», «in contrast»; verb+noun и adj+noun биграммы «tackle crime», «root cause»; триграммы «play a role», «take into account»). Каждый кандидат `extractUnknownCandidatesFromText` несёт `sampleSentence` и `collocations` (≤ 3), а сохранённая карточка SRS — `example`/`context` + `collocations[]`.
+- UI воронки: подпись «Текст → только незнакомое → до 5 слов в изучение», «Скрыто из базы «Знаю»: N», «Добавлено в базу «Знаю»: N · В работу: M», кнопка «Завершить и взять до 5 слов» и подтверждение «Взять 5 самых частых» (при ≥ 5 незнакомых) / «Взять 3 слова». Коллокации — компактные пилюли `srs-collocations` под словом на подтверждении и на обороте карточки SRS / Cloze.
+- Дневные нормы: `DAILY_TEXT_QUOTA = 10`, `DAILY_BOOK_QUOTA = 5`, `DAILY_TEXT_PER_BATCH = 5`, `summarizeDailyIntake(cards, todayIso)` → `{ textCount, textQuota: 10, bookCount, bookQuota: 5, totalAdded, textRemaining, bookRemaining }`. Карточки воронки помечаются `intakeSource: "text"` + `addedDate`, книжные — `intakeSource: "book"` + `addedDate`.
+- Книжная норма: счётчик «Из книг сегодня: X / 5» (`book-daily-quota`) в Ридере и в «Словах главы»; при X ≥ 5 — спокойная подсказка «Дневная норма из книг (5 слов) выполнена — можно продолжать чтение без перегруза», ручное превышение разрешено. «План дня» показывает `daily-intake-split` — «Тексты: X / 10 (2 × 5) · Книги: Y / 5» рядом с прежней полосой «План дня · Z / 10 слов в активе».
+- Совместимость: `APP_VERSION=APP_RELEASE=5.72`, `SHELL_CACHE=ear-shell-v572-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет. Все прежние проверки версий в `tests/` переведены на 5.72.
+- Проверки: `tests/v572_text_funnel_collocations_quota.test.mjs`.
 
 ## v5.71 — Deduplicated 13-Week Roadmap with Direct Kajabi Links & 4-Step Active-Vocab Pipeline
 

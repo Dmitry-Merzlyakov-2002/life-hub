@@ -140,6 +140,13 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.72 — 2×5 Text Funnel with Auto-Collocations & Up-to-5/Day Book Quota
+- Воронка текста берёт до 5 слов с одного текста: два текста в день дают ровно 10 новых слов, а остальное ждёт в запасе. Ранг композитный — Zipf, повтор в тексте и бонус за коллокации.
+- `extractTextCollocations(text, lemma)` офлайн подбирает до трёх живых коллокаций из самого текста («rely on», «tackle crime», «root cause»); они сохраняются в карточке SRS и видны компактными пилюлями на подтверждении и на обороте повтора.
+- Из книг — мягкая норма 5 новых слов в день: «Из книг сегодня: X / 5» в Ридере и «Словах главы», спокойная подсказка при достижении нормы и ручное превышение без штрафов.
+- «План дня» показывает обе нормы: «Тексты: X / 10 (2 × 5) · Книги: Y / 5».
+- Версии: `APP_VERSION=APP_RELEASE=5.72`, `SHELL_CACHE=ear-shell-v572-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет. Проверки: `tests/v572_text_funnel_collocations_quota.test.mjs`.
+
 ## MONOLITH v5.71 — Deduplicated 13-Week Roadmap with Direct Kajabi Links & 4-Step Active-Vocab Pipeline
 - Роадмап собран по 13-недельному плану IELTS Band 7.5: 129 уроков без дублей, каждый с точной ссылкой «Открыть ↗» в курс Kajabi (`target="_blank"`, `rel="noopener noreferrer"`), плюс сворачиваемые «Быстрые ссылки курса».
 - Выполненные уроки переносятся автоматически: `dedupeRoadmapLessons` схлопывает дубли по `(week, skill, title)`, а `migrateRoadmapProgress` сохраняет прежние галочки.
