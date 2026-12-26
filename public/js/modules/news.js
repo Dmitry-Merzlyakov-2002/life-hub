@@ -3,6 +3,7 @@
 
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «🌍 Новости · 10 сфер».
    Спокойный дайджест: десять сфер, ручные заметки и разбор ответа ИИ.
@@ -1753,6 +1754,9 @@ function writeJson(key, value) {
 let mounted = null;
 let digestAbort = null;
 let chatAbort = null;
+/* v5.61: каждая попытка чата карточки живёт со своим таймаутом. Один общий
+   25-секундный контроллер убивал резервные модели ещё до их запуска. */
+const NEWS_CARD_CHAT_ATTEMPT_MS = 12000;
 /* v5.42 (AUDIT-W2): точечный добор и перевод тоже умеют отменяться при уходе. */
 let extrasAbort = null;
 let translateAbort = null;
@@ -2218,7 +2222,7 @@ async function runNewsJobBody(ids, ai, settings, token) {
   }
   newsJob.pendingSpheres = ids.filter(id => !cards.some(card => card.sphereId === id));
   newsJob.missedSpheres = [...newsJob.pendingSpheres];
-  newsJobDiag("done:" + newsJob.okSpheres.length + "/" + ids.length);
+  /* v5.61: «done:» пишет только финишер задания — раньше строка логировалась дважды. */
   return cards;
 }
 
@@ -3502,49 +3506,63 @@ export async function mount(container, ctx = {}) {
         return;
       }
       void (async () => {
-        const controller = new AbortController();
+        const session = new AbortController();
         chatAbort?.abort();
-        chatAbort = controller;
-        const timer = setTimeout(() => controller.abort(), 25000);
+        chatAbort = session;
         const system = buildNewsCardChatSystemPrompt();
         const user = buildNewsCardChatPrompt(item, text);
+        /* v5.61: у каждой попытки свой контроллер и свой таймаут — медленная
+           модель больше не отбирает время у резервной. */
+        const attempt = async runner => {
+          const ctl = new AbortController();
+          const relay = () => ctl.abort();
+          session.signal.addEventListener("abort", relay, { once: true });
+          const timer = setTimeout(() => ctl.abort(), NEWS_CARD_CHAT_ATTEMPT_MS);
+          try {
+            return await runner(ctl.signal);
+          } finally {
+            clearTimeout(timer);
+            session.signal.removeEventListener("abort", relay);
+          }
+        };
         try {
           let raw = "";
-          /* v5.33: сначала строгий JSON-ответ, затем обычный текст — пустой
-             ответ одной модели не обрывает чат. */
-          if (typeof ai.callJson === "function") {
+          /* v5.61: сначала быстрый обычный текст. Промпт просит русскую прозу,
+             а не JSON, поэтому строгая схема остаётся только резервом. */
+          if (typeof ai.callText === "function") {
             try {
-              const { data } = await ai.callJson({
+              const out = await attempt(signal => ai.callText({
+                system, user, plain: true, profile: "news_fast", maxTokens: 1536, signal,
+                thinkingBudget: 0, timeoutMs: NEWS_CARD_CHAT_ATTEMPT_MS
+              }));
+              raw = normalizeNewsChatAnswer(out?.text);
+            } catch { raw = ""; }
+          }
+          if (!raw && !session.signal.aborted && typeof ai.callJson === "function") {
+            try {
+              const { data } = await attempt(signal => ai.callJson({
                 system, user,
                 profile: "news_fast",
                 maxTokens: 1536,
                 maxOutputTokens: 1536,
                 thinking: "fast",
-                signal: controller.signal,
-                timeoutMs: 25000,
+                signal,
+                timeoutMs: NEWS_CARD_CHAT_ATTEMPT_MS,
                 validateData: value => Boolean(normalizeNewsChatAnswer(value))
-              });
+              }));
               raw = normalizeNewsChatAnswer(data);
             } catch { raw = ""; }
           }
-          if (!raw && !controller.signal.aborted && typeof ai.callText === "function") {
+          if (!raw && !session.signal.aborted && typeof ai.callText === "function") {
             try {
-              const out = await ai.callText({ system, user, profile: "news_fast", maxTokens: 1536, signal: controller.signal, timeoutMs: 25000 });
-              raw = normalizeNewsChatAnswer(out?.text);
-            } catch { raw = ""; }
-          }
-          /* v5.60: третий заход — обычный текст без JSON-контракта. Thinking-модель
-             иногда отдаёт только рассуждения, и строгая схема режет валидный ответ. */
-          if (!raw && !controller.signal.aborted && typeof ai.callText === "function") {
-            try {
-              const out = await ai.callText({ system, user, plain: true, profile: "news_fast", maxTokens: 1536, signal: controller.signal, timeoutMs: 25000 });
+              const out = await attempt(signal => ai.callText({ system, user, profile: "news_fast", maxTokens: 1536, signal, timeoutMs: NEWS_CARD_CHAT_ATTEMPT_MS }));
               raw = normalizeNewsChatAnswer(out?.text);
             } catch { raw = ""; }
           }
           if (!raw) throw new Error("пустой ответ модели");
           answer.textContent = trimToCompleteSentence(raw, 4000);
         } catch (error) {
-          if (controller.signal.aborted && chatAbort !== controller) {
+          if (session.signal.aborted && chatAbort !== session) {
             /* v5.42 (AUDIT-W2): вопрос отменён новым — пузырь не должен висеть «Думаю…». */
             if (answer.isConnected && answer.textContent === "Думаю…") answer.textContent = "Вопрос отменён — вы задали новый.";
             return;
@@ -3554,8 +3572,7 @@ export async function mount(container, ctx = {}) {
           answer.classList.add("news-bubble-error");
           answer.textContent = "Не удалось получить ответ: " + newsChatErrorReason(error) + ".";
         } finally {
-          clearTimeout(timer);
-          if (chatAbort === controller) chatAbort = null;
+          if (chatAbort === session) chatAbort = null;
         }
       })();
     };
@@ -3710,6 +3727,8 @@ export function buildWikimediaFeaturedUrl(lang = "en", now = new Date()) {
 }
 
 export function isNewsJobRunning() { return newsJob.running === true; }
+
+
 
 
 

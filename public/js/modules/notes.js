@@ -1,3 +1,4 @@
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
@@ -215,6 +216,51 @@ export function normalizeNote(raw) {
     createdAt: Number(raw.createdAt || 0) || Date.now(),
     updatedAt: Number(raw.updatedAt || 0) || Number(raw.createdAt || 0) || Date.now()
   };
+}
+
+/* v5.61: автосохранение заметки без дублей. Чистое ядро: принимает текущий
+   список и черновик, возвращает новый список, где заметка с тем же id
+   обновляется на месте, а новая — встаёт в начало. */
+export function upsertDraftNote(list, draft) {
+  const notes = Array.isArray(list) ? list.slice() : [];
+  const note = draft && typeof draft === "object" ? draft : null;
+  if (!note || !note.id) return notes;
+  const index = notes.findIndex(item => item && item.id === note.id);
+  if (index >= 0) notes.splice(index, 1, { ...notes[index], ...note });
+  else notes.unshift(note);
+  return notes;
+}
+
+/* v5.61: планировщик автосохранения. Держит последний черновик, пишет его
+   через delay мс и умеет сбросить немедленно (blur, закрытие, visibilitychange).
+   Таймеры можно подменить — тесты работают без ожидания. */
+export function createNoteAutosaver({ delay = 500, save = null, timers = null } = {}) {
+  const wait = Math.max(0, Number(delay) || 0);
+  const persist = typeof save === "function" ? save : () => null;
+  const clock = timers && typeof timers.set === "function" && typeof timers.clear === "function"
+    ? timers
+    : { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) };
+  let timer = null;
+  let pending = null;
+  const cancel = () => {
+    if (timer != null) { clock.clear(timer); timer = null; }
+  };
+  const discard = () => { cancel(); pending = null; };
+  const flush = async () => {
+    cancel();
+    const draft = pending;
+    pending = null;
+    if (!draft) return null;
+    try { return await persist(draft); } catch { return null; }
+  };
+  const schedule = draft => {
+    if (!draft) return null;
+    pending = draft;
+    cancel();
+    timer = clock.set(() => { void flush(); }, wait);
+    return draft;
+  };
+  return { schedule, flush, discard, cancel, hasPending: () => Boolean(pending) };
 }
 
 export function filterNotes(notes, { query = "", tag = "" } = {}) {
@@ -954,11 +1000,9 @@ export async function mount(container, ctx = {}) {
     const archiveHint = notesArchiveHint(notes.length);
     if (archiveHint) body.append(el("p", { class: "notes-hint", "data-testid": "notes-archive-hint", text: archiveHint }));
     if (secretActive) body.append(secretPanel);
-    else {
-      body.append(list);
-      /* v5.47/v5.55: «2 мин на английском» — ниже списка, только для обычных заметок. */
-      if (readGentleEnglish()) body.append(buildReflectionStrip());
-    }
+    /* v5.61: в списке заметок живут только заметки, папки и секретная папка.
+       Микро-практика «2 мин на английском» переезжает в Roadmap (v5.63). */
+    else body.append(list);
   }
 
   /* ===== v5.47: «2 мин на английском» — вечерняя рефлексия =====
@@ -1349,9 +1393,75 @@ export async function mount(container, ctx = {}) {
       secretToggle = el("label", { class: "notes-secret-mode" }, secretBox, el("span", { text: "Секретная папка 🔒" }));
     }
 
+    /* ===== v5.61: пуленепробиваемое автосохранение =====
+       Любая правка через 500 мс уходит в хранилище, а стабильный draftId
+       заставляет явное «Сохранить» обновлять ту же заметку — без дублей. */
+    let draftId = existing?.id || null;
+    const autosaveDraftId = () => {
+      if (!draftId) {
+        const cryptoApi = globalThis.crypto;
+        draftId = cryptoApi && typeof cryptoApi.randomUUID === "function"
+          ? cryptoApi.randomUUID()
+          : `note_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      }
+      return draftId;
+    };
+    const autosaveLabel = el("p", { class: "notes-autosave", "data-testid": "notes-autosave", role: "status", text: "" });
+    const collectEditorChecklist = () => checklistItems
+      .map(item => ({ checked: Boolean(item.checked), text: cleanNoteChecklistItemText(item.text) }))
+      .filter(item => item.text);
+    const buildAutosaveDraft = () => {
+      const checklist = collectEditorChecklist();
+      const title = String(titleInput.value || "");
+      const body = String(bodyInput.value || "");
+      if (!title.trim() && !body.trim() && !checklist.length) return null;
+      const asSecret = secret || secretMode;
+      return normalizeNote({
+        ...existing,
+        id: autosaveDraftId(),
+        title,
+        body: replaceNoteChecklist(body, checklist),
+        folder: asSecret ? "secret" : normalizeFolderId(folderSelect.value),
+        tags: undefined,
+        updatedAt: Date.now(),
+        createdAt: existing?.createdAt || Date.now()
+      });
+    };
+    const autosaver = createNoteAutosaver({
+      delay: 500,
+      save: async draft => {
+        const asSecret = secret || secretMode;
+        if (asSecret) {
+          if (!state.secretUnlocked || !state.secretPassword) return null;
+          const ok = await persistSecretNotes(upsertDraftNote(state.secretNotes, draft));
+          if (ok) autosaveLabel.textContent = "Сохранено";
+          return ok ? draft : null;
+        }
+        const ok = await saveAll(upsertDraftNote(getNotes(), draft));
+        if (ok) autosaveLabel.textContent = "Сохранено";
+        return ok ? draft : null;
+      }
+    });
+    const queueAutosave = () => {
+      const draft = buildAutosaveDraft();
+      if (!draft) return;
+      autosaveLabel.textContent = "Сохраняю…";
+      autosaver.schedule(draft);
+    };
+    const flushAutosave = () => { void autosaver.flush(); };
+    dialog.addEventListener("input", queueAutosave);
+    dialog.addEventListener("change", queueAutosave);
+    /* blur, закрытие диалога и уход со страницы дописывают черновик сразу. */
+    dialog.addEventListener("focusout", flushAutosave);
+    const flushOnHidden = () => { if (document.visibilityState === "hidden") flushAutosave(); };
+    document.addEventListener("visibilitychange", flushOnHidden);
+    window.addEventListener("pagehide", flushAutosave);
+
     const error = el("p", { class: "notes-error", hidden: true });
     const save = el("button", { type: "button", class: "notes-primary", text: existing ? "Сохранить" : "Добавить", "data-testid": "notes-save" });
     save.addEventListener("click", () => {
+      /* Явная кнопка пишет свежий черновик сама — очередь автосохранения гасим. */
+      autosaver.discard();
       const asSecret = secret || secretMode;
       const cleanChecklist = checklistItems
         .map(item => ({ checked: Boolean(item.checked), text: cleanNoteChecklistItemText(item.text) }))
@@ -1368,6 +1478,7 @@ export async function mount(container, ctx = {}) {
       }
       const draft = normalizeNote({
         ...existing,
+        id: autosaveDraftId(),
         title: titleInput.value,
         body: replaceNoteChecklist(bodyInput.value, cleanChecklist),
         folder: asSecret ? "secret" : normalizeFolderId(folderSelect.value),
@@ -1388,7 +1499,7 @@ export async function mount(container, ctx = {}) {
         const notes = getNotes().slice();
         const index = notes.findIndex(note => note.id === draft.id);
         if (index >= 0) notes.splice(index, 1, draft); else notes.unshift(draft);
-        if (await saveAll(notes)) { dialog.close(); paint(); notify("Заметка сохранена."); }
+        if (await saveAll(notes)) { autosaveLabel.textContent = "Сохранено"; dialog.close(); paint(); notify("Заметка сохранена."); }
       })();
     });
 
@@ -1569,12 +1680,19 @@ export async function mount(container, ctx = {}) {
     /* v5.47: панель мягкой практики — только для обычных заметок. */
     if (!secret) dialogBody.append(coachBar, enPill, enPanel, coachCheck, coachReview);
     if (secretToggle) dialogBody.append(secretToggle);
-    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, checklistEditor, error, save);
+    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, checklistEditor, error, autosaveLabel, save);
     if (pinToggle) dialogBody.append(pinToggle);
     if (remove) dialogBody.append(remove);
     dialog.append(headRow, dialogBody);
     root.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove());
+    dialog.addEventListener("close", () => {
+      flushAutosave();
+      document.removeEventListener("visibilitychange", flushOnHidden);
+      window.removeEventListener("pagehide", flushAutosave);
+      /* Автосохранение новой заметки уже создало её — список должен это показать. */
+      if (draftId && draftId !== existing?.id) paint();
+      dialog.remove();
+    });
     dialog.showModal();
     setTimeout(() => titleInput.focus({ preventScroll: true }), 40);
   }
@@ -1765,3 +1883,5 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+

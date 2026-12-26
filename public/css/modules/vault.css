@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.3 «🔐 Сейф и Карты» — документы под Паролем №2 и скидочные карты со штрихкодами. */
 
 .vault-root {
@@ -585,4 +586,15 @@
     max-width: 1040px;
     margin-inline: auto;
   }
+}
+
+/* v5.61: «−» и «+» стоят ровно по центру своих 44×44 кнопок, а подписи действий
+   («Повернуть», «Обрезать», «Скачать») больше не режутся многоточием на 384px. */
+.vault-viewer-zoom .vault-mini {
+  display: inline-flex; align-items: center; justify-content: center;
+  text-align: center; line-height: 1;
+}
+.vault-viewer-actions .vault-mini {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0 8px; text-overflow: clip;
 }

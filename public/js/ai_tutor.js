@@ -1,6 +1,7 @@
 
 
 
+
 /* Release v1.3 (расширение v1.2) — выход в актив, Connected Speech 0.80×, культурные сноски, Colab-импорт.
    Release v1.2 — «ИИ-репетитор на полях». Изолированный ES-модуль: BYOK, фиксированные блоки, кэш ear_ai_cache_db.
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
@@ -689,8 +690,11 @@ export function parseLoyaltyCardJson(raw, { localBarcode = null } = {}) {
   const localValue = String(localBarcode?.rawValue || localBarcode?.number || "").replace(/\s+/g, "");
   const localFormat = localBarcode ? normalizeLoyaltyFormat(localBarcode.format, localValue) : "";
   let number = String(data.number ?? data.code ?? "").replace(/\s+/g, "").slice(0, 80);
-  /* Локальный декодер точнее зрения: дополняем пропущенные цифры, но не затираем более длинный код. */
-  if (localValue && (!number || number.replace(/\D/g, "").length < localValue.replace(/\D/g, "").length)) number = localValue;
+  /* v5.61: локальный декодер читает настоящий код, а зрение иногда дописывает
+     лишнюю цифру. Поэтому номер от BarcodeDetector побеждает всегда, а Vision
+     уточняет только магазин, владельца, цвет, срок и заполняет номер, если
+     локального значения не было вовсе. */
+  if (localValue) number = localValue;
   if (!number) number = localValue;
   const name = String(data.name ?? data.store ?? data.title ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
   if (!name && !number) return null;
@@ -703,7 +707,7 @@ export function parseLoyaltyCardJson(raw, { localBarcode = null } = {}) {
   return {
     name: name || "Скидочная карта",
     number,
-    format: localFormat && (!data.format || normalizeLoyaltyFormat(data.format, number) === "text") ? localFormat : normalizeLoyaltyFormat(data.format, number) || localFormat || "code128",
+    format: localFormat || normalizeLoyaltyFormat(data.format, number) || "code128",
     expires,
     color: hex(data.color) || "#4d5565",
     accentColor: hex(data.accentColor) || "#d8b46a",
@@ -4474,5 +4478,7 @@ else if (globalThis.document) document.addEventListener("ear:ready", e => boot(e
 
 /* v4.0 Stage 1: «✍️ Своё предложение» — чистые помощники редактора предложений (реэкспорт из srs.js). */
 export { selectSentenceStudioWords, detectUsedTargetWords, buildSentenceEvalPrompt, parseSentenceEvalResponse } from "./srs.js";
+
+
 
 

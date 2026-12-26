@@ -3,6 +3,7 @@
 
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -2519,4 +2520,12 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   display: none;
   width: 0;
   height: 0;
+}
+
+/* v5.61: «Офлайн-пакеты» и «Словарь» больше не показывают острых прямоугольных
+   углов внутри округлой карточки — содержимое обрезается по радиусу, а строка
+   заголовка не рисует собственной рамки и фона. */
+.hub-set-card.hub-set-fold { overflow: hidden; }
+.hub-set-card.hub-set-fold > summary.hub-set-fold-title {
+  background: transparent; border: 0; border-radius: inherit; box-shadow: none;
 }

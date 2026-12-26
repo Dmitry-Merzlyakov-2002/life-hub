@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
@@ -697,25 +698,63 @@ function qrPushBits(bits, value, length) {
   for (let i = length - 1; i >= 0; i -= 1) bits.push((value >>> i) & 1);
 }
 
-function qrChooseVersion(byteLength) {
+/* v5.61: чистые цифры кодируем Numeric-режимом (0001) по ISO/IEC 18004 —
+   3 цифры в 10 битах, 2 в 7, 1 в 4. Так 17-значный код карты помещается в
+   компактную Version 1 (21×21), а не раздувается байтовым режимом до V2. */
+function qrIsNumericText(text) {
+  return /^\d+$/.test(String(text ?? ""));
+}
+
+function qrNumericGroups(text) {
+  const digits = String(text ?? "");
+  const groups = [];
+  let i = 0;
+  for (; i + 3 <= digits.length; i += 3) groups.push({ value: Number(digits.slice(i, i + 3)), bits: 10 });
+  const rest = digits.length - i;
+  if (rest === 2) groups.push({ value: Number(digits.slice(i, i + 2)), bits: 7 });
+  else if (rest === 1) groups.push({ value: Number(digits.slice(i, i + 1)), bits: 4 });
+  return groups;
+}
+
+function qrNumericBitLength(text) {
+  return qrNumericGroups(text).reduce((sum, group) => sum + group.bits, 0);
+}
+
+function qrCharCountBits(version, mode) {
+  if (mode === 0b0001) return version <= 9 ? 10 : version <= 26 ? 12 : 14;
+  return version <= 9 ? 8 : 16;
+}
+
+function qrChooseVersion(text) {
+  const numeric = qrIsNumericText(text);
+  const mode = numeric ? 0b0001 : 0b0100;
+  const payloadBits = numeric ? qrNumericBitLength(text) : qrUtf8(text).length * 8;
   for (let version = 1; version <= 10; version += 1) {
     const raw = qrRawDataModules(version);
     const capacity = Math.floor(raw / 8) - QR_ECC_PER_BLOCK_M[version] * QR_BLOCKS_M[version];
-    const countBits = version <= 9 ? 8 : 16;
-    if (4 + countBits + byteLength * 8 <= capacity * 8) return { version, capacity };
+    const countBits = qrCharCountBits(version, mode);
+    if (4 + countBits + payloadBits <= capacity * 8) return { version, capacity };
   }
   return null;
 }
 
 function qrCodewords(text) {
-  const bytes = qrUtf8(text);
-  const picked = qrChooseVersion(bytes.length);
+  const value = String(text ?? "");
+  const numeric = qrIsNumericText(value);
+  const picked = qrChooseVersion(value);
   if (!picked) return null;
   const { version, capacity } = picked;
   const bits = [];
-  qrPushBits(bits, 0b0100, 4);
-  qrPushBits(bits, bytes.length, version <= 9 ? 8 : 16);
-  for (const byte of bytes) qrPushBits(bits, byte, 8);
+  if (numeric) {
+    qrPushBits(bits, 0b0001, 4);
+    qrPushBits(bits, value.length, qrCharCountBits(version, 0b0001));
+    for (const group of qrNumericGroups(value)) qrPushBits(bits, group.value, group.bits);
+  } else {
+    const bytes = qrUtf8(value);
+    qrPushBits(bits, 0b0100, 4);
+    qrPushBits(bits, bytes.length, qrCharCountBits(version, 0b0100));
+    for (const byte of bytes) qrPushBits(bits, byte, 8);
+  }
   const capacityBits = capacity * 8;
   qrPushBits(bits, 0, Math.min(4, capacityBits - bits.length));
   while (bits.length % 8) bits.push(0);
@@ -2554,7 +2593,7 @@ export async function mount(container, ctx = {}) {
       const zoomOut = el("button", { type: "button", class: "vault-mini vault-zoom-btn", text: "−", "aria-label": "Уменьшить" });
       zoomIn.addEventListener("click", () => { zoom += 0.5; applyZoom(); });
       zoomOut.addEventListener("click", () => { zoom -= 0.5; applyZoom(); });
-      const rotate = el("button", { type: "button", class: "vault-mini", text: "Повернуть 90°", "data-testid": "vault-viewer-rotate" });
+      const rotate = el("button", { type: "button", class: "vault-mini", text: "Повернуть", title: "Повернуть 90°", "data-testid": "vault-viewer-rotate" });
       rotate.addEventListener("click", () => {
         void (async () => {
           try {
@@ -2846,6 +2885,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

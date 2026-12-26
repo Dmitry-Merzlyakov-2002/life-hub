@@ -1,6 +1,7 @@
 
 
 
+
 import { fileURLToPath } from "node:url";
 /* v5.56: News 2.0 на Cloudflare Worker, loudness-кластеризация,
    индекс-безопасное кураторство, свои темы и синхронная версия. */
@@ -291,10 +292,10 @@ test("v5.56 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.56 VERSION: shell, docs, CI, guide и backup синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.60");
+  assert.equal(version, "5.61");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v560-1");
+  assert.equal(shell, "ear-shell-v561-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -330,6 +331,8 @@ test("v5.56 GUIDE: ровно пять вкладок и legacy-маркеры �
     assert.ok(guide.includes(marker), `guide.js потерял ${marker}`);
   }
 });
+
+
 
 
 

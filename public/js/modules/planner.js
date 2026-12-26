@@ -1,4 +1,5 @@
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -159,11 +160,14 @@ export function normalizePlannerTask(raw) {
   if (!title) return null;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(raw.date || "")) ? String(raw.date) : "";
   const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.time || "")) ? String(raw.time) : "";
+  /* v5.61: необязательное напоминание в телефоне — то же «HH:MM», старые записи без поля в порядке. */
+  const reminderTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(raw.reminderTime || "")) ? String(raw.reminderTime) : "";
   return {
     id: typeof raw.id === "string" && raw.id ? raw.id.slice(0, 80) : "pl_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
     title,
     date,
     time,
+    reminderTime,
     main: Boolean(raw.main),
     tag: PLANNER_TAGS.includes(raw.tag) ? raw.tag : PLANNER_TAGS[0],
     note: typeof raw.note === "string" ? raw.note.slice(0, 2000) : "",
@@ -1577,6 +1581,7 @@ export async function mount(container, ctx = {}) {
     const body = el("span", { class: "planner-sphere-body" });
     body.append(el("span", { class: "planner-sphere-title", text: task.title }));
     if (task.time) body.append(el("span", { class: "planner-sphere-time", text: task.time }));
+    if (task.reminderTime) body.append(el("span", { class: "planner-sphere-reminder", text: "🔔 " + task.reminderTime, "data-testid": "planner-sphere-reminder" }));
     if (!task.done && formatRolloverBadge(task.originalDate, todayIso)) {
       body.append(el("span", { class: "planner-sphere-rollover", text: "перенесено" }));
     }
@@ -1672,11 +1677,25 @@ export async function mount(container, ctx = {}) {
       }
     }
     if (task.time) meta.append(el("span", { text: task.time }));
+    if (task.reminderTime) {
+      const bell = el("span", { class: "planner-reminder-badge", text: "🔔 " + task.reminderTime, "data-testid": "planner-reminder-badge" });
+      bell.title = "Напоминание в телефоне в " + task.reminderTime;
+      meta.append(bell);
+    }
     if (withDate && task.date) meta.append(el("span", { text: plannerDayTitle(task.date, todayIso) }));
     meta.append(el("span", { text: task.tag }));
     body.append(meta);
     body.addEventListener("click", () => openDialog(task));
     row.append(check, body);
+    /* v5.61: одно касание — файл .ics, который переживает Android Doze. */
+    if (task.date) {
+      const ics = el("button", { type: "button", class: "planner-ics-btn", text: "В календарь (.ics)", "aria-label": "В календарь (.ics)", "data-testid": "planner-ics" });
+      ics.addEventListener("click", event => {
+        event.stopPropagation();
+        try { document.dispatchEvent(new CustomEvent("ear:task-ics", { detail: { task } })); } catch { /* без календаря */ }
+      });
+      row.append(ics);
+    }
     if (!task.note) return row;
     /* v5.6 (P1-10): заметка дела раскрывается на месте, без открытия диалога. */
     const wrap = el("div", { class: "planner-row-wrap" });
@@ -1856,6 +1875,13 @@ export async function mount(container, ctx = {}) {
     const chips = el("div", { class: "planner-chips" });
     const dateInput = el("input", { class: "planner-input", type: "date", name: "date", "aria-label": "Дата дела" });
     const timeInput = el("input", { class: "planner-input", type: "time", name: "time", "aria-label": "Время дела" });
+    /* v5.61: «Напоминание в телефоне» — нативный time-инпут, 16px и 44px на мобиле. */
+    const reminderInput = el("input", { class: "planner-input", type: "time", name: "reminderTime", "aria-label": "Напоминание в телефоне", "data-testid": "planner-reminder-time" });
+    reminderInput.addEventListener("change", () => {
+      if (!reminderInput.value) return;
+      /* Разрешение спрашиваем только здесь — по явному выбору времени. */
+      try { document.dispatchEvent(new CustomEvent("ear:reminder-permission")); } catch { /* без разрешения */ }
+    });
     const mainLine = el("label", { class: "planner-toggle-line" });
     const mainInput = el("input", { type: "checkbox", name: "main" });
     mainLine.append(mainInput, el("span", { text: "Главное дело дня" }));
@@ -1867,7 +1893,12 @@ export async function mount(container, ctx = {}) {
     const submit = el("button", { type: "submit", class: "planner-primary", text: "Сохранить" });
     const doneBtn = el("button", { type: "button", class: "planner-secondary", text: "Выполнить", "data-testid": "planner-done" });
     actions.append(remove, doneBtn, submit);
-    form.append(head, title, enPill, enPanel, chips, el("div", { class: "planner-row-inputs" }, dateInput, timeInput), mainLine, tagSelect, note, actions);
+    form.append(
+      head, title, enPill, enPanel, chips,
+      el("div", { class: "planner-row-inputs" }, dateInput, timeInput),
+      el("label", { class: "planner-field planner-reminder-field" }, el("span", { class: "planner-label", text: "Напоминание в телефоне" }), reminderInput),
+      mainLine, tagSelect, note, actions
+    );
     document.body.append(dialog);
 
     const chipButtons = new Map();
@@ -1912,13 +1943,13 @@ export async function mount(container, ctx = {}) {
       const value = title.value.trim();
       if (!value) { title.focus(); return; }
       const base = editing || { id: "pl_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36), createdAt: Date.now(), done: false, doneAt: 0 };
-      const draft = { ...base, title: value, date: dateInput.value || "", time: timeInput.value || "", main: mainInput.checked, tag: tagSelect.value, note: note.value.trim() };
+      const draft = { ...base, title: value, date: dateInput.value || "", time: timeInput.value || "", reminderTime: reminderInput.value || "", main: mainInput.checked, tag: tagSelect.value, note: note.value.trim() };
       const existingMain = findPlannerMainConflict(tasks, draft);
       if (existingMain) { openConflictDialog(existingMain, draft, dialog); return; }
       void save(draft);
       dialog.close();
     });
-    dialogRefs = { syncChips, dialog, heading, title, dateInput, timeInput, mainInput, tagSelect, note, remove, doneBtn };
+    dialogRefs = { syncChips, dialog, heading, title, dateInput, timeInput, reminderInput, mainInput, tagSelect, note, remove, doneBtn };
     return dialogRefs;
   }
 
@@ -1961,6 +1992,7 @@ export async function mount(container, ctx = {}) {
     refs.dateInput.value = editing ? (editing.date || "") : (task.date || cursorISO || "");
     refs.syncChips();
     refs.timeInput.value = editing ? (editing.time || "") : "";
+    refs.reminderInput.value = editing ? (editing.reminderTime || "") : "";
     refs.mainInput.checked = Boolean(editing && editing.main);
     refs.tagSelect.value = editing?.tag || PLANNER_TAGS[0];
     refs.note.value = editing?.note || "";
@@ -2069,3 +2101,5 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
+

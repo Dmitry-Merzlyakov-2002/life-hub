@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.1 Life Hub: модуль «✅ Привычки». Тактильные карточки, теплокарта и фокус дня
    на токенах активной темы; цвет привычки приходит через --habit-color. */
 
@@ -1395,4 +1396,10 @@
     max-width: 1040px;
     margin-inline: auto;
   }
+}
+
+/* v5.61: напоминание привычки в телефоне — поле в форме и бейдж в строке дня. */
+.habits-field input[type="time"] { min-height: 44px; }
+@media (pointer: coarse) {
+  .habits-field input[type="time"] { min-height: 44px; font-size: 16px; }
 }

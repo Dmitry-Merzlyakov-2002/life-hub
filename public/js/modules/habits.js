@@ -1,3 +1,4 @@
+
 /* v4.1 MONOLITH: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
    Принципы:
    - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
@@ -1400,6 +1401,8 @@ export function normalizeHabit(raw) {
     syncToPlanner: raw.syncToPlanner === true,
     plannerCat: normalizePlannerCat(raw.plannerCat),
     plannerTime: normalizePlannerTime(raw.plannerTime),
+    /* v5.61: необязательное ежедневное напоминание в телефоне — «HH:MM» или пусто. */
+    reminderTime: normalizePlannerTime(raw.reminderTime),
     /* v4.6: заморозка серии — ручные дни паузы и число автозаморозок в месяц (0–3, по умолчанию 2). */
     frozenDates: normalizeFrozenDates(raw.frozenDates),
     freezePerMonth: raw.freezePerMonth === undefined || raw.freezePerMonth === null
@@ -1936,7 +1939,7 @@ export async function mount(container, ctx = {}) {
         name: "", note: "", icon: "target", color: "moss",
         schedule: { type: "daily", days: [1, 3, 5], times: 3, every: 3 },
         goal: 1, startDate: habitDateISO(), createdAt: Date.now(), order: activeHabits().length, archived: false, autoEvent: "",
-        syncToPlanner: false, plannerCat: HABIT_PLANNER_CAT_DEFAULT, plannerTime: "",
+        syncToPlanner: false, plannerCat: HABIT_PLANNER_CAT_DEFAULT, plannerTime: "", reminderTime: "",
         frozenDates: [], freezePerMonth: HABIT_FREEZE_DEFAULT
       };
     let icon = draft.icon;
@@ -1952,6 +1955,7 @@ export async function mount(container, ctx = {}) {
     let syncToPlanner = draft.syncToPlanner === true;
     let plannerCat = normalizePlannerCat(draft.plannerCat);
     let plannerTime = normalizePlannerTime(draft.plannerTime);
+    let reminderTime = normalizePlannerTime(draft.reminderTime);
     let frozenDates = normalizeFrozenDates(draft.frozenDates);
     let freezePerMonth = Number.isFinite(Number(draft.freezePerMonth)) ? Math.min(HABIT_FREEZE_MAX, Math.max(0, Number(draft.freezePerMonth))) : HABIT_FREEZE_DEFAULT;
 
@@ -2231,6 +2235,18 @@ export async function mount(container, ctx = {}) {
     plannerTimeInput.addEventListener("input", () => { plannerTime = normalizePlannerTime(plannerTimeInput.value); });
     plannerTimeInput.addEventListener("change", () => { plannerTime = normalizePlannerTime(plannerTimeInput.value); });
 
+    /* v5.61: ежедневное напоминание в телефоне — независимо от проекции в Планнер. */
+    const reminderTimeInput = el("input", { type: "time", value: reminderTime, "aria-label": "Напоминание в телефоне", "data-testid": "habit-reminder-time" });
+    reminderTimeInput.addEventListener("input", () => { reminderTime = normalizePlannerTime(reminderTimeInput.value); });
+    reminderTimeInput.addEventListener("change", () => {
+      reminderTime = normalizePlannerTime(reminderTimeInput.value);
+      if (!reminderTime) return;
+      /* Разрешение — только по явному выбору времени, без спама при загрузке. */
+      try { document.dispatchEvent(new CustomEvent("ear:reminder-permission")); } catch { /* без разрешения */ }
+    });
+    const reminderField = el("label", { class: "habits-field" },
+      el("span", { class: "habits-label", text: "🔔 Напоминание в телефоне" }), reminderTimeInput);
+
     const plannerFields = el("div", { class: "habits-planner-fields", hidden: !syncToPlanner },
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Сфера в Планнере" }), plannerCatSel),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Время (необязательно)" }), plannerTimeInput));
@@ -2273,7 +2289,7 @@ export async function mount(container, ctx = {}) {
       void saveHabit({
         ...draft, name, note: String(noteInput.value || "").trim(), icon: iconTouched ? icon : (existing ? normalizeHabitIconValue(icon, name) : (suggestHabitIcon(name) || (icon === "target" ? "checklist" : icon))), color,
         schedule: { type: scheduleType, days: scheduleDays, times: scheduleTimes, every: scheduleEvery },
-        goal, autoEvent, syncToPlanner, plannerCat, plannerTime, frozenDates, freezePerMonth
+        goal, autoEvent, syncToPlanner, plannerCat, plannerTime, reminderTime, frozenDates, freezePerMonth
       }).then(() => { dialog.close(); notify(existing ? "Привычка обновлена." : "Привычка создана."); });
     });
 
@@ -2343,6 +2359,7 @@ export async function mount(container, ctx = {}) {
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цель на день" }), goalInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Авто-отметка" }), autoSel),
       plannerBox,
+      reminderField,
       freezeBox
     );
     const footer = el("div", { class: "habits-dialog-footer" }, error, submit, actions);
@@ -2783,6 +2800,7 @@ export async function mount(container, ctx = {}) {
     const body = el("span", { class: "habits-today-body" });
     body.append(el("span", { class: "habits-today-name", text: habit.name }));
     const meta = [habitScheduleLabel(habit)];
+    if (habit.reminderTime) meta.push("🔔 " + habit.reminderTime);
     if (goal > 1) meta.push(`${count}/${goal}`);
     if (habit.note) meta.push(habit.note);
     body.append(el("span", { class: "habits-today-meta", text: meta.join(" · ") }));
@@ -3005,3 +3023,5 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
+
+

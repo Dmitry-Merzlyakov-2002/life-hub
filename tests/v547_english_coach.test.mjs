@@ -1,3 +1,4 @@
+
 ﻿/* v5.47: контракт «мягкая практика английского, тихий корректор, журнал Runglish,
    вечерняя рефлексия и Writing C1–C2». Только node:test + node:assert/strict. */
 import test from "node:test";
@@ -246,8 +247,10 @@ test("v5.47: секретная папка полностью отключает
   assert.ok(/if \(!secret\) dialogBody\.append\(coachBar, enPill, enPanel, coachCheck, coachReview\);/.test(notes), "панель должна монтироваться только вне секрета");
   /* Переключение в секретный режим мгновенно гасит подсказки, ИИ и журнал. */
   assert.ok(/if \(secretMode\) \{ hideCoachBar\(\); hideEn\(\); coachCheck\.hidden = true; coachReview\.hidden = true;/.test(notes), "секретный режим должен гасить корректор");
-  /* Рефлексия — только в обычном списке заметок. */
-  assert.ok(/if \(readGentleEnglish\(\)\) body\.append\(buildReflectionStrip\(\)\);/.test(notes), "полоска рефлексии в списке");
+  /* v5.61: полоска «2 мин на английском» больше не монтируется в списке заметок —
+     микро-практика переезжает в Roadmap (v5.63), помощник остаётся в модуле. */
+  assert.equal(/body\.append\(buildReflectionStrip\(\)\)/.test(notes), false, "рефлексия ушла из списка заметок");
+  assert.ok(notes.includes("function buildReflectionStrip()"), "помощник рефлексии остаётся доступным");
   /* Вызовы ИИ и журнала в редакторе стоят рядом с гвардом coachAllowed.
      Помощники (до первого coachAllowed) и вечерняя рефлексия — вне секретного пути по построению. */
   const firstGuard = notes.indexOf("coachAllowed");
@@ -338,3 +341,5 @@ test("v5.47 Task 4: тач-зоны новых пилюль и чипов не �
     assert.ok(/min-height:\s*(?:4[4-9]|[5-9]\d)px/.test(block[1]), selector + ": тач-зона меньше 44px");
   }
 });
+
+

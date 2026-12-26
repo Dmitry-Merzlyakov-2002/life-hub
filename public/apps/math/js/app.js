@@ -1,4 +1,5 @@
 
+
 (function () {
 'use strict';
 /* v5.32: внутри Hub убираем дублирующий заголовок книги, чтобы не было
@@ -38,6 +39,9 @@ function ssGet(k, d) {
   try { var v = sessionStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; }
 }
 function ssSet(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+/* v5.61: sessionStorage в PWA-iframe может бросать или обнуляться. Зеркало в
+   памяти гарантирует, что открытый ответ сразу виден до перезагрузки. */
+var memUnlocked = [];
 
 /* ============ состояние ============ */
 var S = {
@@ -158,16 +162,54 @@ function setStatus(n, st) {
   if (st === 'none') delete S.statuses[n]; else S.statuses[n] = st;
   lsSet(KEY.status(S.activeId), S.statuses);
 }
-function expectedPassword(t) { return String(profile().year + taskBookNumber(t)); }
+/* v5.61: год и номер складываем как ЧИСЛА. Раньше строка «2002» плюс «15»
+   давала «200215», и верный пароль не подходил никогда. */
+function passwordYear() {
+  var year = Number(profile() && profile().year);
+  return isFinite(year) && year > 0 ? year : NaN;
+}
+function passwordCandidates(t) {
+  var out = [];
+  var year = passwordYear();
+  function push(value) {
+    var n = Number(value);
+    if (!isFinite(n) || n <= 0) return;
+    var text = String(n);
+    if (out.indexOf(text) === -1) out.push(text);
+  }
+  if (isFinite(year)) {
+    push(year + Number(taskBookNumber(t)));
+    var raw = Number(t && t.number);
+    if (isFinite(raw) && raw > 0 && String(raw) !== String(taskBookNumber(t))) push(year + raw);
+  }
+  return out;
+}
+function expectedPassword(t) { var list = passwordCandidates(t); return list.length ? list[0] : ''; }
+function passwordMatches(t, value) {
+  var clean = String(value == null ? '' : value).replace(/\s+/g, '').trim();
+  return passwordCandidates(t).indexOf(clean) !== -1;
+}
 function unlockKey(t) { return S.activeId + ':' + t.number; }
-function isUnlocked(t) { return ssGet(KEY.unlocked, []).indexOf(unlockKey(t)) !== -1; }
+function unlockedKeys() {
+  var stored = ssGet(KEY.unlocked, []);
+  var list = Array.isArray(stored) ? stored.slice() : [];
+  for (var i = 0; i < memUnlocked.length; i++) {
+    if (list.indexOf(memUnlocked[i]) === -1) list.push(memUnlocked[i]);
+  }
+  return list;
+}
+function isUnlocked(t) { return unlockedKeys().indexOf(unlockKey(t)) !== -1; }
 function setUnlocked(t, on) {
-  var list = ssGet(KEY.unlocked, []).filter(function (x) { return x !== unlockKey(t); });
-  if (on) list.push(unlockKey(t));
+  var key = unlockKey(t);
+  var list = unlockedKeys().filter(function (x) { return x !== key; });
+  if (on) list.push(key);
+  memUnlocked = list.slice();
   ssSet(KEY.unlocked, list);
 }
 function clearUnlockedFor(pid) {
-  ssSet(KEY.unlocked, ssGet(KEY.unlocked, []).filter(function (x) { return x.indexOf(pid + ':') !== 0; }));
+  var list = unlockedKeys().filter(function (x) { return x.indexOf(pid + ':') !== 0; });
+  memUnlocked = list.slice();
+  ssSet(KEY.unlocked, list);
 }
 function firstText(blocks) {
   for (var i = 0; i < (blocks || []).length; i++) {
@@ -523,8 +565,8 @@ function lockPanel(t, rerender) {
   var form = h('form', {
     onsubmit: function (e) {
       e.preventDefault();
-      var v = input.value.replace(/\D/g, '');
-      if (v === expectedPassword(t)) {
+      var v = String(input.value || '').replace(/\s+/g, '').trim().replace(/\D/g, '');
+      if (passwordMatches(t, v)) {
         setUnlocked(t, true);
         var s = statusOf(t.number);
         if (s === 'none' || s === 'solving') { setStatus(t.number, 'peeked'); toast('Отмечено: посмотрел ответ'); }
@@ -537,9 +579,14 @@ function lockPanel(t, rerender) {
       }
     }
   }, input, h('button', { class: 'btn', type: 'submit', text: 'Открыть' }));
+  var year = passwordYear();
+  var formula = isFinite(year)
+    ? 'Пароль: год рождения из профиля (' + year + ') + номер задачи (' + taskBookNumber(t) + ').'
+    : 'В профиле не указан год рождения — откройте профиль и задайте его, иначе пароль не сложится.';
   lock.append(
     h('h2', { class: 'h2', text: 'Ответ скрыт' }),
     h('p', { class: 'hint', text: 'Введите пароль джентльмена, чтобы открыть решение задачи № ' + taskBookNumber(t) + '.' }),
+    h('p', { class: 'hint lock-formula', text: formula }),
     form, msg,
     h('details', { class: 'hint' }, h('summary', { text: 'Подсказка' }),
       h('span', { text: 'Пароль = год рождения + номер задачи. Год рождения задаётся в профиле (сейчас — профиль «' + profile().name + '»).' })));
@@ -790,4 +837,6 @@ function start() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
+
+
 

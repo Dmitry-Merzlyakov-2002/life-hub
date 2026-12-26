@@ -2,6 +2,7 @@
 
 
 
+
 /* v5.55: контракт эргономики Хаба, tap-to-flip Сейфа, компактных Заметок,
    контрастных тостов и синхронной версии. Только node:test, без зависимостей. */
 import test from "node:test";
@@ -134,8 +135,9 @@ test("v5.55 NOTES: лента папок, контекстная Секретн�
   assert.ok(notes.includes('"data-testid": "notes-secret-unlock"'));
   assert.ok(notes.includes('"data-testid": "notes-secret-cloud"'));
   assert.ok(notes.includes("if (secretActive) body.append(secretPanel)"));
-  assert.ok(notes.includes("if (readGentleEnglish()) body.append(buildReflectionStrip())"));
-  assert.ok(notes.indexOf("body.append(list)") < notes.indexOf("body.append(buildReflectionStrip())"));
+  /* v5.61: список заметок содержит только заметки — рефлексия ушла в Roadmap. */
+  assert.equal(notes.includes("body.append(buildReflectionStrip())"), false, "рефлексия не монтируется в списке");
+  assert.ok(notes.indexOf("body.append(list)") > 0, "список заметок монтируется как прежде");
   assert.ok(!notes.includes('class: "notes-secret-row"'));
   assert.ok(!notes.includes('class: "notes-preview"'));
   assert.ok(notes.includes('"data-testid": "notes-card-progress"'));
@@ -174,10 +176,10 @@ test("v5.55 TOASTS: #hub-toast и .hub-toast непрозрачны во все�
 
 test("v5.55 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.60");
+  assert.equal(version, "5.61");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v560-1");
+  assert.equal(shell, "ear-shell-v561-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -241,6 +243,8 @@ test("v5.55 FILES: новые и изменённые файлы на месте
   }
   assert.ok(readText("tests/v555_ergonomics_polish.test.mjs").includes("v5.55 HUB"));
 });
+
+
 
 
 

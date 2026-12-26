@@ -6,9 +6,10 @@
 
 
 
+
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v560-1";
+const SHELL_CACHE = "ear-shell-v561-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -526,6 +527,39 @@ self.addEventListener("fetch", event => {
 /* v5.36: клик по локальному напоминанию Сейфа открывает документы; без сети и без имени документа. */
 self.addEventListener("notificationclick", event => {
   event.notification?.close?.();
+  /* v5.61: напоминание о деле или привычке — «Готово» и «+15 мин» уходят в Хаб. */
+  const reminder = event.notification?.data || null;
+  if (reminder && (reminder.kind === "task" || reminder.kind === "habit")) {
+    const action = String(event.action || "open");
+    event.waitUntil((async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const client = windows.find(item => {
+        try { return new URL(item.url).origin === scope.origin; } catch { return false; }
+      });
+      if (!client) {
+        if (action === "done" || action === "snooze") return;
+        await self.clients.openWindow("./?module=" + (reminder.kind === "task" ? "planner" : "habits"));
+        return;
+      }
+      try { await client.focus(); } catch { /* окно уже закрыто */ }
+      if (action !== "done" && action !== "snooze") return;
+      try {
+        client.postMessage({
+          type: "REMINDER_ACTION",
+          action,
+          kind: reminder.kind,
+          id: String(reminder.id || ""),
+          detail: {
+            kind: reminder.kind,
+            id: String(reminder.id || ""),
+            key: String(reminder.key || ""),
+            time: String(reminder.time || "")
+          }
+        });
+      } catch { /* окно без postMessage */ }
+    })());
+    return;
+  }
   event.waitUntil((async () => {
     let target = "./?module=vault&tab=docs";
     try {
@@ -545,6 +579,8 @@ self.addEventListener("notificationclick", event => {
     await self.clients.openWindow(target);
   })());
 });
+
+
 
 
 
