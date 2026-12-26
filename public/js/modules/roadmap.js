@@ -1,10 +1,12 @@
 
 
+
 /* v4.0 MONOLITH: модуль «🗺️ Roadmap».
    Ежедневный маршрут: 1–2 дела в фокусе, прогресс всего пути, импорт своего Markdown/JSON.
    Чистое ядро (parseRoadmapMarkdown, getTodayRoadmapTasks, safeHttpUrl) не трогает DOM. */
 
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
+import { readGentleEnglish } from "../storage.js";
 
 export const ROADMAP_LS = "hub_roadmap_v1";
 export const ROADMAP_VERSION = 1;
@@ -2693,12 +2695,127 @@ export async function mount(container, ctx = {}) {
     return wrap;
   }
 
+  /* ---------- v5.63: «2 мин на английском» живёт в Roadmap ---------- */
+  const MICRO_PROMPTS = Object.freeze([
+    "What small thing went well today, and why did it matter?",
+    "Describe one decision you made today as if you were explaining it to a friend.",
+    "What would you like tomorrow to feel like, and what is one step towards it?",
+    "Which idea stayed with you today, and how would you put it in your own words?"
+  ]);
+  let microPromptIndex = 0;
+  let microPromptText = MICRO_PROMPTS[0];
+  function microPrompt() {
+    const box = el("p", { class: "roadmap-micro-q", "data-testid": "roadmap-reflect-prompt", text: microPromptText });
+    return box;
+  }
+  function microFeedbackNodes(data, original) {
+    const nodes = [];
+    const add = (...items) => nodes.push(...items);
+    if (!data) return nodes;
+    const verdict = String(data.verdict_ru || "").trim();
+    if (verdict) add(el("p", { class: "roadmap-micro-verdict", text: verdict }));
+    const natural = String(data.natural_en || "").trim();
+    if (natural) {
+      add(el("p", { class: "roadmap-micro-label", text: "Естественнее:" }));
+      add(el("p", { class: "roadmap-micro-natural", text: natural }));
+    }
+    const fixes = (Array.isArray(data.fixes) ? data.fixes : []).slice(0, 3);
+    if (fixes.length) {
+      const list = el("ul", { class: "roadmap-micro-fixes" });
+      for (const fix of fixes) {
+        const wrong = String(fix?.wrong || "").trim();
+        const right = String(fix?.right || "").trim();
+        const why = String(fix?.why_ru || "").trim();
+        if (!wrong || !right) continue;
+        const item = el("li");
+        item.append(el("span", { class: "roadmap-micro-wrong", text: "«" + wrong + "» → " }), el("strong", { text: right }), el("span", { text: why ? " — " + why : "" }));
+        list.append(item);
+      }
+      if (list.childNodes.length) add(list);
+    }
+    const candidates = (Array.isArray(data.save_candidates) ? data.save_candidates : [])
+      .map(item => ({ phrase: String(item?.phrase || "").trim(), meaning_ru: String(item?.meaning_ru || "").trim() }))
+      .filter(item => item.phrase).slice(0, 3);
+    if (candidates.length) {
+      const row = el("div", { class: "roadmap-micro-candidates" });
+      for (const item of candidates) {
+        const chip = el("button", { type: "button", class: "roadmap-micro-chip", text: "★ " + item.phrase });
+        chip.addEventListener("click", () => {
+          chip.disabled = true;
+          void Promise.resolve(ctx.app?.dictionary?.saveCard?.({ lemma: item.phrase, translation: item.meaning_ru, context: natural || original, tags: ["Roadmap"] }))
+            .then(() => { ctx.notify?.("Фраза сохранена в SRS."); })
+            .catch(() => { chip.disabled = false; ctx.notify?.("Не удалось сохранить фразу."); });
+        });
+        row.append(chip);
+      }
+      add(el("p", { class: "roadmap-micro-label", text: "Забрать в SRS:" }), row);
+    }
+    if (nodes.length) add(el("p", { class: "roadmap-micro-note", text: "Это спокойный разбор, а не экзамен." }));
+    return nodes;
+  }
+  function microEnglishCard() {
+    if (typeof readGentleEnglish === "function" && !readGentleEnglish()) return null;
+    const card = el("details", { class: "roadmap-micro", "data-testid": "roadmap-micro-english" });
+    const summary = el("summary", { class: "roadmap-micro-summary", text: "2 мин на английском" });
+    const body = el("div", { class: "roadmap-micro-body" });
+    const prompt = microPrompt();
+    const another = el("button", { type: "button", class: "roadmap-micro-act roadmap-micro-quiet", "data-testid": "roadmap-reflect-another", text: "↻ Другой вопрос" });
+    const area = el("textarea", { class: "roadmap-micro-input", rows: "4", "data-testid": "roadmap-reflect-input", placeholder: "Answer in English — a sentence or two is enough…", "aria-label": "Ответ на вопрос дня" });
+    const check = el("button", { type: "button", class: "roadmap-micro-act", "data-testid": "roadmap-reflect-check", text: "✦ Проверить слог" });
+    const status = el("p", { class: "roadmap-micro-note", text: "" });
+    const review = el("div", { class: "roadmap-micro-review", hidden: true });
+    body.append(prompt, el("div", { class: "roadmap-micro-tools" }, another), area, el("div", { class: "roadmap-micro-actions" }, check), status, review);
+    card.append(summary, body);
+    another.addEventListener("click", () => {
+      microPromptIndex = (microPromptIndex + 1) % MICRO_PROMPTS.length;
+      microPromptText = MICRO_PROMPTS[microPromptIndex];
+      prompt.textContent = microPromptText;
+      review.hidden = true;
+      review.replaceChildren();
+      status.textContent = "";
+    });
+    check.addEventListener("click", () => {
+      const text = String(area.value || "").trim();
+      if (!text) { status.textContent = "Напишите пару слов по-английски — этого достаточно."; return; }
+      const ai = ctx.app?.aiTutor || ctx.hub?.ai;
+      if (!ai || typeof ai.callJson !== "function") { status.textContent = "ИИ пока недоступен — можно просто сохранить мысль на потом."; return; }
+      check.disabled = true;
+      status.textContent = "Читаю спокойно…";
+      review.hidden = true;
+      const system = [
+        "You are a calm Russian-L1 English editor for adult learners moving from B2 to C1. You never judge or rank the learner and never mention levels, scores or marks.",
+        "Return ONLY JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"save_candidates\": [{\"phrase\": string, \"meaning_ru\": string}]}.",
+        "verdict_ru: one short, kind Russian sentence about the text. Keep it human and specific.",
+        "natural_en: the same text in natural C1 English, same meaning and similar length.",
+        "fixes: 1 to 3 concrete corrections with short Russian explanations. wrong must be copied verbatim from the text. Look for Runglish, prepositions, articles and collocations.",
+        "save_candidates: 0 to 3 short useful phrases with Russian meaning."
+      ].join("\n");
+      void ai.callJson({ system, user: "Text:\n" + text.slice(0, 2000), profile: "deep", temperature: 0.15, timeoutMs: 85000, maxTokens: 4096 })
+        .then(res => {
+          const data = res?.data && typeof res.data === "object" ? res.data : null;
+          if (!data) { status.textContent = "Разбор не пришёл — текст можно оставить как есть."; return; }
+          status.textContent = "";
+          review.replaceChildren(...microFeedbackNodes(data, text));
+          review.hidden = false;
+        })
+        .catch(() => { status.textContent = "Разбор не пришёл — текст можно оставить как есть."; })
+        .finally(() => { check.disabled = false; });
+    });
+    void import("../ielts.js").then(mod => {
+      if (typeof mod.getReflectionPromptForDate === "function") {
+        const next = String(mod.getReflectionPromptForDate(localDayKey()) || "").trim();
+        if (next) { microPromptText = next; prompt.textContent = next; }
+      }
+    }).catch(() => {});
+    return card;
+  }
+
   function paint() {
     const body = el("div", { class: "roadmap-body" });
     if (view === "manage") body.append(manageView());
     else if (view === "calendar") body.append(viewSwitcher(), progressBlock(), calendarView());
     else if (view === "map") body.append(viewSwitcher(), mapView());
-    else body.append(viewSwitcher(), todayView(), progressBlock());
+    else body.append(viewSwitcher(), todayView(), microEnglishCard(), progressBlock());
     root.replaceChildren(header(), body);
   }
 
@@ -2732,6 +2849,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

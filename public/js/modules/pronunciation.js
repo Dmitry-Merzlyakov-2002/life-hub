@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.2 MONOLITH: модуль «🎙️ Произношение» — тренажёр английского произношения.
    Три режима: диагностика текста, прицельная тренировка звука, слова из SRS.
    Запись через MediaRecorder + локальный анализ интонации через Web Audio API,
@@ -261,6 +262,32 @@ export function renderCompareContourSvg(refContour, userContour, doc = globalThi
   draw(refContour, "pron-contour-ref", true);
   draw(userContour, "pron-contour-user", false);
   return root;
+}
+
+/* ===== v5.63: мост из SRS — слово и пример приходят готовыми ===== */
+export const PRON_BRIDGE_LS = "hub_pron_bridge_word_v1";
+export function buildPronunciationBridgePayload(card){
+  if(!card||typeof card!=="object")return null;
+  const word=String(card.word||card.lemma||card.surface||"").replace(/\s+/g," ").trim().slice(0,80);
+  if(!word)return null;
+  const sentence=String(card.sentence||card.example||card.en_example||card.context||"").replace(/\s+/g," ").trim().slice(0,300);
+  const ipa=String(card.ipa||card.transcription||card.phonetic||"").replace(/\s+/g," ").trim().slice(0,120);
+  return {word,sentence,ipa};
+}
+export function readPronBridge(storage=globalThis.localStorage,now=Date.now()){
+  try{
+    const raw=storage?.getItem?.(PRON_BRIDGE_LS);
+    if(!raw)return null;
+    storage.removeItem?.(PRON_BRIDGE_LS);
+    const data=JSON.parse(raw);
+    if(!data||typeof data.word!=="string"||!data.word.trim())return null;
+    if(now-Number(data.at||0)>10*60*1000)return null;
+    return {
+      word:data.word.trim().slice(0,80),
+      sentence:String(data.sentence||"").trim().slice(0,300),
+      ipa:String(data.ipa||"").trim().slice(0,120)
+    };
+  }catch{return null;}
 }
 
 export const PRON_PRELOAD_LS = "hub_pronunciation_preload_v1";
@@ -657,7 +684,9 @@ export async function mount(container, ctx = {}) {
   /* v5.43 (AUDIT-W3): текст диагностики живёт вне diagView — иначе «Отработать этот
      звук» открывал чужую фразу. */
   const preload = readPronPreload();
+  const bridgePayload = readPronBridge();
   let diagText = preload ? preload.text : "Think about this thing, then thank the three thinkers.";
+  if (bridgePayload && (bridgePayload.sentence || bridgePayload.word)) diagText = bridgePayload.sentence || bridgePayload.word;
   let activeGuide = PHONEME_GUIDES[0];
   let lastFeedback = null;
   let mediaRecorder = null;
@@ -694,6 +723,17 @@ export async function mount(container, ctx = {}) {
     const list = Array.isArray(scope) ? scope.splice(0) : [];
     for (const cleanup of list) { try { if (typeof cleanup === "function") cleanup(); } catch { /* ресурс уже освобождён */ } }
   };
+  /* v5.63: спокойная плашка моста — слово из SRS и путь назад. */
+  let bridgeBanner = null;
+  if (bridgePayload) {
+    bridgeBanner = el("section", { class: "pron-bridge-banner", "data-testid": "pron-bridge-banner" });
+    const text = el("div", { class: "pron-bridge-text" });
+    text.append(el("p", { class: "pron-bridge-word", text: bridgePayload.word }));
+    if (bridgePayload.sentence) text.append(el("p", { class: "pron-bridge-sentence", text: bridgePayload.sentence }));
+    const back = el("button", { type: "button", class: "pron-bridge-back", "data-testid": "pron-bridge-back", text: "← Вернуться к словам" });
+    back.addEventListener("click", () => { const open = ctx?.openModule; if (typeof open === "function") open("srs"); });
+    bridgeBanner.append(text, back);
+  }
   const idleClip = () => { if (clipButton) { clipButton.classList.remove("is-playing"); clipButton.removeAttribute("aria-pressed"); clipButton = null; } };
   const stopClip = () => { try { clipAudio?.pause(); } catch { /* ok */ } idleClip(); };
   async function playClip(clip, button, rate = 1) {
@@ -2269,7 +2309,7 @@ export async function mount(container, ctx = {}) {
     const studioNote = studioChecked && !pronManifest
       ? el("p", { class: "pron-muted pron-studio-note", "data-testid": "pron-studio-note", role: "status", text: "Студийные эталоны пока не установлены — слова озвучивает системный голос устройства. Всё остальное работает как обычно." })
       : null;
-    root.replaceChildren(...[header(), modeTabs(), studioNote, body].filter(Boolean));
+    root.replaceChildren(...[header(), modeTabs(), bridgeBanner, studioNote, body].filter(Boolean));
   }
 
   paint();
@@ -2308,6 +2348,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

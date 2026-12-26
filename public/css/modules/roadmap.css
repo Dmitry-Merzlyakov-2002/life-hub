@@ -1,5 +1,6 @@
 
 
+
 /* v4.0 Life Hub: модуль «🗺️ Roadmap». Полноэкранный, живёт на theme-токенах. */
 
 .roadmap-root {
@@ -787,3 +788,97 @@
 
 /* v5.52: минимальная тач-зона 44px. */
 .roadmap-task-link, .roadmap-start-input, .roadmap-shift, .roadmap-cal-nav, .roadmap-cal-day, .roadmap-root .roadmap-map-pace-btn, .roadmap-root .roadmap-map-pill, .roadmap-map-locate, .roadmap-root .roadmap-check-sm { min-height: 44px; }
+
+
+
+/* ===== v5.63: «2 мин на английском» в Roadmap ===== */
+.roadmap-micro {
+  margin: 12px 0;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.roadmap-micro-summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 15px;
+  cursor: pointer;
+  list-style: none;
+}
+.roadmap-micro-summary::-webkit-details-marker { display: none; }
+.roadmap-micro-summary::after { content: "+"; margin-left: auto; color: var(--muted); }
+.roadmap-micro[open] .roadmap-micro-summary::after { content: "–"; }
+.roadmap-micro-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 14px 14px;
+}
+.roadmap-micro-q { margin: 0; font-size: 15px; line-height: 1.45; }
+.roadmap-micro-label {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.roadmap-micro-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  resize: none;
+}
+.roadmap-micro-input::placeholder { color: var(--muted); }
+.roadmap-micro-tools,
+.roadmap-micro-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.roadmap-micro-act {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.roadmap-micro-quiet { border-color: var(--card-border, var(--border, rgba(255, 255, 255, 0.14))); color: var(--muted); }
+.roadmap-micro-note,
+.roadmap-micro-verdict,
+.roadmap-micro-natural { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); }
+.roadmap-micro-verdict,
+.roadmap-micro-natural { color: var(--text); }
+.roadmap-micro-fixes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.45; }
+.roadmap-micro-wrong { color: var(--muted); }
+.roadmap-micro-candidates { display: flex; flex-wrap: wrap; gap: 8px; }
+.roadmap-micro-chip {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.roadmap-micro-review { display: flex; flex-direction: column; gap: 8px; }
+@media (pointer: coarse) {
+  .roadmap-micro-input,
+  .roadmap-micro-act,
+  .roadmap-micro-chip { font-size: 16px; }
+  .roadmap-micro-act,
+  .roadmap-micro-chip { min-height: 44px; }
+}

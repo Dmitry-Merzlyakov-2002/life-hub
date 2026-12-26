@@ -1,5 +1,6 @@
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «📝 Заметки».
    Две зоны:
@@ -1058,15 +1059,15 @@ export async function mount(container, ctx = {}) {
     if (archiveHint) body.append(el("p", { class: "notes-hint", "data-testid": "notes-archive-hint", text: archiveHint }));
     if (secretActive) body.append(secretPanel);
     /* v5.61: в списке заметок живут только заметки, папки и секретная папка.
-       Микро-практика «2 мин на английском» переезжает в Roadmap (v5.63). */
+       Микро-практика переезжает в Roadmap (v5.63); помощник остаётся ради совместимости. */
     else body.append(list);
   }
 
-  /* ===== v5.47: «2 мин на английском» — вечерняя рефлексия =====
+  /* ===== v5.47: вечерняя рефлексия (исторический помощник) =====
      Тихая свёрнутая полоска в списке заметок. Только обычные заметки, только офлайн-подсказки. */
   function buildReflectionStrip() {
     const box = el("details", { class: "notes-reflect", "data-testid": "notes-reflection" });
-    const summary = el("summary", { class: "notes-reflect-summary", text: "✦ 2 мин на английском" });
+    const summary = el("summary", { class: "notes-reflect-summary", text: "✦ Вечерняя рефлексия" });
     box.append(summary);
     const shell = el("div", { class: "notes-reflect-body" });
     const promptEl = el("p", { class: "notes-reflect-q", "data-testid": "notes-reflect-prompt", text: "…" });
@@ -1147,7 +1148,7 @@ export async function mount(container, ctx = {}) {
       save.disabled = true;
       void (async () => {
         try {
-          const draft = normalizeNote({ title: "2 мин на английском · " + (promptEl.textContent || "").slice(0, 80), body: text, folder: "main", tags: ["reflection"] });
+          const draft = normalizeNote({ title: "Вечерняя рефлексия · " + (promptEl.textContent || "").slice(0, 80), body: text, folder: "main", tags: ["reflection"] });
           if (!draft) throw new Error("пустая заметка");
           const next = [draft, ...getNotes()];
           if (!(await saveAll(next))) throw new Error("не хватило места");
@@ -1982,6 +1983,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

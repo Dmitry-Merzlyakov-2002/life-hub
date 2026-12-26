@@ -3,6 +3,7 @@
 
 
 
+
 import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
@@ -392,6 +393,121 @@ function migrateCardRaw(raw,now){
   return c;
 }
 /* v2.7: опорное время последнего повторения. Правка заметки (updated_at) его не двигает. */
+/* ===== v5.63: мост «Слова → Произношение» ===== */
+export const PRON_BRIDGE_LS = "hub_pron_bridge_word_v1";
+export function buildPronunciationBridgePayload(card){
+  if(!card||typeof card!=="object")return null;
+  const word=String(card.word||card.lemma||card.surface||"").replace(/\s+/g," ").trim().slice(0,80);
+  if(!word)return null;
+  const sentence=String(card.sentence||card.example||card.en_example||card.context||"").replace(/\s+/g," ").trim().slice(0,300);
+  const ipa=String(card.ipa||card.transcription||card.phonetic||"").replace(/\s+/g," ").trim().slice(0,120);
+  return {word,sentence,ipa};
+}
+/* ===== v5.63: вечерний Active Recall на 3 минуты ===== */
+const recallText=value=>String(value??"").replace(/\s+/g," ").trim();
+const recallInt=value=>{const n=Number(value);return Number.isFinite(n)?n:0;};
+function recallCardWord(card){return recallText(card?.word||card?.lemma||card?.surface).slice(0,80);}
+export function selectActiveRecallWords(cards,{limit=5,now=Date.now()}={}){
+  const nowMs=Number(now)||Date.now();
+  const max=Math.max(1,Math.min(20,Number(limit)||5));
+  const rows=[];
+  for(const card of Array.isArray(cards)?cards:[]){
+    if(!card||typeof card!=="object")continue;
+    if(card.status==="known"||card.deleted)continue;
+    const word=recallCardWord(card);if(!word)continue;
+    const stamps=[card.created_at,card.createdAt,card.added_at,card.addedAt,card.updated_at,card.updatedAt,card.last_review_at,card.lastReviewAt].map(recallInt).filter(n=>n>0);
+    const freshest=stamps.length?Math.max(...stamps):0;
+    const recent=freshest>0&&nowMs-freshest<=7*24*60*60*1000;
+    const stage=String(card.fsrs_state||card.status||"");
+    const inProgress=stage==="learning"||stage==="relearning"||card.status==="active"||stage==="new";
+    const due=recallInt(card.due_at)>0&&recallInt(card.due_at)<=nowMs;
+    const priority=(recent?4:0)+(inProgress?2:0)+(due?1:0)+(freshest?Math.min(1,freshest/nowMs):0);
+    rows.push({
+      priority,freshest,
+      id:String(card.key||card.id||word.toLocaleLowerCase("en")),
+      word,
+      meaning:recallText(card.meaning_ru||card.translation||card.meaning||"").slice(0,180),
+      example:recallText(card.example||card.en_example||card.context||"").slice(0,240)
+    });
+  }
+  rows.sort((left,right)=>right.priority-left.priority||right.freshest-left.freshest||left.word.localeCompare(right.word,"en"));
+  const seen=new Set(),out=[];
+  for(const row of rows){
+    const key=row.word.toLocaleLowerCase("en");
+    if(seen.has(key))continue;
+    seen.add(key);out.push({id:row.id,word:row.word,meaning:row.meaning,example:row.example});
+    if(out.length>=max)break;
+  }
+  return out;
+}
+function recallTargets(words){
+  return (Array.isArray(words)?words:[]).map(item=>typeof item==="string"?item:item?.word).map(recallText).filter(Boolean);
+}
+export function buildActiveRecallPrompt(words,userText){
+  const targets=recallTargets(words);
+  return [
+    "You are a calm Russian-L1 English coach for an adult moving from B2 to C1.",
+    "The learner wrote a few sentences using these target words: "+targets.join(", ")+".",
+    "Check whether each target word is used naturally and correctly. Notice Runglish, calques, wrong prepositions, missing or wrong articles, and unnatural collocations.",
+    "You never judge, rank or evaluate the learner. There are no marks, scores or level labels.",
+    "Return ONLY JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"used_words\": [string], \"missed_words\": [string]}.",
+    "verdict_ru: one short, kind Russian sentence about the text.",
+    "natural_en: the learner's text rewritten in natural C1 English, same meaning and similar length.",
+    "fixes: 1 to 3 concrete corrections with short Russian explanations. wrong must be copied verbatim from the text.",
+    "used_words: target words the learner actually used. missed_words: target words not used.",
+    "Learner text:\n"+String(userText||"").slice(0,2000)
+  ].join("\n");
+}
+function recallStripGrade(text){
+  return String(text??"")
+    .replace(/\b\d(?:[.,]\d)?\s*\/\s*9\b/g,"")
+    .replace(/\b(?:band\s*)?\d(?:[.,]\d)?\s*(?:band|балл(?:а|ов)?)\b/gi,"")
+    .replace(/\s{2,}/g," ").trim();
+}
+const recallNormalizeWord=value=>recallText(value).toLocaleLowerCase("en").replace(/[^a-z' -]/g,"");
+export function parseActiveRecallFeedback(raw,targetWords){
+  const targets=recallTargets(targetWords);
+  let data=null,plain="";
+  if(raw&&typeof raw==="object"&&!Array.isArray(raw))data=raw;
+  else{
+    const text=String(raw??"").trim();
+    if(text){
+      try{const parsed=JSON.parse(text);if(parsed&&typeof parsed==="object")data=parsed;else plain=text;}catch{
+        const start=text.indexOf("{"),end=text.lastIndexOf("}");
+        if(start>=0&&end>start){try{const parsed=JSON.parse(text.slice(start,end+1));if(parsed&&typeof parsed==="object")data=parsed;else plain=text;}catch{plain=text;}}
+        else plain=text;
+      }
+    }
+  }
+  if(!data)return {verdict_ru:recallStripGrade(plain),natural_en:"",fixes:[],used_words:[],missed_words:targets,plain:true};
+  const fixes=(Array.isArray(data.fixes)?data.fixes:[]).map(fix=>({
+    wrong:recallStripGrade(fix?.wrong).slice(0,200),
+    right:recallStripGrade(fix?.right).slice(0,200),
+    cat:recallText(fix?.cat||"grammar").slice(0,40),
+    why_ru:recallStripGrade(fix?.why_ru).slice(0,240)
+  })).filter(fix=>fix.wrong&&fix.right).slice(0,3);
+  const used=(Array.isArray(data.used_words)?data.used_words:[]).map(recallNormalizeWord).filter(Boolean);
+  const missed=(Array.isArray(data.missed_words)?data.missed_words:[]).map(recallNormalizeWord).filter(Boolean);
+  const usedWords=targets.filter(word=>used.includes(recallNormalizeWord(word)));
+  const missedWords=targets.filter(word=>!usedWords.includes(word)&&(missed.length?missed.includes(recallNormalizeWord(word)):true));
+  return {
+    verdict_ru:recallStripGrade(data.verdict_ru).slice(0,400),
+    natural_en:recallStripGrade(data.natural_en).slice(0,1200),
+    fixes,
+    used_words:usedWords,
+    missed_words:missedWords,
+    plain:false
+  };
+}
+
+function openPronunciationBridge(card,notify){
+  const payload=buildPronunciationBridgePayload(card);
+  if(!payload){try{notify?.("В карточке нет слова для практики.");}catch{}return null;}
+  try{localStorage.setItem(PRON_BRIDGE_LS,JSON.stringify({...payload,at:Date.now()}));}catch{}
+  try{window.dispatchEvent(new CustomEvent("hub:open-module",{detail:{id:"pronunciation",word:payload.word,sentence:payload.sentence,ipa:payload.ipa}}));}catch{}
+  return payload;
+}
+
 export function reviewAnchor(card){
   const last=Number(card?.last_review_at);if(last>0)return last;
   const due=Number(card?.due_at),iv=Number(card?.interval_days);
@@ -1998,6 +2114,7 @@ export function mountSRS(container,app,service){
     modes.append(carousel);
     const bar=node("div",undefined,"srs-hub-actions");
     bar.append(button("+ Добавить слово",()=>showForm(),"srs-hub-add"),button("📥 Разобрать текст",()=>openTriage(),"srs-hub-triage"),button("Управление ⋯",showManage,"srs-hub-manage"));
+    {const recall=button("Active Recall · 3 мин",()=>openActiveRecall(),"srs-hub-recall");recall.setAttribute("data-testid","srs-active-recall-open");bar.append(recall);}
     const extras=[];
     if(walkCount>0)extras.push(button(`🎧 Разобрать с прогулки · ${walkCount}`,()=>{if(app.learning?.openWalkQueue)app.learning.openWalkQueue();else app.notify("Учебный слой ещё загружается.");},"srs-walk-card"));
     {const il=button("🎓 IELTS · 3–5 мин",()=>{if(app.ielts?.open)app.ielts.open();else app.notify("IELTS Lab ещё загружается.");},"srs-ielts-card");il.append(node("small",ieltsLabel()));il.id="srs-ielts-entry";extras.push(il);}
@@ -2007,6 +2124,137 @@ export function mountSRS(container,app,service){
     if(plan.state==="done"&&done>0)void mountHabitBridgeSlot(home);
   }
   /* v4.0 Stage 1: «✍️ Своё предложение» — свой текст, разбор от ИИ по 4 критериям. */
+  /* v5.63: вечерний Active Recall — 5 свежих слов, 2–3 фразы, спокойный разбор. */
+  function openActiveRecall(){
+    const words=selectActiveRecallWords(service.cards,{limit:5,now:Date.now()});
+    if(!words.length){app.notify("Пока нет свежих слов для практики — добавьте пару карточек.");return;}
+    const dialog=node("dialog",undefined,"srs-recall-dialog");
+    dialog.setAttribute("data-testid","srs-recall-dialog");
+    dialog.setAttribute("aria-label","Active Recall · 3 мин");
+    const head=node("div",undefined,"srs-recall-head");
+    const title=node("h2","Active Recall · 3 мин","srs-recall-title");
+    const close=button("×",()=>{try{dialog.close();}catch{}}, "srs-recall-close");
+    close.setAttribute("aria-label","Закрыть");
+    head.append(title,close);
+    const body=node("div",undefined,"srs-recall-body");
+    const chips=node("div",undefined,"srs-recall-chips");
+    const peek=node("p",undefined,"srs-recall-peek");
+    const area=input("", "textarea");
+    area.rows=4;area.placeholder="Write or dictate 2–3 sentences using these words…";
+    area.setAttribute("data-testid","srs-recall-input");
+    area.setAttribute("aria-label","Ваши предложения");
+    const tools=node("div",undefined,"srs-recall-tools");
+    const mic=button("🎤 Надиктовать",()=>{},"srs-secondary");
+    mic.setAttribute("data-testid","srs-recall-mic");
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR)mic.hidden=true;
+    else mic.addEventListener("click",()=>{
+      try{
+        const recognition=new SR();recognition.lang="en-US";recognition.interimResults=false;recognition.maxAlternatives=1;
+        recognition.onresult=event=>{
+          const transcript=String(event.results?.[0]?.[0]?.transcript||"").trim();
+          if(transcript){area.value=(area.value?area.value.trim()+" ":"")+transcript;area.dispatchEvent(new Event("input"));}
+        };
+        recognition.onerror=()=>app.notify("Не удалось распознать — можно напечатать.");
+        recognition.start();
+      }catch{app.notify("Распознавание недоступно — можно напечатать.");}
+    });
+    tools.append(mic);
+    const check=button("Проверить с ИИ",()=>{},"srs-primary");
+    check.setAttribute("data-testid","srs-recall-check");
+    const complete=button("Засчитать практику",()=>{},"srs-secondary");
+    complete.setAttribute("data-testid","srs-recall-complete");
+    const status=node("p",undefined,"srs-recall-status");
+    const review=node("div",undefined,"srs-recall-review");review.hidden=true;
+    const chipRows=[];
+    const usedSet=()=>{
+      const text=recallNormalizeWord(area.value);
+      const set=new Set();
+      for(const item of words){
+        const probes=[item.word,item.word.split(/\s+/)[0]].map(recallNormalizeWord).filter(Boolean);
+        if(probes.some(probe=>new RegExp("(^|[^a-z])"+probe.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"([^a-z]|$)").test(text)))set.add(item.id);
+      }
+      return set;
+    };
+    const paintUsed=()=>{
+      const used=usedSet();
+      for(const [item,chip] of chipRows)chip.setAttribute("data-used",String(used.has(item.id)));
+    };
+    for(const item of words){
+      const chip=button(item.word,()=>{area.value=(area.value?area.value.trim()+" ":"")+item.word;area.dispatchEvent(new Event("input"));peek.textContent=item.meaning?`${item.word} — ${item.meaning}`:item.word;},"srs-recall-chip");
+      chip.setAttribute("data-testid","srs-recall-chip");
+      chip.setAttribute("data-used","false");
+      chip.title=item.meaning||item.word;
+      chipRows.push([item,chip]);chips.append(chip);
+    }
+    area.addEventListener("input",paintUsed);
+    body.append(node("p","Используйте слова по-своему — как удобно сегодня.","srs-recall-note"),chips,peek,area,tools,check,complete,status,review);
+    dialog.append(head,body);
+    dialog.addEventListener("keydown",event=>{
+      if(event.key==="Escape"){event.preventDefault();event.stopPropagation();try{dialog.close();}catch{}}
+    });
+    const showFeedback=data=>{
+      const nodes=[];
+      if(data.verdict_ru)nodes.push(node("p",data.verdict_ru,"srs-recall-verdict"));
+      if(data.natural_en)nodes.push(node("p","Естественнее: "+data.natural_en,"srs-recall-natural"));
+      for(const fix of data.fixes||[]){
+        const row=node("p",undefined,"srs-recall-fix");
+        row.append(node("span","«"+fix.wrong+"» → ","srs-recall-wrong"),node("strong",fix.right),node("span",fix.why_ru?" — "+fix.why_ru:""));
+        nodes.push(row);
+      }
+      if(data.used_words?.length)nodes.push(node("p","Использовано: "+data.used_words.join(", "),"srs-recall-used"));
+      if(data.missed_words?.length)nodes.push(node("p","Можно ещё: "+data.missed_words.join(", "),"srs-recall-missed"));
+      review.replaceChildren(...nodes);
+      review.hidden=!nodes.length;
+    };
+    check.addEventListener("click",()=>{
+      const text=String(area.value||"").trim();
+      if(!text){status.textContent="Напишите или надиктуйте пару предложений.";return;}
+      const ai=app.aiTutor;
+      if(!ai||typeof ai.callJson!=="function"){
+        const used=words.filter(item=>usedSet().has(item.id)).map(item=>item.word);
+        showFeedback({verdict_ru:used.length?`Отмечено: ${used.join(", ")}. Спокойная практика уже считается.`:"Практика без интернета — просто перечитайте свои фразы.",natural_en:"",fixes:[],used_words:used,missed_words:[]});
+        status.textContent="";return;
+      }
+      check.disabled=true;status.textContent="Читаю спокойно…";review.hidden=true;
+      const prompt=buildActiveRecallPrompt(words,text);
+      const options={system:"Return only calm JSON without judging, ranking or marks.",user:prompt,profile:"fast",thinking:"fast",thinkingBudget:0,temperature:0.2,timeoutMs:12000,maxTokens:1400};
+      void ai.callJson(options)
+        .then(res=>{
+          const raw=res?.data??res?.text??res;
+          const data=parseActiveRecallFeedback(raw,words);
+          if(!data.verdict_ru&&!data.natural_en&&!data.fixes.length)throw new Error("empty");
+          showFeedback(data);status.textContent="";
+        })
+        .catch(()=>{
+          if(typeof ai.callText!=="function"){status.textContent="Разбор не пришёл — фразы уже ваши.";return;}
+          return ai.callText({system:"You are a calm Russian-L1 English coach. Reply in plain text, no marks, scores or level labels.",user:prompt,profile:"fast",thinking:"fast",timeoutMs:10000,maxTokens:700,plain:true})
+            .then(res=>{const data=parseActiveRecallFeedback(res?.text??res??"",words);showFeedback(data);status.textContent="";});
+        })
+        .catch(()=>{status.textContent="Разбор не пришёл — фразы уже ваши.";})
+        .finally(()=>{check.disabled=false;});
+    });
+    complete.addEventListener("click",()=>{
+      complete.disabled=true;
+      const used=usedSet();
+      const chosen=words.filter(item=>used.has(item.id));
+      if(!chosen.length){status.textContent="Отметьте хотя бы одно слово в тексте — этого достаточно.";complete.disabled=false;return;}
+      void (async()=>{
+        for(const item of chosen){
+          const card=service.cards.find(c=>String(c.key||c.id||recallCardWord(c))===String(item.id))||service.cards.find(c=>recallCardWord(c).toLocaleLowerCase("en")===item.word.toLocaleLowerCase("en"));
+          if(!card||!card.key)continue;
+          try{await service.patchCard(card.key,{active_passes:int(card.active_passes)+1,last_review_at:Date.now(),updated_at:Date.now()});}catch{}
+        }
+        try{emit("ear:srschange",{action:"active_recall",count:chosen.length});}catch{}
+        try{window.dispatchEvent(new CustomEvent("hub:activity",{detail:{type:"srs",action:"active_recall",count:chosen.length}}));}catch{}
+        app.notify("Практика засчитана. Спокойного вечера.");
+        try{dialog.close();}catch{}
+      })().catch(()=>{complete.disabled=false;app.notify("Не удалось засчитать практику.");});
+    });
+    document.body.append(dialog);
+    try{dialog.showModal();}catch{dialog.setAttribute("open","open");}
+    area.focus();
+  }
   function openSentenceStudio(){
     stopAll();
     const studio=node("dialog",undefined,"srs-fullscreen srs-sentence");studio.setAttribute("aria-label","Своё предложение");
@@ -2271,6 +2519,7 @@ export function mountSRS(container,app,service){
     if(session.repeat)body.append(node("p","Закрепляем ещё раз","srs-muted"));
     const front=node("div",undefined,"srs-front"),back=node("section",undefined,"srs-answer"),grades=node("footer",undefined,"srs-grades");back.hidden=true;
     const sound=node("div",undefined,"srs-actions");sound.append(button("🔊 Только слово",()=>audioCard(ce,{onlyWord:true})));
+    {const pronBtn=button("Произношение",()=>openPronunciationBridge(c,app.notify),"srs-secondary");pronBtn.setAttribute("data-testid","srs-to-pronunciation");sound.append(pronBtn);}
     const srcBadge=node("span","Источник звука: TTS","srs-audio-source");sound.append(srcBadge);audioBadge=srcBadge;const hasBookRange=ce.book_id&&Number.isFinite(ce.audio_start_ms)&&Number.isFinite(ce.audio_end_ms)&&ce.audio_end_ms>ce.audio_start_ms&&ce.audio_start_ms>=0;let bookPhrase=null;
     if(hasBookRange){const bookButton=button("🎧 Из книги",()=>audioCard(ce));bookButton.hidden=true;sound.append(bookButton);bookPhrase=button("🎧 Услышать фразу из книги",()=>audioCard(ce),"srs-audio-big");bookPhrase.hidden=true;app.storage.getAudio(ce.book_id).then(a=>{if(alive&&study.open&&session?.queue[0]===cardKey&&a?.file){bookButton.hidden=false;bookPhrase.hidden=false;}}).catch(()=>{});}
     const wordEl=node("h2",c.lemma,"srs-word"),ipaEl=node("p",[c.ipa,c.ipa_us?"US "+c.ipa_us:""].filter(Boolean).join(" · "),"srs-ipa"),ctxText=ce.context||c.en_example||"",ctxEl=node("p",ctxText,"srs-context");
@@ -2701,6 +2950,7 @@ export function mountSRS(container,app,service){
       for(const c of list.slice(0,limit)){const box=node("article",undefined,"srs-list-card");box.append(node("h3",c.lemma),...[needActiveBadge(c)].filter(Boolean),zipfNode(c.zipf),node("p",c.translation||"Перевод не заполнен"),node("small",`${c.status==="known"?"Архив":c.fsrs_state} · ${c.tags?.join(", ")||""}`));
         {const sb=[];if(c.senses?.length)sb.push(`${c.senses.length+1} знач.`);if(c.contexts?.length)sb.push(`${c.contexts.length+1} прим.`);if(sb.length)box.append(node("span",sb.join(" · "),"srs-multi-badge"));}
         const controls=node("div",undefined,"srs-actions");controls.append(button("Изменить",()=>showForm(null,c)),button("🔊",()=>{stopAll();app.audio.pause();return app.dictionary.speak(c.lemma);}));
+        {const pb=button("Произношение",()=>openPronunciationBridge(c,app.notify));pb.setAttribute("data-testid","srs-to-pronunciation");controls.append(pb);}
         if(c.book_id)controls.append(button("К месту в книге",async()=>{stopAll();await jumpToCard(app,c);}));
         if(c.status==="known")controls.append(button("Вернуть в изучение",async()=>{await app.dictionary.saveCard({...c,status:"active",due_at:Date.now()});await service.refresh();render();}));
         else controls.append(button("Уже знаю",async()=>{await service.rate(c.key,"known");render();}));
@@ -2951,6 +3201,8 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
+
 
 
 

@@ -5,6 +5,7 @@
 
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -2595,4 +2596,207 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   .hub-pulse-strip-btn,
   .hub-pulse-strip-close { min-height: 44px; }
   .hub-pulse-strip-btn { font-size: 16px; }
+}
+
+
+
+/* ===== v5.63: «Утро · 60 с» и «Вечер · 2 мин» ===== */
+.hub-rhythm-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.hub-rhythm-btn {
+  flex: 1 1 140px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: 999px;
+  background: var(--card-bg, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  transition: border-color 160ms ease, color 160ms ease;
+}
+.hub-rhythm-btn:hover,
+.hub-rhythm-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border, rgba(255, 255, 255, 0.16)));
+  outline: none;
+}
+.hub-rhythm-btn.is-done { color: var(--muted); }
+.hub-rhythm-btn.is-done::after { content: " ·"; color: var(--accent); }
+.hub-rhythm-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-width: min(640px, calc(100vw - 24px));
+  max-height: 86vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 20px;
+  background: var(--card-bg, var(--bg, #111));
+  color: var(--text);
+  overflow: auto;
+}
+.hub-rhythm-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.hub-rhythm-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: inherit;
+  border-bottom: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.12)));
+}
+.hub-rhythm-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.hub-rhythm-close {
+  flex: 0 0 auto;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.hub-rhythm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 18px;
+}
+.hub-rhythm-sections { display: flex; flex-direction: column; gap: 10px; }
+.hub-rhythm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.12)));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.hub-rhythm-label {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hub-rhythm-big { margin: 0; font-size: 28px; line-height: 1.1; font-weight: 600; }
+.hub-rhythm-note,
+.hub-rhythm-loading { margin: 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.hub-rhythm-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 2px 0;
+}
+.hub-rhythm-item.is-done .hub-rhythm-item-text { color: var(--muted); text-decoration: line-through; }
+.hub-rhythm-item-text { flex: 1 1 auto; font-size: 15px; line-height: 1.35; }
+.hub-rhythm-news { align-items: flex-start; }
+.hub-rhythm-check {
+  flex: 0 0 auto;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.18)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+.hub-rhythm-check.is-done { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border, rgba(255, 255, 255, 0.16))); }
+.hub-rhythm-badge {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.hub-rhythm-link {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.hub-rhythm-primary,
+.hub-rhythm-secondary {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border, rgba(255, 255, 255, 0.16)));
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.hub-rhythm-primary {
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+}
+.hub-rhythm-secondary {
+  align-self: flex-start;
+  background: transparent;
+  color: var(--text);
+}
+.hub-rhythm-thought {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  resize: none;
+}
+.hub-rhythm-thought::placeholder { color: var(--muted); }
+@media (pointer: coarse) {
+  .hub-rhythm-btn,
+  .hub-rhythm-link,
+  .hub-rhythm-primary,
+  .hub-rhythm-secondary,
+  .hub-rhythm-thought { font-size: 16px; }
+  .hub-rhythm-btn,
+  .hub-rhythm-link,
+  .hub-rhythm-primary,
+  .hub-rhythm-secondary,
+  .hub-rhythm-close,
+  .hub-rhythm-check { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .hub-rhythm-body { padding: 12px 12px 16px; }
+  .hub-rhythm-card { padding: 10px 12px; }
 }

@@ -8,6 +8,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -599,7 +600,201 @@ export const DAILY_QUOTES = Object.freeze([
 export const DAILY_QUOTE_COUNT = DAILY_QUOTES.length;
 
 export function localDayKeyFor(date = new Date()) {
-  return localDayKey(date);
+  const value = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(value.getTime())) return "";
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${value.getFullYear()}-${month}-${day}`;
+}
+
+/* ================= v5.63: утренний экран дня и вечернее закрытие =================
+   Чистые агрегаторы: никакой сети, DOM и глобального состояния. Все входы —
+   уже прочитанные кэши, поэтому офлайн и частичные данные безопасны. */
+export const HUB_MORNING_SEEN_LS = "hub_morning_seen_v1";
+export const HUB_EVENING_DONE_LS = "hub_evening_done_v1";
+
+const rhythmText = (value, limit = 120) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+const rhythmNumber = value => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+const rhythmList = value => Array.isArray(value) ? value : [];
+const rhythmDateIso = value => {
+  const text = String(value || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : "";
+};
+
+/* Погода приходит либо готовым консенсусом, либо кэшем { payload, city, savedAt }. */
+function rhythmWeatherSource(weatherCache) {
+  if (!weatherCache || typeof weatherCache !== "object") return null;
+  try {
+    if (Array.isArray(weatherCache.days) && weatherCache.current) return weatherCache;
+    if (weatherCache.payload && typeof weatherCache.payload === "object") return buildWeatherConsensus(weatherCache.payload);
+  } catch { return null; }
+  return null;
+}
+
+function rhythmUmbrella(day) {
+  if (!day || typeof day !== "object") return { verdict: "Погода ещё не загружена — загляните в прогноз", wet: false };
+  const prob = rhythmNumber(day.precipProb) ?? 0;
+  const mm = rhythmNumber(day.precipMm) ?? 0;
+  const code = rhythmNumber(day.wmoCode);
+  const rainyCode = code != null && ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || (code >= 95 && code <= 99));
+  const wet = prob >= 45 || mm >= 0.4 || rainyCode;
+  if (!wet) return { verdict: "Сухо, зонт не нужен", wet: false };
+  const split = day.status === "mixed" || (rhythmNumber(day.wetModelsCount) ?? 0) > 0;
+  return { verdict: split ? "Зонт пригодится: дождь по моделям" : "Зонт пригодится: дождь по прогнозу", wet: true };
+}
+
+export function buildMorningBriefing({
+  weatherCache = null, tasks = [], habits = [], newsDigest = [], dueBills = [], expiryRadar = [], now = new Date()
+} = {}) {
+  const date = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const todayIso = localDayKeyFor(date);
+  let weather = { city: "Белград", tempMin: null, tempMax: null, umbrella: "Погода ещё не загружена — загляните в прогноз", wet: false, available: false };
+  const consensus = rhythmWeatherSource(weatherCache);
+  if (consensus) {
+    const day = rhythmList(consensus.days)[0] || null;
+    const umbrella = rhythmUmbrella(day);
+    weather = {
+      city: rhythmText(weatherCache?.city?.name || weatherCache?.cityName || "Белград", 80),
+      tempMin: rhythmNumber(day?.tempMin),
+      tempMax: rhythmNumber(day?.tempMax),
+      umbrella: umbrella.verdict,
+      wet: umbrella.wet,
+      available: true
+    };
+  } else if (weatherCache && typeof weatherCache === "object" && weatherCache.city?.name) {
+    weather.city = rhythmText(weatherCache.city.name, 80) || weather.city;
+  }
+
+  const openTasks = rhythmList(tasks).filter(task => task && typeof task === "object"
+    && !task.done && !task.deleted && !task.habit && !task.habitId && !task.roadmap && !task.roadmapId
+    && !["habit", "roadmap"].includes(String(task.source || "")))
+    .filter(task => {
+      const day = rhythmDateIso(task.date);
+      return !day || day <= todayIso;
+    });
+  const sortedTasks = [...openTasks].sort((left, right) => String(left.date || "").localeCompare(String(right.date || ""))
+    || String(left.reminderTime || left.time || "99:99").localeCompare(String(right.reminderTime || right.time || "99:99"))
+    || String(left.title || "").localeCompare(String(right.title || ""), "ru"));
+  const taskItems = sortedTasks.slice(0, 3).map(task => ({
+    id: String(task.id || ""),
+    title: rhythmText(task.title, 160),
+    date: rhythmDateIso(task.date),
+    time: String(task.reminderTime || task.time || "").slice(0, 5),
+    tag: rhythmText(task.tag, 40)
+  }));
+
+  const habitItems = rhythmList(habits).filter(habit => {
+    if (!habit || typeof habit !== "object") return false;
+    const day = rhythmDateIso(habit.date);
+    if (day && day !== todayIso) return false;
+    const goal = Math.max(1, rhythmNumber(habit.goal) || 1);
+    const count = Math.max(0, rhythmNumber(habit.count) || 0);
+    return !habit.done && count < goal;
+  }).map(habit => ({
+    id: String(habit.id || ""),
+    name: rhythmText(habit.name || habit.title, 120),
+    count: Math.max(0, rhythmNumber(habit.count) || 0),
+    goal: Math.max(1, rhythmNumber(habit.goal) || 1)
+  }));
+
+  const digestItems = Array.isArray(newsDigest) ? newsDigest
+    : rhythmList(newsDigest?.items).length ? newsDigest.items
+    : rhythmList(newsDigest?.clusters).length ? newsDigest.clusters : [];
+  const headlineItems = digestItems.filter(item => item && typeof item === "object")
+    .map(item => ({
+      id: String(item.id || ""),
+      title: rhythmText(item.title || item.headline, 160),
+      sphere: rhythmText(item.sphereLabel || item.sphereTitle || item.sphere || item.sphereId, 40),
+      url: rhythmText(item.url, 300),
+      publishedAt: String(item.publishedAt || item.date || ""),
+      at: Number(item.createdAt || 0) || 0
+    }))
+    .filter(item => item.title)
+    .sort((left, right) => String(right.publishedAt).localeCompare(String(left.publishedAt)) || right.at - left.at)
+    .filter((item, index, list) => list.findIndex(other => other.title.toLocaleLowerCase("ru") === item.title.toLocaleLowerCase("ru")) === index)
+    .slice(0, 5);
+
+  const bills = rhythmList(dueBills).filter(bill => {
+    if (!bill || typeof bill !== "object" || !bill.id) return false;
+    if (bill.paid || bill.done || String(bill.status || "") === "paid") return false;
+    const days = rhythmNumber(bill.daysUntil);
+    return days != null && days <= 2;
+  }).map(bill => ({
+    id: String(bill.id || ""),
+    title: rhythmText(bill.title, 120),
+    amount: rhythmNumber(bill.amount),
+    currency: rhythmText(bill.currency, 8),
+    daysUntil: rhythmNumber(bill.daysUntil),
+    dueDate: rhythmDateIso(bill.dueDate)
+  })).sort((left, right) => left.daysUntil - right.daysUntil);
+
+  const radar = rhythmList(expiryRadar).map(item => {
+    if (!item || typeof item !== "object") return null;
+    const expiresAt = rhythmDateIso(item.expiresAt || item.expires);
+    if (!expiresAt) return null;
+    const days = hubDaysUntil(expiresAt, todayIso);
+    if (days === null || days > 30) return null;
+    return {
+      id: String(item.id || ""),
+      kind: String(item.kind || "doc"),
+      label: rhythmText(item.label || item.title, 80),
+      expiresAt,
+      daysUntil: days
+    };
+  }).filter(item => item && item.label).sort((left, right) => left.daysUntil - right.daysUntil);
+
+  return {
+    date: todayIso,
+    generatedAt: date.getTime(),
+    weather,
+    tasks: { items: taskItems, total: sortedTasks.length },
+    habits: { items: habitItems, total: habitItems.length },
+    headlines: { items: headlineItems, total: headlineItems.length },
+    bills: { items: bills, total: bills.length },
+    radar: { items: radar, total: radar.length }
+  };
+}
+
+export function buildEveningShutdownState({ tasks = [], habits = [], todayIso = "", thoughtSaved = false } = {}) {
+  const today = rhythmDateIso(todayIso) || localDayKeyFor();
+  const list = rhythmList(tasks).filter(task => task && typeof task === "object"
+    && !task.deleted && rhythmDateIso(task.date) === today
+    && !task.habit && !task.habitId && !task.roadmap && !task.roadmapId);
+  const doneTasks = list.filter(task => Boolean(task.done)).length;
+  const unfinished = list.filter(task => !task.done).map(task => ({
+    id: String(task.id || ""),
+    title: rhythmText(task.title, 160),
+    time: String(task.reminderTime || task.time || "").slice(0, 5),
+    tag: rhythmText(task.tag, 40),
+    date: rhythmDateIso(task.date)
+  }));
+  const habitList = rhythmList(habits).filter(habit => {
+    if (!habit || typeof habit !== "object") return false;
+    const day = rhythmDateIso(habit.date);
+    return !day || day === today;
+  }).map(habit => {
+    const goal = Math.max(1, rhythmNumber(habit.goal) || 1);
+    const count = Math.max(0, rhythmNumber(habit.count) || 0);
+    return {
+      id: String(habit.id || ""),
+      name: rhythmText(habit.name || habit.title, 120),
+      count,
+      goal,
+      done: Boolean(habit.done) || count >= goal
+    };
+  });
+  const doneHabits = habitList.filter(habit => habit.done).length;
+  const remainingHabits = habitList.filter(habit => !habit.done);
+  return {
+    todayIso: today,
+    habits: { done: doneHabits, total: habitList.length, remaining: remainingHabits },
+    tasks: { done: doneTasks, total: list.length, unfinished },
+    thoughtSaved: Boolean(thoughtSaved),
+    hasAnything: habitList.length > 0 || list.length > 0
+  };
 }
 
 /* v5.36: тихие подсказки Сейфа в Хабе — только даты, без названий документов. */
@@ -2338,6 +2533,328 @@ export function installHub(app, options = {}) {
     return wrap.childElementCount ? wrap : null;
   }
 
+  /* ---------- v5.63: «Утро · 60 с» и «Вечер · 2 мин» ---------- */
+  const rhythmLocalList = key => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  };
+  const rhythmSeenToday = key => {
+    try { return String(localStorage.getItem(key) || "") === localDayKeyFor(); } catch { return false; }
+  };
+  const rhythmWriteDay = key => {
+    try { localStorage.setItem(key, localDayKeyFor()); } catch { /* приватный режим */ }
+  };
+  const rhythmOpenModule = id => {
+    try { closeRhythmDialogs(); } catch { /* ещё не открыт */ }
+    void openModule(id);
+  };
+  function rhythmDialog(className, testid, label) {
+    const dialog = el("dialog", { class: className, "data-testid": testid, "aria-label": label });
+    const head = el("div", { class: "hub-rhythm-head" });
+    const title = el("h2", { class: "hub-rhythm-title", text: label });
+    const close = el("button", { type: "button", class: "hub-rhythm-close", "aria-label": "Закрыть", text: "×" });
+    close.addEventListener("click", () => { try { dialog.close(); } catch { /* уже закрыт */ } });
+    head.append(title, close);
+    const body = el("div", { class: "hub-rhythm-body" });
+    dialog.append(head, body);
+    dialog.addEventListener("keydown", event => {
+      /* v5.59: Escape закрывает только этот диалог и не трогает Хаб за ним. */
+      if (event.key === "Escape") { event.stopPropagation(); }
+    });
+    const closeIt = () => { try { dialog.close(); } catch { /* уже закрыт */ } };
+    dialog.addEventListener("close", () => { try { dialog.remove(); } catch { /* уже удалён */ } });
+    document.body.append(dialog);
+    try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+    return { dialog, body, title, closeIt };
+  }
+  function closeRhythmDialogs() {
+    for (const dialog of Array.from(document.querySelectorAll(".hub-rhythm-dialog[open]"))) {
+      try { dialog.close(); } catch { /* уже закрыт */ }
+    }
+  }
+  async function collectRhythmSources() {
+    const today = localDayKeyFor();
+    let tasks = [];
+    try {
+      const rows = await pulseReadStore("hub_planner_db", "tasks");
+      tasks = Array.isArray(rows) && rows.length ? rows : rhythmLocalList("hub_planner_mirror_v1");
+    } catch { tasks = rhythmLocalList("hub_planner_mirror_v1"); }
+    let habitRows = rhythmLocalList("hub_habits_cache_habits");
+    if (!habitRows.length) { try { habitRows = await pulseReadStore("hub_habits_db", "habits"); } catch { habitRows = []; } }
+    let logRows = rhythmLocalList("hub_habits_cache_logs");
+    if (!logRows.length) { try { logRows = await pulseReadStore("hub_habits_db", "logs"); } catch { logRows = []; } }
+    const counts = {};
+    for (const record of logRows) {
+      if (!record || record.deleted || !record.habitId || String(record.date || "") !== today) continue;
+      counts[String(record.habitId)] = (counts[String(record.habitId)] || 0) + (Number(record.count) || 0);
+    }
+    const habits = habitRows.filter(habit => habit && !habit.deleted && !habit.archived).map(habit => ({
+      id: String(habit.id || ""),
+      name: String(habit.name || habit.title || ""),
+      goal: Math.max(1, Number(habit.goal) || 1),
+      count: counts[String(habit.id)] || 0,
+      date: today
+    }));
+    let weatherCache = null;
+    try { weatherCache = readWeatherCache(readWeatherCityPreference()); } catch { weatherCache = null; }
+    let newsDigest = [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem("hub_news_digest_v1") || "[]");
+      newsDigest = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+    } catch { newsDigest = []; }
+    return {
+      weatherCache, tasks, habits, newsDigest,
+      dueBills: hubReadHintList(HUB_DUE_BILLS_HINT_LS),
+      expiryRadar: hubReadHintList(HUB_EXPIRY_RADAR_HINT_LS)
+    };
+  }
+  async function rhythmSetTaskDone(taskId, done) {
+    if (!taskId) return false;
+    try {
+      const mod = await import("./modules/planner.js");
+      const rows = typeof mod.readPlannerTasks === "function" ? await mod.readPlannerTasks() : [];
+      const current = rows.find(task => task && String(task.id) === String(taskId));
+      if (!current) return false;
+      await mod.writePlannerTask({ ...current, done: Boolean(done), completedAt: done ? Date.now() : 0, updatedAt: Date.now() });
+      return true;
+    } catch { return false; }
+  }
+  async function rhythmSetHabitDone(habit, done) {
+    if (!habit) return false;
+    try {
+      const mod = await import("./modules/habits.js");
+      if (typeof mod.setHabitDoneForDate !== "function") return false;
+      await mod.setHabitDoneForDate(habit, localDayKeyFor(), Boolean(done));
+      return true;
+    } catch { return false; }
+  }
+  function buildRhythmRow() {
+    const row = el("div", { class: "hub-rhythm-row", "aria-label": "Ритм дня" });
+    const morning = el("button", { type: "button", class: "hub-rhythm-btn", "data-testid": "hub-morning-trigger", text: "Утро · 60 с" });
+    const evening = el("button", { type: "button", class: "hub-rhythm-btn hub-rhythm-btn-evening", "data-testid": "hub-evening-trigger", text: "Вечер · 2 мин" });
+    if (rhythmSeenToday(HUB_MORNING_SEEN_LS)) morning.classList.add("is-done");
+    if (rhythmSeenToday(HUB_EVENING_DONE_LS)) evening.classList.add("is-done");
+    morning.addEventListener("click", () => { void openMorningBriefing(); });
+    evening.addEventListener("click", () => { void openEveningShutdown(); });
+    row.append(morning, evening);
+    return row;
+  }
+  async function openMorningBriefing() {
+    const shell = rhythmDialog("hub-rhythm-dialog hub-morning-dialog", "hub-morning-dialog", "Экран дня за 60 секунд");
+    shell.body.append(el("p", { class: "hub-rhythm-loading", text: "Собираю день…" }));
+    let sources;
+    try { sources = await collectRhythmSources(); }
+    catch { sources = { weatherCache: null, tasks: [], habits: [], newsDigest: [], dueBills: [], expiryRadar: [] }; }
+    const brief = buildMorningBriefing(sources);
+    const rawTasks = new Map((Array.isArray(sources.tasks) ? sources.tasks : []).map(task => [String(task?.id || ""), task]));
+    const rawHabits = new Map((Array.isArray(sources.habits) ? sources.habits : []).map(habit => [String(habit?.id || ""), habit]));
+    const body = el("div", { class: "hub-rhythm-sections" });
+
+    const weather = el("section", { class: "hub-rhythm-card hub-rhythm-weather" });
+    const temp = brief.weather.tempMin != null && brief.weather.tempMax != null
+      ? `${Math.round(brief.weather.tempMin)}…${Math.round(brief.weather.tempMax)}°` : "—";
+    weather.append(
+      el("p", { class: "hub-rhythm-label", text: brief.weather.city }),
+      el("p", { class: "hub-rhythm-big", text: temp }),
+      el("p", { class: "hub-rhythm-note", text: brief.weather.umbrella })
+    );
+    const weatherBtn = el("button", { type: "button", class: "hub-rhythm-link", text: "Погода →" });
+    weatherBtn.addEventListener("click", () => rhythmOpenModule("weather"));
+    weather.append(weatherBtn);
+    body.append(weather);
+
+    if (brief.tasks.total) {
+      const card = el("section", { class: "hub-rhythm-card" });
+      card.append(el("p", { class: "hub-rhythm-label", text: `Дела · ${brief.tasks.total}` }));
+      for (const item of brief.tasks.items) {
+        const row = el("div", { class: "hub-rhythm-item" });
+        const check = el("button", { type: "button", class: "hub-rhythm-check", "aria-label": "Отметить дело: " + item.title, "aria-pressed": "false", text: "○" });
+        check.addEventListener("click", () => {
+          void rhythmSetTaskDone(item.id, true).then(ok => {
+            if (!ok) { notify("Не удалось отметить дело"); return; }
+            check.textContent = "✓"; check.setAttribute("aria-pressed", "true"); check.classList.add("is-done"); row.classList.add("is-done");
+          });
+        });
+        const text = el("span", { class: "hub-rhythm-item-text", text: item.title });
+        row.append(check, text);
+        if (item.time) row.append(el("span", { class: "hub-rhythm-badge", text: item.time }));
+        card.append(row);
+      }
+      const plan = el("button", { type: "button", class: "hub-rhythm-link", text: "Планнер →" });
+      plan.addEventListener("click", () => rhythmOpenModule("planner"));
+      card.append(plan);
+      body.append(card);
+    }
+
+    if (brief.habits.total) {
+      const card = el("section", { class: "hub-rhythm-card" });
+      card.append(el("p", { class: "hub-rhythm-label", text: "Привычки" }));
+      for (const item of brief.habits.items) {
+        const row = el("div", { class: "hub-rhythm-item" });
+        const check = el("button", { type: "button", class: "hub-rhythm-check", "aria-label": "Отметить привычку: " + item.name, "aria-pressed": "false", text: "○" });
+        check.addEventListener("click", () => {
+          void rhythmSetHabitDone(rawHabits.get(item.id), true).then(ok => {
+            if (!ok) { notify("Не удалось отметить привычку"); return; }
+            check.textContent = "✓"; check.setAttribute("aria-pressed", "true"); check.classList.add("is-done"); row.classList.add("is-done");
+          });
+        });
+        row.append(check, el("span", { class: "hub-rhythm-item-text", text: item.name }));
+        card.append(row);
+      }
+      body.append(card);
+    }
+
+    if (brief.headlines.total) {
+      const card = el("section", { class: "hub-rhythm-card" });
+      card.append(el("p", { class: "hub-rhythm-label", text: "Заголовки" }));
+      for (const item of brief.headlines.items) {
+        const row = el("div", { class: "hub-rhythm-item hub-rhythm-news" });
+        row.append(el("span", { class: "hub-rhythm-item-text", text: item.title }));
+        if (item.sphere) row.append(el("span", { class: "hub-rhythm-badge", text: item.sphere }));
+        card.append(row);
+      }
+      const news = el("button", { type: "button", class: "hub-rhythm-link", text: "Новости →" });
+      news.addEventListener("click", () => rhythmOpenModule("news"));
+      card.append(news);
+      body.append(card);
+    }
+
+    if (brief.bills.total) {
+      const card = el("section", { class: "hub-rhythm-card" });
+      card.append(el("p", { class: "hub-rhythm-label", text: "Счета" }));
+      for (const item of brief.bills.items) {
+        const when = item.daysUntil < 0 ? `просрочен на ${Math.abs(item.daysUntil)} дн.`
+          : item.daysUntil === 0 ? "сегодня" : `через ${item.daysUntil} дн.`;
+        card.append(el("p", { class: "hub-rhythm-note", text: `${item.title} · ${when}` }));
+      }
+      body.append(card);
+    }
+
+    if (brief.radar.total) {
+      const card = el("section", { class: "hub-rhythm-card" });
+      card.append(el("p", { class: "hub-rhythm-label", text: "Сроки" }));
+      for (const item of brief.radar.items) {
+        const when = item.daysUntil < 0 ? "просрочен" : item.daysUntil === 0 ? "сегодня" : `${item.daysUntil} дн.`;
+        card.append(el("p", { class: "hub-rhythm-note", text: `${item.label} · ${when}` }));
+      }
+      body.append(card);
+    }
+
+    if (!brief.tasks.total && !brief.habits.total && !brief.headlines.total && !brief.bills.total && !brief.radar.total) {
+      body.append(el("p", { class: "hub-rhythm-note", text: "Пока тихо. Можно просто выдохнуть." }));
+    }
+    const ready = el("button", { type: "button", class: "hub-rhythm-primary", "data-testid": "hub-morning-ready", text: "Готов к дню" });
+    ready.addEventListener("click", () => {
+      rhythmWriteDay(HUB_MORNING_SEEN_LS);
+      const trigger = document.querySelector('[data-testid="hub-morning-trigger"]');
+      if (trigger) trigger.classList.add("is-done");
+      shell.closeIt();
+      notify("День открыт спокойно.");
+    });
+    shell.body.replaceChildren(body, ready);
+    void rawTasks;
+  }
+  async function openEveningShutdown() {
+    const shell = rhythmDialog("hub-rhythm-dialog hub-evening-dialog", "hub-evening-dialog", "Вечернее закрытие");
+    shell.body.append(el("p", { class: "hub-rhythm-loading", text: "Собираю вечер…" }));
+    let sources;
+    try { sources = await collectRhythmSources(); }
+    catch { sources = { weatherCache: null, tasks: [], habits: [], newsDigest: [], dueBills: [], expiryRadar: [] }; }
+    let thoughtSaved = false;
+    try {
+      const notes = await pulseReadStore("hub_notes_db", "notes");
+      const start = new Date(); start.setHours(0, 0, 0, 0);
+      thoughtSaved = (Array.isArray(notes) ? notes : []).some(note => Array.isArray(note?.tags)
+        && note.tags.includes("итог-дня") && Number(note.createdAt || note.updatedAt || 0) >= start.getTime());
+    } catch { thoughtSaved = false; }
+    const todayIso = localDayKeyFor();
+    const state = buildEveningShutdownState({ tasks: sources.tasks, habits: sources.habits, todayIso, thoughtSaved });
+    const rawHabits = new Map((Array.isArray(sources.habits) ? sources.habits : []).map(habit => [String(habit?.id || ""), habit]));
+    const body = el("div", { class: "hub-rhythm-sections" });
+
+    const habitCard = el("section", { class: "hub-rhythm-card" });
+    habitCard.append(el("p", { class: "hub-rhythm-label", text: `Привычки · ${state.habits.done} из ${state.habits.total}` }));
+    habitCard.append(el("p", { class: "hub-rhythm-note", text: "Что успелось сегодня — уже хорошо" }));
+    for (const item of state.habits.remaining) {
+      const row = el("div", { class: "hub-rhythm-item" });
+      const check = el("button", { type: "button", class: "hub-rhythm-check", "aria-label": "Отметить привычку: " + item.name, "aria-pressed": "false", text: "○" });
+      check.addEventListener("click", () => {
+        void rhythmSetHabitDone(rawHabits.get(item.id), true).then(ok => {
+          if (!ok) { notify("Не удалось отметить привычку"); return; }
+          check.textContent = "✓"; check.setAttribute("aria-pressed", "true"); check.classList.add("is-done"); row.classList.add("is-done");
+        });
+      });
+      row.append(check, el("span", { class: "hub-rhythm-item-text", text: item.name }));
+      habitCard.append(row);
+    }
+    if (!state.habits.remaining.length) habitCard.append(el("p", { class: "hub-rhythm-note", text: "Все привычки уже отмечены — тихий вечер." }));
+    body.append(habitCard);
+
+    const taskCard = el("section", { class: "hub-rhythm-card" });
+    taskCard.append(el("p", { class: "hub-rhythm-label", text: `Дела · ${state.tasks.done} из ${state.tasks.total}` }));
+    if (state.tasks.unfinished.length) {
+      for (const item of state.tasks.unfinished) {
+        const row = el("div", { class: "hub-rhythm-item" });
+        row.append(el("span", { class: "hub-rhythm-item-text", text: item.title }));
+        if (item.time) row.append(el("span", { class: "hub-rhythm-badge", text: item.time }));
+        taskCard.append(row);
+      }
+      const rollover = el("button", { type: "button", class: "hub-rhythm-secondary", "data-testid": "evening-rollover-btn", text: "Перенести всё на завтра" });
+      rollover.addEventListener("click", () => {
+        rollover.disabled = true;
+        void import("./modules/planner.js").then(async mod => {
+          if (typeof mod.rolloverUnfinishedTasks !== "function" || typeof mod.readPlannerTasks !== "function" || typeof mod.writePlannerTask !== "function") {
+            throw new Error("planner api");
+          }
+          const rows = await mod.readPlannerTasks();
+          const tomorrow = hubShiftIsoDays(todayIso, 1);
+          const result = mod.rolloverUnfinishedTasks(rows, todayIso, tomorrow);
+          for (const task of result.tasks) {
+            if (result.movedIds.includes(task.id)) await mod.writePlannerTask(task);
+          }
+          notify(result.movedCount ? `Перенесено: ${result.movedCount}` : "Переносить нечего.");
+          try { closeRhythmDialogs(); } catch { /* уже закрыт */ }
+        }).catch(() => { rollover.disabled = false; notify("Не удалось перенести дела"); });
+      });
+      taskCard.append(rollover);
+    } else {
+      taskCard.append(el("p", { class: "hub-rhythm-note", text: "Незакрытых дел нет — можно выдохнуть." }));
+    }
+    body.append(taskCard);
+
+    const thoughtCard = el("section", { class: "hub-rhythm-card" });
+    thoughtCard.append(el("p", { class: "hub-rhythm-label", text: "Мысль дня" }));
+    const thought = el("textarea", { class: "hub-rhythm-thought", "data-testid": "evening-thought-input", rows: "3", placeholder: "Одна короткая мысль или итог дня…" });
+    thoughtCard.append(thought);
+    body.append(thoughtCard);
+
+    const finish = el("button", { type: "button", class: "hub-rhythm-primary", "data-testid": "evening-finish-btn", text: "Закрыть день" });
+    finish.addEventListener("click", () => {
+      finish.disabled = true;
+      const text = String(thought.value || "").trim();
+      const save = text
+        ? import("./modules/notes.js").then(mod => (typeof mod.addQuickNote === "function"
+          ? mod.addQuickNote({
+            title: `Мысль дня · ${todayIso.slice(8, 10)}.${todayIso.slice(5, 7)}`,
+            body: text,
+            folder: "general",
+            tags: ["итог-дня"]
+          }) : { ok: false }))
+        : Promise.resolve({ ok: true });
+      void save.then(result => {
+        if (text && (!result || result.ok === false)) { finish.disabled = false; notify("Мысль не сохранилась"); return; }
+        rhythmWriteDay(HUB_EVENING_DONE_LS);
+        const trigger = document.querySelector('[data-testid="hub-evening-trigger"]');
+        if (trigger) trigger.classList.add("is-done");
+        try { globalThis.__monolithCloud?.requestSync?.("notes"); } catch { /* облако недоступно */ }
+        shell.closeIt();
+        notify("День закрыт. Спокойного вечера.");
+      }).catch(() => { finish.disabled = false; notify("Мысль не сохранилась"); });
+    });
+    shell.body.replaceChildren(body, finish);
+  }
   function buildPulseCard() {
     if (pulseHidden()) return null;
     /* v5.0: «Пульс дня» по умолчанию, переключатель День | Неделя внутри карточки. */
@@ -3307,7 +3824,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.62" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.63" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -3320,6 +3837,8 @@ export function installHub(app, options = {}) {
     vaultBannerNode = vaultBanner;
     /* v5.34: быстрый ввод живёт сразу под строкой приветствия и над «Пульсом дня». */
     root.append(header, buildFocusPill(), buildNowPill(), syncPopover, bannerHost);
+    /* v5.63: ритм дня — две спокойные кнопки над «Пульсом». */
+    root.append(buildRhythmRow());
     if (pulseCard) root.append(pulseCard);
     /* v5.36: тихая полоса Сейфа — ниже «Пульса дня» и выше групп. */
     root.append(vaultBanner, groups);
@@ -4883,5 +5402,7 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
+
+
 
 

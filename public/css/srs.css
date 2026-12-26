@@ -2,6 +2,7 @@
 
 
 
+
 /* Block 8: theme-native surfaces; no dictionary/card data in generated CSS. */
 .srs-root { color:var(--text); font:16px/1.6 var(--font-ui); padding:0; --srs-new:var(--speaker-ibrahim); --srs-learn:var(--danger); --srs-review:var(--speaker-chris); }
 .srs-root *, .offline-panel * { box-sizing:border-box; }
@@ -713,3 +714,118 @@
 }
 
 
+
+
+
+/* ===== v5.63: Слова → Произношение и Active Recall ===== */
+.srs-hub-recall {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.srs-recall-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-width: min(640px, calc(100vw - 24px));
+  max-height: 88vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 20px;
+  background: var(--card-bg, var(--bg, #111));
+  color: var(--text);
+  overflow: auto;
+}
+.srs-recall-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+.srs-recall-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: inherit;
+  border-bottom: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.12)));
+}
+.srs-recall-title { margin: 0; font-size: 18px; line-height: 1.25; }
+.srs-recall-close {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.14)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.srs-recall-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 18px; }
+.srs-recall-note,
+.srs-recall-peek,
+.srs-recall-status,
+.srs-recall-used,
+.srs-recall-missed { margin: 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.srs-recall-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.srs-recall-chip {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.18)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.srs-recall-chip[data-used="true"] {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border, rgba(255, 255, 255, 0.16)));
+  color: var(--accent);
+}
+.srs-recall-body textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.45;
+  resize: none;
+}
+.srs-recall-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.srs-recall-body .srs-primary,
+.srs-recall-body .srs-secondary {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 15px;
+}
+.srs-recall-review { display: flex; flex-direction: column; gap: 8px; }
+.srs-recall-verdict,
+.srs-recall-natural,
+.srs-recall-fix { margin: 0; font-size: 14px; line-height: 1.5; }
+.srs-recall-wrong { color: var(--muted); }
+@media (pointer: coarse) {
+  .srs-hub-recall,
+  .srs-recall-chip,
+  .srs-recall-body .srs-primary,
+  .srs-recall-body .srs-secondary,
+  .srs-recall-body textarea { font-size: 16px; min-height: 44px; }
+}

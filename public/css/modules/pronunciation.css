@@ -2,6 +2,7 @@
 
 
 
+
 /* v4.2 Life Hub: «🎙️ Произношение» — тренажёр в стиле BoldVoice.
    Миниатюры артикуляции и контур интонации — чистый SVG, только theme-токены. */
 
@@ -980,3 +981,37 @@
 }
 
 
+
+
+
+/* ===== v5.63: слово из SRS приходит в практику ===== */
+.pron-bridge-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 10px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.pron-bridge-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pron-bridge-word { margin: 0; font-size: 16px; font-weight: 600; }
+.pron-bridge-sentence { margin: 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.pron-bridge-back {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--card-border, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .pron-bridge-back { font-size: 16px; min-height: 44px; }
+}
