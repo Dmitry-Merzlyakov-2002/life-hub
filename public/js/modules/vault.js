@@ -4,6 +4,7 @@
 
 
 
+
 /* v4.3 MONOLITH: модуль «🔐 Сейф и Карты».
    Две независимые зоны:
    - «Сейф документов» под Паролем №2 (AES-256-GCM, PBKDF2 600 000 итераций для новых контейнеров; старые открываются по header.iterations);
@@ -1825,6 +1826,7 @@ export async function mount(container, ctx = {}) {
         }
       } catch { /* без фото карта всё равно работает */ }
     }
+    let modeToggle = null;
     if (photoImg) {
       const hint = el("p", { class: "vault-scan-flip-hint", "data-testid": "vault-scan-hint", text: "Нажмите на карту — оригинал" });
       scan.append(hint);
@@ -1832,14 +1834,29 @@ export async function mount(container, ctx = {}) {
       scan.setAttribute("role", "button");
       scan.setAttribute("tabindex", "0");
       scan.setAttribute("aria-label", "Переключить штрихкод и оригинал");
+      const codeMode = el("button", { type: "button", class: "vault-card-mode-btn is-active", "data-testid": "vault-card-mode-code", text: "Код", "aria-pressed": "true" });
+      const photoMode = el("button", { type: "button", class: "vault-card-mode-btn", "data-testid": "vault-card-mode-photo", text: "Оригинал", "aria-pressed": "false" });
+      modeToggle = el("div", {
+        class: "vault-card-mode-toggle",
+        "data-testid": "vault-card-mode-toggle",
+        role: "group",
+        "aria-label": "Показать код или оригинал карты"
+      }, codeMode, photoMode);
       let showingPhoto = false;
-      const flip = () => {
-        showingPhoto = !showingPhoto;
+      const applyMode = showPhoto => {
+        showingPhoto = showPhoto;
         scan.classList.toggle("is-photo", showingPhoto);
         codeView.hidden = showingPhoto;
         photoImg.hidden = !showingPhoto;
         hint.textContent = showingPhoto ? "Нажмите на карту — штрихкод" : "Нажмите на карту — оригинал";
+        codeMode.classList.toggle("is-active", !showingPhoto);
+        photoMode.classList.toggle("is-active", showingPhoto);
+        codeMode.setAttribute("aria-pressed", String(!showingPhoto));
+        photoMode.setAttribute("aria-pressed", String(showingPhoto));
       };
+      const flip = () => applyMode(!showingPhoto);
+      codeMode.addEventListener("click", () => applyMode(false));
+      photoMode.addEventListener("click", () => applyMode(true));
       scan.addEventListener("click", flip);
       scan.addEventListener("keydown", event => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -1848,6 +1865,7 @@ export async function mount(container, ctx = {}) {
       });
     }
     stage.append(scan);
+    if (modeToggle) stage.append(modeToggle);
 
     const tools = el("div", { class: "vault-checkout-tools" });
     const edit = el("button", { type: "button", class: "vault-mini", text: "Изменить", "data-testid": "vault-pass-edit" });
@@ -2585,8 +2603,12 @@ export async function mount(container, ctx = {}) {
       const localBarcode = await detectLocalBarcode(file);
       if (localBarcode) {
         applyRecognition({}, localBarcode);
-        /* v5.42 (AUDIT-W2): код уже прочитан на устройстве — фото никуда не отправляем. */
-        setStatus("Штрихкод распознан на устройстве — номер и формат закреплены");
+        /* v5.42 (AUDIT-W2): код уже прочитан на устройстве — фото никуда не отправляем.
+           v5.64: спокойно объясняем, почему валидный QR может выглядеть иначе по маске. */
+        const qrLocked = /qr/i.test(String(localBarcode.format || ""));
+        setStatus(qrLocked
+          ? "Код считан точно на устройстве — рисунок QR может отличаться маской, но сканер читает те же цифры."
+          : "Штрихкод распознан на устройстве — номер и формат закреплены");
         return;
       }
       try {
@@ -3014,6 +3036,8 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
+
+
 
 
 

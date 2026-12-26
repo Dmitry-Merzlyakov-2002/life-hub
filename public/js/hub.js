@@ -9,6 +9,7 @@
 
 
 
+
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -612,6 +613,22 @@ export function localDayKeyFor(date = new Date()) {
    уже прочитанные кэши, поэтому офлайн и частичные данные безопасны. */
 export const HUB_MORNING_SEEN_LS = "hub_morning_seen_v1";
 export const HUB_EVENING_DONE_LS = "hub_evening_done_v1";
+
+/* v5.64: одна чистая точка правды для видимости ритма. Утро живёт с 04:00 до 15:00,
+   вечер — с 18:00 до 04:00; между ними Хаб молчит и не показывает ни одной кнопки. */
+export function getVisibleRhythmSlot({ now = new Date(), morningSeenDate = "", eveningDoneDate = "" } = {}) {
+  const value = now instanceof Date ? now : new Date(now);
+  if (Number.isNaN(value.getTime())) return null;
+  const todayIso = localDayKeyFor(value);
+  const hour = value.getHours();
+  if (hour >= 4 && hour < 15) {
+    return String(morningSeenDate || "") === todayIso ? null : "morning";
+  }
+  if (hour >= 18 || hour < 4) {
+    return String(eveningDoneDate || "") === todayIso ? null : "evening";
+  }
+  return null;
+}
 
 const rhythmText = (value, limit = 120) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
 const rhythmNumber = value => {
@@ -2546,6 +2563,9 @@ export function installHub(app, options = {}) {
   const rhythmWriteDay = key => {
     try { localStorage.setItem(key, localDayKeyFor()); } catch { /* приватный режим */ }
   };
+  const rhythmStoredDay = key => {
+    try { return String(localStorage.getItem(key) || ""); } catch { return ""; }
+  };
   const rhythmOpenModule = id => {
     try { closeRhythmDialogs(); } catch { /* ещё не открыт */ }
     void openModule(id);
@@ -2630,19 +2650,55 @@ export function installHub(app, options = {}) {
       return true;
     } catch { return false; }
   }
-  function buildRhythmRow() {
-    const row = el("div", { class: "hub-rhythm-row", "aria-label": "Ритм дня" });
-    const morning = el("button", { type: "button", class: "hub-rhythm-btn", "data-testid": "hub-morning-trigger", text: "Утро · 60 с" });
+  let rhythmRowNode = null;
+  function visibleRhythmSlot() {
+    return getVisibleRhythmSlot({
+      now: new Date(),
+      morningSeenDate: rhythmStoredDay(HUB_MORNING_SEEN_LS),
+      eveningDoneDate: rhythmStoredDay(HUB_EVENING_DONE_LS)
+    });
+  }
+  function refreshRhythmRow() {
+    if (!rhythmRowNode) return;
+    const slot = visibleRhythmSlot();
+    if (!slot) {
+      rhythmRowNode.replaceChildren();
+      rhythmRowNode.hidden = true;
+      return;
+    }
+    rhythmRowNode.hidden = false;
+    if (slot === "morning") {
+      const morning = el("button", { type: "button", class: "hub-rhythm-btn", "data-testid": "hub-morning-trigger", text: "Утро · 60 с" });
+      morning.addEventListener("click", () => { void openMorningBriefing(); });
+      rhythmRowNode.replaceChildren(morning);
+      return;
+    }
     const evening = el("button", { type: "button", class: "hub-rhythm-btn hub-rhythm-btn-evening", "data-testid": "hub-evening-trigger", text: "Вечер · 2 мин" });
-    if (rhythmSeenToday(HUB_MORNING_SEEN_LS)) morning.classList.add("is-done");
-    if (rhythmSeenToday(HUB_EVENING_DONE_LS)) evening.classList.add("is-done");
+    evening.addEventListener("click", () => { void openEveningShutdown(); });
+    rhythmRowNode.replaceChildren(evening);
+  }
+  function buildRhythmRow() {
+    const row = el("div", { class: "hub-rhythm-row", "aria-label": "Ритм дня", "data-testid": "hub-rhythm-row" });
+    rhythmRowNode = row;
+    refreshRhythmRow();
+    return row;
+  }
+  function buildRhythmReopenLinks() {
+    const wrap = el("div", { class: "hub-pulse-rhythm-links" });
+    const morning = el("button", { type: "button", class: "hub-pulse-rhythm-link", "data-testid": "hub-pulse-morning-link", text: "Открыть утро" });
+    const evening = el("button", { type: "button", class: "hub-pulse-rhythm-link", "data-testid": "hub-pulse-evening-link", text: "Открыть вечер" });
     morning.addEventListener("click", () => { void openMorningBriefing(); });
     evening.addEventListener("click", () => { void openEveningShutdown(); });
-    row.append(morning, evening);
-    return row;
+    wrap.append(morning, evening);
+    return wrap;
   }
   async function openMorningBriefing() {
     const shell = rhythmDialog("hub-rhythm-dialog hub-morning-dialog", "hub-morning-dialog", "Экран дня за 60 секунд");
+    /* v5.64: закрытие утреннего экрана тоже считается спокойным «увидел» — кнопка уходит сразу. */
+    shell.dialog.addEventListener("close", () => {
+      rhythmWriteDay(HUB_MORNING_SEEN_LS);
+      refreshRhythmRow();
+    });
     shell.body.append(el("p", { class: "hub-rhythm-loading", text: "Собираю день…" }));
     let sources;
     try { sources = await collectRhythmSources(); }
@@ -2748,8 +2804,7 @@ export function installHub(app, options = {}) {
     const ready = el("button", { type: "button", class: "hub-rhythm-primary", "data-testid": "hub-morning-ready", text: "Готов к дню" });
     ready.addEventListener("click", () => {
       rhythmWriteDay(HUB_MORNING_SEEN_LS);
-      const trigger = document.querySelector('[data-testid="hub-morning-trigger"]');
-      if (trigger) trigger.classList.add("is-done");
+      refreshRhythmRow();
       shell.closeIt();
       notify("День открыт спокойно.");
     });
@@ -2846,8 +2901,7 @@ export function installHub(app, options = {}) {
       void save.then(result => {
         if (text && (!result || result.ok === false)) { finish.disabled = false; notify("Мысль не сохранилась"); return; }
         rhythmWriteDay(HUB_EVENING_DONE_LS);
-        const trigger = document.querySelector('[data-testid="hub-evening-trigger"]');
-        if (trigger) trigger.classList.add("is-done");
+        refreshRhythmRow();
         try { globalThis.__monolithCloud?.requestSync?.("notes"); } catch { /* облако недоступно */ }
         shell.closeIt();
         notify("День закрыт. Спокойного вечера.");
@@ -2874,6 +2928,7 @@ export function installHub(app, options = {}) {
     const weekBtn = el("button", { type: "button", class: "hub-pulse-mode", role: "tab", text: "Неделя", "data-testid": "hub-pulse-week" });
     switchRow.append(dayBtn, weekBtn);
     const body = el("div", { class: "hub-pulse-body" }, switchRow, el("p", { class: "hub-muted", text: "Собираю сводку…" }));
+    const rhythmReopen = buildRhythmReopenLinks();
     card.append(summary, body);
     /* v5.59: свёрнутый Пульс полностью выключен из потока, Tab-порядка и слоя Хаба —
        нулевой bounding box, никаких наложений на сетку плиток под карточкой. */
@@ -2922,7 +2977,7 @@ export function installHub(app, options = {}) {
         el("span", { class: "hub-pulse-label", text: "Расходы" }), money, eye);
       const extras = pulseExtras();
       const note = el("p", { class: "hub-pulse-note", text: pulse.quiet ? (mode === "week" ? "Спокойная неделя — это тоже нормально." : "Спокойный день — это тоже нормально.") : "Просто картина дня, без оценок." });
-      body.replaceChildren(...[switchRow, grid, expensesRow, extras, note].filter(Boolean));
+      body.replaceChildren(...[switchRow, grid, expensesRow, extras, rhythmReopen, note].filter(Boolean));
       for (const button of [dayBtn, weekBtn]) {
         const active = (button === dayBtn) === (mode === "day");
         button.setAttribute("aria-selected", String(active));
@@ -3824,7 +3879,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.63" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.64" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5402,6 +5457,8 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
+
+
 
 
 

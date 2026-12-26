@@ -1,4 +1,13 @@
-# CURRENT_SPEC — earApp v5.63
+# CURRENT_SPEC — earApp v5.64
+
+## v5.64 — Smart Rhythm Visibility, Yesterday-to-Today Pull & Vault QR Original Toggle
+
+- Версии: `APP_VERSION=APP_RELEASE=5.64`, `SHELL_CACHE=ear-shell-v564-1` (ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`, `PACKS_CACHE=ear-packs-v2`, `EXT_CACHE=ear-dict-ext-v7b-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` остаются идентичными. Изменены `public/js/hub.js`, `guide.js`, `profile.js`, `offline.js`, `sw.js`, `backup_usb.js`, `public/js/modules/planner.js`, `vault.js`, `public/css/hub.css`, `public/css/modules/planner.css`, `vault.css`, `CURRENT_SPEC.md`, `README.md`, CI и тесты.
+- Ритм дня: чистая `getVisibleRhythmSlot({ now, morningSeenDate, eveningDoneDate })` использует локальные дату и час. Утро доступно только при `4 <= hour < 15` и только пока `hub_morning_seen_v1` не равен сегодняшней дате; вечер — при `hour >= 18 || hour < 4` и пока `hub_evening_done_v1` не равен сегодняшней дате; окно `15 <= hour < 18` даёт `null`. Хаб показывает не более одной кнопки ровно по ответу помощника, а при `null` скрывает весь контейнер `hub-rhythm-row` (`hidden = true`, нулевые отступы). Подписи чистые — «Утро · 60 с» и «Вечер · 2 мин», без хвостовой точки. «Готов к дню» и закрытие утреннего диалога пишут сегодняшнюю дату в `hub_morning_seen_v1`; «Закрыть день» пишет `hub_evening_done_v1`; в обоих случаях кнопка исчезает сразу. Ручное повторное открытие — только две тихие вторичные ссылки внутри раскрытого «Пульса дня», не на закрытом Хабе.
+- Планнер: чистая `pullOverdueTasksToToday(tasks, todayIso)` переносит только незавершённые ручные дела со строго прошлой датой (`task.date < todayIso`) на сегодня, сохраняя заголовок, сферу, `reminderTime`, заметки и обновляя `updatedAt`; возвращает `{ tasks, movedIds, movedCount }`. `rolloverUnfinishedTasks` остаётся экспортированной. Кнопка «На завтра · N» (`planner-rollover-tomorrow`) полностью убрана из вида дня. В Today показывается «Со вчера на сегодня · N» (`data-testid="planner-pull-today"`, минимум 44 px) только при `overdueCount > 0`; при нуле кнопки нет. Один тап переносит хвосты, сохраняет через `writePlannerTask`, просит облачную синхронизацию и показывает спокойный тост «Перенесено на сегодня: N» с «Отменить».
+- Сейф: `.vault-recognize-status` и тело редактора карты не обрезают многострочный текст (`height: auto; overflow: visible; line-height: 1.4; padding: 10px 12px; white-space: normal`). Статус локального распознавания QR спокойно объясняет, что рисунок может отличаться маской, но сканер читает те же цифры, и никогда не обрезается. Если у карты сохранено фото, на полноэкранной карте есть двухпозиционный переключатель `vault-card-mode-toggle` (`min-height: 44px`) между сгенерированным кодом «Код» и исходным фото «Оригинал» на чистом белом фоне; прежний тап по карте продолжает работать.
+- Проверки: `tests/v564_rhythm_planner_qr_polish.test.mjs` использует строго `fileURLToPath` (never `.pathname`) и покрывает все ветки помощника ритма, одну кнопку и скрытие контейнера, чистые подписи, перенос прошлых дел и сохранение полей, удаление старой кнопки «На завтра» при сохранённом `rolloverUnfinishedTasks`, CSS и переключатель Сейфа, а также CI-гарды: 119 идентичных путей с `./data/library.json` последним, Zero-XSS включая комментарии, ноль lookbehind, отсутствие статических импортов `./modules/` в `hub.js`, баланс CSS, ноль сырых `system-ui`, чистый accent guard, отсутствие `"var(--accent) 12%"` в `hub.css` и синхронную версию 5.64.
+- Документация: `CURRENT_SPEC.md` начинается с `# CURRENT_SPEC — earApp v5.64` на байте 0, README содержит `## MONOLITH v5.64` и сбалансированные code fences, CI сохраняет `sleep 20`, а `guide.js` сохраняет ровно пять вкладок, запись «Что нового в v5.64» и прежние маркеры.
 
 ## v5.63 — Daily Rhythm & Active English B2 → C1
 
@@ -857,6 +866,8 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
+
 
 
 

@@ -2,6 +2,7 @@
 
 
 
+
 /* v5.0 MONOLITH — Планнер: тактильные сферы, список и календарь.
    Все цвета — только из токенов темы, чтобы 6 тем × День/Ночь держали WCAG AA. */
 
@@ -831,8 +832,8 @@
   display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: nowrap;
 }
 .planner-rollover-all, .planner-rollover-today { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
-/* v5.62: «На завтра · N» — тихая кнопка-капсула с шириной по тексту. */
-.planner-rollover-tomorrow {
+/* v5.64: «Со вчера на сегодня · N» — тихая кнопка-капсула только для прошлых хвостов. */
+.planner-pull-today {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -853,9 +854,9 @@
   text-overflow: ellipsis;
   cursor: pointer;
 }
-.planner-rollover-tomorrow:active { background: color-mix(in srgb, var(--surface-raised, var(--surface)) 88%, var(--accent) 12%); }
+.planner-pull-today:active { background: color-mix(in srgb, var(--surface-raised, var(--surface)) 88%, var(--accent) 12%); }
 @media (pointer: coarse) {
-  .planner-rollover-tomorrow { min-height: 44px; }
+  .planner-pull-today { min-height: 44px; }
 }
 .planner-rollover-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
 .planner-rollover-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
@@ -971,3 +972,5 @@
 @media (pointer: coarse) {
   .planner-bill-pay { min-height: 44px; }
 }
+
+

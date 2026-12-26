@@ -6,6 +6,7 @@
 
 
 
+
 /* v4.0 Life Hub: лаунчер, «Цитата дня», оболочка модулей.
    Только theme-токены, без «магических» цветов — чтобы WCAG-проверка проходила во всех 6 темах. */
 
@@ -2607,6 +2608,7 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   gap: 8px;
   margin: 10px 0 12px;
 }
+.hub-rhythm-row[hidden] { display: none; margin: 0; padding: 0; }
 .hub-rhythm-btn {
   flex: 1 1 140px;
   min-height: 44px;
@@ -2627,7 +2629,22 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   outline: none;
 }
 .hub-rhythm-btn.is-done { color: var(--muted); }
-.hub-rhythm-btn.is-done::after { content: " ·"; color: var(--accent); }
+.hub-pulse-rhythm-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 2px; }
+.hub-pulse-rhythm-link {
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--muted) 45%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.hub-pulse-rhythm-link:hover,
+.hub-pulse-rhythm-link:focus-visible { color: var(--text); outline: none; }
 .hub-rhythm-dialog {
   width: min(640px, calc(100vw - 24px));
   max-width: min(640px, calc(100vw - 24px));
@@ -2800,3 +2817,5 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   .hub-rhythm-body { padding: 12px 12px 16px; }
   .hub-rhythm-card { padding: 10px 12px; }
 }
+
+

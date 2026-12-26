@@ -1,6 +1,7 @@
 
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -251,6 +252,28 @@ export function rolloverUnfinishedTasks(tasks, fromDateIso, toDateIso) {
     if (String(task.date || "") !== from) return task;
     movedIds.push(task.id);
     return { ...task, originalDate: task.originalDate || from, date: to, updatedAt: Date.now() };
+  });
+  return { tasks: next, movedIds, movedCount: movedIds.length };
+}
+
+/* v5.64: «Со вчера на сегодня» — один тап возвращает незакрытые хвосты в сегодня.
+   Двигаем только ручные незавершённые дела со строго прошлой датой; привычки,
+   Roadmap, выполненные и удалённые остаются на месте. Поля и заметки сохраняем. */
+export function pullOverdueTasksToToday(tasks, todayIso) {
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(todayIso || "")) ? String(todayIso) : "";
+  const list = Array.isArray(tasks) ? tasks : [];
+  if (!today) return { tasks: [...list], movedIds: [], movedCount: 0 };
+  const movedIds = [];
+  const next = list.map(task => {
+    if (!task || typeof task !== "object") return task;
+    if (task.done || task.deleted || !task.date) return task;
+    if (task.habit || task.habitId || task.roadmap || task.roadmapId
+      || task.source === "roadmap" || task.source === "habit"
+      || task.kind === "roadmap" || task.kind === "habit") return task;
+    const date = String(task.date || "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !(date < today)) return task;
+    movedIds.push(task.id);
+    return { ...task, originalDate: task.originalDate || date, date: today, updatedAt: Date.now() };
   });
   return { tasks: next, movedIds, movedCount: movedIds.length };
 }
@@ -1087,21 +1110,20 @@ export async function mount(container, ctx = {}) {
   };
   rolloverNow(todayIso);
 
-  /* v5.62: кнопка «На завтра · N» — один тап переносит все незакрытые дела дня. */
-  function rolloverTomorrowButton() {
-    const from = cursorISO;
-    const to = plannerAddDays(cursorISO, 1);
-    const result = rolloverUnfinishedTasks(tasks, from, to);
+  /* v5.64: «Со вчера на сегодня · N» — только для реальных прошлых хвостов.
+     Кнопки «На завтра» в дне больше нет: сегодняшний экран не подталкивает откладывать. */
+  function pullOverdueButton() {
+    const result = pullOverdueTasksToToday(tasks, todayIso);
     if (!result.movedCount) return null;
     const button = el("button", {
       type: "button",
-      class: "planner-rollover-tomorrow",
-      "data-testid": "planner-rollover-tomorrow",
-      text: `На завтра · ${result.movedCount}`,
-      "aria-label": `Перенести незакрытые дела на завтра: ${result.movedCount}`
+      class: "planner-pull-today",
+      "data-testid": "planner-pull-today",
+      text: `Со вчера на сегодня · ${result.movedCount}`,
+      "aria-label": `Перенести незакрытые прошлые дела на сегодня: ${result.movedCount}`
     });
     button.addEventListener("click", () => {
-      const planned = rolloverUnfinishedTasks(tasks, from, to);
+      const planned = pullOverdueTasksToToday(tasks, todayIso);
       if (!planned.movedCount) return;
       const before = new Map((Array.isArray(tasks) ? tasks : []).map(task => [task?.id, task]));
       tasks = planned.tasks;
@@ -1116,8 +1138,8 @@ export async function mount(container, ctx = {}) {
         } catch { /* облако недоступно */ }
         rerender();
         showToast({
-          message: `Перенесено на завтра: ${planned.movedCount}`,
-          testid: "planner-rollover-toast",
+          message: `Перенесено на сегодня: ${planned.movedCount}`,
+          testid: "planner-pull-toast",
           actions: [{
             label: "Отменить",
             run: () => {
@@ -1126,7 +1148,7 @@ export async function mount(container, ctx = {}) {
               void Promise.all(originals.map(task => writePlannerTask(task))).then(() => {
                 try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
                 rerender();
-                showToast({ message: "Перенос отменён", testid: "planner-rollover-undo-toast" });
+                showToast({ message: "Перенос отменён", testid: "planner-pull-undo-toast" });
               });
             }
           }]
@@ -1757,11 +1779,8 @@ export async function mount(container, ctx = {}) {
     if (cursorISO === todayIso) {
       const rollover = rolloverCard();
       if (rollover) wrap.append(rollover);
-    }
-    /* v5.62: «На завтра · N» живёт в виде дня и работает для любого выбранного дня. */
-    const tomorrowBtn = rolloverTomorrowButton();
-    if (tomorrowBtn) wrap.append(tomorrowBtn);
-    if (cursorISO === todayIso) {
+      const pull = pullOverdueButton();
+      if (pull) wrap.append(pull);
       const bills = dueBillsStrip();
       if (bills) wrap.append(bills);
     }
@@ -2242,6 +2261,8 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
+
+
 
 
 

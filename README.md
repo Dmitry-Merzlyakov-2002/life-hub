@@ -5,7 +5,8 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.63
+
+# English Audio Reader (`earApp`) · MONOLITH v5.64
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -133,9 +134,16 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **ИИ:** `⚡ Быстро` / `✦ Качественно` с живым статусом; Connected Speech `🎧 Из книги` и `🎙 Вариант ИИ`.
 - **SRS:** `🖼 Визуальный квиз` (Dual Coding).
 - **Темы:** настраиваемая подсветка для всех 6 тем (яркость и площадь), на «Бумаге» скрыта.
-- **Оболочка:** `ear-shell-v562-1`, 119 путей, без миграций БД.
+- **Оболочка:** `ear-shell-v564-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.64 — Smart Rhythm Visibility, Yesterday-to-Today Pull & Vault QR Original Toggle
+- Версии: `APP_VERSION=APP_RELEASE=5.64`, `SHELL_CACHE=ear-shell-v564-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
+- Утро и вечер больше не спорят за место: в свои окна показывается ровно одна кнопка, после «Готов к дню» или «Закрыть день» она исчезает до следующего дня, а при желании оба экрана тихо открываются заново из раскрытого «Пульса дня».
+- В Планнере больше нет «На завтра»: тихая кнопка «Со вчера на сегодня · N» появляется только при незакрытых прошлых делах и переносит их на сегодня одним тапом, сохраняя сферу, напоминание и заметки. Тост «Перенесено на сегодня: N» умеет отменять перенос.
+- В Сейфе строка распознавания карты не обрезается, пояснение про маску QR спокойно объясняет различия рисунка, а сохранённое фото карты можно показать на полноэкранной карте переключателем «Код / Оригинал».
+- Проверки: `tests/v564_rhythm_planner_qr_polish.test.mjs` покрывает видимость ритма, перенос прошлых дел, полировку Сейфа и CI-гарды. Подробности — в `CURRENT_SPEC.md`, раздел «v5.64».
 
 ## MONOLITH v5.63 — Daily Rhythm & Active English B2 → C1
 - Версии: `APP_VERSION=APP_RELEASE=5.63`, `SHELL_CACHE=ear-shell-v563-1` (119 путей, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` в `sw.js` и `offline.js` остаются идентичными.
@@ -508,6 +516,8 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
+
 
 
 
