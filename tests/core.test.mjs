@@ -3614,7 +3614,7 @@ test("v5.2: премиум-детали — домик, плитки, тап-ц�
   assert.equal(/system-ui/.test(readV52("css/reader.css")), false);
   assert.match(readV52("css/hub.css"), /hub-quote-card/);
   const hub = readV52("js/hub.js");
-  assert.match(hub, /Сундучок дня/);
+  assert.match(hub, /Сундук знаний/);
   assert.match(hub, /Ошибка синка/);
   assert.match(readV52("js/guide.js"), /Адаптивное повторение/);
 });
@@ -4374,7 +4374,7 @@ test("v5.9: daily_phrases — 60+ проверенных фраз, без нар
   for (const r of reg) assert.ok(all.toLowerCase().includes(r.toLowerCase()), r);
 });
 
-test("v5.9: Сундучок дня и монолит — разметка, без нижней карточки, SHELL_PATHS", () => {
+test("v5.9: Сундук знаний и монолит — разметка, без нижней карточки, SHELL_PATHS", () => {
   const hub = v59("js/hub.js"), sw = v59("sw.js"), off = v59("js/offline.js"), icons = v59("js/ui_icons.js");
   assert.equal(/buildQuoteCard\(\);/.test(hub), false);
   assert.match(hub, /hub-chest-open/); assert.match(hub, /Фраза дня · C1/); assert.match(hub, /↻ Другая пара/); assert.match(hub, /\+ В слова/); assert.match(hub, /★ Во Вдохновение/);

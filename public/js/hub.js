@@ -1684,7 +1684,7 @@ export function installHub(app, options = {}) {
   }
 
   /* ---------- Цитата дня ---------- */
-  /* Режим «Сундучка дня»: "daily" — раз в день (по умолчанию), "open" — при каждом входе, "off" — выкл. */
+  /* Режим «Сундука знаний»: "daily" — раз в день (по умолчанию), "open" — при каждом входе, "off" — выкл. */
   function quotePrefMode() {
     const raw = readJsonLS(DAILY_QUOTE_PREF_LS, "daily");
     if (raw === false) return "off";
@@ -1836,7 +1836,7 @@ export function installHub(app, options = {}) {
     return host;
   }
 
-  /* ---------- «Сундучок дня» — цитата и фраза C1 в одном окне ---------- */
+  /* ---------- «Сундук знаний» — цитата и фраза C1 в одном окне ---------- */
   function quoteForShift(today, shift) {
     if (!shift) return chooseDailyQuote(today);
     const list = verifiedQuotes.length ? verifiedQuotes : DAILY_QUOTES;
@@ -1857,11 +1857,11 @@ export function installHub(app, options = {}) {
   function renderChest(today, shift = 0) {
     const quote = quoteForShift(today, shift);
     const phrase = getDailyC1PhraseForDate(today, shift);
-    const card = el("section", { class: "hub-chest", role: "dialog", "aria-modal": "true", "aria-label": "Сундучок дня", "data-testid": "hub-chest" });
+    const card = el("section", { class: "hub-chest", role: "dialog", "aria-modal": "true", "aria-label": "Сундук знаний", "data-testid": "hub-chest" });
     const head = el("div", { class: "hub-chest-head" });
-    head.append(el("h2", { class: "hub-chest-title", text: "Сундучок дня" }));
+    head.append(el("h2", { class: "hub-chest-title", text: "Сундук знаний" }));
     const shuffle = el("button", { type: "button", class: "hub-chest-shuffle", "data-testid": "hub-chest-shuffle", text: "↻ Другая пара", "aria-label": "Показать другую пару: цитату и фразу" });
-    const closeBtn = el("button", { type: "button", class: "hub-chest-close", "aria-label": "Закрыть Сундучок дня", text: "×" });
+    const closeBtn = el("button", { type: "button", class: "hub-chest-close", "aria-label": "Закрыть «Сундук знаний»", text: "×" });
     head.append(shuffle, closeBtn);
 
     const savedLabel = "★ Во Вдохновение";
@@ -1944,9 +1944,10 @@ export function installHub(app, options = {}) {
     if (force) return openChest();
     if (mode === "off") return false;
     if (!quoteLayer.hidden) return false;
-    /* v5.77: Сундучок дня не всплывает поверх уже открытого слоя. */
+    /* v5.78 (P1-4): не всплываем поверх открытого слоя. Скрытые sheet-контейнеры
+       с role="dialog" не считаются — раньше из-за них сундук не открывался никогда. */
     try {
-      if (document.querySelector("dialog[open], .hub-quick-overlay:not([hidden]), .hub-module-view:not([hidden]), [role=\"dialog\"]:not([hidden]), .hub-weather-sheet:not([hidden])")) return false;
+      if (document.querySelector("dialog[open], .hub-weather-sheet:not([hidden]), .hub-search-overlay:not([hidden]), .hub-quick-overlay:not([hidden]), .hub-module-view:not([hidden]), .hub-studio-overlay:not([hidden])")) return false;
     } catch { /* среда без querySelector */ }
     let last = "";
     try { last = localStorage.getItem(DAILY_QUOTE_DATE_LS) || ""; } catch { last = ""; }
@@ -2351,12 +2352,12 @@ export function installHub(app, options = {}) {
        Пустые массивы/объекты больше не затирают непустое облако. */
     /* v5.49 (addendum): "news" — публичный дайджест; ключи ИИ идут отдельным
        запечатанным каналом и в этот список не попадают. */
-    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs", "news", "vocab_triage", "clayden"];
+    const sections = ["planner", "roadmap", "notes", "hub_prefs", "reading_state", "srs_summary", "pronunciation", "math", "expenses_subs", "news", "vocab_triage", "clayden", "learning_progress"];
     for (const section of sections) {
       try {
         const payload = await collectLocalSection(section);
         if (!payload) continue;
-        const sig = JSON.stringify(payload);
+        const sig = JSON.stringify(section === "learning_progress" ? { ...payload, updatedAt: 0 } : payload);
         if (cloudSeen.get(section) === sig) continue;
         cloudSeen.set(section, sig);
         cloud.enqueue(section, payload);
@@ -2364,6 +2365,23 @@ export function installHub(app, options = {}) {
     }
   }
   const cloudSectionTimer = setInterval(() => { void enqueueLocalSections(); }, 20000);
+  /* v5.78 (P0-4): любая запись учебного ключа ставит секцию в очередь сразу. */
+  let learningPushTimer = 0;
+  async function enqueueLearningSection() {
+    if (!cloud.uid || cloud.isPaused?.()) return;
+    try {
+      const payload = await collectLocalSection("learning_progress");
+      if (!payload) return;
+      const sig = JSON.stringify({ ...payload, updatedAt: 0 });
+      if (cloudSeen.get("learning_progress") === sig) return;
+      cloudSeen.set("learning_progress", sig);
+      cloud.enqueue("learning_progress", payload);
+    } catch (error) { console.warn("learning progress not queued", error); }
+  }
+  window.addEventListener("hub:learning-write", () => {
+    clearTimeout(learningPushTimer);
+    learningPushTimer = setTimeout(() => { void enqueueLearningSection(); }, 1500);
+  }, globalOpts());
   /* v5.49 (addendum): свежий дайджест Новостей уходит в облако сразу после
      генерации или правки — сам модуль Новостей для этого менять не нужно. */
   async function enqueueNewsSection() {
@@ -3225,10 +3243,17 @@ export function installHub(app, options = {}) {
           const answer = el("textarea", { class: "hub-sunday-input", rows: "3", "data-testid": "sunday-quiz-answer", "aria-label": "Ваша история со словами недели", placeholder: "Напишите 2–3 предложения со словами выше…" });
           const check = el("button", { type: "button", class: "hub-studio-cta", "data-testid": "sunday-quiz-check", text: "Проверить историю" });
           const result = el("p", { class: "hub-muted", "data-testid": "sunday-quiz-result", "aria-live": "polite" });
+          /* v5.78: черновик и разбор переживают перерисовку по ear:srschange. */
+          answer.addEventListener("input", () => { sunday.dataset.sticky = "true"; });
           check.addEventListener("click", async () => {
             const text = String(answer.value || "").toLowerCase();
             if (!text.trim()) { result.textContent = "Сначала напишите короткую историю."; return; }
-            const used = quizWords.filter(item => new RegExp(`\\b${String(item.lemma || item.word || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text));
+            sunday.dataset.sticky = "true";
+            const lemmaOf = item => String(item.lemma || item.word || "").toLowerCase();
+            let hits = [];
+            try { hits = typeof api?.findWordsInText === "function" ? api.findWordsInText(text, quizWords.map(lemmaOf)) : []; } catch (error) { console.warn("sunday quiz:", error); }
+            const hitSet = new Set(hits.map(word => String(word).toLowerCase()));
+            const used = quizWords.filter(item => hitSet.has(lemmaOf(item)));
             if (!used.length) { result.textContent = "Пока ни одно слово недели не встретилось — попробуйте вписать хотя бы одно."; return; }
             check.disabled = true;
             let updated = 0;
@@ -3239,7 +3264,7 @@ export function installHub(app, options = {}) {
             }
             check.disabled = false;
             result.textContent = updated
-              ? `Использовано ${used.length} из ${quizWords.length} · ${updated} ${updated === 1 ? "слово ушло" : "слов ушли"} в FSRS-6.`
+              ? `Использовано ${used.length} из ${quizWords.length} · ${updated} ${pluralRu(updated, ["слово ушло", "слова ушли", "слов ушли"])} в FSRS-6.`
               : "Слова найдены, но карточки уже обновились — попробуйте ещё раз.";
           });
           sunday.append(answer, check, result);
@@ -3285,7 +3310,6 @@ export function installHub(app, options = {}) {
           return b;
         };
         strip.append(
-          pill("IELTS Lab", "english-free-ielts", openIeltsLab),
           pill("Speaking 4/3/2", "english-speaking-432", () => {
             try { dialog.close(); } catch { /* уже закрыт */ }
             const lab = app?.ielts;
@@ -3316,16 +3340,15 @@ export function installHub(app, options = {}) {
               else notify("Банк ошибок ещё загружается.");
             }).catch(() => notify("Банк ошибок недоступен офлайн."));
           }),
-          pill("Воронка текста", "english-free-funnel", withFunnel("openVocabFunnel")),
-          pill("Свайп B2–C1", "english-free-swipe", withFunnel("openWordTinder")),
           pill("Произношение", "english-studio-pron", () => {
             try { dialog.close(); } catch { /* уже закрыт */ }
             void openModule("pronunciation");
           }),
           pill("Воскресный квиз", "english-free-sunday", () => {
-            sunday.hidden = false;
-            sunday.classList.add("is-open");
-            try { sunday.scrollIntoView({ block: "nearest" }); } catch { /* прокрутка не критична */ }
+            const quizBox = panel.querySelector('[data-testid="sunday-cumulative-quiz"]') || sunday;
+            quizBox.hidden = false;
+            quizBox.classList.add("is-open");
+            try { quizBox.scrollIntoView({ block: "nearest" }); } catch { /* прокрутка не критична */ }
           }),
           pill("Книги EN", "english-free-books", () => {
             try { dialog.close(); } catch { /* уже закрыт */ }
@@ -3340,10 +3363,12 @@ export function installHub(app, options = {}) {
       funnel: () => {
         const panel = el("section", { class: "hub-studio-panel", "data-testid": "english-studio-funnel" });
         let known = 0;
-        try { known = readKnownWords().lemmas.length; } catch { known = 0; }
+        try {
+          known = typeof app?.srs?.ensureKnownBase === "function" ? app.srs.ensureKnownBase() : readKnownWords().lemmas.length;
+        } catch (error) { console.warn("known base:", error); }
         panel.append(
-          el("strong", { class: "hub-studio-metric", text: `База известных: ${known} слов` }),
-          el("p", { class: "hub-muted", text: "Вставьте любой английский текст: знакомое отсекаем, незнакомое свайпаем, Топ-10 уходит в изучение." }),
+          el("strong", { class: "hub-studio-metric", text: known > 0 ? `База известных: ${known} ${pluralRu(known, ["слово", "слова", "слов"])}` : "База A1–B1 подключится при первом разборе текста" }),
+          el("p", { class: "hub-muted", text: "Вставьте любой английский текст: знакомое отсекаем, незнакомое свайпаем, до 5 слов с текста уходят в изучение." }),
           button("Открыть воронку текста", "english-studio-funnel-open", withFunnel("openVocabFunnel")),
           button("Свайп из словаря (B2–C1)", "english-studio-tinder", withFunnel("openWordTinder"))
         );
@@ -3400,7 +3425,13 @@ export function installHub(app, options = {}) {
     dialog.append(head, tabs, body);
     document.body.append(dialog);
     const onSrsChange = () => {
-      try { if (dialog.open && currentTab === "plan") body.replaceChildren(panels.plan()); } catch { /* рендер обновится при следующем открытии */ }
+      try {
+        if (!dialog.open || currentTab !== "plan") return;
+        const keep = body.querySelector('[data-testid="sunday-cumulative-quiz"][data-sticky="true"]');
+        const next = panels.plan();
+        if (keep) next.querySelector('[data-testid="sunday-cumulative-quiz"]')?.replaceWith(keep);
+        body.replaceChildren(next);
+      } catch (error) { console.warn("english studio refresh:", error); }
     };
     document.addEventListener("ear:srschange", onSrsChange);
     dialog.addEventListener("close", () => {
@@ -3888,7 +3919,7 @@ export function installHub(app, options = {}) {
       const button = el("button", {
         type: "button", class: "hub-weather-horizon" + (active ? " is-active" : ""),
         "data-testid": "weather-horizon-" + value, "aria-pressed": String(active),
-        text: value + " дней"
+        text: value + " " + pluralRu(value, ["день", "дня", "дней"])
       });
       button.addEventListener("click", () => {
         weatherHorizon = value;
@@ -3931,7 +3962,7 @@ export function installHub(app, options = {}) {
           ));
         }
         const note = el("p", { class: "hub-weather-model-note" },
-          "Медиана по " + (day.modelCount || 0) + " моделям · разброс ±" + weatherNumberText(day.spreadC, 1) + "°"
+          "Медиана по " + (day.modelCount || 0) + " " + pluralRu(day.modelCount || 0, ["модели", "моделям", "моделям"]) + " · разброс ±" + weatherNumberText(day.spreadC, 1) + "°"
         );
         card.append(models, note);
       }
@@ -4205,7 +4236,7 @@ export function installHub(app, options = {}) {
       openQuickCaptureSheet(false);
     });
     const syncBtn = buildSyncChip();
-    const chestBtn = el("button", { type: "button", class: "hub-icon-btn hub-chest-btn-open", id: "hub-chest-open", "data-testid": "hub-chest-open", "aria-label": "Сундучок дня: цитата и фраза", title: "Сундучок дня" });
+    const chestBtn = el("button", { type: "button", class: "hub-icon-btn hub-chest-btn-open", id: "hub-chest-open", "data-testid": "hub-chest-open", "aria-label": "Сундук знаний: цитата и фраза", title: "Сундук знаний" });
         const chestIcon = createHubIcon("chest", 24);
         if (chestIcon) chestBtn.append(chestIcon);
         chestBtn.addEventListener("click", () => openChest());
@@ -4261,7 +4292,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.77" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.78" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -4810,7 +4841,7 @@ export function installHub(app, options = {}) {
       try { localStorage.setItem(PULSE_HIDDEN_LS, pulseToggle.checked ? "0" : "1"); } catch { /* не критично */ }
       if (state.open) buildLauncher();
     });
-    const quoteSelect = el("select", { "aria-label": "Показ «Сундучка дня»", id: "hub-quote-pref" });
+    const quoteSelect = el("select", { "aria-label": "Показ «Сундука знаний»", id: "hub-quote-pref" });
     for (const [value, text] of [["open", "При каждом входе"], ["daily", "1 раз в день"], ["off", "Выкл"]]) quoteSelect.append(el("option", { value, text }));
     quoteSelect.value = quotePrefMode();
     quoteSelect.addEventListener("change", () => {
@@ -4900,7 +4931,7 @@ export function installHub(app, options = {}) {
         reminderHelp.textContent = reminderStatusLabel();
       })();
     });
-    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундучок дня", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList, row("Мягкая практика английского", gentleToggle), gentleHelp, row("Уведомления в телефоне", reminderToggle), reminderHelp);
+    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундук знаний", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList, row("Мягкая практика английского", gentleToggle), gentleHelp, row("Уведомления в телефоне", reminderToggle), reminderHelp);
     const visHost = el("div", { class: "hub-set-visuals" }); uiCard.append(visHost); adopt("sys-visuals", visHost);
     const iconHost = el("div", { class: "hub-set-icon" }); uiCard.append(iconHost); adopt("setting-app-icon-block", iconHost);
 

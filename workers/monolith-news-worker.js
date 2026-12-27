@@ -518,7 +518,10 @@ export function inferNewsTopic(text) {
   if (/наук|science|исследован|research|физик|physics|космос|space|астроном|astronom/.test(value)) return "science";
   if (/культур|culture|кино|film|музык|music|искусств|art|театр|theatre|festival/.test(value)) return "culture";
   if (/техно|tech|software|софт|чип|chip|semiconductor|гаджет|gadget|интернет|internet/.test(value)) return "tech";
-  return "unexpected";
+  /* v5.78: «Неожиданное» — только явные диковинки (как NEWS_TOPIC_RELEVANCE.unexpected в news.js).
+     Обычные новости без темы в ячейки не попадают. */
+  if (/unexpected|(?:^|[^a-z])odd(?:ity|ities|ly)?(?:[^a-z]|$)|weird|bizarre|необычн|неожидан|рекорд|редк|находк|курьёз|курьез|загадк|феномен|впервые|удивит|neobičn/.test(value)) return "unexpected";
+  return null;
 }
 function xmlBlocks(xml, tag) {
   const out = [];

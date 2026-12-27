@@ -9,21 +9,21 @@ import { dirname, join } from "node:path";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = path => readFileSync(join(ROOT, path), "utf8");
 
-test("v5.77 VERSION: 5.77 и ear-shell-v577-1 синхронны без новых файлов", () => {
+test("v5.77 VERSION: текущая версия и ear-shell-v578-1 синхронны без новых файлов", () => {
   for (const [path, needle] of [
-    ["public/js/profile.js", 'APP_VERSION = "5.77"'],
-    ["public/js/backup_usb.js", 'APP_VERSION = "5.77"'],
-    ["public/js/offline.js", 'APP_RELEASE = "5.77"'],
-    ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v577-1"'],
-    ["public/sw.js", 'SHELL_CACHE = "ear-shell-v577-1"'],
-    ["public/js/hub.js", 'MONOLITH v5.77'],
-    ["CURRENT_SPEC.md", '# CURRENT_SPEC — earApp v5.77'],
-    ["README.md", "## MONOLITH v5.77"],
-    [".github/workflows/pages.yml", "MONOLITH v5.77"],
-    [".github/workflows/pages.yml", 'APP_VERSION = "5.77"']
+    ["public/js/profile.js", 'APP_VERSION = "5.78"'],
+    ["public/js/backup_usb.js", 'APP_VERSION = "5.78"'],
+    ["public/js/offline.js", 'APP_RELEASE = "5.78"'],
+    ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v578-1"'],
+    ["public/sw.js", 'SHELL_CACHE = "ear-shell-v578-1"'],
+    ["public/js/hub.js", 'MONOLITH v5.78'],
+    ["CURRENT_SPEC.md", '# CURRENT_SPEC — earApp v5.78'],
+    ["README.md", "## MONOLITH v5.78"],
+    [".github/workflows/pages.yml", "MONOLITH v5.78"],
+    [".github/workflows/pages.yml", 'APP_VERSION = "5.78"']
   ]) assert.ok(read(path).includes(needle), path + " без " + needle);
-  assert.equal(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.77"), true);
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.77"));
+  assert.equal(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.78"), true);
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.78"));
   assert.equal((read("public/js/guide.js").match(/^  \{ id: "/gm) || []).length, 5);
 });
 
@@ -86,9 +86,14 @@ test("v5.77 READER: поток привязан к книге и главе, п�
   assert.ok(read("public/css/layout.css").includes("#topbar-actions"));
 });
 
-test("v5.77 IELTS UI: точные предложения, Safari en-GB и четыре группы навыков", () => {
+test("v5.77 IELTS UI: точные предложения, Safari en-GB и четыре группы навыков", async () => {
   const ielts = read("public/js/ielts.js");
-  for (const marker of ["lang = \"en-GB\"", "voiceschanged", "firstInputAt", "0.95", "formatSpeakingTransfer"]) {
+  /* v5.78 (3.2): вместо порога 95% проверяется поведение банка ошибок. */
+  const lab = await import("../public/js/ielts.js");
+  const buggy = "He go to school every day.";
+  assert.equal(lab.errorLedgerAnswerMatches(buggy, "He goes to school every day.", buggy), false);
+  assert.equal(lab.errorLedgerAnswerMatches("He goes to school every day.", "He goes to school every day.", buggy), true);
+  for (const marker of ["lang = \"en-GB\"", "voiceschanged", "firstInputAt", "formatSpeakingTransfer"]) {
     assert.ok(ielts.includes(marker), marker);
   }
   for (const heading of ["Writing", "Speaking", "Listening", "Лексика и точность"]) assert.ok(ielts.includes(heading), heading);

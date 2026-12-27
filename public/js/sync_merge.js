@@ -280,24 +280,84 @@ export function mergeLearningRegistry(local = {}, remote = {}, { prefer = "remot
   }
   return entries;
 }
+/* v5.78 (P0-4): вместе с девятью ключами в облако уходят статистика HVPT
+   и отметки чтения. Счётчики берём по максимуму, позицию — по свежести. */
+export const HVPT_STATS_KEY = "hub_hvpt_contrast_stats_v1";
+export const GOAL_DONE_LS_KEY = "ear_goal_done_v1";
+export const LAST_SEEN_LS_KEY = "ear_last_seen_v1";
+export function mergeHvptStats(local, remote) {
+  const out = plain(local) ? { ...local } : {};
+  for (const [contrast, value] of Object.entries(plain(remote) ? remote : {})) {
+    if (!plain(value)) continue;
+    const current = plain(out[contrast]) ? out[contrast] : {};
+    out[contrast] = {
+      ...current, ...value,
+      attempts: Math.max(Number(current.attempts) || 0, Number(value.attempts) || 0),
+      errors: Math.max(Number(current.errors) || 0, Number(value.errors) || 0)
+    };
+  }
+  return out;
+}
+export function mergeReadingMarks(local, remote) {
+  const l = plain(local) ? local : {}, r = plain(remote) ? remote : {};
+  const goals = [l.goalDone, r.goalDone].map(value => String(value || "")).sort();
+  const lastSeen = plain(l.lastSeen) ? { ...l.lastSeen } : {};
+  for (const [bookId, entry] of Object.entries(plain(r.lastSeen) ? r.lastSeen : {})) {
+    if (!plain(entry)) continue;
+    if (!plain(lastSeen[bookId]) || Number(entry.ts) > Number(lastSeen[bookId].ts)) lastSeen[bookId] = entry;
+  }
+  return { goalDone: goals[1], lastSeen };
+}
+export function readLearningExtras(storage = null) {
+  const store = storage || safeStorage(globalThis);
+  const readObject = key => {
+    try { const value = JSON.parse(store?.getItem?.(key) || "{}"); return plain(value) ? value : {}; } catch { return {}; }
+  };
+  let goalDone = "";
+  try { goalDone = String(store?.getItem?.(GOAL_DONE_LS_KEY) || ""); } catch { goalDone = ""; }
+  return { hvptStats: readObject(HVPT_STATS_KEY), reading: { goalDone, lastSeen: readObject(LAST_SEEN_LS_KEY) } };
+}
+export function writeLearningExtras(payload = {}, storage = null) {
+  const store = storage || safeStorage(globalThis);
+  const current = readLearningExtras(store);
+  const hvptStats = mergeHvptStats(current.hvptStats, payload?.hvptStats);
+  const reading = mergeReadingMarks(current.reading, payload?.reading);
+  let ok = true;
+  const write = (key, raw) => {
+    try { store?.setItem?.(key, raw); } catch (error) { ok = false; console.warn("learning extras not saved", key, error); }
+  };
+  if (Object.keys(hvptStats).length) write(HVPT_STATS_KEY, JSON.stringify(hvptStats));
+  if (reading.goalDone) write(GOAL_DONE_LS_KEY, reading.goalDone);
+  if (Object.keys(reading.lastSeen).length) write(LAST_SEEN_LS_KEY, JSON.stringify(reading.lastSeen));
+  return ok;
+}
+const hasLearningExtras = ({ hvptStats, reading }) =>
+  Object.keys(hvptStats).length > 0 || Boolean(reading.goalDone) || Object.keys(reading.lastSeen).length > 0;
 export function collectLearningProgress({ storage = null } = {}) {
   const store = storage || safeStorage(globalThis);
   const entries = readLearningRegistry(store);
-  return Object.keys(entries).length ? { entries, updatedAt: Date.now() } : null;
+  const extras = readLearningExtras(store);
+  if (!Object.keys(entries).length && !hasLearningExtras(extras)) return null;
+  return { entries, ...extras, updatedAt: Date.now() };
 }
 export function mergeLearningProgress(local, remote, now = Date.now(), { prefer = "remote" } = {}) {
   const l = plain(local) ? local : {};
   const r = plain(remote) ? remote : {};
-  if (!plain(l.entries) && !plain(r.entries)) return null;
+  const hvptStats = mergeHvptStats(l.hvptStats, r.hvptStats);
+  const reading = mergeReadingMarks(l.reading, r.reading);
+  if (!plain(l.entries) && !plain(r.entries) && !hasLearningExtras({ hvptStats, reading })) return null;
   return {
     entries: mergeLearningRegistry(l.entries, r.entries, { prefer }),
+    hvptStats,
+    reading,
     updatedAt: Math.max(timeOf(l), timeOf(r), now)
   };
 }
 export function applyLearningProgress(payload, { storage = null } = {}) {
   const data = plain(payload) ? payload : {};
-  if (!plain(data.entries)) return false;
-  return writeLearningRegistry(data.entries, storage);
+  if (!plain(data.entries) && !plain(data.hvptStats) && !plain(data.reading)) return false;
+  const entriesOk = plain(data.entries) ? writeLearningRegistry(data.entries, storage) : true;
+  return writeLearningExtras(data, storage) && entriesOk;
 }
 const tonumber = value => {
   const n = Number(value);
@@ -558,6 +618,48 @@ function mergeMaps(local, remote, section, now, localTime = 0, remoteTime = 0) {
   return out;
 }
 
+/* v5.78 (P0-6): отметка «сделано» сильнее нетронутой задачи; «prior» не имеет
+   даты, но это всё равно выполненный урок. Явно снятая галочка (updatedAt)
+   выигрывает только если она новее самой отметки. */
+const roadmapRealDay = value => {
+  const raw = String(value ?? "").trim();
+  if (ISO_DAY_RE.test(raw) || raw.includes("T")) {
+    const ms = Date.parse(raw.includes("T") ? raw : raw + "T12:00:00Z");
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+export function mergeRoadmapTask(local, remote) {
+  if (!plain(local)) return remote;
+  if (!plain(remote)) return local;
+  const lDone = Boolean(local.done), rDone = Boolean(remote.done);
+  if (lDone && rDone) {
+    const lDay = roadmapRealDay(local.completedAt), rDay = roadmapRealDay(remote.completedAt);
+    let completedAt = local.completedAt || remote.completedAt || "prior";
+    if (rDay && (!lDay || rDay < lDay)) completedAt = remote.completedAt;
+    else if (lDay) completedAt = local.completedAt;
+    return { ...remote, ...local, done: true, completedAt };
+  }
+  if (lDone !== rDone) {
+    const done = lDone ? local : remote, open = lDone ? remote : local;
+    const unchecked = Number(open.updatedAt) || 0;
+    const marked = Number(done.updatedAt) || roadmapRealDay(done.completedAt);
+    return unchecked > marked ? { ...done, ...open } : { ...open, ...done };
+  }
+  return timeOf(remote) > timeOf(local) ? { ...local, ...remote } : { ...remote, ...local };
+}
+function mergeRoadmapTasks(local, remote) {
+  const map = new Map();
+  for (const source of [list(local), list(remote)]) {
+    source.forEach((task, index) => {
+      if (!plain(task)) return;
+      const key = String(task.id || task.title || index);
+      map.set(key, map.has(key) ? mergeRoadmapTask(map.get(key), task) : task);
+    });
+  }
+  return [...map.values()];
+}
 function mergeRoadmap(local, remote, now) {
   const l = plain(local) ? local : {};
   const r = plain(remote) ? remote : {};
@@ -567,7 +669,7 @@ function mergeRoadmap(local, remote, now) {
   }).map(day => {
     const left = list(l.days).find(item => String(item?.id || item?.dayIndex || item?.dateLabel || "") === String(day?.id || day?.dayIndex || day?.dateLabel || ""));
     const right = list(r.days).find(item => String(item?.id || item?.dayIndex || item?.dateLabel || "") === String(day?.id || day?.dayIndex || day?.dateLabel || ""));
-    const tasks = mergeById(left?.tasks, right?.tasks, { section: "planner", now });
+    const tasks = mergeRoadmapTasks(left?.tasks, right?.tasks);
     return { ...day, tasks };
   });
   const newer = timeOf(r) > timeOf(l) ? r : l;
@@ -647,6 +749,8 @@ export const SRS_CONTENT_FIELDS = Object.freeze([
   "translation", "en_def", "tags", "confusable_with", "context", "context_ru",
   "senses", "contexts", "alt_meanings", "transfer_example"
 ]);
+const SRS_KEEP_NONEMPTY = new Set(["mnemonic", "note", "example", "en_example", "collocations", "context", "context_ru", "translation", "ru", "meaning", "en_def", "transfer_example"]);
+const srsBlank = value => value == null || (typeof value === "string" && !value.trim()) || (Array.isArray(value) && !value.length);
 const srsCardKey = card => String(card?.key || card?.card_key || card?.id || card?.lemma || "");
 const srsScheduleTime = card => Math.max(0, Number(card?.last_review_at) || 0);
 const srsContentTime = card => Math.max(0, Number(card?.updated_at) || timeOf(card));
@@ -680,8 +784,14 @@ export function mergeSrsCard(local, remote) {
     else if (scheduleOther[field] !== undefined) out[field] = scheduleOther[field];
   }
   for (const field of SRS_CONTENT_FIELDS) {
-    if (content[field] !== undefined) out[field] = content[field];
+    /* v5.78 (P1-1): пустая строка с другого устройства не стирает текст. */
+    if (SRS_KEEP_NONEMPTY.has(field) && srsBlank(content[field]) && !srsBlank(contentOther[field])) out[field] = contentOther[field];
+    else if (content[field] !== undefined) out[field] = content[field];
     else if (contentOther[field] !== undefined) out[field] = contentOther[field];
+  }
+  /* активный вывод не двигает last_review_at — при равном расписании берём больший счётчик */
+  if (srsScheduleTime(l) === srsScheduleTime(r) && (l.active_passes !== undefined || r.active_passes !== undefined)) {
+    out.active_passes = Math.max(Number(l.active_passes) || 0, Number(r.active_passes) || 0);
   }
   const activeUseDates = uniqueDates(l.activeUseDates, r.activeUseDates);
   if (activeUseDates.length) out.activeUseDates = activeUseDates;

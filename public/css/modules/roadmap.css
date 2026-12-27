@@ -156,6 +156,11 @@
 }
 .roadmap-task-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .roadmap-task-actions { display: flex; gap: 2px; }
+/* v5.78: «Открыть ↗» и «→ IELTS Lab» в один ряд; перенос только на узких экранах. */
+.roadmap-task-links { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; min-width: 0; }
+.roadmap-task-links > .roadmap-task-deeplink { margin-top: 0; white-space: nowrap; }
+.roadmap-task-links > .roadmap-task-link { white-space: nowrap; }
+@media (max-width: 339px) { .roadmap-task-links { flex-wrap: wrap; } }
 
 .roadmap-progress { display: grid; gap: 8px; }
 .roadmap-progress-head {

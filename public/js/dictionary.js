@@ -19,7 +19,7 @@ const wordTokens = value => normalizeKey(value).split(" ").filter(Boolean);
 const withoutArticle = value => normalizeKey(value).replace(/^(?:a|an|the)\s+/, "");
 const getSenses = entry => Array.isArray(entry?.s)
   ? entry.s.filter(pair => Array.isArray(pair) && typeof pair[1] === "string") : [];
-const firstTranslation = entry => getSenses(entry)[0]?.[1] || "";
+const firstTranslation = entry => cleanWikiGloss(getSenses(entry)[0]?.[1] || "");
 const recordEntry = record => record?.entry || null;
 
 export function lemmaCandidates(raw) {
@@ -231,9 +231,19 @@ export function safeDictPath(path) {
       path.startsWith("/") || path.split("/").some(p => !p || p === "." || p === "..")) throw new Error("Unsafe dictionary path");
   return "./data/dict/" + path;
 }
+/* v5.78 (P1-7): сырую вики-разметку из словарных данных не показываем. */
+export function cleanWikiGloss(text) {
+  return String(text ?? "")
+    .replace(/\[\[[^\[\]|]*\|([^\[\]]*)\]\]/g, "$1")
+    .replace(/\[\[([^\[\]]*)\]\]/g, "$1")
+    .replace(/\[\[[^\[\]|]*\|/g, "")
+    .replace(/\[\[|\]\]/g, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
 export function dedupeStress(text) {
   const items = new Map();
-  for (const raw of String(text || "").split(";")) {
+  for (const raw of cleanWikiGloss(text).split(";")) {
     const part = raw.trim();
     const key = part.normalize("NFD").replace(/\u0301/g, "").normalize("NFC").toLocaleLowerCase("ru");
     if (key && (!items.has(key) || (!items.get(key).includes("\u0301") && part.includes("\u0301")))) items.set(key, part);
@@ -1451,7 +1461,7 @@ export function installDictionary(app) {
     try {
       const r = await api.lookupWord(word, {includeRu: true, includeExt: false});
       const senses = [["wd","w1","ml"]].flatMap(fs => fs.flatMap(f => rows(r.ruCore, f)));
-      tr = String(r.bestTranslation || senses[0]?.[1] || "").trim();
+      tr = cleanWikiGloss(r.bestTranslation || senses[0]?.[1] || "");
     } catch { tr = ""; }
     if (s.mini !== mini) return;
     mini.textContent = word + " — " + (tr || "нет в офлайн-словаре");

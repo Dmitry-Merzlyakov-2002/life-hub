@@ -900,7 +900,7 @@ export async function exportHabitsBackup() {
     payload.habits = habits.map(normalizeHabit).filter(Boolean);
     payload.logs = logs
       .filter(record => record && typeof record.id === "string" && parseISO(String(record.date || "")))
-      .map(record => ({ id: String(record.id), habitId: String(record.habitId || ""), date: String(record.date), count: Math.max(0, Math.round(Number(record.count) || 0)) }))
+      .map(record => ({ id: String(record.id), habitId: String(record.habitId || ""), date: String(record.date), count: Math.max(0, Math.round(Number(record.count) || 0)), updatedAt: Number(record.updatedAt || 0) || 0 }))
       .filter(record => record.habitId && record.count > 0);
   } catch { /* без IndexedDB бэкап отдаёт пустой, но валидный набор */ }
   return payload;
@@ -912,15 +912,23 @@ export async function importHabitsBackup(payload) {
   const habits = (Array.isArray(data.habits) ? data.habits : []).map(normalizeHabit).filter(Boolean);
   const logs = (Array.isArray(data.logs) ? data.logs : [])
     .filter(record => record && typeof record === "object" && typeof record.habitId === "string" && parseISO(String(record.date || "")))
-    /* v5.42: импорт пишет те же id «habit_date», что и flattenHabitLogs. */
-    .map(record => ({ id: `${record.habitId}_${record.date}`, habitId: record.habitId, date: record.date, count: Math.max(0, Math.round(Number(record.count) || 0)), updatedAt: Number(record.updatedAt || 0) || Date.now(), deleted: false }))
+    /* v5.42: импорт пишет те же id «habit_date», что и flattenHabitLogs.
+       v5.78: запись без времени не новее локальной (updatedAt = 1). */
+    .map(record => ({ id: `${record.habitId}_${record.date}`, habitId: record.habitId, date: record.date, count: Math.max(0, Math.round(Number(record.count) || 0)), updatedAt: Number(record.updatedAt || 0) || 1, deleted: false }))
     .filter(record => record.count > 0);
   let written = 0;
   try {
     const db = await openDb();
-    for (const habit of habits) { await idbPut(db, "habits", habit); written += 1; }
-    for (const record of logs) { await idbPut(db, "logs", record); written += 1; }
-  } catch { return { habits: 0, logs: 0, skipped: true }; }
+    /* v5.78: флешка объединяется с тем, что уже есть, а не затирает его. */
+    const [localHabits, localLogs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    const mergedHabits = mergeHabitRecords(localHabits, habits);
+    const mergedLogs = cleanFutureHabitLogs(mergeHabitLogRecords(localLogs, logs), habitDateISO(), Date.now()).records;
+    for (const habit of mergedHabits) { await idbPut(db, "habits", habit); written += 1; }
+    for (const record of mergedLogs) { await idbPut(db, "logs", record); written += 1; }
+  } catch (error) {
+    console.warn("habits import:", error);
+    return { habits: 0, logs: 0, skipped: true };
+  }
   return { habits: habits.length, logs: logs.length, written };
 }
 
@@ -1262,6 +1270,7 @@ export async function setHabitCountForDate(habit, dateISO, nextCount) {
   const habitId = String(habit?.habitId || habit?.id || "");
   const date = String(dateISO || "");
   if (!habitId || !parseISO(date)) return false;
+  if (isFutureHabitDate(date, habitDateISO())) return false;
   const count = Math.min(20, Math.max(0, Math.trunc(Number(nextCount) || 0)));
   const record = { id: `${habitId}_${date}`, habitId, date, count, updatedAt: Date.now(), deleted: count <= 0 };
   try {

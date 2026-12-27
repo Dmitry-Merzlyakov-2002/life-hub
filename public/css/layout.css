@@ -1702,3 +1702,10 @@ body.hub-open .topbar { display: none; }
   #app[data-screen="reader"] .tb-shelf .tb-shelf-label { max-width: 62px; }
   #app[data-screen="reader"] #chapter-title.topbar-title { min-width: 0; max-width: none; flex: 1 1 0; }
 }
+
+/* ===== v5.78 (P1-10): шапка ридера целиком помещается на 384px ===== */
+@media (max-width: 420px) {
+  #app[data-screen="reader"] #topbar.topbar { padding-inline: max(6px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px)); gap: 2px; }
+  #app[data-screen="reader"] #topbar #chapter-title.topbar-title { min-width: 44px; flex: 1 1 0; max-width: none; }
+  #app[data-screen="reader"] #topbar .mode-pill { padding-inline: 8px; margin-left: 0; }
+}

@@ -259,6 +259,47 @@ const pagesYml = read(".github/workflows/pages.yml");
   if (errors.length === before) okLog.push("WCAG 12-palette contrast OK");
 }
 
+/* 6b. v5.78: область видимости, дубли ключей и молчаливые catch вокруг сохранения. */
+{
+  const before = errors.length;
+  const targets = [
+    ...walk(path.join(PUB, "js"), (_, n) => n.endsWith(".js")),
+    ...walk(path.join(ROOT, "workers"), (_, n) => n.endsWith(".js")),
+    path.join(PUB, "sw.js")
+  ].sort();
+  let eslintMod = null;
+  try { eslintMod = await import("eslint"); } catch { eslintMod = null; }
+  if (eslintMod?.ESLint) {
+    const names = ("AbortController Audio Blob CSS CustomEvent DOMException DOMParser DecompressionStream Element Event EventTarget File FileReader FormData HTMLDialogElement HTMLElement HTMLSelectElement Headers IDBKeyRange Image IntersectionObserver MediaMetadata MediaRecorder MutationObserver Node NodeFilter Notification Request ResizeObserver Response SpeechSynthesisUtterance TextDecoder TextEncoder URL URLSearchParams Worker alert atob btoa caches cancelAnimationFrame clearInterval clearTimeout confirm console createImageBitmap crypto document fetch getComputedStyle history indexedDB localStorage location matchMedia navigator performance prompt queueMicrotask requestAnimationFrame screen self setInterval setTimeout speechSynthesis structuredClone window").split(" ");
+    const eslint = new eslintMod.ESLint({
+      cwd: ROOT,
+      overrideConfigFile: true,
+      overrideConfig: [{
+        files: ["**/*.js"],
+        languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: Object.fromEntries(names.map(n => [n, "readonly"])) },
+        rules: { "no-undef": "error", "no-dupe-keys": "error", "no-dupe-args": "error", "no-redeclare": "error" }
+      }]
+    });
+    for (const result of await eslint.lintFiles(targets)) {
+      for (const m of result.messages) {
+        if (m.severity === 2) errors.push(`scope: ${path.relative(ROOT, result.filePath)}:${m.line} ${m.message}`);
+      }
+    }
+  }
+  /* Без ESLint остаются быстрые проверки, которые не требуют зависимостей. */
+  for (const f of targets) {
+    const code = stripJsComments(fs.readFileSync(f, "utf8"));
+    const rel = path.relative(ROOT, f);
+    if (/(^|[^.\w$"'])firebase\.(?:firestore|auth|apps|initializeApp)\b/.test(code)) errors.push(`scope: bare firebase global in ${rel}`);
+    for (const line of code.split("\n")) {
+      if (/(saveCard|patchCard|writeReviewLog|recordPipelineOutput|buildWritingLedgerEntries)\([^\n]*\}\s*catch\s*(\([^)]*\))?\s*\{\s*\}/.test(line)) {
+        errors.push(`silent catch around SRS/Writing save: ${rel}: ${line.trim().slice(0, 80)}`);
+      }
+    }
+  }
+  if (errors.length === before) okLog.push(`Scope & persistence guard OK (${targets.length} files${eslintMod?.ESLint ? ", ESLint" : ", без ESLint"})`);
+}
+
 /* 7. Unit tests */
 let testsFailed = false;
 if (!skipTests) {

@@ -159,6 +159,13 @@ function hvptGender(name) {
   if (/(george|daniel|male|man|james|david|ryan|brian|arthur|guy|matthew|joey|russell|tom)/.test(lower)) return "male";
   return "unknown";
 }
+/* v5.78: «новый голос» имеет смысл, только если английских голосов хотя бы два. */
+export function hvptVoiceCount(voices = []) {
+  return new Set((Array.isArray(voices) ? voices : [])
+    .filter(voice => /^en[-_](GB|US|AU)\b/i.test(String(voice?.lang || "")))
+    .map(voice => String(voice.voiceURI || voice.name || voice.lang || ""))
+    .filter(Boolean)).size;
+}
 export function selectHvptVoiceProfile({ voices = [], contrastId = "", trialIndex = 0, heldOut = false } = {}) {
   const english = (Array.isArray(voices) ? voices : []).filter(voice => /^en[-_](GB|US|AU)\b/i.test(String(voice?.lang || "")));
   const seen = new Set();
@@ -198,6 +205,10 @@ export function prioritizeWeakContrasts(contrasts, stats) {
     .map(item => item.contrast);
 }
 
+function announceLearningWrite(key) {
+  if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+  globalThis.dispatchEvent(new CustomEvent("hub:learning-write", { detail: { key } }));
+}
 export const HVPT_STATS_LS = "hub_hvpt_contrast_stats_v1";
 export function readHvptContrastStats(storage = globalThis.localStorage) {
   try {
@@ -214,7 +225,7 @@ export function recordHvptContrastResult(storage, contrastId, correct) {
   const attempts = Math.max(0, Number(previous.attempts) || 0) + 1;
   const errors = Math.max(0, Number(previous.errors) || 0) + (correct ? 0 : 1);
   stats[id] = { attempts, errors, errorRate: Math.round((errors / attempts) * 1000) / 1000, updatedAt: Date.now() };
-  try { storage?.setItem?.(HVPT_STATS_LS, JSON.stringify(stats)); } catch { /* локальное хранилище может быть недоступно */ }
+  try { storage?.setItem?.(HVPT_STATS_LS, JSON.stringify(stats)); announceLearningWrite(HVPT_STATS_LS); } catch { /* локальное хранилище может быть недоступно */ }
   return stats;
 }
 
@@ -2285,9 +2296,18 @@ export async function mount(container, ctx = {}) {
       const held = el("button", { type: "button", class: "pron-ear-mode", "data-testid": "pron-ear-heldout", "aria-pressed": String(Boolean(earSetup.heldOut)), text: "Тест (новый голос)" });
       if (earSetup.heldOut) held.classList.add("is-active");
       held.addEventListener("click", () => { earSetup = { ...earSetup, heldOut: !earSetup.heldOut }; paint(); });
+      const singleVoice = hvptVoiceCount(globalThis.speechSynthesis?.getVoices?.() || []) === 1;
+      if (singleVoice) {
+        earSetup = { ...earSetup, heldOut: false };
+        held.disabled = true;
+        held.classList.remove("is-active");
+        held.setAttribute("aria-pressed", "false");
+      }
       const start = el("button", { type: "button", class: "pron-primary", "data-testid": "pron-ear-start", text: earSetup.mode === "sprint" ? "Начать спринт" : "Начать 10 раундов" });
       start.addEventListener("click", startEarSession);
-      wrap.append(modes, filters, held, start);
+      wrap.append(modes, filters, held);
+      if (singleVoice) wrap.append(el("p", { class: "pron-muted", "data-testid": "pron-ear-onevoice", text: "На устройстве один английский голос — тест на новом голосе недоступен." }));
+      wrap.append(start);
       return wrap;
     }
     const st = earState;
@@ -2310,14 +2330,14 @@ export async function mount(container, ctx = {}) {
           const schema = el("button", { type: "button", class: "pron-btn", text: "Открыть схему" });
           schema.addEventListener("click", () => openBlindContrastSchema(id));
           const drill = el("button", { type: "button", class: "pron-btn", text: "Потренировать этот контраст" });
-          drill.addEventListener("click", () => { earSetup = { mode: "rounds", contrastId: id }; earState = null; startEarSession(); });
+          drill.addEventListener("click", () => { earSetup = { mode: "rounds", contrastId: id, heldOut: st.heldOut }; earState = null; startEarSession(); });
           row.append(schema, drill);
           mistakes.append(row);
         }
         wrap.append(mistakes);
       }
       const again = el("button", { type: "button", class: "pron-primary", "data-testid": "pron-ear-again", text: "Новая сессия" });
-      again.addEventListener("click", () => { earSetup = { mode: st.mode, contrastId: st.contrastId }; earState = null; paint(); });
+      again.addEventListener("click", () => { earSetup = { mode: st.mode, contrastId: st.contrastId, heldOut: st.heldOut }; earState = null; paint(); });
       wrap.append(again);
       return wrap;
     }

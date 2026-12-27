@@ -10,7 +10,7 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.69
+# English Audio Reader (`earApp`) · MONOLITH v5.78
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -141,6 +141,14 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v565-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.78 — Zero-Blocker Freeze Release
+
+- Учёба: честная оценка в SRS без штрафа за мысленное вспоминание, рабочий IELTS Writing Loop и банк ошибок, сохранение активных проходов конвейера.
+- Данные: полный учебный прогресс в облаке, деление большого словаря на части, объединение ZIP-архивов без потери отметок.
+- Интерфейс: ридер без перекрытия плеером, «Сундук знаний», контраст тем, шестерёнка на узком телефоне.
+- Версии: `APP_VERSION=APP_RELEASE=5.78`, `SHELL_CACHE=ear-shell-v578-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет.
+- Проверки: `tests/v578_zero_blocker_freeze.test.mjs`.
 
 ## MONOLITH v5.77 — Study Accuracy, Mobile/Desktop Polish, Honest UX & Code Freeze
 

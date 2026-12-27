@@ -46,6 +46,7 @@ export const removeUnknownQueueLemmas = () => true;
 export const pickTopUnknownForStudy = (list, limit) => (Array.isArray(list) ? list.slice(0, limit) : []);`,
   "audio.js": `export const audioMimeFor = () => "audio/mp4";`,
   "ielts.js": `export const wordDiff = () => [];`,
+  "dictionary.js": "export " + /function cleanWikiGloss\([\s\S]*?\r?\n}/.exec(read("public/js/dictionary.js"))[0],
   "packs.js": `export const attachSrsPackExtras = () => {};
 export const loadFreqConsensus = () => null;
 export const loadPackJson = () => null;
@@ -104,7 +105,8 @@ test("v5.77 SRS P0-1: раскрытие без подсказки не нака
   assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, stage: "recall", peekedBeforeAttempt: true }), true);
   assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, stage: "recall", usedHint: true }), true);
   assert.equal(srs.shouldForceAgainOnReveal({ revealed: false, stage: "recall" }), false);
-  assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, typed: "", typedRu: "", stage: "active" }), true);
+  assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, typed: "", typedRu: "", stage: "active" }), false);
+  assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, typed: "", typedRu: "", stage: "l1_to_l2" }), false);
   assert.equal(srs.shouldForceAgainOnReveal({ revealed: true, typed: "", typedRu: "", stage: "passive" }), false);
   assert.ok(srs.fsrs6SameDayStability({ stability: 10, rating: 1 }) < 10, "Again в тот же день может снижать стабильность");
   assert.ok(srs.fsrs6SameDayStability({ stability: 10, rating: 3 }) >= 10, "Good в тот же день не режет стабильность");
@@ -248,9 +250,12 @@ test("v5.77 P0-6: USB/облако/выход используют один ре
   const cloud = read("public/js/cloud_sync.js");
   const backup = read("public/js/backup_usb.js");
   assert.ok(cloud.includes('"learning_progress"'));
-  assert.ok(cloud.includes("learning_progress: [\"entries\", \"updatedAt\", \"deviceId\"]"));
+  assert.ok(cloud.includes("learning_progress: [\"entries\", \"hvptStats\", \"reading\", \"updatedAt\", \"deviceId\"]"));
   assert.ok(backup.includes('"learning_progress"'));
-  assert.ok(backup.includes("ear_goal_done_v1") && backup.includes("ear_last_seen_v1"));
+  /* v5.78 (P0-4): дневная норма и время чтения читаются общим помощником из sync_merge. */
+  assert.ok(backup.includes("readLearningExtras") && backup.includes("writeLearningExtras"));
+  const mergeSource = read("public/js/sync_merge.js");
+  assert.ok(mergeSource.includes('"ear_goal_done_v1"') && mergeSource.includes('"ear_last_seen_v1"'));
   assert.ok(read("public/js/sync_merge.js").includes('learning_progress: "Учебный прогресс"'));
 });
 
@@ -328,16 +333,16 @@ test("v5.77 CI: 119 путей оболочки, Zero-XSS, 0 lookbehind, CSS и 
   assert.equal(paths.length, 119);
   assert.deepEqual(offPaths, paths);
   assert.equal(String(paths[paths.length - 1]).replace(/^["']|["']$/g, ""), "./data/library.json");
-  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v577-1"'), true);
-  assert.equal(sw.includes('SHELL_CACHE = "ear-shell-v577-1"'), true);
-  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.77"'), true);
-  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.77"'), true);
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.77"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.77"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.77"));
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.77"));
+  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v578-1"'), true);
+  assert.equal(sw.includes('SHELL_CACHE = "ear-shell-v578-1"'), true);
+  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.78"'), true);
+  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.78"'), true);
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.78"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.78"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.78"));
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.78"));
   const pages = read(".github/workflows/pages.yml");
-  for (const needle of ["MONOLITH v5.77", "ear-shell-v577-1", 'APP_VERSION = "5.77"', "sleep 20"]) assert.ok(pages.includes(needle), needle);
+  for (const needle of ["MONOLITH v5.78", "ear-shell-v578-1", 'APP_VERSION = "5.78"', "sleep 20"]) assert.ok(pages.includes(needle), needle);
   for (const file of jsFiles("public/js")) {
     const src = read(path.join("public/js", file));
     for (const banned of ["inner" + "HTML", "outer" + "HTML", "insertAdjacent" + "HTML", "eval(", "new " + "Function", "document." + "write"]) {

@@ -78,6 +78,7 @@ const loadSrs = () => importWithStubs("public/js/srs.js", {
   "storage.js": STUB_STORAGE,
   "audio.js": "export const audioMimeFor = () => \"audio/mp4\";\n",
   "ielts.js": "export const wordDiff = () => [];\n",
+  "dictionary.js": "export " + /function cleanWikiGloss\([\s\S]*?\r?\n}/.exec(read("public/js/dictionary.js"))[0],
   "packs.js": "export const attachSrsPackExtras = () => {};\nexport const loadFreqConsensus = async () => null;\nexport const loadPackJson = async () => null;\nexport const PACK_FILES = {};\n"
 });
 
@@ -247,8 +248,12 @@ test("v5.77 КОНВЕЙЕР: «План дня» показывает прог�
   }
   assert.ok(hubJs.includes("openPipelineStep"), "шаги не открываются");
   assert.ok(hubJs.includes('"data-testid": "english-free-extras"'), "нет полосы свободных ссылок");
-  for (const label of ["IELTS Lab", "Воронка текста", "Свайп B2–C1", "Произношение", "Книги EN"]) {
+  /* v5.78: пилюли, дублировавшие вкладки студии, убраны. */
+  for (const label of ["Банк ошибок", "Произношение", "Книги EN"]) {
     assert.ok(hubJs.includes(label), `нет ссылки «${label}»`);
+  }
+  for (const id of ["english-free-ielts", "english-free-funnel", "english-free-swipe"]) {
+    assert.ok(!hubJs.includes(id), `дубль вкладки всё ещё в «Дополнительно»: ${id}`);
   }
   assert.ok(cssBlockFor(hubCss, ".hub-studio-step"), "нет стилей шага конвейера");
   assert.ok(cssMinHeightOk(hubCss, ".hub-studio-step", 44), "карточка шага ниже 44px");
@@ -272,22 +277,22 @@ test("v5.77 Cloze: значение видно, целевое слово скр
 });
 
 test("v5.77 ГИГИЕНА: версии 5.77, 119 путей оболочки и чистый код", () => {
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.77";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.77";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v577-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v577-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.77";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.77"'), "подпись версии в Хабе не 5.77");
-  assert.ok(read("public/js/guide.js").includes("Что нового в v5.77"), "нет записи в справке");
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.78";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.78";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v578-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v578-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.78";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.78"'), "подпись версии в Хабе не 5.77");
+  assert.ok(read("public/js/guide.js").includes("Что нового в v5.78"), "нет записи в справке");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.77"), "CURRENT_SPEC.md начинается не с v5.77");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v577-1"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.78"), "CURRENT_SPEC.md начинается не с v5.77");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v578-1"));
   assert.ok(spec.includes("tests/v571_roadmap_links_active_pipeline.test.mjs"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.77"), "в README нет v5.77");
+  assert.ok(read("README.md").includes("## MONOLITH v5.78"), "в README нет v5.77");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.77"), "CI не знает подпись версии");
-  assert.ok(pages.includes("ear-shell-v577-1"), "CI не знает версию оболочки");
-  assert.ok(pages.includes('APP_VERSION = "5.77"'), "CI не проверяет APP_VERSION");
+  assert.ok(pages.includes("MONOLITH v5.78"), "CI не знает подпись версии");
+  assert.ok(pages.includes("ear-shell-v578-1"), "CI не знает версию оболочки");
+  assert.ok(pages.includes('APP_VERSION = "5.78"'), "CI не проверяет APP_VERSION");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);

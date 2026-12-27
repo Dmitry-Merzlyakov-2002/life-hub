@@ -21,7 +21,7 @@ import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js"
    добавляют свои файлы в тот же .zip без правок этого модуля. */
 
 import { registerBackupProvider, getBackupProviders, listBackupProviders, getBackupProvider } from "./backup_registry.js";
-import { LAST_BACKUP_LS, readLearningRegistry, mergeLearningRegistry, writeLearningRegistry } from "./sync_merge.js";
+import { LAST_BACKUP_LS, readLearningRegistry, mergeLearningRegistry, writeLearningRegistry, readLearningExtras, writeLearningExtras } from "./sync_merge.js";
 /* v5.6: реестр секций нужен Хабу через этот модуль — реэкспорт без второго импорта. */
 export { getBackupProviders };
 import { localDayKey } from "./time.js";
@@ -31,7 +31,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.77";
+export const APP_VERSION = "5.78";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -310,20 +310,12 @@ export function writeJsonLS(key, value) {
    фразе. Секретов здесь нет по построению. */
 export const LEARNING_BACKUP_TYPE = "hub_learning_progress_backup";
 export function exportLearningProgressBackup() {
-  let goalDone = "", lastSeen = {};
-  try { goalDone = String(localStorage.getItem("ear_goal_done_v1") || ""); } catch { /* приватный режим */ }
-  try {
-    const raw = localStorage.getItem("ear_last_seen_v1");
-    const parsed = raw ? JSON.parse(raw) : {};
-    lastSeen = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch { lastSeen = {}; }
   return {
     type: LEARNING_BACKUP_TYPE,
-    version: 5.76,
+    version: 5.78,
     exportedAt: new Date().toISOString(),
     entries: readLearningRegistry(),
-    reading: { goalDone, lastSeen },
-    hvptStats: (() => { try { const r = localStorage.getItem("hub_hvpt_contrast_stats_v1"); const p = r ? JSON.parse(r) : {}; return p && typeof p === "object" && !Array.isArray(p) ? p : {}; } catch { return {}; } })()
+    ...readLearningExtras()
   };
 }
 export function importLearningProgressBackup(payload = {}) {
@@ -331,41 +323,9 @@ export function importLearningProgressBackup(payload = {}) {
   const incoming = payload?.entries && typeof payload.entries === "object" && !Array.isArray(payload.entries) ? payload.entries : {};
   const merged = mergeLearningRegistry(local, incoming, { prefer: "local" });
   writeLearningRegistry(merged);
-  try {
-    const incH = payload?.hvptStats && typeof payload.hvptStats === "object" && !Array.isArray(payload.hvptStats) ? payload.hvptStats : null;
-    if (incH) {
-      const rawH = localStorage.getItem("hub_hvpt_contrast_stats_v1");
-      const locH = rawH ? JSON.parse(rawH) : {};
-      const outH = Object.assign({}, locH && typeof locH === "object" ? locH : {});
-      for (const [k, v] of Object.entries(incH)) {
-        if (!v || typeof v !== "object") continue;
-        const cur = outH[k] && typeof outH[k] === "object" ? outH[k] : { attempts: 0, errors: 0 };
-        outH[k] = { attempts: Math.max(Number(cur.attempts) || 0, Number(v.attempts) || 0), errors: Math.max(Number(cur.errors) || 0, Number(v.errors) || 0) };
-      }
-      localStorage.setItem("hub_hvpt_contrast_stats_v1", JSON.stringify(outH));
-    }
-  } catch { /* quota */ }
-  let goalDone = "";
-  try { goalDone = String(localStorage.getItem("ear_goal_done_v1") || ""); } catch { /* приватный режим */ }
-  const incomingGoal = String(payload?.reading?.goalDone || "");
-  if (incomingGoal && incomingGoal > goalDone) {
-    try { localStorage.setItem("ear_goal_done_v1", incomingGoal); goalDone = incomingGoal; } catch { /* квота */ }
-  }
-  let localSeen = {};
-  try {
-    const raw = localStorage.getItem("ear_last_seen_v1");
-    const parsed = raw ? JSON.parse(raw) : {};
-    localSeen = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch { localSeen = {}; }
-  const incomingSeen = payload?.reading?.lastSeen && typeof payload.reading.lastSeen === "object" && !Array.isArray(payload.reading.lastSeen) ? payload.reading.lastSeen : {};
-  const seen = { ...localSeen };
-  for (const [bookId, entry] of Object.entries(incomingSeen)) {
-    if (!entry || typeof entry !== "object") continue;
-    const previous = seen[bookId] && typeof seen[bookId] === "object" ? seen[bookId] : null;
-    if (!previous || Number(entry.ts) > Number(previous.ts)) seen[bookId] = entry;
-  }
-  try { localStorage.setItem("ear_last_seen_v1", JSON.stringify(seen)); } catch { /* квота */ }
-  return { keys: Object.keys(merged).length, goalDone, books: Object.keys(seen).length };
+  writeLearningExtras(payload);
+  const extras = readLearningExtras();
+  return { keys: Object.keys(merged).length, goalDone: extras.reading.goalDone, books: Object.keys(extras.reading.lastSeen).length };
 }
 
 /* ================= v5.51: несекретные секции USB-бэкапа =================

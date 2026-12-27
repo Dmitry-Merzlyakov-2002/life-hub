@@ -1,4 +1,15 @@
-# CURRENT_SPEC — earApp v5.77
+# CURRENT_SPEC — earApp v5.78
+
+## v5.78 — Zero-Blocker Freeze Release
+
+- SRS: `shouldForceAgainOnReveal` ставит Again только за `usedHint` (в т.ч. аудио-подсказку) или `peekedBeforeAttempt`; `recordPipelineOutput` живёт внутри `createSRSService`, пишет `activeUseDates` и `active_passes`, ошибки сохранения не проглатываются; кандидаты-чанки без стоп-слов и архаизмов; глоссы очищаются `cleanWikiGloss`.
+- IELTS Lab: `writingRuleFor` на уровне модуля; банк ошибок требует исправления ошибочного фрагмента, повторная проверка не накручивает `masteredCount`; офлайн-проход без тегов не заявляет «0 ошибок».
+- Синхронизация и архив: `learning_progress` стоит в очереди отправки и несёт `hvptStats`, `goalDone`, `lastSeen`; `srs_summary` свыше 400 КБ делится на `srs_summary_N` с манифестом `shards`; `mergeSrs` не затирает непустые `mnemonic`/`note`/`example`/`collocations`; `mergeRoadmap` сохраняет отметки `"prior"`; привычки и математика из ZIP объединяются, будущая дата отклоняется.
+- Интерфейс: нижний отступ ридера учитывает `--player-h` и `--nav-h`; «Сундук знаний»; шестерёнка на 384 px; контраст сфер планировщика, чипов заметок и переводчика; в Roadmap 129 уроков без двух служебных дней экзамена (канонический список — 131 запись).
+- Ридер: «Слова главы» получают предложение из книги, отметки снимаются только после сохранения.
+- News Worker: `unexpected` только по явным признакам курьёза, остальное без рубрики.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.78`, `SHELL_CACHE=ear-shell-v578-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
+- Проверки: `tests/v578_zero_blocker_freeze.test.mjs`, `scripts/verify.mjs` (раздел 6b), `scripts/visual_audit.mjs` (Writing Loop, переключатель Roadmap, шестерёнка ридера).
 
 ## v5.77 — Study Accuracy, Mobile/Desktop Polish, Honest UX & Code Freeze
 
@@ -9,8 +20,6 @@
 - Хаб: сундучок не открывается автоматически поверх слоёв, фон инертен, погода из кэша видна сразу; English Studio закрывается крестиком справа сверху, бейдж «В активе» скрыт при нуле, Sunday quiz принимает ответ. Облако синхронизирует `srs_summary.options` и поля `hub_prefs`, USB-архив — погоду, атмосферу, фокус и мягкий английский. Руководство сохраняет пять вкладок и нумерованные списки.
 - Совместимость: `APP_VERSION=APP_RELEASE=5.77`, `SHELL_CACHE=ear-shell-v577-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
 - Проверки: `tests/v577_grand_polish_freeze.test.mjs`.
-
-# CURRENT_SPEC — earApp v5.76
 
 ## v5.76 — P0 Study Blockers, Full Learning-Data Sync/Backup & Real DOM Smoke Gate
 
@@ -24,8 +33,6 @@
 - P2-25: `scripts/visual_audit.mjs` проверяет не меньше 12 плиток Хаба, ноль ошибок страницы и консоли, открытие Studio/IELTS Writing/Error Ledger/Listening, выживание отметок Roadmap в фокусе и полном виде, отсутствие `[object HTML` и наличие `writing-pass1-btn` / `listening-predict-clock`.
 - Совместимость: `APP_VERSION=APP_RELEASE=5.76`, `SHELL_CACHE=ear-shell-v576-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
 - Проверки: `tests/v576_blockers_sync_smoke.test.mjs`.
-
-# CURRENT_SPEC — earApp v5.75
 
 ## v5.75 — Speaking 4/3/2 Studio, Listening Decoding Drills, HVPT Multi-Voice & Reader Paced Flow
 
@@ -135,7 +142,6 @@
 - Совместимость: `APP_VERSION=APP_RELEASE=5.66`, `SHELL_CACHE=ear-shell-v566-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS` без новых JS/CSS в `public/`, Zero-XSS и Safari safety без lookbehind, сбалансированный CSS и 12 палитр WCAG AA. Проверки — `tests/v566_editorial_news_redesign.test.mjs`.
 
 ## v5.65 — 3 × 7 News Matrix & Massive-Source Cloudflare Worker
-## v5.65 — 3 × 7 News Matrix & Massive-Source Cloudflare Worker
 
 - Матрица: ровно 21 ячейка `regionId:topicId` для регионов `world` («Мир»), `serbia` («Сербия»), `russia` («Россия») и тем `ai`, `tech`, `science`, `economy`, `biotech`, `culture`, `unexpected`. Карточка несёт `cellId`, `regionId`, `topicId`, `sphereId`, `coverageCount`, `corroboratingSources` (до 4 доменов), `authorityScore`, `importanceScore`, `whyTop` и честный `horizonUsed` (`24h | 72h | 7d`).
 - Worker: `workers/monolith-news-worker.js` + `workers/wrangler.toml`. Слои Google News гео-темы (7 RSS-запросов на регион, авто-расширение 1d → 3d/7d при менее 4 кандидатов), GDELT 2.0 Doc API (`maxrecords=75`, `timespan=24h`, таймаут 4 с) и курируемый пул Tier-1 RSS из 78 изданий. Жёсткий бюджет `<= 50` сабреквестов на вызов, edge-кэш `caches.default` на 15 минут, `?fresh=1` для обхода.
@@ -190,7 +196,6 @@
 - Проверки: `tests/v561_bugfixes_autosave_reminders.test.mjs` использует строго `fileURLToPath` (never `.pathname`) и покрывает математический пароль, быстрый ИИ-чат без общего 25-секундного контроллера и с единственным `newsJobDiag("done:…")`, приоритет локального штрихкода и Numeric-mode QR версии 1, CSS аккордеона и просмотрщика, автосохранение заметок без дублей, `collectDueReminders`/`buildTaskIcs`/`notificationclick`, а также CI-гарды: 119 идентичных путей, `./data/library.json` последним, Zero-XSS включая комментарии, ноль lookbehind, баланс CSS, ноль сырых `system-ui`, чистый accent guard, отсутствие `"var(--accent) 12%"` в `hub.css` и синхронную версию 5.61.
 - Документация: `CURRENT_SPEC.md` начинается с `# CURRENT_SPEC — earApp v5.61` на байте 0, README содержит `## MONOLITH v5.61` и сбалансированные code fences, CI сохраняет `sleep 20`, а `guide.js` сохраняет ровно пять вкладок, запись «Что нового в v5.61» и прежние маркеры.
 
-## v5.60 — News Dedupe, AI Card Chat Fix, Digest Clarity & Quick Capture Voice/UI Polish
 ## v5.60 — News Dedupe, AI Card Chat Fix, Digest Clarity & Quick Capture Voice/UI Polish
 
 - Версии: `APP_VERSION=APP_RELEASE=5.60`, `SHELL_CACHE=ear-shell-v560-1` (ровно 119 путей в `sw.js` и `offline.js`, `./data/library.json` последним), `DATA_CACHE=ear-data-v551-1`, `PACKS_CACHE=ear-packs-v2`, `EXT_CACHE=ear-dict-ext-v7b-1`; новых JS/CSS файлов в `public/` нет, `SHELL_PATHS` остаются идентичными. Изменены только `news.js`, `ai_tutor.js`, `quick_capture.js`, `news.css`, `hub.css`, `hub.js`, `guide.js`, `profile.js`, `offline.js`, `sw.js`, `backup_usb.js`.
@@ -581,7 +586,7 @@
 - See `docs/RELEASE_v5_18.md` for exact verification limits and forensic findings.
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v551-1` (119 путей, `library.json` последним), `APP_RELEASE=5.51`, `APP_VERSION=5.51`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v551-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v551-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v578-1` (119 путей, `library.json` последним), `APP_RELEASE=5.78`, `APP_VERSION=5.78`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v551-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v551-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища

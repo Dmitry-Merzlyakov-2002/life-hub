@@ -629,7 +629,8 @@ export function importMathBackup(payload, storage) {
   const data = payload && typeof payload === "object" ? payload : null;
   if (!data || data.type !== MATH_BACKUP_TYPE) return { imported: 0, skipped: true };
   const progress = data.progress && typeof data.progress === "object" ? data.progress : {};
-  const written = applyMathProgress(progress, storage);
+  /* v5.78: объединяем с локальным прогрессом, более полный не затирается. */
+  const written = applyMathProgress(mergeMathProgress(collectMathProgress(storage), progress), storage);
   return { imported: written };
 }
 

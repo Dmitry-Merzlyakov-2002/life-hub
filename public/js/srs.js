@@ -10,6 +10,7 @@ import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, ap
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
 import { wordDiff } from "./ielts.js";
+import { cleanWikiGloss } from "./dictionary.js";
 import { attachSrsPackExtras, loadFreqConsensus, loadPackJson, PACK_FILES } from "./packs.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
 export const AWL_SIZE = AWL_WORDS.size;
@@ -408,6 +409,7 @@ promise decide choose hope wish dream remember forget recognize realize understa
 quiet noisy safe dangerous careful careless polite rude honest friendly unfriendly helpful useless useful possible impossible
 century decade season weekday weekend holiday festival birthday wedding funeral
 north south east west left right straight corner traffic traffic light crossing roundabout
+ever citizen problem system thee thy thou
 `;
 export const BASIC_KNOWN_SEED_WORDS = Object.freeze([...new Set(BASIC_KNOWN_SEED_SOURCE.trim().split(/\s+/))]);
 export const BASIC_KNOWN_SEED_SIZE = BASIC_KNOWN_SEED_WORDS.length;
@@ -477,6 +479,7 @@ not no none never always often sometimes usually already still soon later now to
 thee thou thy thine ye
 one ones such same other another each every both either neither all any some few many much more most
 less least several own said says say get got make made take took come came go went
+ever citizen problem system thee thy thou thine
 `.split(/\s+/).filter(Boolean)));
 export const isTextFunnelStopword = word => TEXT_FUNNEL_STOPWORDS.has(lexText(word));
 /* v5.77: glosses from learner dictionaries sometimes prefer a homonym note
@@ -487,8 +490,34 @@ export function isNoisyGloss(value) {
   if (!text) return true;
   return /(?:diminutive of|archaic|obsolete|proper noun|proper name|variant of|plural of|past (?:tense|participle) of|third[- ]person singular of|уменьш\.? от|устар\.| obsolete)/i.test(text);
 }
+/* v5.78 (P1-9): основной смысл — тот, что повторяется в нескольких статьях
+   словаря (первый смысл Мюллера даёт перевес). Редкий первый смысл не берём. */
+export function primaryRuGloss(info) {
+  if (info?.contextMatch || info?.idiomMatches?.length) return "";
+  const plain = value => String(value || "").normalize("NFD").replace(/\u0301/g, "").normalize("NFC").toLocaleLowerCase("ru").trim();
+  const list = field => (Array.isArray(info?.ruCore?.[field]) ? info.ruCore[field] : []).filter(row => Array.isArray(row) && typeof row[1] === "string");
+  const muller = list("ml").find(row => !/^\d+\.?$/.test(row[1].trim()));
+  const head = muller ? plain(cleanWikiGloss(muller[1]).replace(/^\s*(?:\d+>\s*)+/, "").split(/[;,(]/)[0]) : "";
+  const scores = new Map();
+  for (const row of [...list("wd"), ...list("w1")]) {
+    const terms = cleanWikiGloss(row[1]).split(/[;,]/).map(part => part.trim()).filter(Boolean);
+    for (const key of new Set(terms.map(plain))) {
+      const form = terms.find(term => plain(term) === key);
+      const entry = scores.get(key) || { form, rows: 0 };
+      if (!entry.form.includes("\u0301") && form.includes("\u0301")) entry.form = form;
+      entry.rows += 1;
+      scores.set(key, entry);
+    }
+  }
+  let best = null, bestScore = 0;
+  for (const [key, entry] of scores) {
+    const score = entry.rows + (key === head ? 0.5 : 0);
+    if (entry.rows >= 2 && score > bestScore) { best = entry; bestScore = score; }
+  }
+  return best ? best.form : "";
+}
 export function cleanGloss(value) {
-  const text = String(value || "").replace(/\s+/g, " ").trim();
+  const text = cleanWikiGloss(value).replace(/\s+/g, " ").trim();
   if (!text) return "";
   const parts = text.split(/\s*[;,|]\s*/).map(part => part.trim()).filter(Boolean);
   const useful = parts.find(part => !isNoisyGloss(part));
@@ -530,6 +559,8 @@ const collocationTokens = sentence => {
   }
   return out;
 };
+const CHUNK_ARCHAIC = new Set("thee thy thou thine ye hath doth dost hast shalt unto hither thither whilst wherefore".split(" "));
+const CHUNK_TAIL_BLOCKED = new Set("i me my you your he him his she her it its we us our they them their myself himself herself itself themselves".split(" "));
 const collocationContent = word => Boolean(word) && word.length > 1 && !COLLOCATION_SKIP.has(word) && !COLLOCATION_PREPS.has(word);
 export function extractTextCollocations(text, lemma) {
   const target = collocationStem(lemma);
@@ -545,6 +576,8 @@ export function extractTextCollocations(text, lemma) {
     if (parts.length < 2 || parts.length > 4) return;
     /* v5.77: never keep a cross-clause fragment or a conjunction-only pair. */
     if (parts.some(part => conjunctions.has(part))) return;
+    /* v5.78 (P1-9): архаика в чанках не нужна, местоимение не может замыкать фразу. */
+    if (parts.some(part => CHUNK_ARCHAIC.has(part)) || CHUNK_TAIL_BLOCKED.has(parts[parts.length - 1])) return;
     if (seen.has(clean)) return;
     seen.add(clean);
     chunks.push({ phrase: clean, rank });
@@ -692,6 +725,10 @@ export const bookQuotaLabel = summary => `Из книг сегодня: ${Math.m
 export const bookQuotaReached = summary => (Math.max(0, Number(summary?.bookCount) || 0) >= DAILY_BOOK_QUOTA);
 
 /* ===== v5.71: ежедневный конвейер «10 слов из пассива в актив» ===== */
+function announceLearningWrite(key) {
+  if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+  globalThis.dispatchEvent(new CustomEvent("hub:learning-write", { detail: { key } }));
+}
 export const DAILY_PIPELINE_LS = "hub_daily_vocab_pipeline_v1";
 export const DAILY_PIPELINE_LIMIT = 10;
 export const DAILY_PIPELINE_STEPS = Object.freeze([
@@ -740,7 +777,7 @@ export function recordDailyPipelineTouch(dailyLog, todayIso, stepId, lemmas = []
 }
 
 /* v5.77: real inflections, not blind suffix guesses. */
-const PIPELINE_IRREGULAR = Object.freeze({ make: ["made"], go: ["went"], take: ["took"], come: ["came"], see: ["saw"], write: ["wrote"], speak: ["spoke"], read: ["read"], run: ["ran"], begin: ["began"], feel: ["felt"], keep: ["kept"], leave: ["left"], mean: ["meant"], pay: ["paid"], meet: ["met"], lose: ["lost"], win: ["won"], buy: ["bought"], bring: ["brought"], think: ["thought"], teach: ["taught"], catch: ["caught"], build: ["built"], send: ["sent"], spend: ["spent"], hold: ["held"], find: ["found"], tell: ["told"], say: ["said"], have: ["has", "had"], be: ["am", "is", "are", "was", "were", "been", "being"] });
+const PIPELINE_IRREGULAR = Object.freeze({ make: ["made"], go: ["went", "gone"], take: ["took", "taken"], come: ["came"], see: ["saw", "seen"], write: ["wrote", "written"], speak: ["spoke", "spoken"], read: ["read"], run: ["ran"], begin: ["began", "begun"], feel: ["felt"], keep: ["kept"], leave: ["left"], mean: ["meant"], pay: ["paid"], meet: ["met"], lose: ["lost"], win: ["won"], buy: ["bought"], bring: ["brought"], think: ["thought"], teach: ["taught"], catch: ["caught"], build: ["built"], send: ["sent"], spend: ["spent"], hold: ["held"], find: ["found"], tell: ["told"], say: ["said"], have: ["has", "had"], be: ["am", "is", "are", "was", "were", "been", "being"], drive: ["drove", "driven"], choose: ["chose", "chosen"], grow: ["grew", "grown"], know: ["knew", "known"], show: ["showed", "shown"] });
 export function pipelineWordForms(lemma) {
   const raw = lexText(lemma).replace(/[^a-z0-9'-]+/g, " ").trim();
   if (!raw) return [];
@@ -757,7 +794,8 @@ export function pipelineWordForms(lemma) {
   } else {
     add(head + "s"); add(head + "ed"); add(head + "ing");
   }
-  if (/[^aeiou][aeiou][^aeiouwxy]$/.test(head)) {
+  /* удвоение согласной — только для коротких основ (plan → planned), без «policymakerred» */
+  if (head.length <= 5 && /[^aeiou][aeiou][^aeiouwxy]$/.test(head)) {
     const doubled = head + head.slice(-1);
     add(doubled + "ed"); add(doubled + "ing");
   }
@@ -1094,7 +1132,7 @@ export function readAutoDifficultyPref(ls = globalThis.localStorage) {
   } catch { return null; }
 }
 export function writeAutoDifficultyPref(enabled, ls = globalThis.localStorage) {
-  try { ls?.setItem(SRS_AUTO_DIFFICULTY_LS, enabled ? "1" : "0"); return true; }
+  try { ls?.setItem(SRS_AUTO_DIFFICULTY_LS, enabled ? "1" : "0"); announceLearningWrite(SRS_AUTO_DIFFICULTY_LS); return true; }
   catch { return false; }
 }
 const clone = value => structuredClone(value);
@@ -1431,18 +1469,15 @@ export function readReviewLog(ls = globalThis.localStorage) {
   } catch { return []; }
 }
 export function writeReviewLog(log, ls = globalThis.localStorage) {
-  try { ls?.setItem(SRS_REVLOG_LS, JSON.stringify((Array.isArray(log) ? log : []).slice(-SRS_REVLOG_MAX))); return true; }
+  try { ls?.setItem(SRS_REVLOG_LS, JSON.stringify((Array.isArray(log) ? log : []).slice(-SRS_REVLOG_MAX))); announceLearningWrite(SRS_REVLOG_LS); return true; }
   catch { return false; }
 }
-/* v5.76 (P0-1): раскрытие ответа — часть обычного повторения, если человек уже
-   попытался вспомнить. Again насильно ставим только за реальную подсказку или
-   подсматривание до попытки в активной стадии. */
-export function shouldForceAgainOnReveal({ usedHint = false, peekedBeforeAttempt = false, revealed = false, typed = "", typedRu = "", stage = "" } = {}) {
-  if (usedHint || peekedBeforeAttempt) return true;
-  if (!revealed) return false;
-  const attempted = Boolean(String(typed ?? "").trim() || String(typedRu ?? "").trim());
-  const requiresAttempt = stage === "active" || stage === "l1_to_l2";
-  return requiresAttempt && !attempted;
+/* v5.78 (P0-1): вспоминать в уме — полноценная попытка на любой стадии
+   (пассив, Cloze, L1→L2, на слух). «Показать ответ» сам по себе ничего не
+   штрафует; Again насильно ставим только за реальную подсказку или явное
+   подсматривание до попытки. */
+export function shouldForceAgainOnReveal({ usedHint = false, peekedBeforeAttempt = false } = {}) {
+  return Boolean(usedHint) || Boolean(peekedBeforeAttempt);
 }
 /* v5.76 (P0-1): одноразовая, предельно осторожная проверка уже испорченных
    карточек. Мы никогда не обнуляем настоящие провалы: без доказуемого признака
@@ -1492,21 +1527,6 @@ export function evaluateSrsLoadGuard({ cards = [], revlog = [], nowMs = Date.now
   return { pausedNew: dueBacklog || lowPass, reason, dueCount, passRate7d, recommendedNewCap };
 }
 
-function reviewIntervals(c,opts,now,trainingMode="auto"){
-  const weights = FSRS6_DEFAULT_WEIGHTS;
-  const R = fsrs6Retrievability(Math.max(0, now - reviewAnchor(c)) / DAY, c.stability, weights);
-  const D = clamp(Number(c.difficulty) || 5, 1, 10);
-  const retention = clamp(Number(opts.desiredRetention) || FSRS6_DEFAULT_RETENTION, 0.5, 0.99);
-  const preview = g => Math.max(1, Math.min(3649, fsrs6NextInterval(
-    fsrs6NextStability({ stability: Math.max(0.01, Number(c.stability) || 1), difficulty: D, rating: g, elapsedDays: Math.max(0, now - reviewAnchor(c)) / DAY, recall: R, w: weights }),
-    retention,
-    weights
-  )));
-  const good = preview(3), hard = Math.max(1, Math.min(good, preview(2))), easy = Math.max(good + 1, preview(4));
-  const futurePasses=c.active_passes+(ACTIVE_STAGES.has(studyStage(c,trainingMode,opts))?1:0);
-  if(c.fsrs_state==="mastered"||(futurePasses>=2&&good>=90))return {hard:120,good:240,easy:365};
-  return {hard,good,easy};
-}
 export const SRS_RETENTION_PRESETS=Object.freeze([{value:.85,label:"85% · спокойно"},{value:.9,label:"90% · стандарт · FSRS-6"}]);
 // v5.73: официальный планировщик FSRS-6 вместо прежней лёгкой DSR-эвристики.
 export function scheduleCard(raw,rating,settings={},now=Date.now(),trainingMode="auto",typedExact=false){
@@ -1986,6 +2006,11 @@ const stable=v=>JSON.stringify(v,(k,x)=>plain(x)?Object.fromEntries(Object.entri
 export function mergeCardRecords(before,incoming){
   const newer=(before.updated_at||before.created_at||0)>(incoming.updated_at||incoming.created_at||0)?before:incoming,older=newer===before?incoming:before;
   const out={...older,...newer};
+  /* v5.78 (P1-1): пустое поле из свежей копии не стирает заполненное из старой. */
+  const blank=v=>v==null||(typeof v==="string"&&!v.trim())||(Array.isArray(v)&&!v.length);
+  for(const f of ["mnemonic","note","example","en_example","collocations","context","context_ru","translation","en_def","transfer_example"])if(blank(out[f])&&!blank(older[f]))out[f]=older[f];
+  const dates=[...new Set([...(Array.isArray(older.activeUseDates)?older.activeUseDates:[]),...(Array.isArray(newer.activeUseDates)?newer.activeUseDates:[])])].sort();
+  if(dates.length)out.activeUseDates=dates;
   if(Array.isArray(newer.senses))out.senses=dedupeBy([...newer.senses,...(Array.isArray(older.senses)?older.senses:[])],x=>[x.id,normalizeRu(x.meaning_ru)],20);else delete out.senses;
   if(Array.isArray(newer.contexts))out.contexts=dedupeBy([...newer.contexts,...(Array.isArray(older.contexts)?older.contexts:[])],x=>[normCtx(x.context)],20);else delete out.contexts;
   if(Array.isArray(newer.alt_meanings))out.alt_meanings=[...new Set([...newer.alt_meanings,...(Array.isArray(older.alt_meanings)?older.alt_meanings:[])].map(x=>String(x).trim()).filter(Boolean))].slice(0,20);else delete out.alt_meanings;
@@ -2391,7 +2416,7 @@ export function createSRSService(app){
   const serialize=fn=>{const task=writes.catch(()=>{}).then(fn);writes=task;return task;};
   const saveState=async(card,opts)=>{await writeRecords(app.storage,{srs_cards:[card],settings:[{key:"srs",value:opts}]});options=opts;};
   let handsFree=null;
-  const api={ready,get ready(){return ready;},get cards(){return cards;},get options(){return clone(options);},
+  const api={ready,get cards(){return cards;},get options(){return clone(options);},
     subscribe(cb){listeners.add(cb);return()=>listeners.delete(cb);},
     async refresh(){await ready;const r=++revision,all=await app.storage.all("srs_cards");if(r===revision){cards=all.map(c=>migrateCard(c));publish();}return cards;},
     getDueCount(deck="Все",now=Date.now()){return buildQueue(cards,options,deck,now).length;},
@@ -2405,7 +2430,7 @@ export function createSRSService(app){
         const stamp=Date.now(),clock=reconcileSrsClock({now:stamp,lastNow:readSrsLastNow(),dueAt:raw.due_at});
         writeSrsLastNow(clock.now);
         const now=clock.now,before=migrateCard(raw,now),r=ratingName(rating),next=scheduleCard(before,r,options,now,mode,typedExact);
-        if(r!=="known"){try{writeReviewLog(appendReviewLog(readReviewLog(),{ts:now,cardKey:key,rating:({again:1,hard:2,good:3,easy:4})[r]||3,elapsedDays:Number(before.last_review_at)>0?(now-Number(before.last_review_at))/DAY:0,stability:next.stability,responseMs:Number(responseMs)||0}));}catch{}}
+        if(r!=="known"){try{writeReviewLog(appendReviewLog(readReviewLog(),{ts:now,cardKey:key,rating:({again:1,hard:2,good:3,easy:4})[r]||3,elapsedDays:Number(before.last_review_at)>0?(now-Number(before.last_review_at))/DAY:0,stability:next.stability,responseMs:Number(responseMs)||0}));}catch(error){console.warn("srs review log:",error);}}
         const oldOptions=clone(options),date=dayKey(new Date(now)),patch={...options};
         if(r!=="known"){
           patch.history={...options.history,[date]:(options.history[date]||0)+1};
@@ -2415,6 +2440,27 @@ export function createSRSService(app){
         const opts=normalizeSRSSettings(patch);await saveState(next,opts);lastUndo={raw:clone(raw),options:oldOptions,after:clone(next)};saved=next;
       });
       await api.refresh();emit("ear:srschange",{action:"rate",key,card:saved});return saved;
+    },
+    /* v5.78 (P0-5): вывод в актив фиксируется на самой карточке (даты + active_passes). */
+    async recordPipelineOutput(lemmas=[]){
+      await ready;
+      const iso=dayKey(),wanted=new Set((Array.isArray(lemmas)?lemmas:[]).map(item=>String(item||"").trim().toLowerCase()).filter(Boolean));
+      const touched=[];
+      if(!wanted.size)return touched;
+      await serialize(async()=>{
+        for(const card of cards){
+          if(!wanted.has(pipelineWordOf(card).toLowerCase()))continue;
+          const raw=await app.storage.get("srs_cards",card.key);
+          if(!raw)continue;
+          const fresh=!activeUseDatesOf(raw).includes(iso);
+          const next={...recordActiveOutputUse(raw,iso),active_passes:int(raw.active_passes)+(fresh?1:0),updated_at:Date.now()};
+          await app.storage.put("srs_cards",next);
+          touched.push(next);
+        }
+      });
+      await api.refresh();
+      if(typeof document!=="undefined")emit("ear:srschange",{action:"active-output"});
+      return touched;
     },
     async undoLast(){await ready;let restored;
       await serialize(async()=>{if(!lastUndo)throw Error("Нет оценки для отмены");const undo=lastUndo,current=await app.storage.get("srs_cards",undo.raw.key);
@@ -2854,7 +2900,7 @@ export function mountSRS(container,app,service){
           let info = null;
           try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
           peekBox.replaceChildren();
-          const ru = cleanGloss(info?.bestTranslation || "");
+          const ru = cleanGloss(primaryRuGloss(info) || info?.bestTranslation || "");
           const en = String(info?.enDef || info?.enCore?.d || "").trim();
           const pos = String(info?.pos || info?.enCore?.p || "").trim();
           if (info?.ipa && ipa.textContent === "…") ipa.textContent = info.ipa;
@@ -3057,7 +3103,7 @@ export function mountSRS(container,app,service){
           for (const item of chosen) {
             let info = null;
             try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
-            const ru = cleanGloss(info?.bestTranslation || "");
+            const ru = cleanGloss(primaryRuGloss(info) || info?.bestTranslation || "");
             const en = String(info?.enDef || info?.enCore?.d || "").trim();
             const record = {
               lemma: item.lemma,
@@ -3077,11 +3123,11 @@ export function mountSRS(container,app,service){
               status: "active",
               zipf: item.zipf || null
             };
-            try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+            try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch (error) { console.warn("srs save card:", item.lemma, error); /* остальные не страдают */ }
           /* v5.73: из верхней коллокации — чанк-карточка (смысл + контекст с пропуском). */
           if (state.chunkOptIn) {
             const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
-            if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
+            if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch (error) { console.warn("srs chunk card:", error); /* чанк не критичен для слова */ } }
           }
           }
         }
@@ -3227,6 +3273,15 @@ export function mountSRS(container,app,service){
     document.body.append(dialog);
 
     const state = { step: 1, text: String(seedText || "").slice(0, 6000), candidates: [], index: 0, knownN: 0, unknownN: 0, knownInText: 0, history: [], unknown: [], busy: false, chunkOptIn: false, intakeSource: options?.intakeSource === INTAKE_SOURCE_BOOK ? INTAKE_SOURCE_BOOK : INTAKE_SOURCE_TEXT, done: 0 };
+    /* v5.78: «Поток» передаёт слово вместе с предложением из книги и ждёт подтверждения. */
+    const flowEntries = (Array.isArray(options?.entries) ? options.entries : [])
+      .map(entry => ({ word: String(entry?.word || "").trim(), sentence: String(entry?.sentence || "").trim() }))
+      .filter(entry => entry.word);
+    const onSaved = typeof options?.onSaved === "function" ? options.onSaved : null;
+    const entryFor = item => flowEntries.find(entry => {
+      const word = entry.word.toLowerCase();
+      return word === String(item?.surface || "").toLowerCase() || word === String(item?.lemma || "").toLowerCase();
+    }) || null;
 
     /* First funnel visit preloads the calm A1–B1 baseline once. */
     try { maybeAutoSeedKnownWords(); } catch { /* приватный режим */ }
@@ -3238,13 +3293,18 @@ export function mountSRS(container,app,service){
     }
 
     function candidatesFor(text) {
-      return extractUnknownCandidatesFromText(text, {
-        knownSet: readKnownWords().lemmas,
+      const found = extractUnknownCandidatesFromText(text, {
+        /* Отмеченное в книге слово пользователь сам назвал незнакомым. */
+        knownSet: flowEntries.length ? new Set() : readKnownWords().lemmas,
         srsSet: triageSrsSet(),
         formsMap: triageCache.forms,
         freqData: triageCache.freq,
         cefrMap: triageCache.cefr,
         awlSet: AWL_WORDS
+      });
+      return found.map(item => {
+        const sentence = entryFor(item)?.sentence;
+        return sentence ? { ...item, sampleSentence: sentence } : item;
       });
     }
 
@@ -3476,7 +3536,7 @@ export function mountSRS(container,app,service){
         for (const item of selected) {
           let info = null;
           try { info = await app.dictionary.lookupWord(item.lemma, { includeRu: true, includeExt: false }); } catch { info = null; }
-          const ru = cleanGloss(info?.bestTranslation || "");
+          const ru = cleanGloss(primaryRuGloss(info) || info?.bestTranslation || "");
           const en = String(info?.enDef || info?.enCore?.d || "").trim();
           const record = {
             lemma: item.lemma,
@@ -3496,11 +3556,11 @@ export function mountSRS(container,app,service){
             status: "active",
             zipf: item.zipf || null
           };
-          try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch { /* одну карточку не сохранили — остальные не страдают */ }
+          try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch (error) { console.warn("srs save card:", item.lemma, error); /* остальные не страдают */ }
           /* v5.77: chunk cards are strictly opt-in and unchecked by default. */
           if (state.chunkOptIn) {
             const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
-            if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch { /* чанк не критичен для слова */ } }
+            if (chunkCard) { try { await app.dictionary.saveCard(chunkCard); } catch (error) { console.warn("srs chunk card:", error); /* чанк не критичен для слова */ } }
           }
         }
       } finally {
@@ -3508,6 +3568,10 @@ export function mountSRS(container,app,service){
         if (trigger) trigger.disabled = false;
       }
       if (added.length) {
+        if (onSaved) {
+          const saved = selected.filter(item => added.includes(item.lemma)).map(item => entryFor(item)?.word).filter(Boolean);
+          try { onSaved(saved); } catch (error) { console.warn("funnel onSaved:", error); }
+        }
         removeUnknownQueueLemmas(added);
         try { await service.refresh(); } catch { /* обновимся при следующем рендере */ }
         app.notify(`Добавлено в Слова (SRS): ${added.length} слов`);
@@ -3589,7 +3653,7 @@ export function mountSRS(container,app,service){
     catch { return {}; }
   }
   function writePipelineLog(log) {
-    try { globalThis.localStorage?.setItem(DAILY_PIPELINE_LS, JSON.stringify(log)); return true; }
+    try { globalThis.localStorage?.setItem(DAILY_PIPELINE_LS, JSON.stringify(log)); announceLearningWrite(DAILY_PIPELINE_LS); return true; }
     catch { return false; }
   }
   function dailyPipeline() {
@@ -3606,32 +3670,13 @@ export function mountSRS(container,app,service){
   }
   service.dailyPipeline = dailyPipeline;
   service.markPipelineStep = markPipelineStep;
-  /* v5.73: вывод в актив фиксируется по датам — два разных дня = «В активе». */
-  service.recordPipelineOutput = async (lemmas = []) => {
-    await service.ready;
-    const iso = dayKey();
-    const wanted = new Set((Array.isArray(lemmas) ? lemmas : []).map(item => String(item || "").trim().toLowerCase()).filter(Boolean));
-    const touched = [];
-    if (!wanted.size) return touched;
-    await serialize(async () => {
-      for (const card of cards) {
-        if (!wanted.has(pipelineWordOf(card).toLowerCase())) continue;
-        const raw = await app.storage.get("srs_cards", card.key);
-        if (!raw) continue;
-        const next = recordActiveOutputUse(raw, iso);
-        await app.storage.put("srs_cards", next);
-        touched.push(next);
-      }
-    });
-    await service.refresh();
-    try { emit("ear:srschange", { action: "active-output" }); } catch { /* сигнал не критичен */ }
-    return touched;
-  };
   /* Проверенный ответ шагов 2–3 сразу идёт в FSRS-6. */
   service.recordVerifiedPipelineReview = async (key, { rating = "again" } = {}) => {
     if (!key) return null;
     return service.rate(key, rating === "good" ? "good" : "again", { mode: "active" });
   };
+  service.findWordsInText = findPipelineWordsInText;
+  service.ensureKnownBase = () => { maybeAutoSeedKnownWords(); return funnelKnownCount(); };
   service.sundayQuiz = () => buildSundayCumulativeQuiz({ cards: service.cards, dailyLog: normalizeDailyPipelineLog(readPipelineLog()), todayIso: dayKey() });
 
   function pipelineFrame(testid, titleText) {
@@ -3828,7 +3873,13 @@ export function mountSRS(container,app,service){
       if (!used.length) { status.textContent = "Добавьте одно предложение с любым словом из списка — этого достаточно."; return; }
       markPipelineStep("activated", used);
       let touched = [];
-      try { touched = await service.recordPipelineOutput(used); } catch { touched = []; }
+      try { touched = await service.recordPipelineOutput(used); }
+      catch (error) {
+        console.warn("active output not saved", error);
+        status.textContent = "Не удалось сохранить активное использование. Повторите отправку.";
+        app.notify("Не удалось сохранить прогресс слов: " + String(error?.message || error));
+        return;
+      }
       status.textContent = "В активе: " + used.join(", ");
       for (const lemma of used) {
         const card = touched.find(item => pipelineWordOf(item).toLowerCase() === lemma) || service.cards.find(item => pipelineWordOf(item).toLowerCase() === lemma);
@@ -4028,7 +4079,7 @@ export function mountSRS(container,app,service){
         for(const item of chosen){
           const card=service.cards.find(c=>String(c.key||c.id||recallCardWord(c))===String(item.id))||service.cards.find(c=>recallCardWord(c).toLocaleLowerCase("en")===item.word.toLocaleLowerCase("en"));
           if(!card||!card.key)continue;
-          try{await service.patchCard(card.key,{active_passes:int(card.active_passes)+1,last_review_at:Date.now(),updated_at:Date.now()});}catch{}
+          try{await service.patchCard(card.key,{active_passes:int(card.active_passes)+1,last_review_at:Date.now(),updated_at:Date.now()});}catch(error){console.warn("srs active recall save:",card.key,error);}
         }
         try{emit("ear:srschange",{action:"active_recall",count:chosen.length});}catch{}
         try{window.dispatchEvent(new CustomEvent("hub:activity",{detail:{type:"srs",action:"active_recall",count:chosen.length}}));}catch{}
@@ -4328,16 +4379,16 @@ export function mountSRS(container,app,service){
       front.append(...head,node("p",label,"srs-muted"));
       if(prompt.text)front.append(clozeEl);
       front.append(ctxEl);
-      const hint=node("p",`${Array.from(prompt.answer)[0]||""}… · ${Array.from(prompt.answer).length} символов`,"srs-muted");hint.hidden=true;front.append(button("Подсказка (1-я буква)",()=>{hint.hidden=false;hintUsed=true;}),hint);if(bookPhrase)front.append(bookPhrase,srcBadge);
+      const hint=node("p",`${Array.from(prompt.answer)[0]||""}… · ${Array.from(prompt.answer).length} символов`,"srs-muted");hint.hidden=true;front.append(button("Подсказка (1-я буква)",()=>{hint.hidden=false;if(!revealed)hintUsed=true;}),hint);if(bookPhrase)front.append(bookPhrase,srcBadge);
     }else if(L1){
       wordEl.hidden=true;ipaEl.hidden=true;ctxEl.hidden=true;
       const meaning=activeSense?.meaning_ru||c.translation||"Перевод не заполнен",cz=makeCloze(ce),ask=node("div",undefined,"srs-l1");
       ask.append(node("h2",meaning,"srs-l1-meaning"));if(c.pos)ask.append(node("p",c.pos,"srs-l1-pos"));if(cz.matched)ask.append(node("p",cz.text,"srs-cloze"));
       const hintDef=node("p",c.en_def?makeCloze({...c,context:c.en_def}).text:"Нет английского определения.","srs-muted"),hint1=node("p",`${Array.from(c.lemma)[0]||""}… · ${Array.from(c.lemma).length} символов`,"srs-muted");hintDef.hidden=true;hint1.hidden=true;
-      const hintRow=node("div",undefined,"srs-hint-row");hintRow.append(button("EN определение",()=>{hintDef.hidden=false;hintUsed=true;}),button("1-я буква",()=>{hint1.hidden=false;hintUsed=true;}));front.append(ask,hintRow,hintDef,hint1);
+      const hintRow=node("div",undefined,"srs-hint-row");hintRow.append(button("EN определение",()=>{hintDef.hidden=false;if(!revealed)hintUsed=true;}),button("1-я буква",()=>{hint1.hidden=false;if(!revealed)hintUsed=true;}));front.append(ask,hintRow,hintDef,hint1);
     }else{
       wordEl.hidden=true;ipaEl.hidden=true;ctxEl.hidden=true;
-      front.append(node("h2","Узнайте на слух","srs-audio-prompt"),node("p","1. Послушай и вспомни смысл/слово → 2. Проверь себя","srs-muted srs-audio-steps"),button("🎧 Послушать снова",()=>audioCard(ce),"srs-audio-big"),button("0.75× Медленнее",()=>audioCard(ce,{rate:.75})),sound,button("Подсказка (показать написание)",()=>{wordEl.hidden=false;}),wordEl,ipaEl,ctxEl,button("Стоп",stopStudyAudio));
+      front.append(node("h2","Узнайте на слух","srs-audio-prompt"),node("p","1. Послушай и вспомни смысл/слово → 2. Проверь себя","srs-muted srs-audio-steps"),button("🎧 Послушать снова",()=>audioCard(ce),"srs-audio-big"),button("0.75× Медленнее",()=>audioCard(ce,{rate:.75})),sound,button("Подсказка (показать написание)",()=>{wordEl.hidden=false;if(!revealed)hintUsed=true;}),wordEl,ipaEl,ctxEl,button("Стоп",stopStudyAudio));
     }
     {const nb=needActiveBadge(c);if(nb)front.prepend(nb);}
     const spelling=input();spelling.classList.add("srs-spelling-input");spelling.placeholder="Можно ввести слово — необязательно";spelling.maxLength=180;spelling.autocomplete="off";spelling.spellcheck=false;spelling.setAttribute("autocapitalize","none");

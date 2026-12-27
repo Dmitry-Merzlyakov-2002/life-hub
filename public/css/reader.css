@@ -403,3 +403,16 @@
 }
 
 
+
+/* ===== v5.78 (P0-3): нижний ряд Ридера строго выше плеера И нижней навигации ===== */
+#app[data-screen="reader"] #view-reader { padding-bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 20px); }
+#app[data-screen="reader"] #view-reader:has(#return-current:not([hidden])) { padding-bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 68px); }
+#app[data-screen="reader"] #view-reader .return-current { bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 14px); }
+#app[data-screen="reader"][data-reading-mode="listen"] #view-reader { padding-bottom: 0; }
+#app.immersive-hidden[data-screen="reader"] #view-reader { padding-bottom: env(safe-area-inset-bottom, 0px); }
+#app.immersive-hidden[data-screen="reader"][data-reading-mode="read"] #view-reader { padding-bottom: calc(var(--player-h) + env(safe-area-inset-bottom, 0px)); }
+#app.immersive-hidden[data-screen="reader"] #view-reader .return-current { bottom: 14px; }
+#app.immersive-hidden[data-screen="reader"][data-reading-mode="read"] #view-reader .return-current { bottom: calc(var(--player-h) + 8px); }
+.reader-action-strip .reader-book-quota { order: 9; }
+#app[data-screen="reader"][data-reading-mode="read"] #view-reader { padding-bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 20px); }
+#app[data-screen="reader"][data-reading-mode="read"] #view-reader:has(#return-current:not([hidden])) { padding-bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 68px); }

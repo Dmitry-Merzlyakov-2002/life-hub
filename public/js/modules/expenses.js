@@ -2116,7 +2116,7 @@ export async function mount(container, ctx = {}) {
     let confirmed = false;
     const code = await joinWorkspaceSequence({
       db, uid, email: cloudStatus().email || "", code: rawCode,
-      arrayUnion: id => firebase.firestore.FieldValue.arrayUnion(id),
+      arrayUnion: id => globalThis.firebase.firestore.FieldValue.arrayUnion(id),
       hooks: {
         /* v5.2 (DEV-09): локальные траты и офлайн-очередь никогда не стираются молча. */
         confirmLocal: async () => {

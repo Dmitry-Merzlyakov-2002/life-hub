@@ -170,6 +170,10 @@ export const LONG_PRESS_MOVE = 10;
 export const GOAL_SECONDS = 600;
 export const CATCHUP_MS = 4 * 60 * 60 * 1000;
 export const CATCHUP_AUTOHIDE_MS = 9000;
+function announceLearningWrite(key) {
+  if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+  globalThis.dispatchEvent(new CustomEvent("hub:learning-write", { detail: { key } }));
+}
 export const LAST_SEEN_KEY = "ear_last_seen_v1";
 export const GOAL_DONE_KEY = "ear_goal_done_v1";
 
@@ -287,7 +291,7 @@ export class DailyThread {
     this.update(); return this;
   }
   doneToday() { try { return this.ls?.getItem(GOAL_DONE_KEY) === this.day; } catch { return false; } }
-  markDone() { try { this.ls?.setItem(GOAL_DONE_KEY, this.day); } catch { /* не критично */ } }
+  markDone() { try { this.ls?.setItem(GOAL_DONE_KEY, this.day); announceLearningWrite(GOAL_DONE_KEY); } catch { /* не критично */ } }
   seconds(nowMs = Date.now()) {
     const fromProfile = profileSecondsToday(this.app, this.now());
     if (this.base === null) this.base = fromProfile;
@@ -322,7 +326,7 @@ export function readLastSeen(ls = globalThis.localStorage) {
 }
 export function writeLastSeen(ls, bookId, entry) {
   if (!bookId) return;
-  try { const all = readLastSeen(ls); all[bookId] = { ts: entry.ts, chapterIndex: entry.chapterIndex, chunkId: entry.chunkId || "" }; ls.setItem(LAST_SEEN_KEY, JSON.stringify(all)); } catch { /* квота */ }
+  try { const all = readLastSeen(ls); all[bookId] = { ts: entry.ts, chapterIndex: entry.chapterIndex, chunkId: entry.chunkId || "" }; ls.setItem(LAST_SEEN_KEY, JSON.stringify(all)); announceLearningWrite(LAST_SEEN_KEY); } catch { /* квота */ }
 }
 export function shouldShowCatchup({ prev, now = Date.now(), chapterIndex = 0, timeMs = 0 }) {
   if (!prev || !Number.isFinite(prev.ts)) return false;

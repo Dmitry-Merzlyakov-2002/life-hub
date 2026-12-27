@@ -12,12 +12,13 @@ import {
   bookFingerprintFor,
   readProgressSnapshot,
   writeProgressSnapshot,
-  chooseProgressRecord
+  chooseProgressRecord,
+  PRIVATE_STORAGE_MESSAGE
 } from "./storage.js";
 import { AudioEngine } from "./audio.js";
 import { installVisualViewportSupport, recordDiagEvent, installGlobalDiagHooks } from "./storage.js";
 import { Library } from "./library.js";
-import { Reader, formatChapterLabel, chapterBarLabel } from "./reader.js";
+import { Reader, formatChapterLabel, chapterBarLabel, sentenceAtOffset } from "./reader.js";
 import { installHub } from "./hub.js";
 import { BackNavigator } from "./back_nav.js";
 import { createUiIcon } from "./ui_icons.js";
@@ -858,8 +859,27 @@ async function start() {
   const sentenceAround = element => {
     try {
       const host = element?.closest?.("p, li, blockquote, .chunk, .sentence") || element?.parentElement;
-      return String(host?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 500);
+      if (!host) return "";
+      const range = document.createRange();
+      range.selectNodeContents(host);
+      range.setEnd(element, 0);
+      return sentenceAtOffset(host.textContent, range.toString().length);
     } catch { return ""; }
+  };
+  /* v5.78: флажок снимается только после подтверждённого сохранения карточки. */
+  const dropSavedFlags = (scope, savedWords) => {
+    const gone = new Set((savedWords || []).map(word => String(word || "").toLowerCase()));
+    if (!gone.size) return;
+    if (scope === flowState.scope) {
+      for (const key of gone) flowState.flags.delete(key);
+      saveFlowScope();
+      paintFlow();
+      paintFlaggedWords();
+      return;
+    }
+    const store = readFlowStore();
+    store[scope] = normalizeReaderFlowFlags(store[scope]).filter(entry => !gone.has(entry.word.toLowerCase()));
+    writeFlowStore(store);
   };
   const saveFlowScope = () => {
     if (!flowState.scope) return false;
@@ -912,6 +932,7 @@ async function start() {
     const entries = flowEntries();
     if (!entries.length) return;
     const words = entries.map(entry => entry.word);
+    const scope = flowState.scope;
     flowHandoffSend.disabled = true;
     let opened = false;
     try {
@@ -919,7 +940,12 @@ async function start() {
       let service = apiRef && apiRef.srs;
       if (typeof service?.openVocabFunnel !== "function") service = apiRef?.srs || await srsModule.installSRS(apiRef);
       if (typeof service?.openVocabFunnel === "function") {
-        service.openVocabFunnel(words.join(". "), { intakeSource: "book", sourceLabel: "Из книги" });
+        service.openVocabFunnel(words.join(". "), {
+          intakeSource: "book",
+          sourceLabel: "Из книги",
+          entries: entries.map(entry => ({ word: entry.word, sentence: entry.sentence || "" })),
+          onSaved: saved => dropSavedFlags(scope, saved)
+        });
         opened = true;
       }
     } catch (error) {
@@ -929,12 +955,7 @@ async function start() {
       notify("Воронка ещё загружается — пометки сохранены.");
       return;
     }
-    for (const entry of entries) {
-      flowState.flags.delete(entry.word.toLowerCase());
-    }
-    saveFlowScope();
-    paintFlow();
-    paintFlaggedWords();
+    /* Флажки остаются, пока слова не сохранены: отмена воронки ничего не теряет. */
     try { flowHandoff.close(); } catch { /* уже закрыт */ }
   });
   const readerContent = $("reader-content");
@@ -2308,8 +2329,11 @@ function mountFontPreview() {
     retry.addEventListener("click", () => location.reload());
     box.append(make("p", error.message), retry);
     $("library-list").replaceChildren(box);
-    notify("Проверьте расположение public/data/library.json и подключение.");
+    notify(error?.name === "UnknownError" || storage.privateModeLimited
+      ? PRIVATE_STORAGE_MESSAGE
+      : "Проверьте расположение public/data/library.json и подключение.");
   }
+  if (storage.privateModeLimited) notify(PRIVATE_STORAGE_MESSAGE);
 
   if (settings.lastBookId && library.find(settings.lastBookId)) {
     const progress = await storage.getProgress(settings.lastBookId);

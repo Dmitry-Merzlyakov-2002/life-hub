@@ -1529,7 +1529,7 @@ export async function mount(container, ctx = {}) {
     }
     const body = el("span", { class: "planner-prism-text" });
     body.append(
-      el("span", { class: "planner-prism-kicker", text: "IELTS · Roadmap" }),
+      el("span", { class: "planner-prism-kicker", text: "IELTS" }),
       el("span", { class: "planner-prism-title", text: task.title })
     );
     button.append(svg, body);

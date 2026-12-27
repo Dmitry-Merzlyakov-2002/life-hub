@@ -711,15 +711,15 @@
 }
 .planner-prism-kicker {
   max-width: 100%;
+  padding: 1px 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 700 8px/1.2 var(--font-ui);
-  letter-spacing: .045em;
+  font: 700 12px/1.2 var(--font-ui);
+  letter-spacing: .02em;
   text-transform: uppercase;
-  /* v5.44 (AUDIT-W4): тёмные чернила на светлых пастельных призмах — AA в обеих модах. */
-  color: #18181b;
-  opacity: .9;
+  /* v5.78 (P1-3): призмы всегда светлые (пастель задаётся inline) — чернила тёмные в обеих модах. */
+  color: #1b1814;
 }
 .planner-prism-title {
   display: -webkit-box;
@@ -734,7 +734,7 @@
   max-width: 100%;
   padding: 0 2px;
   font: 600 clamp(11px, 3vw, 13.5px)/1.18 var(--font-ui);
-  color: #3d2f16;
+  color: #1b1814;
   text-wrap: balance;
 }
 :root[data-mode="dark"] .planner-prism {
@@ -745,8 +745,8 @@
 :root[data-mode="dark"] .planner-prism-stop-base { stop-color: #181817; }
 :root[data-mode="dark"] .planner-prism-shape { stroke: #d8b46a; }
 :root[data-mode="dark"] .planner-prism-sheen { fill: rgba(255, 248, 226, .2); }
-:root[data-mode="dark"] .planner-prism-kicker { color: #f5e7c4; opacity: .92; }
-:root[data-mode="dark"] .planner-prism-title { color: #f8edcf; }
+:root[data-mode="dark"] .planner-prism-kicker,
+:root[data-mode="dark"] .planner-prism-title { color: #1b1814; }
 :root[data-mode="dark"] .planner-prism.is-done { filter: drop-shadow(0 0 15px rgba(216, 180, 106, 0.13)); }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-top { stop-color: #3a3935; }
 :root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-mid { stop-color: #292825; }

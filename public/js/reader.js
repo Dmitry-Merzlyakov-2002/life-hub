@@ -128,6 +128,20 @@ export function smartResumePoint(chapter, currentTimeMs, depth = "scene") {
 
 /* v4.2: компактная подпись главы для шапки ридера: «Гл. 2 ▾», «Пролог ▾».
    Полное название остаётся в оглавлении и в aria-label. */
+/* v5.78: из абзаца берём одно предложение — то, где стоит отмеченное слово. */
+export function sentenceAtOffset(text, offset = 0) {
+  const raw = String(text || "");
+  const parts = raw.match(/[^.!?…]+(?:[.!?…]+["'»”)\]]*|$)/g) || [raw];
+  const at = Math.max(0, Math.trunc(Number(offset) || 0));
+  let end = 0;
+  let found = parts[parts.length - 1] || "";
+  for (const part of parts) {
+    end = raw.indexOf(part, end) + part.length;
+    if (at < end) { found = part; break; }
+  }
+  return found.replace(/\s+/g, " ").trim().slice(0, 500);
+}
+
 export function formatChapterLabel(title) {
   const raw = String(title ?? "").replace(/\s+/g, " ").trim();
   if (!raw) return "";

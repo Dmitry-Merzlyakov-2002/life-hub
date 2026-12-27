@@ -17,9 +17,10 @@ const OBJECT_HTML_MARKER = "[object " + "HTML";
 const require = createRequire(import.meta.url);
 const pwDir = path.join(process.env.LOCALAPPDATA || "", "monolith-audit", "node_modules", "playwright-core");
 let chromium;
-try {
-  ({ chromium } = require(pwDir));
-} catch {
+for (const candidate of [pwDir, "playwright-core", "playwright"]) {
+  try { ({ chromium } = require(candidate)); break; } catch { chromium = null; }
+}
+if (!chromium) {
   console.error("[FAIL] playwright-core not found in:", pwDir);
   process.exit(1);
 }
@@ -401,6 +402,9 @@ async function main() {
     }
   }
   if (!browser) {
+    try { browser = await chromium.launch({ headless: true }); } catch { browser = null; }
+  }
+  if (!browser) {
     console.error("[FAIL] Browser not found.");
     process.exit(1);
   }
@@ -440,8 +444,10 @@ async function main() {
       const consoleErrors = [];
       page.on("pageerror", err => consoleErrors.push(err.message));
       page.on("console", msg => {
-        if (msg.type() === "error" && !/ERR_FAILED|status of 204/i.test(msg.text())) {
-          consoleErrors.push(msg.text());
+        /* v5.78: ./apps/clayden/ устанавливается отдельным архивом — 404 до установки ожидаем. */
+        const from = msg.location()?.url || "";
+        if (msg.type() === "error" && !/ERR_FAILED|status of 204/i.test(msg.text()) && !from.includes("/apps/clayden/")) {
+          consoleErrors.push(msg.text() + (from ? " @ " + from.replace(url, "/") : ""));
         }
       });
 
@@ -635,6 +641,31 @@ async function main() {
         await page.waitForTimeout(450);
         if (!(await page.locator('[data-testid="writing-pass1-btn"]').first().isVisible().catch(() => false))) {
           smokeFail("WRITING_MISSING", "В Writing Loop нет writing-pass1-btn");
+        } else {
+          /* v5.78: полный проход Pass 1 → самоправка → Pass 2 без исключений. */
+          const errorsBefore = consoleErrors.length;
+          const essay = "Nowadays many people thinks that government should provide free healthcare. In my opinion this is important because society need healthy workers. Firstly, poor people can not pay for medicine. Secondly, healthy people is more productive and pay more taxes. In conclusion, free healthcare are beneficial for society.";
+          await page.locator('[data-testid="writing-loop-editor"]').first().fill(essay).catch(() => {});
+          await page.locator('[data-testid="writing-pass1-btn"]').first().click().catch(() => {});
+          await page.waitForTimeout(1200);
+          const consent = page.locator("dialog[open]").getByRole("button", { name: /Согласен|Разрешить|Принять/ }).last();
+          if (await consent.isVisible().catch(() => false)) { await consent.click().catch(() => {}); await page.waitForTimeout(1200); }
+          const toSelfEdit = page.getByRole("button", { name: /К самоправке/ }).first();
+          await toSelfEdit.waitFor({ state: "visible", timeout: 25000 }).catch(() => {});
+          await toSelfEdit.click().catch(() => {});
+          const selfEdit = page.locator('[data-testid="writing-self-edit-editor"]').first();
+          await selfEdit.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+          if (!(await selfEdit.isVisible().catch(() => false))) {
+            smokeFail("WRITING_STUCK", "Writing Loop не перешёл от Pass 1 к самоправке");
+          } else {
+            await selfEdit.fill(essay.replace("people thinks", "people think").replace("society need", "society needs")).catch(() => {});
+            const pass2 = page.locator('[data-testid="writing-pass2-btn"]').first();
+            await pass2.click().catch(() => smokeFail("WRITING_STUCK", "Кнопка Pass 2 не нажимается"));
+            await page.waitForTimeout(2500);
+            if (consoleErrors.slice(errorsBefore).some(message => /TypeError|ReferenceError/.test(message))) {
+              smokeFail("WRITING_THROWS", "Writing Loop бросил исключение между Pass 1 и Pass 2");
+            }
+          }
         }
       } else smokeFail("WRITING_MISSING", "IELTS API не открыл Writing Loop");
       if (await openLab("openErrorLedger")) {
@@ -669,6 +700,50 @@ async function main() {
         } catch { return false; }
       });
       if (!roadmapSurvives) smokeFail("ROADMAP_CHECKMARK_LOST", "Отметка Roadmap не пережила фокус/полный вид");
+
+      /* v5.78: переключатель «Полный план ↔ Фокус 80/20» в интерфейсе не теряет отметки. */
+      await page.goto(url, { waitUntil: "domcontentloaded" });
+      await page.waitForTimeout(700);
+      const doneLessons = () => page.evaluate(() => {
+        try {
+          const saved = JSON.parse(localStorage.getItem("hub_roadmap_v1") || "null");
+          return (saved?.days || []).flatMap(day => day.tasks || []).filter(task => task.done).map(task => task.id).sort().join(",");
+        } catch { return ""; }
+      });
+      await page.locator("#hub-tile-roadmap").first().click({ force: true }).catch(() => {});
+      await page.waitForTimeout(900);
+      const doneBefore = await doneLessons();
+      for (const testId of ["roadmap-today-track-focus", "roadmap-today-track-full"]) {
+        const toggle = page.locator(`[data-testid="${testId}"]`).first();
+        if (!(await toggle.isVisible().catch(() => false))) { smokeFail("ROADMAP_TOGGLE_MISSING", `Нет переключателя ${testId}`); continue; }
+        await toggle.click().catch(() => {});
+        await page.waitForTimeout(450);
+      }
+      const doneAfter = await doneLessons();
+      if (!doneBefore || doneBefore !== doneAfter) smokeFail("ROADMAP_TOGGLE_LOSS", "Переключение плана изменило отметки уроков");
+
+      /* v5.78: шестерёнка EN-ридера целиком на экране (узкий телефон). */
+      if (vp.id === "phone") {
+        await page.goto(url, { waitUntil: "domcontentloaded" });
+        await page.waitForTimeout(700);
+        await page.locator("#hub-tile-reader_ru").first().click({ force: true }).catch(() => {});
+        await page.waitForTimeout(400);
+        await page.locator('[data-testid="reader-pick-en"]').first().click().catch(() => {});
+        await page.waitForTimeout(800);
+        const text = "Chapter 1\n\n" + "The quiet harbour was empty. A patient sailor waited for the morning tide. ".repeat(20);
+        await page.locator('input[type="file"]').first().setInputFiles({ name: "audit-harbour.txt", mimeType: "text/plain", buffer: Buffer.from(text) }).catch(() => {});
+        await page.waitForTimeout(2000);
+        await page.getByRole("button", { name: /^Читать/ }).first().click().catch(() => {});
+        await page.waitForTimeout(1500);
+        const gear = await page.evaluate(() => {
+          const node = document.getElementById("settings-open");
+          const box = node?.getBoundingClientRect();
+          return box && box.width > 0 ? { right: Math.round(box.right), vw: window.innerWidth } : null;
+        });
+        if (!gear) smokeFail("READER_GEAR_MISSING", "В EN-ридере не видна кнопка настроек");
+        else if (gear.right > gear.vw) smokeFail("READER_GEAR_OFFSCREEN", `Кнопка настроек за краем: ${gear.right} > ${gear.vw}`);
+        await recordScreen("90_reader_en_book", "EN Reader with book", "reader");
+      }
       if (consoleErrors.length) {
         report.push(`- **[CRITICAL / PAGE_ERRORS]** ${new Set(consoleErrors).size} уникальных ошибок страницы/консоли на ${vp.label}\n`);
         totalCritical++;

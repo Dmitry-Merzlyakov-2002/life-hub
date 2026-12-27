@@ -12,7 +12,7 @@
    - без входа и офлайн всё работает локально, без навязчивых окон.
    Чистые функции (конфиг, пути, нормализация, LWW-слияние) не трогают DOM и тестируются в Node. */
 
-import { applyPulledSections, prepareSectionWrite, mergeSyncPayload, isEmptySyncPayload, CLOUD_OWNER_LS } from "./sync_merge.js";
+import { applyPulledSections, prepareSectionWrite, mergeSyncPayload, isEmptySyncPayload, shardSrsCards, mergeShardedSrsDocs, stripInlineImages, byteLengthUtf8, CLOUD_OWNER_LS } from "./sync_merge.js";
 /* v5.48: каждый шаг входа пишет в 24-часовой техлог только статус и код ошибки —
    без e-mail и токенов. Это единственный способ увидеть, где Safari теряет вход. */
 import { recordDiagEvent } from "./storage.js";
@@ -179,7 +179,7 @@ export const SECTION_FIELDS = Object.freeze({
   /* v5.50: разбор текста — только знакомые слова и очередь незнакомых, без текстов книг. */
   vocab_triage: ["known", "queue", "updatedAt", "deviceId"],
   /* v5.76 (P0-6): девять ключей долговременного прогресса, слитых по смыслу. */
-  learning_progress: ["entries", "updatedAt", "deviceId"]
+  learning_progress: ["entries", "hvptStats", "reading", "updatedAt", "deviceId"]
 });
 
 export function sanitizeSyncPayload(section, payload) {
@@ -410,6 +410,47 @@ export function resolveOwnerState({ ownerUid = "", uid = "" } = {}) {
   if (!next) return { adopt: false, mismatch: false };
   if (!owner) return { adopt: true, mismatch: false };
   return { adopt: false, mismatch: owner !== next };
+}
+
+/* ---------- v5.78 (P1-2): большой SRS уезжает в облако частями ----------
+   Манифест srs_summary хранит options и число шардов, карточки — в
+   srs_summary_0…N-1. Старый одиночный документ читается как раньше. */
+export const SRS_SHARD_THRESHOLD_BYTES = 400000;
+export async function readSectionDoc(db, uid, section) {
+  const path = syncDocPath(uid, section);
+  const snap = await db.doc(path).get();
+  const data = snap.exists ? snap.data() : null;
+  const count = section === "srs_summary" ? Math.max(0, Math.trunc(Number(data?.shards) || 0)) : 0;
+  if (!count) return data;
+  const docs = [data];
+  for (let index = 0; index < count; index += 1) {
+    const part = await db.doc(`${path}_${index}`).get();
+    /* неполное облако не должно выглядеть как «карточек стало меньше» */
+    if (!part.exists) throw new Error(`Не найдена часть SRS ${index + 1} из ${count}.`);
+    docs.push(part.data());
+  }
+  const rest = { ...data };
+  delete rest.shards;
+  return { ...rest, cards: mergeShardedSrsDocs(docs) };
+}
+export async function writeSectionDoc(db, uid, section, payload, now = Date.now()) {
+  const path = syncDocPath(uid, section);
+  const source = section === "srs_summary" ? stripInlineImages(payload) : payload;
+  const sharded = section === "srs_summary" && Array.isArray(source?.cards) && byteLengthUtf8(source) > SRS_SHARD_THRESHOLD_BYTES;
+  if (!sharded) {
+    const preflight = prepareSectionWrite(section, source, now);
+    if (preflight.ok) await db.doc(path).set(preflight.payload);
+    return { ...preflight, shards: 0 };
+  }
+  const shards = shardSrsCards(source.cards, { maxChunkBytes: SRS_SHARD_THRESHOLD_BYTES, updatedAt: source.updatedAt || now });
+  const manifest = prepareSectionWrite(section, { ...source, cards: [], shards: shards.length }, now);
+  const parts = shards.map(part => prepareSectionWrite(section, { cards: part.cards, shard: part.shard, updatedAt: part.updatedAt, schema: SYNC_SCHEMA }, now));
+  const refused = [manifest, ...parts].find(item => !item.ok);
+  if (refused) return { ...refused, shards: 0 };
+  /* сначала части, потом манифест: обрыв связи не оставляет ссылку в пустоту */
+  for (let index = 0; index < parts.length; index += 1) await db.doc(`${path}_${index}`).set(parts[index].payload);
+  await db.doc(path).set(manifest.payload);
+  return { ok: true, warning: false, section, message: "", shards: parts.length };
 }
 
 /* ---------- Менеджер синхронизации ---------- */
@@ -701,7 +742,8 @@ export function createCloudSync(app) {
     if (isEmptySyncPayload(clean) && remote && !isEmptySyncPayload(remote)) {
       return { ok: false, reason: "empty-guard", skipped: true };
     }
-    const preflight = prepareSectionWrite(section, clean, Date.now());
+    /* v5.41: payload готов целиком — merge:true оставлял в документе чужие/устаревшие поля. */
+    const preflight = await writeSectionDoc(db, user.uid, section, clean, Date.now());
     if (!preflight.ok) {
       lastWarning = preflight.message;
       setState({ status: "error", message: preflight.message });
@@ -713,16 +755,13 @@ export function createCloudSync(app) {
     } else if (lastWarning) {
       lastWarning = "";
     }
-    /* v5.41: payload готов целиком — merge:true оставлял в документе чужие/устаревшие поля. */
-    await db.doc(syncDocPath(user.uid, section)).set(preflight.payload);
     return { ok: true, section, warning: preflight.warning, message: preflight.message || "" };
   }
 
   async function pull(section, uid = user?.uid) {
     const target = String(uid || "").trim();
     if (!target || !db) return null;
-    const snap = await db.doc(syncDocPath(target, section)).get();
-    return snap.exists ? snap.data() : null;
+    return readSectionDoc(db, target, section);
   }
 
   /* Дебаунс: несколько быстрых изменений дают одну запись.

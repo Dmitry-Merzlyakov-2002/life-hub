@@ -58,6 +58,14 @@ export function pluralizeRuWords(count) {
   const word = (n > 10 && n < 20) ? "слов" : tail === 1 ? "слово" : tail >= 2 && tail <= 4 ? "слова" : "слов";
   return `${Math.trunc(Number(count) || 0)} ${word}`;
 }
+export function pluralizeRuTimes(count) {
+  const value = Math.trunc(Number(count) || 0), n = Math.abs(value) % 100, tail = n % 10;
+  return `${value} ${(n < 10 || n > 20) && tail >= 2 && tail <= 4 ? "раза" : "раз"}`;
+}
+export function formatSpeakingWpm(value, capped = false) {
+  const wpm = Math.round(Number(value) || 0);
+  return capped || wpm >= SPEAKING_MAX_WPM ? `≥ ${SPEAKING_MAX_WPM}` : String(wpm);
+}
 export function formatSpeakingTransfer(prompt) {
   const clean = String(prompt || "").trim()
     .replace(/^Завтра(?:\s+перенос)?\s*:\s*/i, "")
@@ -92,7 +100,7 @@ export function buildSpeakingMicroFeedback(text, { limit = 3 } = {}) {
   const repeated = [...counts.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
   for (const [word, count] of repeated) {
     if (out.length >= Math.max(1, Math.min(3, Number(limit) || 3))) break;
-    out.push({ type: "repetition", word, count, message: `«${word}» прозвучало ${count} раза — замените синонимом или местоимением.` });
+    out.push({ type: "repetition", word, count, message: `«${word}» прозвучало ${pluralizeRuTimes(count)} — замените синонимом или местоимением.` });
   }
   const fillerCount = SPEAKING_FILLERS.reduce((sum, filler) => sum + (clean.split(new RegExp("\\b" + filler.replace(/ /g, "\\s+") + "\\b", "g")).length - 1), 0);
   if (fillerCount >= 2 && out.length < Math.min(3, Number(limit) || 3)) out.push({ type: "filler", count: fillerCount, message: `Паузы-заполнители (${fillerCount}) — лучше короткая тишина, чем «um/like».` });
@@ -109,11 +117,15 @@ export function readSpeaking432Sessions(storage = globalThis.localStorage) {
     return Array.isArray(list) ? list.filter(item => item && typeof item === "object").slice(-SPEAKING_432_SESSION_CAP) : [];
   } catch { return []; }
 }
+function announceLearningWrite(key) {
+  if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
+  globalThis.dispatchEvent(new CustomEvent("hub:learning-write", { detail: { key } }));
+}
 export function saveSpeaking432Session(record, storage = globalThis.localStorage) {
   const list = readSpeaking432Sessions(storage);
   const item = { ...record, savedAt: Number(record?.savedAt) || Date.now() };
   const next = [...list, item].slice(-SPEAKING_432_SESSION_CAP);
-  try { storage?.setItem?.(SPEAKING_432_LS, JSON.stringify(next)); } catch { /* место кончилось — история не критична */ }
+  try { storage?.setItem?.(SPEAKING_432_LS, JSON.stringify(next)); announceLearningWrite(SPEAKING_432_LS); } catch (error) { console.warn("speaking history not saved", error); }
   return next;
 }
 
@@ -146,7 +158,7 @@ export function levenshteinDistance(a, b) {
   return prev[right.length];
 }
 const NUMBER_WORDS_0_100 = Object.freeze(["zero","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen","seventeen","eighteen","nineteen","twenty","twenty one","twenty two","twenty three","twenty four","twenty five","twenty six","twenty seven","twenty eight","twenty nine","thirty","thirty one","thirty two","thirty three","thirty four","thirty five","thirty six","thirty seven","thirty eight","thirty nine","forty","forty one","forty two","forty three","forty four","forty five","forty six","forty seven","forty eight","forty nine","fifty","fifty one","fifty two","fifty three","fifty four","fifty five","fifty six","fifty seven","fifty eight","fifty nine","sixty","sixty one","sixty two","sixty three","sixty four","sixty five","sixty six","sixty seven","sixty eight","sixty nine","seventy","seventy one","seventy two","seventy three","seventy four","seventy five","seventy six","seventy seven","seventy eight","seventy nine","eighty","eighty one","eighty two","eighty three","eighty four","eighty five","eighty six","eighty seven","eighty eight","eighty nine","ninety","ninety one","ninety two","ninety three","ninety four","ninety five","ninety six","ninety seven","ninety eight","ninety nine","one hundred","hundred"]);
-const DICTATION_CONTRACTIONS = Object.freeze([["won't", "will not"], ["can't", "can not"], ["cannot", "can not"], ["don't", "do not"], ["doesn't", "does not"], ["didn't", "did not"], ["isn't", "is not"], ["aren't", "are not"], ["wasn't", "was not"], ["weren't", "were not"], ["haven't", "have not"], ["hasn't", "has not"], ["hadn't", "had not"], ["wouldn't", "would not"], ["shouldn't", "should not"], ["couldn't", "could not"], ["it's", "it is"], ["i'm", "i am"], ["they're", "they are"], ["we're", "we are"], ["you're", "you are"], ["he's", "he is"], ["she's", "she is"], ["that's", "that is"], ["there's", "there is"], ["let's", "let us"], ["i've", "i have"], ["you've", "you have"], ["we've", "we have"], ["they've", "they have"], ["i'd", "i would"], ["you'd", "you would"], ["he'd", "he would"], ["she'd", "she would"], ["we'd", "we would"], ["they'd", "they would"], ["i'll", "i will"], ["you'll", "you will"], ["he'll", "he will"], ["she'll", "she will"], ["we'll", "we will"], ["they'll", "they will"]]);
+const DICTATION_CONTRACTIONS = Object.freeze([["won't", "will not"], ["can't", "can not"], ["cannot", "can not"], ["don't", "do not"], ["doesn't", "does not"], ["didn't", "did not"], ["isn't", "is not"], ["aren't", "are not"], ["wasn't", "was not"], ["weren't", "were not"], ["haven't", "have not"], ["hasn't", "has not"], ["hadn't", "had not"], ["wouldn't", "would not"], ["shouldn't", "should not"], ["couldn't", "could not"], ["it's", "it is"], ["i'm", "i am"], ["they're", "they are"], ["we're", "we are"], ["you're", "you are"], ["he's", "he is"], ["she's", "she is"], ["that's", "that is"], ["there's", "there is"], ["let's", "let us"], ["i've", "i have"], ["you've", "you have"], ["we've", "we have"], ["they've", "they have"], ["i'd", "i would"], ["you'd", "you would"], ["he'd", "he would"], ["she'd", "she would"], ["we'd", "we would"], ["they'd", "they would"], ["i'll", "i will"], ["you'll", "you will"], ["he'll", "he will"], ["she'll", "she will"], ["we'll", "we will"], ["they'll", "they will"], ["would've", "would have"], ["could've", "could have"], ["should've", "should have"], ["might've", "might have"], ["must've", "must have"]]);
 export function normalizeDictationText(text) {
   let value = String(text || "").toLowerCase().replace(/[’‘ʼ]/g, "'").replace(/[^a-z0-9' ]+/g, " ");
   value = value.replace(/\b(\d{1,3})\b/g, (match, digits) => {
@@ -344,7 +356,7 @@ function readWritingStore() {
   } catch { return []; }
 }
 function writeWritingStore(list) {
-  try { globalThis.localStorage?.setItem?.(WRITING_LOOP_LS, JSON.stringify(list)); return true; } catch { return false; }
+  try { globalThis.localStorage?.setItem?.(WRITING_LOOP_LS, JSON.stringify(list)); announceLearningWrite(WRITING_LOOP_LS); return true; } catch { return false; }
 }
 export function readWritingRedos() { return readWritingStore(); }
 export function scheduleWritingRedo(session = {}, todayIso = "", daysAhead = 7) {
@@ -399,23 +411,55 @@ export function appendErrorLedger(existing = [], newItems = [], todayIso = "") {
   }
   return merged.slice(0, 200);
 }
-/* v5.77: a ledger answer is accepted only as the full corrected sentence or a
-   95% token match. A random six-character fragment is never enough. */
-export function errorLedgerAnswerMatches(input, fixed) {
-  const target = normalizeBuggy(fixed);
-  const typed = normalizeBuggy(input);
-  if (!target || !typed) return false;
-  if (typed === target) return true;
-  const left = target.split(" ").filter(Boolean), right = typed.split(" ").filter(Boolean);
-  if (!left.length || !right.length) return false;
-  const rows = left.length + 1, cols = right.length + 1;
+/* v5.78: ответ засчитывается, только если исправлен именно ошибочный фрагмент.
+   Без изменений относительно buggy — никогда; вне фрагмента допустима одна
+   мелкая опечатка на каждые 20 слов. */
+function alignDrillTokens(from, to) {
+  const rows = from.length + 1, cols = to.length + 1;
   const dp = Array.from({ length: rows }, () => Array(cols).fill(0));
   for (let i = 0; i < rows; i += 1) dp[i][0] = i;
   for (let j = 0; j < cols; j += 1) dp[0][j] = j;
   for (let i = 1; i < rows; i += 1) {
-    for (let j = 1; j < cols; j += 1) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
+    for (let j = 1; j < cols; j += 1) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (from[i - 1] === to[j - 1] ? 0 : 1));
   }
-  return 1 - dp[left.length][right.length] / Math.max(left.length, right.length) >= 0.95;
+  const ops = [];
+  let i = from.length, j = to.length;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && from[i - 1] === to[j - 1] && dp[i][j] === dp[i - 1][j - 1]) { i -= 1; j -= 1; continue; }
+    if (i > 0 && j > 0 && dp[i][j] === dp[i - 1][j - 1] + 1) { ops.push({ type: "replace", at: i - 1 }); i -= 1; j -= 1; }
+    else if (i > 0 && dp[i][j] === dp[i - 1][j] + 1) { ops.push({ type: "delete", at: i - 1 }); i -= 1; }
+    else { ops.push({ type: "insert", at: i }); j -= 1; }
+  }
+  return ops;
+}
+export function errorLedgerAnswerMatches(input, fixed, buggy = "") {
+  const target = normalizeBuggy(fixed);
+  const typed = normalizeBuggy(input);
+  if (!target || !typed) return false;
+  if (typed === target) return true;
+  const source = normalizeBuggy(buggy);
+  if (!source || typed === source) return false;
+  const right = target.split(" "), wrong = source.split(" "), mine = typed.split(" ");
+  /* критические позиции fixed: всё, что отличается от buggy */
+  const critical = new Set(), gaps = new Set();
+  for (const op of alignDrillTokens(right, wrong)) {
+    if (op.type === "insert") gaps.add(op.at); else critical.add(op.at);
+  }
+  if (!critical.size && !gaps.size) return false;
+  const edits = alignDrillTokens(right, mine);
+  const touchesError = edits.some(op => op.type === "insert"
+    ? gaps.has(op.at) || critical.has(op.at) || critical.has(op.at - 1)
+    : critical.has(op.at) || (op.type === "delete" && (gaps.has(op.at) || gaps.has(op.at + 1))));
+  return !touchesError && edits.length <= Math.floor(right.length / 20);
+}
+export function writingRuleFor(tag) {
+  return tag?.rule || WRITING_CATEGORY_RULES[tag?.category] || "Проверьте эту конструкцию по правилу.";
+}
+/* v5.78: «he go» не должно считаться оставшимся в «he goes» — сравниваем по словам. */
+export function writingQuoteStillPresent(text, quote) {
+  const needle = normalizeBuggy(quote);
+  if (!needle) return false;
+  return ` ${normalizeBuggy(text)} `.includes(` ${needle} `);
 }
 export function splitWritingSentences(text) {
   return String(text || "").split(/[.!?]+/).map(part => part.trim()).filter(Boolean);
@@ -432,6 +476,7 @@ export function buildWritingLedgerEntries({ originalText = "", editedText = "", 
   for (const tag of list) {
     const quote = String(tag?.quote || "").trim();
     if (!quote || stillThere.has(quote.toLowerCase())) continue;
+    if (!String(tag?.fixed || tag?.corrected || "").trim() && writingQuoteStillPresent(editedText, quote)) continue;
     const fixedDirect = String(tag?.fixed || tag?.corrected || "").trim();
     const at = original.findIndex(sentence => sentence.toLowerCase().includes(quote.toLowerCase()));
     const buggy = at >= 0 ? original[at] : quote;
@@ -449,7 +494,7 @@ export function readErrorLedger() {
   } catch { return RUSSIAN_L1_STARTER_ERRORS.map(item => ({ ...item })); }
 }
 export function writeErrorLedger(list) {
-  try { globalThis.localStorage?.setItem?.(ERROR_LEDGER_LS, JSON.stringify(Array.isArray(list) ? list.slice(0, 200) : [])); return true; } catch { return false; }
+  try { globalThis.localStorage?.setItem?.(ERROR_LEDGER_LS, JSON.stringify(Array.isArray(list) ? list.slice(0, 200) : [])); announceLearningWrite(ERROR_LEDGER_LS); return true; } catch { return false; }
 }
 const seedHash = (value, salt) => {
   const text = `${salt}|${value}`;
@@ -1129,9 +1174,9 @@ export function saveDraft(storage, draft, now = Date.now()) {
     question_en: strOf(draft.question_en, 400), target_keys: (draft.target_keys || []).map(x => strOf(x, 300)).filter(Boolean).slice(0, 3), target_lemmas: (draft.target_lemmas || []).map(x => strOf(x, 80)).filter(Boolean).slice(0, 3), user_text: strOf(draft.user_text, 2000) };
   if (draft.b1_sentence) rec.b1_sentence = strOf(draft.b1_sentence, 300);
   const list = readDrafts(storage).filter(d => d.id !== rec.id); list.push(rec);
-  storage.setItem(DRAFTS_KEY, JSON.stringify(list.slice(-DRAFTS_MAX))); return rec;
+  storage.setItem(DRAFTS_KEY, JSON.stringify(list.slice(-DRAFTS_MAX))); announceLearningWrite(DRAFTS_KEY); return rec;
 }
-export function removeDraft(storage, id) { storage.setItem(DRAFTS_KEY, JSON.stringify(readDrafts(storage).filter(d => d.id !== id))); }
+export function removeDraft(storage, id) { storage.setItem(DRAFTS_KEY, JSON.stringify(readDrafts(storage).filter(d => d.id !== id))); announceLearningWrite(DRAFTS_KEY); }
 
 /* ---- учёт применённых слов: профиль или событие ---- */
 export function reportOutputUsage(app, payload, doc = globalThis.document) {
@@ -1213,7 +1258,6 @@ const RUNGLISH_TRAP_SEED = Object.freeze([
   { id: "influence-on-verb", cat: "grammar", pattern: "influence on people", replacement: "influence people", wrong: "Advertising can influence on people.", right: "Advertising can influence people.", whyRu: "Глагол influence не требует on; предлог нужен только существительному influence on.", exampleEn: "Media influence public opinion." },
   { id: "pay-attention-on", cat: "preposition", pattern: "pay attention on", replacement: "pay attention to", wrong: "Governments must pay attention on this problem.", right: "Governments must pay attention to this problem.", whyRu: "Устойчивое сочетание: pay attention to.", exampleEn: "Pay attention to the details." },
   { id: "at-the-end-we", cat: "preposition", pattern: "at the end we", replacement: "in the end we", wrong: "At the end we chose the cheaper plan.", right: "In the end we chose the cheaper plan.", whyRu: "At the end — о конце объекта. «В итоге» — in the end.", exampleEn: "In the end, it worked out." },
-  { id: "in-general", cat: "register", pattern: "in general", replacement: "broadly speaking", wrong: "In general, this trend is positive.", right: "Broadly speaking, this trend is positive.", whyRu: "In general встречается в каждом втором эссе. Разнообразьте: broadly speaking, overall.", exampleEn: "Broadly speaking, the idea holds." },
   { id: "very-important", cat: "register", pattern: "very important", replacement: "crucial", wrong: "Sleep is very important for memory.", right: "Sleep is crucial for memory.", whyRu: "Very + прилагательное звучит слабо. Точнее: crucial, pivotal, vital.", exampleEn: "Trust is crucial in teams." },
   { id: "very-big", cat: "register", pattern: "very big", replacement: "substantial", wrong: "The company faces a very big risk.", right: "The company faces a substantial risk.", whyRu: "Вместо very big лучше substantial или considerable.", exampleEn: "They made a substantial investment." },
   { id: "make-a-research", cat: "collocation", pattern: "make a research", replacement: "conduct research", wrong: "Scientists make a research on sleep.", right: "Scientists conduct research on sleep.", whyRu: "Исследование «проводят»: conduct research, не make a research.", exampleEn: "They conduct research every year." },
@@ -1838,7 +1882,11 @@ export function installIelts(app) {
     const list = WRITING_C1_BLUEPRINTS.filter(item => state.type === "all" || item.type === state.type);
     const listBox = h("div", "ielts-writing-list");
     for (const item of list) {
-      const tile = btn("", "ielts-writing-item" + (state.id === item.id ? " is-active" : ""), () => { writing = { type: state.type, id: item.id }; renderWriting(); });
+      const tile = btn("", "ielts-writing-item" + (state.id === item.id ? " is-active" : ""), () => {
+        writing = { type: state.type, id: item.id };
+        renderWriting();
+        dlg.querySelector('[data-testid="ielts-writing-detail"]')?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+      });
       tile.setAttribute("data-testid", "ielts-writing-" + item.id);
       tile.append(h("strong", "", item.promptEn), h("span", "ielts-sub", (WRITING_TYPE_LABELS[item.type] || item.typeRu) + " · " + item.c1Lexis.slice(0, 2).join(", ")));
       listBox.append(tile);
@@ -2507,7 +2555,6 @@ export function installIelts(app) {
     const r = await app.aiTutor.callJson({ system, user: `Task type: ${state.taskType}\nEssay:\n${state.text}`, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_CHECK_TIMEOUT_MS, maxTokens: OUTPUT_CHECK_MAX_TOKENS });
     return parseWritingTags(r?.data);
   }
-  function writingRuleFor(tag) { return tag?.rule || WRITING_CATEGORY_RULES[tag?.category] || "Проверьте эту конструкцию по правилу."; }
   function dueRedoPanel() {
     const box = h("div", "writing-due");
     box.setAttribute("data-testid", "writing-due-redos");
@@ -2614,11 +2661,12 @@ export function installIelts(app) {
         writingLoop.structure = assessWritingStructure(text, writingLoop.taskType);
         writingLoop.tags = [];
         writingLoop.note = "";
+        writingLoop.offline = !canAi();
         pass1.disabled = true;
         note.textContent = "Ищу ошибки по категориям…";
         if (canAi()) {
           try { writingLoop.tags = await requestWritingTags(writingLoop); }
-          catch (error) { if (error?.name === "AbortError") return; writingLoop.note = "ИИ недоступен: показана объективная диагностика без исправлений."; }
+          catch (error) { if (error?.name === "AbortError") return; writingLoop.offline = true; writingLoop.note = "ИИ недоступен: показана объективная диагностика без исправлений."; }
         } else writingLoop.note = "Офлайн-режим: теги ошибок появятся с ключом ИИ, диагностика и чек-лист работают сейчас.";
         writingLoop.diagnostics = computeWritingDiagnostics(writingLoop.text, writingLoop.tags);
         stopLoopTimer();
@@ -2642,7 +2690,9 @@ export function installIelts(app) {
       for (const check of state.structure) checklist.append(h("p", "writing-check" + (check.done ? " is-done" : ""), `${check.done ? "✓" : "—"} ${check.label}`));
       wrap.append(h("p", "ielts-verdict", "Структура: 5 объективных проверок"), checklist);
       if (state.diagnostics) {
-        const strip = h("p", "writing-strip", `Ошибок на 100 слов: ${state.diagnostics.errorsPer100} · слов: ${state.diagnostics.wordCount}`);
+        const strip = h("p", "writing-strip", state.offline && !state.tags.length
+          ? `Офлайн-проверка: явных шаблонных меток не найдено · слов: ${state.diagnostics.wordCount}`
+          : `Ошибок на 100 слов: ${state.diagnostics.errorsPer100} · слов: ${state.diagnostics.wordCount}`);
         wrap.append(strip);
         if (state.diagnostics.repeatedLemmas.length) wrap.append(h("p", "writing-repeat", "Повторы: " + state.diagnostics.repeatedLemmas.join(", ")));
       }
@@ -2668,7 +2718,7 @@ export function installIelts(app) {
       const pass2 = btn("Проход 2 · Показать правила", "ielts-primary writing-pass2", () => {
         writingLoop.editText = editor.value;
         const edited = editor.value.toLowerCase();
-        writingLoop.remaining = writingLoop.tags.filter(tag => tag.quote && edited.includes(tag.quote.toLowerCase()));
+        writingLoop.remaining = writingLoop.tags.filter(tag => tag.quote && writingQuoteStillPresent(edited, tag.quote));
         stopLoopTimer();
         writingLoop.stage = 4;
         renderWritingLoop();
@@ -2694,8 +2744,10 @@ export function installIelts(app) {
       if (remaining.length) wrap.append(list);
       const correctedEntries = buildWritingLedgerEntries({ originalText: state.text, editedText: state.editText, tags: state.tags, remaining, source: "user" });
       const appended = appendErrorLedger(readErrorLedger(), correctedEntries, new Date().toISOString().slice(0, 10));
-      writeErrorLedger(appended);
-      wrap.append(h("p", "ielts-muted", `В банк ошибок добавлено: ${correctedEntries.length}. Повторяйте их вперемешку, чтобы не заучить порядок.`));
+      const ledgerSaved = writeErrorLedger(appended);
+      wrap.append(h("p", "ielts-muted", ledgerSaved
+        ? `В банк ошибок добавлено: ${correctedEntries.length}. Повторяйте их вперемешку, чтобы не заучить порядок.`
+        : "Не удалось сохранить банк ошибок: в браузере нет места или запись запрещена."));
       wrap.append(h("div", "ielts-row", btn("Сравнить с моделью", "ielts-primary", () => { writingLoop.stage = 5; renderWritingLoop(); })));
     } else if (state.stage === 5) {
       const chosen = currentWritingPrompt(state);
@@ -2716,15 +2768,15 @@ export function installIelts(app) {
       const save = btn("В словарь SRS", "ielts-secondary", async () => {
         const phrases = collocations.value.split(/[,\n]+/).map(item => item.trim()).filter(Boolean).slice(0, 2);
         if (!phrases.length) { saveNote.textContent = "Впишите 1–2 коллокации."; return; }
-        let saved = 0;
+        let saved = 0, failure = "";
         for (const phrase of phrases) {
           try {
             const result = await app.dictionary?.saveCard?.({ lemma: phrase.toLowerCase(), surface: phrase, translation: "", status: "active", tags: ["Writing", "Collocation"], addedDate: new Date().toISOString().slice(0, 10) });
             if (result !== false) saved += 1;
-          } catch { /* карточка не критична */ }
+          } catch (error) { failure = String(error?.message || error || ""); console.warn("writing srs save failed", error); }
         }
         writingLoop.savedCollocations = phrases;
-        saveNote.textContent = saved ? `В SRS добавлено: ${saved}.` : "Не удалось добавить — словарь ещё загружается.";
+        saveNote.textContent = saved ? `В SRS добавлено: ${saved}.` : failure ? `Не удалось добавить: ${failure}` : "Не удалось добавить — словарь ещё загружается.";
       });
       save.setAttribute("data-testid", "writing-save-collocations");
       wrap.append(collocations, h("div", "ielts-row", save), saveNote);
@@ -2773,10 +2825,10 @@ export function installIelts(app) {
   function normalizeDrillAnswer(text) {
     return String(text ?? "").toLowerCase().replace(/[’]/g, "'").replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim();
   }
-  function startErrorDrill(mode = "interleaved", focusCategory = "") {
+  function startErrorDrill(mode = "interleaved", focusCategory = "", round = 0) {
     const ledger = readErrorLedger();
-    const order = buildInterleavedGrammarDrill(ledger, { mode, focusCategory, count: 5, seed: new Date().toISOString().slice(0, 10) });
-    errorDrill = { mode, focusCategory, order, index: 0, checked: false, answer: "", correct: false, ledger };
+    const order = buildInterleavedGrammarDrill(ledger, { mode, focusCategory, count: 5, seed: `${new Date().toISOString().slice(0, 10)}|${round}` });
+    errorDrill = { mode, focusCategory, order, index: 0, checked: false, answer: "", correct: false, ledger, round, counted: new Set() };
     renderErrorDrill();
   }
   function renderErrorDrill() {
@@ -2804,7 +2856,13 @@ export function installIelts(app) {
       wrap.append(cats);
     }
     const item = state.order[state.index];
-    if (!item) {
+    if (!item && state.order.length) {
+      const done = h("p", "ielts-verdict", `Сет завершён · засчитано ${state.counted.size} из ${state.order.length}`);
+      done.setAttribute("data-testid", "error-ledger-done");
+      const again = btn("Сет завершён · Начать новый", "ielts-primary", () => startErrorDrill(state.mode, state.focusCategory, state.round + 1));
+      again.setAttribute("data-testid", "error-ledger-restart");
+      wrap.append(done, h("div", "ielts-row", again));
+    } else if (!item) {
       wrap.append(h("p", "ielts-muted", "В этом режиме пока нет готовых пар «ошибка → исправление». Добавьте свои ошибки в Writing Loop."));
     } else {
       wrap.append(h("p", "ielts-muted", `Задание ${state.index + 1} из ${state.order.length} · ${WRITING_CATEGORY_LABELS[item.category] || item.category}`));
@@ -2826,14 +2884,16 @@ export function installIelts(app) {
       const check = btn("Проверить", "ielts-primary", () => {
         const typed = normalizeDrillAnswer(answer.value);
         if (!typed) { verdict.textContent = "Сначала введите исправление."; return; }
-        const ok = errorLedgerAnswerMatches(answer.value, item.fixed);
+        const ok = errorLedgerAnswerMatches(answer.value, item.fixed, item.buggy);
         errorDrill.answer = answer.value;
         errorDrill.checked = true;
         errorDrill.correct = ok;
-        if (ok) {
-          const nextLedger = ledger.map(entry => entry.id === item.id ? { ...entry, masteredCount: (Number(entry.masteredCount) || 0) + 1 } : entry);
+        const key = item.id || item.buggy;
+        if (ok && !errorDrill.counted.has(key)) {
+          const nextLedger = errorDrill.ledger.map(entry => (entry.id || entry.buggy) === key ? { ...entry, masteredCount: (Number(entry.masteredCount) || 0) + 1 } : entry);
           errorDrill.ledger = nextLedger;
-          writeErrorLedger(nextLedger);
+          if (writeErrorLedger(nextLedger)) errorDrill.counted.add(key);
+          else app.notify?.("Не удалось сохранить прогресс банка ошибок.");
         }
         renderErrorDrill();
       });
@@ -2959,13 +3019,13 @@ export function installIelts(app) {
       if (st.feedback.length) for (const item of st.feedback) box.append(h("p", "ielts-anchor", "· " + item.message));
       else box.append(h("p", "ielts-muted", "Явных повторов и заполнителей не видно — держите тот же темп."));
       const m = st.results[0];
-      box.append(h("p", "ielts-muted", `Объективно: ${m.wpmLabel} ${m.wpm} слов/мин · длинных пауз ${m.longPausesPerMin}/мин.`));
+      box.append(h("p", "ielts-muted", `Объективно: ${m.wpmLabel} ${formatSpeakingWpm(m.wpm, m.capped)} слов/мин · длинных пауз ${m.longPausesPerMin}/мин.`));
       box.append(btn("К раунду 2 · " + st.rounds[1] + " сек", "ielts-primary", () => beginSpeaking432Round(st, 1)));
       body.append(box);
     } else if (st.phase === "done") {
       const box = h("div", "ielts-feedback");
       box.append(h("p", "ielts-verdict", "Три раунда завершены"));
-      for (const r of st.results) box.append(h("p", "ielts-anchor", `Раунд ${r.round} · ${pluralizeRuWords(r.wordCount)} · ${r.wpmLabel || "Темп речи"} ${r.wpm} слов/мин · пауз ≥1.2 с: ${r.longPauseCount} (${r.longPausesPerMin}/мин)`));
+      for (const r of st.results) box.append(h("p", "ielts-anchor", `Раунд ${r.round} · ${pluralizeRuWords(r.wordCount)} · ${r.wpmLabel || "Темп речи"} ${formatSpeakingWpm(r.wpm, r.capped)} слов/мин · пауз ≥1.2 с: ${r.longPauseCount} (${r.longPausesPerMin}/мин)`));
       const history = Array.isArray(st.history) ? st.history : readSpeaking432Sessions();
       const previous = history.length > 1 ? history[history.length - 2] : null;
       if (previous && Number.isFinite(Number(previous.avgWpm)) && Number.isFinite(Number(history[history.length - 1]?.avgWpm))) {

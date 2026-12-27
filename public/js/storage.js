@@ -67,6 +67,8 @@ export function chooseProgressRecord(record, snapshot, bookId) {
    жила со старым состоянием до перезагрузки. Теперь есть общий канал BroadcastChannel
    с резервным слушателем storage (для браузеров без BroadcastChannel). */
 export const SYNC_CHANNEL_NAME = "life_hub_sync_v1";
+/* v5.78: Safari в приватном режиме отвечает UnknownError — говорим об этом прямо. */
+export const PRIVATE_STORAGE_MESSAGE = "Приватный режим браузера ограничивает локальное хранилище";
 
 export function createSyncBus({ channelName = SYNC_CHANNEL_NAME, storage: ls = globalThis.localStorage, win = globalThis } = {}) {
   const listeners = new Set();
@@ -595,7 +597,8 @@ class Storage {
         this.backend = "memory";
       };
       this.backend = "indexeddb";
-    } catch {
+    } catch (error) {
+      if (error?.name === "UnknownError") this.privateModeLimited = true;
       try {
         localStorage.setItem("ear-probe", "1");
         localStorage.removeItem("ear-probe");
@@ -934,6 +937,7 @@ class Storage {
       const root = await navigator.storage.getDirectory();
       return await root.getDirectoryHandle("ear-books", { create });
     } catch (error) {
+      if (error.name === "UnknownError") { this.privateModeLimited = true; return null; }
       if (["NotFoundError", "SecurityError", "NotAllowedError", "NotSupportedError"].includes(error.name)) return null;
       throw error;
     }
