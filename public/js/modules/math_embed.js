@@ -566,6 +566,8 @@ function mathLeafScore(value, depth = 0) {
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (!trimmed) return 0;
+    /* v5.80: статусы задач — слова, и решённая задача тоже прогресс. */
+    if (trimmed === "solved") return 1;
     try { return mathLeafScore(JSON.parse(trimmed), depth + 1); } catch { return 0; }
   }
   return 0;
@@ -585,14 +587,51 @@ export function emitMathActivity(target = typeof window === "undefined" ? null :
 }
 
 /* v4.4: слияние по максимуму/объединению, а не «локальное всегда главнее».
-   Раньше локальный устаревший ноль затирал реальный прогресс с другого устройства.
-   Для числовых значений берём максимум, для объектов — рекурсивное объединение,
-   для строк — более длинную (она содержит больше пройденного материала). */
+   v5.80: «Живая математика» хранит в localStorage JSON-строки, поэтому сначала
+   разбираем их и объединяем по задачам и профилям. Раньше побеждала более длинная
+   строка целиком, и решённые задачи с другого устройства пропадали. */
+const MATH_STATUS_RANK = Object.freeze({ none: 0, solving: 1, peeked: 2, solved: 3 });
+const MATH_DEFAULT_PROFILE_NAME = "Читатель";
+
+function parseMathJson(text) {
+  try { return { ok: true, value: JSON.parse(text) }; } catch { return { ok: false, value: null }; }
+}
+
+function mergeMathList(localList, remoteList) {
+  const identity = item => (item && typeof item === "object" && item.id != null ? "id:" + item.id : "v:" + JSON.stringify(item));
+  const out = new Map(localList.map(item => [identity(item), item]));
+  for (const item of remoteList) {
+    const key = identity(item);
+    const mine = out.get(key);
+    if (mine === undefined) { out.set(key, item); continue; }
+    if (!mine || typeof mine !== "object") continue;
+    /* Профиль по умолчанию на новом устройстве не должен стирать настроенный. */
+    const untouched = mine.name === MATH_DEFAULT_PROFILE_NAME && item.name && item.name !== MATH_DEFAULT_PROFILE_NAME;
+    out.set(key, untouched ? { ...mine, ...item } : { ...item, ...mine });
+  }
+  return [...out.values()];
+}
+
 function mergeMathValue(localValue, remoteValue) {
   if (localValue == null) return remoteValue;
   if (remoteValue == null) return localValue;
   if (typeof localValue === "number" && typeof remoteValue === "number") return Math.max(localValue, remoteValue);
-  if (typeof localValue === "string" && typeof remoteValue === "string") return localValue.length >= remoteValue.length ? localValue : remoteValue;
+  if (typeof localValue === "boolean" && typeof remoteValue === "boolean") return localValue || remoteValue;
+  if (typeof localValue === "string" && typeof remoteValue === "string") {
+    if (localValue === remoteValue) return localValue;
+    if (localValue in MATH_STATUS_RANK && remoteValue in MATH_STATUS_RANK) {
+      return MATH_STATUS_RANK[remoteValue] > MATH_STATUS_RANK[localValue] ? remoteValue : localValue;
+    }
+    const local = parseMathJson(localValue);
+    const remote = parseMathJson(remoteValue);
+    if (local.ok && remote.ok && local.value && remote.value && typeof local.value === "object" && typeof remote.value === "object") {
+      const merged = JSON.stringify(mergeMathValue(local.value, remote.value));
+      return merged === JSON.stringify(local.value) ? localValue : merged;
+    }
+    /* Настройки (тема, активный профиль, последняя страница) остаются местными. */
+    return localValue;
+  }
+  if (Array.isArray(localValue) && Array.isArray(remoteValue)) return mergeMathList(localValue, remoteValue);
   if (typeof localValue === "object" && typeof remoteValue === "object") {
     const out = { ...remoteValue };
     for (const [key, value] of Object.entries(localValue)) out[key] = mergeMathValue(value, remoteValue[key]);

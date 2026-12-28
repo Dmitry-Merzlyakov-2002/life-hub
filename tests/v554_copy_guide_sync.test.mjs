@@ -43,7 +43,7 @@ test("v5.54 COPY: ключи ИИ описаны честно, без ложно
 test("v5.54 GUIDE: ровно пять вкладок, актуальные возможности и legacy-маркеры", () => {
   const guide = readSource("js/guide.js");
   const labels = [...guide.matchAll(/\{ id: "(start|modules|reading|sync|formats)", label: "([^"]+)"/g)].map(match => match[2]);
-  assert.deepEqual(labels, ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
+  assert.deepEqual(labels, ["Старт", "12 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
   assert.equal(labels.length, 5);
   assert.equal(guide.includes("Google-10k"), false);
   for (const needle of [
@@ -113,10 +113,10 @@ test("v5.54 SHELL: 119 одинаковых путей, library.json после�
 
 test("v5.54 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.79");
+  assert.equal(version, "5.81");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v579-1");
+  assert.equal(shell, "ear-shell-v581-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));

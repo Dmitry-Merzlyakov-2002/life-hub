@@ -300,10 +300,10 @@ test("v5.56 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.56 VERSION: shell, docs, CI, guide и backup синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.79");
+  assert.equal(version, "5.81");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v579-1");
+  assert.equal(shell, "ear-shell-v581-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -334,7 +334,7 @@ test("v5.56 SHELL: 119 путей в sw и offline, library.json последн�
 test("v5.56 GUIDE: ровно пять вкладок и legacy-маркеры не потеряны", () => {
   const guide = readSource("js/guide.js");
   const labels = [...guide.matchAll(/\{ id: "(start|modules|reading|sync|formats)", label: "([^"]+)"/g)].map(match => match[2]);
-  assert.deepEqual(labels, ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
+  assert.deepEqual(labels, ["Старт", "12 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
   for (const marker of ["v5.9", "v5.49", "v5.50", "v5.51", "v5.52", "v5.53", "v5.55", "v5.56", "Что нового в v5.56"]) {
     assert.ok(guide.includes(marker), `guide.js потерял ${marker}`);
   }

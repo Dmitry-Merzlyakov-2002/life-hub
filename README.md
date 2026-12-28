@@ -11,7 +11,7 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.79
+# English Audio Reader (`earApp`) · MONOLITH v5.81
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -142,6 +142,25 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 - **Оболочка:** `ear-shell-v565-1`, 119 путей, без миграций БД.
 
 
+
+## MONOLITH v5.81 — Final Code-Freeze, проход 2
+
+- Расходы: ссылка на пространство пары (`wsId`, `wsCreatedAt`, `wsJoinedAt`, `hasExpenses`) синхронизируется через `hub_sync/expenses_subs.wsLink` и `hub_prefs.expensesLink`; правила — `mergeExpensesPrefs` в `sync_merge.js`. Пустой новый локальный код не перетирает облачный; явное присоединение по коду партнёра выигрывает.
+- Планнер: `plannerFloatLayout` / `plannerFloatStep` / `startPlannerFloatField` (rAF, только `transform`), настройка `sphereMotion`, учёт `prefers-reduced-motion`.
+- Визуал: иерархия шрифтов плиток, прокрутка Roadmap, ширина Переводчика, вкладки Новостей и студии английского, сетка кнопок Произношения, Dual Coding Zoom без `©` на картинках (`cleanDualGloss`).
+- Доступность: `--muted` светлых тем затемнён, общий цвет плейсхолдеров, цели касания 44px; ридер остаётся `inert` после закрытия Сундучка поверх Хаба.
+- Проверки: `tests/v581_visual_polish_freeze.test.mjs`.
+- Версии: `APP_VERSION=APP_RELEASE=5.81`, `SHELL_CACHE=ear-shell-v581-1` (119 путей, `./data/library.json` последним).
+
+## MONOLITH v5.80 — Final Freeze, проход 1
+
+- Уведомления: действия «Готово»/«+15 мин» и переход по нажатию работают и при закрытом PWA (параметры `reminderAction/reminderKind/reminderId/reminderKey/reminderTime`); `completeTaskById`, `completeHabitTodayById`. Тихий режим `hub_quiet_mode_v1`, английские напоминания `hub_english_reminders_v1` (синхронизация и USB), `.ics`. Пуш-сервера нет: в фоне гарантирует только календарь.
+- ИИ: обрезанный JSON (`MAX_TOKENS`/`length`) переключает модель; Writing Loop требует массив `errors` и дословную цитату; единые четыре критерия без баллов.
+- Данные: `alignEditedSentence`, объединяющий импорт математики, откат Roadmap при `QuotaExceededError`, честный «Нагон», порция SRS 50.
+- Воркер новостей: английские темы только целыми словами (нужен отдельный деплой Cloudflare Worker).
+- CI: `scripts/smoke_browser.mjs` (Chromium: запуск Hub, ноль `pageerror`, ноль горизонтального переполнения, 12 плиток).
+- Проверки: `tests/v580_core_freeze.test.mjs`.
+- Версии: `APP_VERSION=APP_RELEASE=5.80`, `SHELL_CACHE=ear-shell-v580-1` (119 путей, `./data/library.json` последним).
 
 ## MONOLITH v5.79 — Dual Coding v2 Hybrid Atlas Release
 

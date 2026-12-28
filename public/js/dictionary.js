@@ -234,6 +234,17 @@ export function safeDictPath(path) {
   return "./data/dict/" + path;
 }
 /* v5.78 (P1-7): сырую вики-разметку из словарных данных не показываем. */
+/* v5.80: короткая помета регистра, чтобы книжная или устаревшая лексика из романов
+   не уезжала в IELTS Task 2 незамеченной. */
+export const QUICK_REGISTER_RULE = ' Добавь в тот же JSON поле "register": "literary" (книжное/поэтическое), "archaic" (устаревшее) или "" (нейтральное и прочее).';
+export function withRegisterCue(translation, register) {
+  const text = String(translation || "").trim();
+  if (!text) return "";
+  const kind = String(register || "").toLowerCase();
+  const cue = kind.includes("archaic") ? "устар." : kind.includes("literary") ? "книжн." : "";
+  return cue && !text.includes(cue) ? `${text} (${cue})` : text;
+}
+
 export function cleanWikiGloss(text) {
   return String(text ?? "")
     .replace(/\[\[[^\[\]|]*\|([^\[\]]*)\]\]/g, "$1")
@@ -1365,8 +1376,8 @@ export function installDictionary(app) {
     const ai = app.aiTutor; if (!ai?.callJson || globalThis.navigator?.onLine === false) return "";
     try {
       const system = 'Ты лексикограф уровня C1–C2 и преподаватель английского для русскоязычного ученика. Сначала определи точное значение слова или идиомы В ЭТОМ контексте, затем оттенок и регистр, затем объясни выбор автора. Не добавляй вежливых вступлений, извинений и выдуманной этимологии. Верни только JSON {"translation":"1–3 точных русских перевода через запятую","nuance_ru":"оттенок и регистр в одном предложении","examples":[{"en":"современный пример C1","ru":"русский перевод"},{"en":"второй пример C1","ru":"русский перевод"}]}.';
-      const res = await ai.callJson({ system, user: JSON.stringify({ word, context: String(context || "").slice(0, 240) }), profile: "reasoning", maxTokens: 520, timeoutMs: 15000, temperature: 0 });
-      const tr = String(res?.data?.translation || "").trim().slice(0, 120); if (!tr) return "";
+      const res = await ai.callJson({ system: system + QUICK_REGISTER_RULE, user: JSON.stringify({ word, context: String(context || "").slice(0, 240) }), profile: "reasoning", maxTokens: 520, timeoutMs: 15000, temperature: 0 });
+      const tr = withRegisterCue(String(res?.data?.translation || "").trim().slice(0, 120), res?.data?.register); if (!tr) return "";
       const keys = Object.keys(store); if (keys.length > 300) for (const k of keys.slice(0, keys.length - 250)) delete store[k];
       store[key] = tr; try { localStorage.setItem(QUICK_RU_KEY, JSON.stringify(store)); } catch { /* квота */ }
       return tr;

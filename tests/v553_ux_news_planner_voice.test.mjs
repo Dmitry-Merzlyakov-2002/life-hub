@@ -117,7 +117,7 @@ test("v5.53 NEWS: метаданные, keep-alive и возобновление
   assert.ok(sound.includes("playback.isRecording()"));
 });
 
-test("v5.53 PLANNER: двухстрочный перенос, pan-y и высота по нижней кромке", () => {
+test("v5.53 PLANNER: двухстрочный перенос, pan-y и высота по нижней кромке", async () => {
   const css = readSource("css/modules/planner.css");
   assert.match(css, /\.planner-sphere-field\.is-magnetic > \[data-shape\]\s*\{[^}]*touch-action:\s*pan-y/);
   assert.match(css, /\.planner-rollover-row\s*\{[^}]*flex-direction:\s*column/);
@@ -128,7 +128,11 @@ test("v5.53 PLANNER: двухстрочный перенос, pan-y и высо�
   assert.ok(js.includes('class: "planner-rollover-main"'));
   assert.ok(js.includes('class: "planner-rollover-actions"'));
   assert.ok(js.includes("Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10"));
-  assert.ok(js.includes("Math.ceil(Math.max(240, maxItemBottom + 44))"));
+  /* v5.81: высоту поля задаёт раскладка свободного дрейфа — все сферы обязаны помещаться внутри. */
+  const { plannerFloatLayout } = await import("../public/js/modules/planner.js");
+  const layout = plannerFloatLayout(Array(12).fill(56), { width: 340, minHeight: 360 });
+  assert.ok(layout.height >= 360);
+  assert.ok(layout.items.every(item => item.y - item.r >= 0 && item.y + item.r <= layout.height));
 });
 
 test("v5.53 VOICE: ошибки, прогрев микрофона и открытое превью", () => {
@@ -205,10 +209,10 @@ test("v5.53 CI: 12 палитр WCAG AA, 119 путей и Zero-XSS", () => {
 
 test("v5.53 DOCS: версия, README fences и CURRENT_SPEC на байте 0", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.79");
+  assert.equal(version, "5.81");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v579-1");
+  assert.equal(shell, "ear-shell-v581-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));

@@ -10,6 +10,17 @@
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { readGentleEnglish } from "../storage.js";
 
+/* v5.80: единая качественная планка английских проверок (копия одинакова во всех модулях,
+   проверяется тестом): только критерии, без чисел и оценок. */
+const BAND8_RUBRIC = [
+  "Judge against one qualitative standard, the IELTS band-eight level, with exactly four criteria:",
+  "(1) Task Response: every part of the task or both views answered, a clear position, developed support (if no task is given, whether the text makes its point completely);",
+  "(2) Coherence & Cohesion: paragraph logic, precise referencing with this/such/these, no mechanical linkers;",
+  "(3) Lexical Resource: precise collocation and register, no B1 verb+noun calques such as 'do a decision';",
+  "(4) Grammatical Range & Accuracy: articles, subject-verb agreement, controlled complex clauses.",
+  "Never state a band or any numeric score. No empty praise."
+].join(" ");
+
 export const ROADMAP_LS = "hub_roadmap_v1";
 export const ROADMAP_VERSION = 1;
 export const ROADMAP_PACE_MODES = Object.freeze(["normal", "catchup"]);
@@ -475,7 +486,7 @@ function roadmapChapterTheme(phase) {
   return text || "Этап маршрута";
 }
 
-/* Канонические уроки по порядку: #1 … #131, включая уже закрытые. */
+/* Канонические уроки по порядку: #1 … #129, включая уже закрытые. */
 export function roadmapCanonicalLessons(roadmap) {
   return roadmapQueueEntries(roadmap).map((entry, index) => ({
     id: String(entry.task.id || entry.key),
@@ -629,12 +640,17 @@ export function computeCatchUpDays(pendingCount, startDate, examDate, {
     return { finishIso: left > 0 ? "" : lastIso, left, offset };
   };
   const normal = finishFor(0);
+  const examPassed = Boolean(exam && exam < start);
   let days = 0;
+  let late = false;
   if (exam && (!normal.finishIso || normal.finishIso > exam)) {
     const hard = Math.max(1, Math.trunc(Number(maxDays) || 370));
     const top = finishFor(hard);
-    if (!top.finishIso || top.finishIso > exam) {
-      days = hard;
+    if (examPassed || !top.finishIso || top.finishIso > exam) {
+      /* v5.80: успеть нельзя — нагон длится ровно столько, сколько сам план,
+         а не до технического предела поиска. */
+      late = true;
+      days = top.finishIso ? roadmapDaysBetween(start, top.finishIso) + 1 : 0;
     } else {
       let low = 0;
       let high = hard;
@@ -654,7 +670,9 @@ export function computeCatchUpDays(pendingCount, startDate, examDate, {
     finishIso: chosen.finishIso,
     catchUpEndIso,
     normalResumeIso: days > 0 ? shiftIsoDate(start, days) : start,
-    pendingCount: pending
+    pendingCount: pending,
+    late,
+    examPassed
   };
 }
 
@@ -671,11 +689,25 @@ export function roadmapLessonCounts(tasks) {
   return { total: lessons.length, done, percent: lessons.length ? Math.round((done / lessons.length) * 100) : 0 };
 }
 
-/* v5.43 (AUDIT-W3): «остался 131 урок» / «осталось 2 урока» — согласование по числу. */
+/* v5.43 (AUDIT-W3): «остался 129 уроков» / «осталось 2 урока» — согласование по числу. */
 export function roadmapRemainPhraseRu(count) {
   const n = Math.abs(Math.trunc(Number(count) || 0));
   const verb = n % 10 === 1 && n % 100 !== 11 ? "остался" : "осталось";
   return `${verb} ${n} ${roadmapPluralRu(n, "урок", "урока", "уроков")}`;
+}
+
+export const ROADMAP_EXAM_PASSED_NOTE = "Дата экзамена прошла — можно обновить дату в настройках";
+export const ROADMAP_EXAM_LATE_NOTE = "При текущем темпе финиш позже экзамена — включите «Фокус 80/20»";
+
+/* v5.80: одна честная строка, если экзамен прошёл или финиш плана позже него. */
+export function roadmapExamWarning({ todayIso, examIso, finishIso = "", focusActive = false } = {}) {
+  const today = normalizeIsoDate(todayIso, "");
+  const exam = normalizeIsoDate(examIso, "");
+  if (!today || !exam) return "";
+  if (exam < today) return ROADMAP_EXAM_PASSED_NOTE;
+  const finish = normalizeIsoDate(finishIso, "");
+  if (!finish || finish <= exam) return "";
+  return focusActive ? "При текущем темпе финиш позже экзамена" : ROADMAP_EXAM_LATE_NOTE;
 }
 
 /* Текст ритма без двойных точек: «Финиш: … · нагон N дн. · При обычном ритме: …». */
@@ -683,11 +715,13 @@ export function roadmapPaceStatus(roadmap, {
   todayIso = localDayKey(),
   paceMode = roadmapPaceMode(roadmap),
   extraSlots,
-  examDate = ""
+  examDate = "",
+  focusActive = false
 } = {}) {
   const today = normalizeIsoDate(todayIso, localDayKey());
   const mode = paceMode === "catchup" ? "catchup" : "normal";
   const queue = roadmapTodayQueue(roadmap, { todayIso: today, paceMode: mode, extraSlots });
+  const hasExam = roadmap?.kind === "ielts" || Boolean(roadmap?.examDate);
   if (!queue.pending.length) return { text: "Все дела закрыты — очередь пуста.", mode, finishIso: "", normalFinishIso: "", catchUpDays: 0, normalResumeIso: "" };
   const exam = normalizeIsoDate(examDate || roadmap?.examDate, IELTS_PLAN_EXAM);
   const normalPlan = roadmapForwardPlan(roadmap, { todayIso: today, paceMode: "normal", extraSlots: 0 });
@@ -695,9 +729,16 @@ export function roadmapPaceStatus(roadmap, {
     const segments = [`Финиш: ${formatRoadmapDate(normalPlan.finishIso) || "—"}`];
     segments.push(roadmapRemainPhraseRu(queue.pending.filter(item => !isRoadmapServiceTask(item)).length));
     /* v5.43 (AUDIT-W3): спокойная подсказка вместо сухого «экзамен …». */
-    if (exam && normalPlan.finishIso && normalPlan.finishIso > exam) segments.push("включите «Нагон», чтобы успеть к экзамену");
+    let warning = hasExam ? roadmapExamWarning({ todayIso: today, examIso: exam, finishIso: normalPlan.finishIso, focusActive }) : "";
+    if (warning && exam >= today) {
+      /* «Нагон» советуем только если он действительно успевает к экзамену. */
+      const probe = computeCatchUpDays(queue.pending.length, today, exam, { doneTodayCount: queue.doneTodayCount, extraSlots: queue.extraSlots });
+      if (!probe.late) warning = "включите «Нагон», чтобы успеть к экзамену";
+    }
+    if (warning) segments.push(warning);
     return {
       text: segments.join(" · "),
+      warning,
       mode,
       finishIso: normalPlan.finishIso,
       normalFinishIso: normalPlan.finishIso,
@@ -715,11 +756,14 @@ export function roadmapPaceStatus(roadmap, {
   });
   const finishIso = plan.finishIso || catchPlan.finishIso;
   const segments = [`Финиш: ${formatRoadmapDate(finishIso) || "—"}`];
-  segments.push(`нагон ${catchPlan.days} дн.`);
-  if (catchPlan.days > 0) segments.push(`обычный ритм с ${formatRoadmapDate(catchPlan.normalResumeIso) || "—"}`);
-  else segments.push(`При обычном ритме: ${formatRoadmapDate(normalPlan.finishIso) || "—"}`);
+  const warning = hasExam ? roadmapExamWarning({ todayIso: today, examIso: exam, finishIso, focusActive }) : "";
+  if (catchPlan.late) segments.push("нагон +1 в день до конца плана");
+  else if (catchPlan.days > 0) segments.push(`нагон ${catchPlan.days} дн.`, `обычный ритм с ${formatRoadmapDate(catchPlan.normalResumeIso) || "—"}`);
+  else segments.push("нагон не нужен", `При обычном ритме: ${formatRoadmapDate(normalPlan.finishIso) || "—"}`);
+  if (warning) segments.push(warning);
   return {
     text: segments.join(" · "),
+    warning,
     mode,
     finishIso,
     normalFinishIso: normalPlan.finishIso,
@@ -795,7 +839,7 @@ export function setRoadmapTaskDone(roadmap, taskId, done, {
 
 const roadmapTitleKey = (task, section = "") => `${String(task?.title || "").trim().toLowerCase()}|${String(section || "").trim()}`;
 
-/* Восстановление всех 131 встроенных уроков без потери отметок. */
+/* Восстановление всех 129 встроенных уроков без потери отметок. */
 export function restoreRoadmapCurriculum(roadmap) {
   const canonical = buildIeltsRoadmap();
   const donePool = new Map();
@@ -826,7 +870,7 @@ export function restoreRoadmapCurriculum(roadmap) {
   };
 }
 
-/* Точка старта: все 131 урок, первые N — пройдены ранее, дальше — в Today. */
+/* Точка старта: все 129 уроков, первые N — пройдены ранее, дальше — в Today. */
 export function calibrateRoadmapStart(roadmap, priorCount = 0, {
   paceMode,
   startDate = ""
@@ -1115,7 +1159,7 @@ export function computeRoadmapQueueSchedule(roadmap, {
       const at = days => roadmapQueueFinishForK(entries, today, "catchup", days, exam);
       const maxAll = at(pending.length + 370);
       if (maxAll.finishIso && maxAll.finishIso > exam) {
-        catchUpDays = pending.length + 370;
+        catchUpDays = maxAll.days;
         chosen = maxAll;
       } else {
         let low = 0;
@@ -2100,9 +2144,19 @@ function readRoadmap() {
   } catch { return buildIeltsRoadmap(); }
 }
 
+export const ROADMAP_QUOTA_MESSAGE = "Не удалось сохранить: не хватает места в хранилище браузера";
+
 function writeRoadmap(roadmap) {
   try { localStorage.setItem(ROADMAP_LS, JSON.stringify(roadmap)); return true; }
   catch { return false; }
+}
+
+/* v5.80: запись не прошла — возвращаем то, что реально лежит в хранилище,
+   чтобы галочка урока не осталась «нарисованной». */
+export function persistRoadmap(roadmap, notify = null) {
+  if (writeRoadmap(roadmap)) return { ok: true, roadmap };
+  if (typeof notify === "function") notify(ROADMAP_QUOTA_MESSAGE);
+  return { ok: false, roadmap: readRoadmap() };
 }
 
 /* v5.21: завершение дела Roadmap из «Сфер» Планнера.
@@ -2174,14 +2228,21 @@ export async function mount(container, ctx = {}) {
   let selectedIso = localDayKey(todayStamp);
   let currentTodayIso = localDayKey(todayStamp);
 
+  /* v5.80: если хранилище не приняло запись, показываем только то, что реально
+     сохранено, и честно говорим об этом. */
   const save = () => {
-    writeRoadmap(roadmap);
+    const stored = persistRoadmap(roadmap, ctx.notify);
+    if (!stored.ok) {
+      roadmap = stored.roadmap;
+      return false;
+    }
     try {
       const cloud = ctx.hub?.cloud;
       if (cloud && Array.isArray(roadmap?.days) && roadmap.days.length) {
         cloud.enqueue("roadmap", { ...roadmap, updatedAt: Date.now() });
       }
     } catch { /* облако не блокирует локальное сохранение */ }
+    return true;
   };
   const rerender = () => { if (mounted) paint(); };
   const shownRoadmap = () => focusRoadmapView(roadmap, roadmapTrackMode());
@@ -2208,7 +2269,7 @@ export async function mount(container, ctx = {}) {
     const next = !task.done;
     const updated = setRoadmapTaskDone(roadmap, task.id, next, { todayIso: localDayKey(), paceMode: roadmapPaceMode(roadmap) });
     if (!updated) { task.done = next; task.completedAt = next ? ROADMAP_PRIOR_MARKER : ""; task.updatedAt = Date.now(); }
-    save();
+    if (!save()) { rerender(); return; }
     /* v4.7: закрытое дело → авто-отметка привязанной привычки (hub:activity {type:"roadmap"}). */
     if (next) {
       if (typeof window !== "undefined" && typeof CustomEvent !== "undefined") {
@@ -2316,10 +2377,11 @@ export async function mount(container, ctx = {}) {
 
   function paceBar() {
     const mode = roadmapPaceMode(roadmap);
-    const status = roadmapPaceStatus(roadmap, {
+    const status = roadmapPaceStatus(shownRoadmap(), {
       todayIso: localDayKey(),
       paceMode: mode,
-      examDate: roadmap.examDate || IELTS_PLAN_EXAM
+      examDate: roadmap.examDate || IELTS_PLAN_EXAM,
+      focusActive: roadmapTrackMode() === "focus8020"
     });
     const wrap = el("section", { class: "roadmap-pace", "data-testid": "roadmap-pace", "aria-label": "Ритм Roadmap" });
     const head = el("div", { class: "roadmap-pace-head" });
@@ -2364,6 +2426,19 @@ export async function mount(container, ctx = {}) {
       rerender();
     });
     row.append(label, shift);
+    if (roadmap.kind === "ielts") {
+      const examLabel = el("label", { class: "roadmap-start-label" });
+      const examInput = el("input", { type: "date", class: "roadmap-start-input", "data-testid": "roadmap-exam-date", "aria-label": "Дата экзамена", value: roadmap.examDate || IELTS_PLAN_EXAM });
+      examInput.addEventListener("change", () => {
+        const next = normalizeIsoDate(examInput.value, "");
+        if (!next) return;
+        roadmap.examDate = next;
+        save();
+        rerender();
+      });
+      examLabel.append(el("span", { text: "Дата экзамена" }), examInput);
+      row.append(examLabel);
+    }
     return row;
   }
 
@@ -2399,9 +2474,9 @@ export async function mount(container, ctx = {}) {
       roadmap = applyRoadmapCatchUp(roadmap, plan.planDatesById, {
         startIso, normalResumeIso: plan.normalResumeIso, overdueCount: plan.overdueCount
       });
-      save();
+      const saved = save();
       rerender();
-      if (typeof ctx.notify === "function") ctx.notify("График сдвинут: +1 дело в день, затем обычный ритм.");
+      if (saved && typeof ctx.notify === "function") ctx.notify("График сдвинут: +1 дело в день, затем обычный ритм.");
     });
     card.append(apply);
     return card;
@@ -2555,7 +2630,7 @@ export async function mount(container, ctx = {}) {
     text.append(el("p", { class: "roadmap-map-title", text: String(roadmap?.title || "Маршрут IELTS") }));
     const counts = roadmapLessonCounts(journey.chapters.flatMap(chapter => chapter.lessons));
     text.append(el("p", { class: "roadmap-map-progress", "data-testid": "roadmap-map-progress", text: `Пройдено ${counts.done} из ${counts.total} · ${counts.percent}%` }));
-    if (journey.examIso) {
+    if (journey.examIso && journey.examIso >= journey.todayIso) {
       const days = Math.max(0, roadmapDaysBetween(journey.todayIso, journey.examIso));
       text.append(el("p", { class: "roadmap-map-meta", text: `До экзамена: ${days} дн.` }));
     }
@@ -2597,8 +2672,13 @@ export async function mount(container, ctx = {}) {
       if (!task.done && Number(task.minutes)) remainingMinutes += Number(task.minutes);
     }
     text.append(el("p", { class: "roadmap-map-remaining", "data-testid": "roadmap-track-remaining", text: `Осталось: ${Math.round(remainingMinutes / 60)} ч` }));
-    const finishText = `Финиш: ${journey.finishIso ? formatRoadmapDate(journey.finishIso) : "—"} · нагон ${journey.catchUpDays || 0} дн.`;
+    const examWarning = roadmap?.kind === "ielts" || roadmap?.examDate
+      ? roadmapExamWarning({ todayIso: journey.todayIso, examIso: journey.examIso, finishIso: journey.finishIso, focusActive: track === "focus8020" })
+      : "";
+    const catchText = !examWarning && journey.catchUpDays > 0 ? ` · нагон ${journey.catchUpDays} дн.` : "";
+    const finishText = `Финиш: ${journey.finishIso ? formatRoadmapDate(journey.finishIso) : "—"}${catchText}`;
     text.append(el("p", { class: "roadmap-map-finish", "data-testid": "roadmap-map-finish", text: finishText }));
+    if (examWarning) text.append(el("p", { class: "roadmap-map-meta", "data-testid": "roadmap-map-exam-warning", text: examWarning }));
     banner.append(compassRose(), text);
     return banner;
   }
@@ -2848,10 +2928,10 @@ export async function mount(container, ctx = {}) {
       priorBtn.addEventListener("click", () => {
         task.done = true;
         task.completedAt = ROADMAP_PRIOR_MARKER;
-        save();
+        const saved = save();
         dialog.close();
         rerender();
-        if (typeof ctx.notify === "function") ctx.notify("Отмечено как пройденное ранее — сегодняшние слоты не заняты.");
+        if (saved && typeof ctx.notify === "function") ctx.notify("Отмечено как пройденное ранее — сегодняшние слоты не заняты.");
       });
       const deleteBtn = el("button", { type: "button", class: "roadmap-btn roadmap-danger", "data-testid": "roadmap-delete-task", text: "Удалить из плана" });
       const confirmRow = el("div", { class: "roadmap-confirm", hidden: true, "data-testid": "roadmap-delete-confirm" });
@@ -2883,7 +2963,7 @@ export async function mount(container, ctx = {}) {
     return dialog;
   }
 
-  /* v5.28: восстановление 131 урока и точка старта — без потери отметок. */
+  /* v5.28: восстановление 129 уроков и точка старта — без потери отметок. */
   function recoveryBlock() {
     const block = el("section", { class: "roadmap-recovery", "data-testid": "roadmap-recovery", "aria-label": "Восстановление и точка старта" });
     block.append(
@@ -2893,9 +2973,9 @@ export async function mount(container, ctx = {}) {
     const restore = el("button", { type: "button", class: "roadmap-btn", "data-testid": "roadmap-restore-curriculum", text: "Восстановить все 129 уроков" });
     restore.addEventListener("click", () => {
       roadmap = restoreRoadmapCurriculum(roadmap);
-      save();
+      const saved = save();
       rerender();
-      if (typeof ctx.notify === "function") ctx.notify("Все 129 уроков восстановлены. Отметки сохранены.");
+      if (saved && typeof ctx.notify === "function") ctx.notify("Все 129 уроков восстановлены. Отметки сохранены.");
     });
     block.append(restore);
     const batch = el("div", { class: "roadmap-recovery-batch" });
@@ -2910,10 +2990,10 @@ export async function mount(container, ctx = {}) {
     apply.addEventListener("click", () => {
       const count = Math.max(0, Math.min(129, Math.trunc(Number(input.value) || 0)));
       roadmap = calibrateRoadmapStart(roadmap, count);
-      save();
+      const saved = save();
       view = "today";
       rerender();
-      if (typeof ctx.notify === "function") ctx.notify(`Точка старта: ${count} ${roadmapPluralRu(count, "урок", "урока", "уроков")} пройдено ранее.`);
+      if (saved && typeof ctx.notify === "function") ctx.notify(`Точка старта: ${count} ${roadmapPluralRu(count, "урок", "урока", "уроков")} пройдено ранее.`);
     });
     const label = el("label", { class: "roadmap-field roadmap-field-inline" });
     label.append(el("span", { text: "Сколько уроков уже пройдено (0–129)" }), input);
@@ -2984,8 +3064,9 @@ export async function mount(container, ctx = {}) {
       const index = roadmap.days.length + 1;
       const day = { dayIndex: index, dateLabel: `День ${index}`, phase: roadmap.days.at(-1)?.phase || "", tasks: [] };
       roadmap.days.push(day);
-      save();
+      const saved = save();
       rerender();
+      if (!saved) return;
       /* v5.43 (AUDIT-W3): новый день сразу открывает редактор первого дела. */
       openTaskEditor(day, null);
       if (typeof ctx.notify === "function") ctx.notify(`День ${index} добавлен — впишите первое дело.`);
@@ -3137,7 +3218,8 @@ export async function mount(container, ctx = {}) {
       const system = [
         "You are a calm Russian-L1 English editor for adult learners moving from B2 to C1. You never judge or rank the learner and never mention levels, scores or marks.",
         "Return ONLY JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"save_candidates\": [{\"phrase\": string, \"meaning_ru\": string}]}.",
-        "verdict_ru: one short, kind Russian sentence about the text. Keep it human and specific.",
+        BAND8_RUBRIC,
+        "verdict_ru: one short Russian sentence naming the most important gap against these criteria (or the next range upgrade). Keep it human and specific.",
         "natural_en: the same text in natural C1 English, same meaning and similar length.",
         "fixes: 1 to 3 concrete corrections with short Russian explanations. wrong must be copied verbatim from the text. Look for Runglish, prepositions, articles and collocations.",
         "save_candidates: 0 to 3 short useful phrases with Russian meaning."

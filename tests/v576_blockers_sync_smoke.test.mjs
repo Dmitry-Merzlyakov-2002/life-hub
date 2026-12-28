@@ -336,16 +336,16 @@ test("v5.77 CI: 119 путей оболочки, Zero-XSS, 0 lookbehind, CSS и 
   assert.equal(paths.length, 119);
   assert.deepEqual(offPaths, paths);
   assert.equal(String(paths[paths.length - 1]).replace(/^["']|["']$/g, ""), "./data/library.json");
-  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v579-1"'), true);
-  assert.equal(sw.includes('SHELL_CACHE = "ear-shell-v579-1"'), true);
-  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.79"'), true);
-  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.79"'), true);
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.79"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.79"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.79"));
+  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v581-1"'), true);
+  assert.equal(sw.includes('SHELL_CACHE = "ear-shell-v581-1"'), true);
+  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.81"'), true);
+  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.81"'), true);
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.81"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.81"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.81"));
   assert.ok(read("public/js/guide.js").includes("Что нового в v5.79"));
   const pages = read(".github/workflows/pages.yml");
-  for (const needle of ["MONOLITH v5.79", "ear-shell-v579-1", 'APP_VERSION = "5.79"', "sleep 20"]) assert.ok(pages.includes(needle), needle);
+  for (const needle of ["MONOLITH v5.81", "ear-shell-v581-1", 'APP_VERSION = "5.81"', "sleep 20"]) assert.ok(pages.includes(needle), needle);
   for (const file of jsFiles("public/js")) {
     const src = read(path.join("public/js", file));
     for (const banned of ["inner" + "HTML", "outer" + "HTML", "insertAdjacent" + "HTML", "eval(", "new " + "Function", "document." + "write"]) {

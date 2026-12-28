@@ -1277,6 +1277,8 @@ export async function setHabitCountForDate(habit, dateISO, nextCount) {
     const db = await openDb();
     await idbPut(db, "logs", record);
   } catch { return false; }
+  /* Планировщик напоминаний читает кэш: без этого он напоминал бы об уже отмеченном. */
+  upsertHabitLogCache(record);
   try { globalThis.__monolithCloud?.requestSync?.("habits"); } catch { /* облако недоступно */ }
   try {
     const Bus = globalThis.BroadcastChannel;
@@ -1300,6 +1302,54 @@ function readHabitCacheStore(store) {
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
+}
+
+function upsertHabitLogCache(record) {
+  try {
+    const rows = readHabitCacheStore("logs").filter(item => item && item.id !== record.id);
+    globalThis.localStorage?.setItem("hub_habits_cache_logs", JSON.stringify([...rows, record]));
+    return Boolean(globalThis.localStorage);
+  } catch { return false; }
+}
+
+/* «Готово» из уведомления: один шаг к цели дня (цель 1 — привычка выполнена). */
+export async function completeHabitTodayById(id, { todayISO = habitDateISO() } = {}) {
+  const habitId = String(id || "");
+  const date = parseISO(String(todayISO || "")) ? String(todayISO) : habitDateISO();
+  if (!habitId || isFutureHabitDate(date, habitDateISO())) return { ok: false, error: "привычка не найдена" };
+  let habits = [];
+  let logs = [];
+  let hasDb = true;
+  try {
+    const db = await openDb();
+    [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+  } catch { hasDb = false; }
+  if (!habits.some(item => item?.id === habitId)) habits = readHabitCacheStore("habits");
+  if (!hasDb) logs = readHabitCacheStore("logs");
+  const habit = habits.map(normalizeHabit).filter(Boolean).find(item => item.id === habitId);
+  if (!habit || habit.archived || habit.deleted) return { ok: false, error: "привычка не найдена" };
+  const goal = habitGoal(habit);
+  const current = habitLogCount(buildHabitLogsMap(activeHabitLogs(logs)), habitId, date);
+  if (current >= goal) return { ok: true, already: true, count: current, goal };
+  const count = current + 1;
+  const written = hasDb
+    ? await setHabitCountForDate(habit, date, count)
+    : upsertHabitLogCache({ id: `${habitId}_${date}`, habitId, date, count, updatedAt: Date.now(), deleted: false });
+  if (!written) return { ok: false, error: "не удалось сохранить" };
+  return { ok: true, count, goal };
+}
+
+/* Полный снимок для облачной очереди, включая надгробия. */
+export async function collectHabitsCloudPayload() {
+  try {
+    const db = await openDb();
+    const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
+    const habitMap = {};
+    for (const habit of habits.map(normalizeHabit).filter(Boolean)) habitMap[habit.id] = habit;
+    const logMap = {};
+    for (const record of logs.map(normalizeHabitLogRecord).filter(Boolean)) logMap[record.id] = record;
+    return { habits: habitMap, logs: logMap };
+  } catch { return null; }
 }
 
 export async function listActiveHabitsForQuickCapture(todayIso = habitDateISO()) {
@@ -2255,6 +2305,15 @@ export async function mount(container, ctx = {}) {
     });
     const reminderField = el("label", { class: "habits-field" },
       el("span", { class: "habits-label", text: "🔔 Напоминание в телефоне" }), reminderTimeInput);
+    /* v5.80: повторяющееся событие календаря напоминает и тогда, когда приложение выгружено. */
+    const habitIcs = el("button", { type: "button", class: "habits-secondary habits-ics", text: "В календарь (.ics)", "data-testid": "habit-ics" });
+    habitIcs.addEventListener("click", () => {
+      const habit = {
+        ...draft, name: String(nameInput.value || draft.name || "").trim(),
+        schedule: { type: scheduleType, days: scheduleDays, times: scheduleTimes, every: scheduleEvery }, reminderTime
+      };
+      try { document.dispatchEvent(new CustomEvent("ear:habit-ics", { detail: { habit } })); } catch { /* без события */ }
+    });
 
     const plannerFields = el("div", { class: "habits-planner-fields", hidden: !syncToPlanner },
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Сфера в Планнере" }), plannerCatSel),
@@ -2368,7 +2427,7 @@ export async function mount(container, ctx = {}) {
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Цель на день" }), goalInput),
       el("label", { class: "habits-field" }, el("span", { class: "habits-label", text: "Авто-отметка" }), autoSel),
       plannerBox,
-      reminderField,
+      reminderField, habitIcs,
       freezeBox
     );
     const footer = el("div", { class: "habits-dialog-footer" }, error, submit, actions);

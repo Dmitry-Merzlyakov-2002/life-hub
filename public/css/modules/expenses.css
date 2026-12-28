@@ -1033,3 +1033,6 @@
 @media (pointer: coarse) {
   .expenses-bill-pay { min-height: 44px; }
 }
+
+/* v5.81: карточка кода пары не прилипает к кнопке «+ Расход». */
+.expenses-body .expenses-ws-card { margin-bottom: 12px; }

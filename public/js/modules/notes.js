@@ -17,6 +17,17 @@ import { NOTES_TOMBSTONES_LS } from "../sync_merge.js";
 import { createUiIcon } from "../ui_icons.js";
 import { addTrashItem, readGentleEnglish } from "../storage.js";
 
+/* v5.80: единая качественная планка английских проверок (копия одинакова во всех модулях,
+   проверяется тестом): только критерии, без чисел и оценок. */
+const BAND8_RUBRIC = [
+  "Judge against one qualitative standard, the IELTS band-eight level, with exactly four criteria:",
+  "(1) Task Response: every part of the task or both views answered, a clear position, developed support (if no task is given, whether the text makes its point completely);",
+  "(2) Coherence & Cohesion: paragraph logic, precise referencing with this/such/these, no mechanical linkers;",
+  "(3) Lexical Resource: precise collocation and register, no B1 verb+noun calques such as 'do a decision';",
+  "(4) Grammatical Range & Accuracy: articles, subject-verb agreement, controlled complex clauses.",
+  "Never state a band or any numeric score. No empty praise."
+].join(" ");
+
 export const NOTES_LS = "hub_notes_v1";
 export const NOTES_SECRET_LS = "hub_notes_secret_v1";
 export const NOTES_BACKUP_ID = "notes";
@@ -795,7 +806,8 @@ async function coachRequestCheck(text, ctx) {
   const system = [
     "You are a calm Russian-L1 English editor for adult learners. You never grade and never mention band scores, points or marks.",
     "Return ONLY JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"save_candidates\": [{\"phrase\": string, \"meaning_ru\": string}]}.",
-    "verdict_ru: one short, kind Russian sentence about the text. No numbers like 7/9, no band words.",
+    BAND8_RUBRIC,
+    "verdict_ru: one short Russian sentence naming the most important gap against these criteria (or the next range upgrade). No numbers like 7/9, no band words.",
     "natural_en: the same text in natural C1 English, same meaning and similar length.",
     "fixes: 1 to 3 concrete corrections with short Russian explanations. wrong must be copied verbatim from the text.",
     "save_candidates: 0 to 3 short useful phrases with Russian meaning."

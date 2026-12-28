@@ -78,11 +78,15 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 14px 12px max(20px, env(safe-area-inset-bottom));
+  padding: 14px 12px max(28px, env(safe-area-inset-bottom));
   display: grid;
   gap: 16px;
   align-content: start;
+  /* v5.81: строки не сжимаются. Без этого grid отдавал карточке «Сегодня» (overflow: hidden)
+     меньше высоты, чем ей нужно, обрезал задачи и не оставлял, что прокручивать. */
+  grid-auto-rows: max-content;
 }
+.roadmap-body > * { min-width: 0; }
 
 .roadmap-focus {
   display: grid;
@@ -972,3 +976,7 @@
   .roadmap-focus { overflow: visible; flex: 0 0 auto; height: auto; min-width: 0; }
   .roadmap-focus-track-btn { flex: 1 1 100%; }
 }
+
+/* ===== v5.81: переключатель режима плана в «Сегодня» — ровный сегмент 2 колонки, как «Ритм» ===== */
+.roadmap-focus .roadmap-focus-track { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.roadmap-focus .roadmap-focus-track-btn { display: flex; align-items: center; justify-content: center; min-width: 0; width: 100%; min-height: 44px; padding: 7px 6px; border-radius: 10px; text-align: center; }

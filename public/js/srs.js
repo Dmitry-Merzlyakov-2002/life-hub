@@ -12,6 +12,9 @@ import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, ap
 import { audioMimeFor } from "./audio.js";
 import { wordDiff } from "./ielts.js";
 import { cleanWikiGloss } from "./dictionary.js";
+
+/* v5.80: старые карточки в IndexedDB могут хранить вики-разметку [[…]] —
+   чистим на выводе и при проверке ответа, не переписывая сами записи. */
 import { attachSrsPackExtras, createDualVisualNode, loadFreqConsensus, loadPackJson, PACK_FILES, resolveDualCodingVisual } from "./packs.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
 export const AWL_SIZE = AWL_WORDS.size;
@@ -66,6 +69,9 @@ export function tokenizeEnglish(sentence) {
 
 /* Базовые правила словоизменения: сначала «восстановить e», потом отсечение,
    в конце — снятие удвоенной согласной (running → run). */
+const IRREGULAR_PLURALS = new Map([["crises", "crisis"], ["analyses", "analysis"], ["theses", "thesis"], ["hypotheses", "hypothesis"]]);
+const PLURAL_ONLY_ERS = new Set(["headquarters", "pliers", "tweezers", "trousers", "knickers"]);
+
 export function inflectedCandidates(word) {
   const w = lexText(word);
   const out = [];
@@ -75,6 +81,9 @@ export function inflectedCandidates(word) {
   /* v5.77: compounds keep their real surface. Stripping a suffix from
      «well-funded» or «fastest-growing» used to invent «well-funde»/«fastest-growe». */
   if (w.includes("-")) return out;
+  /* v5.80: «crises» не должно давать «crise», а британские «-ises» — «incentivis». */
+  if (IRREGULAR_PLURALS.has(w)) push(IRREGULAR_PLURALS.get(w));
+  else if (w.length > 6 && /[^aeiou]ises$/.test(w)) push(w.slice(0, -1));
   if (w.endsWith("ies") && w.length > 4) push(w.slice(0, -3) + "y");
   if (w.endsWith("ves") && w.length > 4) { push(w.slice(0, -3) + "f"); push(w.slice(0, -3) + "fe"); }
   if (w.endsWith("ied") && w.length > 4) push(w.slice(0, -3) + "y");
@@ -149,7 +158,10 @@ export function cefrOf(lemma, cefrMap) {
   const word = lexText(lemma);
   if (!word || !cefrMap || typeof cefrMap !== "object" || !has(cefrMap, word)) return "";
   const raw = cefrMap[word];
-  const level = typeof raw === "string" ? raw : (raw && typeof raw === "object" ? raw.level || raw.cefr || raw.value || "" : "");
+  /* v5.80: cefr_levels.json хранит списки вида ["B1","AWL"] — берём из них уровень. */
+  const level = typeof raw === "string" ? raw
+    : Array.isArray(raw) ? raw.find(item => /^(A1|A2|B1|B2|C1|C2)$/i.test(String(item))) || ""
+    : (raw && typeof raw === "object" ? raw.level || raw.cefr || raw.value || "" : "");
   const text = String(level || "").toUpperCase();
   return /^(A1|A2|B1|B2|C1|C2)$/.test(text) ? text : "";
 }
@@ -163,8 +175,13 @@ function chooseLemma(variants, freqData, cefrMap, awlSet) {
     for (let i = 1; i < variants.length; i += 1) if (freqEntryOf(variants[i], freqData)) return variants[i];
     for (let i = 1; i < variants.length; i += 1) if (awlSet.has(variants[i]) || cefrOf(variants[i], cefrMap)) return variants[i];
   }
+  /* v5.80: «policymakers» → «policymaker», «incentivises» → «incentivise».
+     Это не выдуманная основа: такие окончания всегда оставляют настоящее слово. */
+  if (IRREGULAR_PLURALS.has(raw)) return IRREGULAR_PLURALS.get(raw);
+  if (raw.length > 6 && /[^aeiou]ises$/.test(raw) && variants.includes(raw.slice(0, -1))) return raw.slice(0, -1);
   if (freqEntryOf(raw, freqData)) return raw;
   if (awlSet.has(raw) || cefrOf(raw, cefrMap)) return raw;
+  if (raw.length > 6 && raw.endsWith("ers") && !PLURAL_ONLY_ERS.has(raw) && variants.includes(raw.slice(0, -1))) return raw.slice(0, -1);
   /* v5.77: never return an invented stem. If no corpus/list evidence exists,
      the original surface stays intact. */
   return raw;
@@ -562,6 +579,11 @@ const collocationTokens = sentence => {
 };
 const CHUNK_ARCHAIC = new Set("thee thy thou thine ye hath doth dost hast shalt unto hither thither whilst wherefore".split(" "));
 const CHUNK_TAIL_BLOCKED = new Set("i me my you your he him his she her it its we us our they them their myself himself herself itself themselves".split(" "));
+/* v5.80: фрагмент, начинающийся с предлога, полезен только как устойчивое выражение. */
+const FIXED_PREP_PHRASES = new Set(["under pressure", "in contrast", "in addition", "on average", "in particular", "at risk", "on behalf", "by contrast",
+  "in general", "at least", "in practice", "in principle", "in turn", "for instance", "for example", "in response", "at stake", "in effect", "in favour", "in favor",
+  "on balance", "in charge", "at present", "in demand", "out of", "on behalf of", "in spite", "in spite of", "by means of", "in terms of", "with regard", "in conclusion",
+  "under threat", "at large", "in short", "on purpose", "in decline", "on the rise"]);
 const collocationContent = word => Boolean(word) && word.length > 1 && !COLLOCATION_SKIP.has(word) && !COLLOCATION_PREPS.has(word);
 export function extractTextCollocations(text, lemma) {
   const target = collocationStem(lemma);
@@ -579,6 +601,7 @@ export function extractTextCollocations(text, lemma) {
     if (parts.some(part => conjunctions.has(part))) return;
     /* v5.78 (P1-9): архаика в чанках не нужна, местоимение не может замыкать фразу. */
     if (parts.some(part => CHUNK_ARCHAIC.has(part)) || CHUNK_TAIL_BLOCKED.has(parts[parts.length - 1])) return;
+    if (COLLOCATION_PREPS.has(parts[0]) && !FIXED_PREP_PHRASES.has(clean)) return;
     if (seen.has(clean)) return;
     seen.add(clean);
     chunks.push({ phrase: clean, rank });
@@ -595,8 +618,11 @@ export function extractTextCollocations(text, lemma) {
       const prev2 = i > 1 ? tokens[i - 2].word : "";
       if (next && COLLOCATION_PREPS.has(next)) push(word + " " + next, 0);
       if (prev && COLLOCATION_PREPS.has(prev)) push(prev + " " + word, 0);
-      if (prev && COLLOCATION_PREPS.has(prev) && collocationContent(prev2)) push(prev2 + " " + prev + " " + word, 1);
-      if (next && COLLOCATION_PREPS.has(next) && collocationContent(next2)) push(word + " " + next + " " + next2, 1);
+      /* «roads to public» перед «transport» и «transport to reduce» перед «congestion»
+         обрезаны посреди именной группы — такие тройки не берём. */
+      const next3 = i + 3 < tokens.length ? tokens[i + 3].word : "";
+      if (prev && COLLOCATION_PREPS.has(prev) && collocationContent(prev2) && !collocationContent(next)) push(prev2 + " " + prev + " " + word, 1);
+      if (next && COLLOCATION_PREPS.has(next) && collocationContent(next2) && !(next === "to" && collocationContent(next3))) push(word + " " + next + " " + next2, 1);
       if ((next === "a" || next === "an") && collocationContent(next2)) push(word + " " + next + " " + next2, 1);
       if (collocationContent(next)) push(word + " " + next, 2);
       if (collocationContent(prev)) push(prev + " " + word, 2);
@@ -646,6 +672,25 @@ export function extractUnknownCandidatesFromText(text, {
    Композитный ранг: частота в языке (Zipf) + повтор в самом тексте + бонус
    за коллокационную «богатость» — слово, которое живёт в живых фразах,
    учить полезнее, чем изолированное. Лимит остаётся настраиваемым: {limit:10}. */
+/* v5.80: общеупотребительные слова уровня B1–B2 из IELTS-текстов уходят в конец
+   очереди, а редкая академическая лексика (C1–C2) поднимается в Топ-5. Слова не
+   удаляются: всё, что не попало в порцию, остаётся в запасе. */
+export const FUNNEL_GENERAL_WORDS = Object.freeze(new Set(("government economic economy community lack seek public people country society " +
+  "important different possible provide support increase develop require service policy change health education transport invest " +
+  "investment cost budget view point claim argue believe consider factor issue level area part rate need allow enable create offer " +
+  "place divert").split(" ")));
+export function funnelLevelWeight(item = {}) {
+  const lemma = lexText(item.lemma);
+  const zipf = Math.max(0, Number(item.zipfScore ?? item.zipf) || 0);
+  const cefr = String(item.cefr || "").toUpperCase();
+  if (FUNNEL_GENERAL_WORDS.has(lemma) || FUNNEL_GENERAL_WORDS.has(lemma.replace(/s$/, ""))) return -14;
+  let weight = cefr === "C1" || cefr === "C2" ? 4 : cefr === "B1" ? -3 : cefr === "A1" || cefr === "A2" ? -8 : 0;
+  /* Zipf 2.5–3.9 — зона академической лексики; выше 4.5 слово обычно уже знакомо. */
+  if (zipf >= 2.5 && zipf < 4) weight += 4;
+  else if (zipf > 4.5) weight -= (zipf - 4.5) * 4;
+  return Math.round(weight * 1000) / 1000;
+}
+
 export function selectTopWordsForStudy(unknownList, { limit = TEXT_FUNNEL_DEFAULT_LIMIT } = {}) {
   const list = Array.isArray(unknownList) ? unknownList.filter(item => item && typeof item.lemma === "string" && item.lemma) : [];
   const cap = Math.max(0, Math.trunc(Number(limit) || 0));
@@ -656,7 +701,7 @@ export function selectTopWordsForStudy(unknownList, { limit = TEXT_FUNNEL_DEFAUL
     const priorityScore = Number.isFinite(given) && given > 0 ? given : funnelPriorityScore({ textCount, zipfScore });
     const collocations = Array.isArray(item.collocations) ? item.collocations.filter(entry => typeof entry === "string" && entry) : [];
     const collocationBonus = Math.round(Math.min(3, collocations.length) * 0.6 * 1000) / 1000;
-    return { ...item, collocations, textCount, zipfScore, priorityScore, collocationBonus, studyScore: Math.round((priorityScore + collocationBonus) * 1000) / 1000 };
+    return { ...item, collocations, textCount, zipfScore, priorityScore, collocationBonus, studyScore: Math.round((priorityScore + collocationBonus + funnelLevelWeight({ ...item, zipfScore })) * 1000) / 1000 };
   });
   ranked.sort((a, b) => (b.studyScore - a.studyScore) || (b.priorityScore - a.priorityScore) || (b.zipfScore - a.zipfScore) || (b.textCount - a.textCount) || String(a.lemma).localeCompare(String(b.lemma)));
   return { selected: ranked.slice(0, cap), backlog: ranked.slice(cap) };
@@ -1287,7 +1332,7 @@ export function selectActiveRecallWords(cards,{limit=5,now=Date.now()}={}){
       priority,freshest,
       id:String(card.key||card.id||word.toLocaleLowerCase("en")),
       word,
-      meaning:recallText(card.meaning_ru||card.translation||card.meaning||"").slice(0,180),
+      meaning:recallText(cleanWikiGloss(card.meaning_ru||card.translation||card.meaning||"")).slice(0,180),
       example:recallText(card.example||card.en_example||card.context||"").slice(0,240)
     });
   }
@@ -1310,6 +1355,7 @@ export function buildActiveRecallPrompt(words,userText){
     "You are a calm Russian-L1 English coach for an adult moving from B2 to C1.",
     "The learner wrote a few sentences using these target words: "+targets.join(", ")+".",
     "Check whether each target word is used naturally and correctly. Notice Runglish, calques, wrong prepositions, missing or wrong articles, and unnatural collocations.",
+    "Always flag unnatural B1 verb+noun pairings or flat intensifiers ('do a decision', 'make a research', 'big problem') and register mismatches (cat: collocation or register).",
     "You never judge, rank or evaluate the learner. There are no marks, scores or level labels.",
     "Return ONLY JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"used_words\": [string], \"missed_words\": [string]}.",
     "verdict_ru: one short, kind Russian sentence about the text.",
@@ -1626,7 +1672,7 @@ export function senseSlug(text){return String(text||"").normalize("NFKC").toLoca
 export function senseCardKey(lemma,meaning){return `card:${keyText(lemma)}::${senseSlug(meaning)}`;}
 const stripAccents=s=>String(s||"").normalize("NFD").replace(/\u0301/g,"").normalize("NFC");
 export function normalizeRu(s){return stripAccents(s).toLocaleLowerCase("ru").replace(/ё/g,"е").replace(/\([^)]*\)/g," ").replace(/\s+/g," ").trim().replace(/^\d{1,2}\s*[).]\s*/,"");}
-export function splitMeanings(text){return String(text||"").split(/[,;\/]/).map(normalizeRu).map(x=>x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"")).filter(Boolean);}
+export function splitMeanings(text){return cleanWikiGloss(text).split(/[,;\/]/).map(normalizeRu).map(x=>x.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"")).filter(Boolean);}
 export function extractAltMeanings(ruCore,limit=12){const out=[];for(const m of splitMeanings(ruCore)){if(m.length<2||m.length>40||out.includes(m))continue;out.push(m);if(out.length>=limit)break;}return out;}
 function lev(a,b){const n=a.length,m=b.length;if(!n)return m;if(!m)return n;let p=Array.from({length:m+1},(_,j)=>j);for(let i=1;i<=n;i++){const c=[i];for(let j=1;j<=m;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));p=c;}return p[m];}
 const ruMatch=(x,y)=>x===y||(Math.min(x.length,y.length)>=5&&lev(x,y)<=1);
@@ -1669,7 +1715,7 @@ export function checkMeaningAnswer(userInput,card,{activeSense=null,direction="r
     if(targets.some(t=>ruClose(a,t)))return {status:"close",target};
     for(const o of all)if(o.list.some(t=>ruClose(a,t)))return {status:"close",matched:o.m,target};
   }
-  const known=[...new Set([target,...(card.senses||[]).map(s=>s.meaning_ru),card.translation].filter(Boolean))];
+  const known=[...new Set([target,...(card.senses||[]).map(s=>s.meaning_ru),card.translation].map(x=>cleanWikiGloss(x||"")).filter(Boolean))];
   return {status:"miss",target,all:known};
 }
 const normCtx=s=>String(s||"").replace(/\s+/g," ").trim().toLocaleLowerCase("en");
@@ -1742,6 +1788,16 @@ export function buildQueue(cards,options,deck="Все слова",now=Date.now()
 export function sessionForHour(hour){return hour>=5&&hour<12?"morning":hour>=12&&hour<19?"day":"evening";}
 export function medianResponse(options){const a=[...options.responseTimes].sort((a,b)=>a-b);return a.length?(a[Math.floor((a.length-1)/2)]+a[Math.floor(a.length/2)])/2:9000;}
 export function estimateMinutes(count,options){return Math.max(0,count*medianResponse(options)/60000);}
+/* v5.80: большой долг разбирается порциями — один раунд не длиннее 50 карточек. */
+export const SRS_SESSION_BATCH=50;
+export function sessionBatch(queue,size=SRS_SESSION_BATCH){
+  const list=Array.isArray(queue)?queue:[];
+  return {items:list.slice(0,size),total:list.length,capped:list.length>size};
+}
+export function sessionSizeLabel(total,options,size=SRS_SESSION_BATCH){
+  if(total<=size)return minutesLabel(estimateMinutes(total,options));
+  return `${size} из ${total} · ~${Math.max(1,Math.round(estimateMinutes(size,options)))} мин`;
+}
 export function activityStreak(history,now=Date.now()){
   const d=new Date(now);if(!history[dayKey(d)])d.setDate(d.getDate()-1);
   let n=0;while(history[dayKey(d)]>0&&n<366){n++;d.setDate(d.getDate()-1);}return n;
@@ -1816,7 +1872,7 @@ export const CLOZE_CUE_MAX = 120;
 export function buildClozeMeaningCue(card){
   if(!card||typeof card!=="object")return "";
   const sources=[card.ru,card.translation,card.meaning,card.en_def,card.definition]
-    .filter(value=>typeof value==="string"&&value.trim());
+    .filter(value=>typeof value==="string"&&value.trim()).map(value=>cleanWikiGloss(value));
   for(const raw of sources){
     const text=stripClozeAnswer(raw,card);
     if(!text)continue;
@@ -1842,7 +1898,7 @@ export function activePrompt(card){
     /* v5.69: страховка — определение без реального пропуска не показываем. */
     if(masked.matched&&hasClozeBlank(masked.text))return {kind:"definition",text:masked.text,answer:card.lemma,cue};
   }
-  return {kind:"translation",text:card.translation||"Вспомните слово по смыслу",answer:card.lemma,cue:""};
+  return {kind:"translation",text:cleanWikiGloss(card.translation||"")||"Вспомните слово по смыслу",answer:card.lemma,cue:""};
 }
 export function spellingDiff(input,answer){
   const a=Array.from(keyText(input)).slice(0,240),b=Array.from(keyText(answer)).slice(0,240);const n=a.length,m=b.length;
@@ -1864,7 +1920,7 @@ export async function recordFullBackup(app,count,timestamp=Date.now()){
 }
 const csvRows=cards=>{const r=[["Word","IPA","Translation","Context","Context_RU","Note","Tags"]];
   for(const c of cards){const extra=(c.senses?.length||0)>1||(c.senses?.length||0)>0?[...new Set((c.senses||[]).map(x=>x.meaning_ru).filter(m=>m&&m!==c.translation))]:[];
-    const tr=[c.translation,...extra].filter(Boolean).join(" | ");
+    const tr=[c.translation,...extra].map(x=>cleanWikiGloss(x||"")).filter(Boolean).join(" | ");
     r.push([c.lemma,c.ipa,tr,c.context,c.context_ru,c.note,(c.tags||[]).map(t=>String(t).trim().replace(/\s+/g,"_")).join(" ")]);}
   return r;};
 export function ankiCSV(cards){const q=v=>'"'+String(v??"").replaceAll('"','""')+'"';return "\uFEFF"+csvRows(cards).map(row=>row.map(q).join(";")).join("\r\n")+"\r\n";}
@@ -2243,7 +2299,7 @@ export function posClass(card){
   if(/^(phr|idiom|collocation)/.test(p))return "phr";return /\s/.test(String(card?.lemma||"").trim())?"phr":"";
 }
 export function meaningIn(card,lang){
-  if(lang==="ru")return shortText(String(card?.translation||"").split(/\n/)[0],60);
+  if(lang==="ru")return shortText(cleanWikiGloss(card?.translation||"").split(/\n/)[0],60);
   return shortText(card?.en_def,110);
 }
 const otherLang = l => l==="ru"?"en":"ru";
@@ -2562,6 +2618,13 @@ export function createSRSService(app){
 }
 
 const timeLabel = ms => ms<3600000?Math.max(1,Math.round(ms/MINUTE))+" мин":ms<DAY?Math.round(ms/3600000)+" ч":Math.round(ms/DAY)+" д";
+/* v5.80: «1 новое слово / 2 новых слова / 5 новых слов». */
+export function newWordsRu(count){
+  const n=Math.abs(Math.trunc(Number(count)||0)),t=n%10,h=n%100;
+  if(t===1&&h!==11)return "новое слово";
+  if(t>=2&&t<=4&&(h<12||h>14))return "новых слова";
+  return "новых слов";
+}
 const minutesLabel = n => "~"+Math.max(.1,n).toLocaleString("ru-RU",{maximumFractionDigits:1})+" мин";
 const field = (label,input) => {const e=node("label",undefined,"srs-field");e.append(node("span",label),input);return e;};
 const input = (value="",tag="input") => {const e=node(tag);if(tag==="input")e.type="text";e.value=String(value??"");return e;};
@@ -3391,7 +3454,7 @@ export function mountSRS(container,app,service){
     function renderStep2() {
       const wrap = node("div", undefined, "srs-triage-step-body");
       const total = state.candidates.length;
-      const found = node("p", `Найдено ${total} новых слова (${state.knownInText} уже в базе «Знаю»)`, "srs-muted srs-funnel-found");
+      const found = node("p", `Найдено ${total} ${newWordsRu(total)} (${state.knownInText} уже в базе «Знаю»)`, "srs-muted srs-funnel-found");
       found.setAttribute("data-testid", "vocab-funnel-found");
       const hiddenLine = node("p", `Скрыто из базы «Знаю»: ${state.knownInText}`, "srs-muted srs-funnel-hidden");
       hiddenLine.setAttribute("data-testid", "vocab-funnel-hidden");
@@ -3529,7 +3592,7 @@ export function mountSRS(container,app,service){
       const result = selectTopWordsForStudy(state.unknown, { limit: TEXT_FUNNEL_DEFAULT_LIMIT });
       const head3 = node("div", undefined, "srs-triage-queue-head");
       head3.append(
-        node("h3", `Топ-${result.selected.length} по частотности`, "srs-triage-sub"),
+        node("h3", `Топ-${result.selected.length} для изучения`, "srs-triage-sub"),
         node("p", `В запасе на следующие дни: ${result.backlog.length}`, "srs-muted srs-funnel-backlog")
       );
       wrap.append(head3);
@@ -3550,7 +3613,7 @@ export function mountSRS(container,app,service){
       const guardBox = srsLoadGuardBanner();
       if (guardBox) wrap.append(guardBox);
       const takeLabel = state.unknown.length >= DAILY_TEXT_PER_BATCH
-        ? "Взять 5 самых частых"
+        ? "Взять 5 самых полезных"
         : (result.selected.length === 3 ? "Взять 3 слова" : `Взять ${result.selected.length} ${funnelWordNoun(result.selected.length)}`);
       const chunkLabel = node("label", "", "srs-chunk-optin");
       const chunkCheck = node("input");
@@ -3750,7 +3813,7 @@ export function mountSRS(container,app,service){
     return false;
   }
   function pipelineCueOf(card) {
-    return buildClozeMeaningCue(card) || String(card?.translation || card?.ru || "").trim();
+    return buildClozeMeaningCue(card) || cleanWikiGloss(card?.translation || card?.ru || "");
   }
 
   function openPipelineSpeech() {
@@ -3959,10 +4022,10 @@ export function mountSRS(container,app,service){
     ring.append(ringSvg(done,target),center);
     const info=node("div",undefined,"srs-hero-info");
     info.append(node("h2",dayPartName(hour),"srs-hero-title"),node("p","Занятий: "+activityStreak(o.history)+" дн.","srs-muted srs-streak"),
-      node("p",dueToday?`Сегодняшняя сессия: ${queue.length} · Всего ждёт: ${waitingAll} · ${minutesLabel(estimateMinutes(queue.length,o))}`:"Очередь на сегодня пуста","srs-muted"));
+      node("p",dueToday?queue.length>SRS_SESSION_BATCH?`Сегодняшняя сессия: ${sessionSizeLabel(queue.length,o)} · Всего ждёт: ${waitingAll}`:`Сегодняшняя сессия: ${queue.length} · Всего ждёт: ${waitingAll} · ${sessionSizeLabel(queue.length,o)}`:"Очередь на сегодня пуста","srs-muted"));
     const top=node("div",undefined,"srs-hero-top");top.append(ring,info);
     const softFirst=softReturnPrimary({overdue,queueLength:queue.length});
-    const fullLabel=`Начать тренировку (${minutesLabel(estimateMinutes(queue.length,o))})`;
+    const fullLabel=`Начать тренировку (${sessionSizeLabel(queue.length,o)})`;
     const cta=plan.state==="done"
       ?button("На сегодня всё · Ещё +5 новых",async()=>{const count=(o.bonusNew.date===date?o.bonusNew.count:0)+5;await service.setOptions({bonusNew:{date,count}});await startStudy(selectedDeck,"day");},"srs-cta srs-cta-done")
       :softFirst?button("Мягкое возвращение · 12 слов",()=>startStudy(selectedDeck,"return"),"srs-cta srs-cta-soft")
@@ -3978,8 +4041,10 @@ export function mountSRS(container,app,service){
     const modes=node("section",undefined,"srs-modes"),carousel=node("div",undefined,"srs-carousel");carousel.setAttribute("aria-label","Режимы тренировки");
     const swipeSub=o.gradeMode==="classic"?"Классика":"Тиндер";
     const MODES=[["👆","Свайпы",swipeSub,()=>startStudy(selectedDeck,sess)],["🎯","1 из 4","Quiz EWA",()=>startEwa("quiz")],["🧩","Пары","Memento EWA",()=>startEwa("pairs")],
-      ["🔤","Собери слово","Wordcraft EWA",()=>startEwa("word")],["👂","На слух","Audio-First",()=>startAudioFirst()],["🖼","Визуальный квиз",visualCount()>=4?"Картинка ↔ Слово · Dual Coding":`Нужно ≥ 4 слов с фото или цветом (сейчас ${visualCount()}/4)`,()=>startVisualQuiz()],["🔁","L1 → L2","Вспомни слово",()=>startL1L2()],["🎧","Hands-free","Аудиоповтор",()=>startHF({deck:selectedDeck})],["✍️","Своё предложение","Свой текст · AI-редактор",()=>openSentenceStudio()]];
-    for(const [icon,name,sub,fn]of MODES){const b=button("",fn,"srs-mode-tile");b.append(node("span",icon,"srs-mode-icon"),node("strong",name),node("small",sub));carousel.append(b);}
+      ["🔤","Собери слово","Wordcraft EWA",()=>startEwa("word")],["👂","На слух","Audio-First",()=>startAudioFirst()],["🖼","Визуальный квиз",visualTileSubtitle(),()=>startVisualQuiz()],["🔁","L1 → L2","Вспомни слово",()=>startL1L2()],["🎧","Hands-free","Аудиоповтор",()=>startHF({deck:selectedDeck})],["✍️","Своё предложение","Свой текст · AI-редактор",()=>openSentenceStudio()]];
+    for(const [icon,name,sub,fn]of MODES){const b=button("",fn,"srs-mode-tile");b.append(node("span",icon,"srs-mode-icon"),node("strong",name),node("small",sub));if(name==="Визуальный квиз")b.setAttribute("data-testid","srs-visual-tile");carousel.append(b);}
+    /* v5.80: индексы картинок грузятся при открытии раздела, а не по первому тапу. */
+    if(!dualVisualCtx)void dualVisualIndexes().then(()=>{const sub=carousel.querySelector('[data-testid="srs-visual-tile"] small');if(sub)sub.textContent=visualTileSubtitle();}).catch(()=>{});
     modes.append(carousel);
     const bar=node("div",undefined,"srs-hub-actions");
     bar.append(button("+ Добавить слово",()=>showForm(),"srs-hub-add"),button("📥 Разобрать текст",()=>openTriage(),"srs-hub-triage"),button("Управление ⋯",showManage,"srs-hub-manage"));
@@ -4179,7 +4244,7 @@ export function mountSRS(container,app,service){
         chip.addEventListener("click",()=>{
           cheat.hidden=false;cheat.replaceChildren();
           cheat.append(node("strong",card.lemma||""),node("span",String(card.pos||"—")+" · "+(Number.isFinite(Number(card.zipf))?"Zipf "+(Number(card.zipf)).toFixed(1):"Zipf —"),"srs-muted"));
-          cheat.append(node("p",shortText(card.meaning_ru||card.translation||card.en_def||"Значение не заполнено.",180),"srs-sentence-cheat-meaning"));
+          cheat.append(node("p",shortText(cleanWikiGloss(card.meaning_ru||card.translation||card.en_def||"")||"Значение не заполнено.",180),"srs-sentence-cheat-meaning"));
           const example=card.en_example||card.context||"";if(example)cheat.append(node("p",shortText(example,240),"srs-sentence-cheat-example"));
         });
         chips.append(chip);
@@ -4336,7 +4401,8 @@ export function mountSRS(container,app,service){
   }
   async function startStudy(deck="Все слова",kind="day"){
     const request=++viewRequest;stopAll();await service.refresh();if(!alive||request!==viewRequest||document.hidden)return;selectedDeck=deck;mode=readAutoDifficultyPref()===false?"active":service.options.autoDifficulty?"auto":"passive";
-    session={deck,kind,queue:buildQueue(service.cards,service.options,deck,Date.now(),kind).map(c=>c.key),completed:0,repeat:false,startedAt:Date.now()};localUndo=null;
+    const batch=sessionBatch(buildQueue(service.cards,service.options,deck,Date.now(),kind));
+    session={deck,kind,queue:batch.items.map(c=>c.key),capped:batch.capped,completed:0,repeat:false,startedAt:Date.now()};localUndo=null;
     app.audio.cancelShadowing?.("srs-study");app.audio.pause();renderStudy();openDialog(study);if(session.queue.length&&studyStage(service.cards.find(c=>c.key===session.queue[0]),mode,service.options)==="audio"&&isSrsVisible())void audioCard(service.cards.find(c=>c.key===session.queue[0]));
   }
   const fxSound=type=>{try{app.sound?.playUi?.(type);}catch{}};
@@ -4374,7 +4440,14 @@ export function mountSRS(container,app,service){
       const completeSum=node("p",undefined,"srs-complete-sum");
       completeSum.append(node("span",`Пройдено: ${session.completed} · `),streakFlameIcon(),node("span",` ${activityStreak(o.history)} дн. · Освоено: ${mastered}`));
       end.append(completeIcon(),node("h2","Сессия завершена"),completeSum);
-      stack.append(button("К колодам",()=>study.close(),"srs-primary"));
+      const remaining=session.capped?buildQueue(service.cards,service.options,session.deck,Date.now(),session.kind).length:0;
+      if(remaining>0){
+        const deckName=session.deck,kindName=session.kind;
+        const more=button(`Ещё ${Math.min(SRS_SESSION_BATCH,remaining)}`,()=>startStudy(deckName,kindName),"srs-primary");
+        more.setAttribute("data-testid","srs-more-batch");
+        stack.append(more,node("p",`Ждёт ещё ${remaining} — можно закончить и вернуться позже.`,"srs-muted"));
+      }
+      stack.append(button("К колодам",()=>study.close(),remaining>0?"srs-secondary":"srs-primary"));
       if(service.cards.some(c=>c.status!=="known"&&c.fsrs_state==="new"&&deckMatches(c,session.deck)))stack.append(button("Ещё +5 новых",async()=>{const date=dayKey(),count=(o.bonusNew.date===date?o.bonusNew.count:0)+5;await service.setOptions({bonusNew:{date,count}});await startStudy(session.deck,"day");},"srs-secondary"));
       end.append(stack);study.replaceChildren(makeTop(""),end);if(session.completed>0)void mountHabitBridgeSlot(end);return;
     }
@@ -4421,7 +4494,7 @@ export function mountSRS(container,app,service){
       const hint=node("p",`${Array.from(prompt.answer)[0]||""}… · ${Array.from(prompt.answer).length} символов`,"srs-muted");hint.hidden=true;front.append(button("Подсказка (1-я буква)",()=>{hint.hidden=false;if(!revealed)hintUsed=true;}),hint);if(bookPhrase)front.append(bookPhrase,srcBadge);
     }else if(L1){
       wordEl.hidden=true;ipaEl.hidden=true;ctxEl.hidden=true;
-      const meaning=activeSense?.meaning_ru||c.translation||"Перевод не заполнен",cz=makeCloze(ce),ask=node("div",undefined,"srs-l1");
+      const meaning=cleanWikiGloss(activeSense?.meaning_ru||c.translation||"")||"Перевод не заполнен",cz=makeCloze(ce),ask=node("div",undefined,"srs-l1");
       ask.append(node("h2",meaning,"srs-l1-meaning"));if(c.pos)ask.append(node("p",c.pos,"srs-l1-pos"));if(cz.matched)ask.append(node("p",cz.text,"srs-cloze"));
       const hintDef=node("p",c.en_def?makeCloze({...c,context:c.en_def}).text:"Нет английского определения.","srs-muted"),hint1=node("p",`${Array.from(c.lemma)[0]||""}… · ${Array.from(c.lemma).length} символов`,"srs-muted");hintDef.hidden=true;hint1.hidden=true;
       const hintRow=node("div",undefined,"srs-hint-row");hintRow.append(button("EN определение",()=>{hintDef.hidden=false;if(!revealed)hintUsed=true;}),button("1-я буква",()=>{hint1.hidden=false;if(!revealed)hintUsed=true;}));front.append(ask,hintRow,hintDef,hint1);
@@ -4440,7 +4513,7 @@ export function mountSRS(container,app,service){
     const showBtn=button(L1?"Проверить / Показать ответ":"Показать ответ",()=>{if(L1||stage==="active")typed=spelling.value;reveal();},"srs-primary srs-show");
     if(L1||stage==="active"){spelling.setAttribute("enterkeyhint","done");spelling.addEventListener("focus",()=>{try{spelling.scrollIntoView({block:"center",behavior:"smooth"});}catch{}});spelling.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();typed=spelling.value;spelling.blur();reveal();}});}
     const ru=node("div",undefined,"srs-russian");ru.hidden=true;
-    ru.append(node("p",c.translation||"Перевод не заполнен.","srs-translation"));if(ce.context_ru)ru.append(node("p",ce.context_ru,"srs-context-ru"));
+    ru.append(node("p",cleanWikiGloss(c.translation||"")||"Перевод не заполнен.","srs-translation"));if(ce.context_ru)ru.append(node("p",ce.context_ru,"srs-context-ru"));
     const ruToggle=button("Показать перевод (RU)",()=>setRu(ru.hidden),"srs-ru-toggle");ruToggle.setAttribute("aria-expanded","false");
     const setRu=on=>{ru.hidden=!on;ruToggle.textContent=on?"Скрыть перевод (RU)":"Показать перевод (RU)";ruToggle.setAttribute("aria-expanded",String(on));};
     const breakdown=node("div",undefined,"srs-breakdown");breakdown.hidden=true;
@@ -4450,7 +4523,7 @@ export function mountSRS(container,app,service){
     if(c.note)back.append(node("p",c.note,"srs-note"));
     const verdict=node("p",undefined,"srs-verdict");verdict.hidden=true;back.prepend(verdict);
     if(pc.transfer&&c.context){const orig=node("p",c.context,"srs-orig-context");orig.hidden=true;back.append(button("Показать исходную фразу из книги",()=>{orig.hidden=!orig.hidden;},"srs-secondary"),orig);}
-    if(c.senses?.length)back.append(node("p","Все значения: "+[...new Set([c.translation,...c.senses.map(s=>s.meaning_ru)].filter(Boolean))].join("; "),"srs-all-senses"));
+    if(c.senses?.length)back.append(node("p","Все значения: "+[...new Set([c.translation,...c.senses.map(s=>s.meaning_ru)].map(x=>cleanWikiGloss(x||"")).filter(Boolean))].join("; "),"srs-all-senses"));
     if(app.aiTutor?.options?.enabled&&app.aiTutor?.hasKeys?.()){const genOut=node("p",c.transfer_example||undefined,"srs-transfer-out srs-ai-example");genOut.hidden=!c.transfer_example;
       const gen=button("✦ Новый пример (ИИ)",async()=>{gen.disabled=true;try{const s=await app.aiTutor.generateTransferExample({lemma:c.lemma,meaning:activeSense?.meaning_ru||c.translation,pos:c.pos});await service.patchCard(c.key,{transfer_example:s});genOut.textContent=s;genOut.hidden=false;app.notify("Пример сохранён в карточке");}catch(e){app.notify(e?.message||"Не удалось получить пример");}finally{gen.disabled=false;}},"srs-secondary srs-ai-gen");
       back.append(gen,genOut);}
@@ -4483,9 +4556,9 @@ export function mountSRS(container,app,service){
       {let r=null;if(L1&&typed.trim())r=checkMeaningAnswer(typed,c,{activeSense,direction:"en"});else if((stage==="passive"||stage==="audio")&&typedRu.trim())r=checkMeaningAnswer(typedRu,c,{activeSense,direction:"ru"});
         if(r){verdict.hidden=false;verdict.dataset.status=r.status;
           if(r.status==="exact")verdict.textContent="Верно!";
-          else if(r.status==="other_sense")verdict.textContent=`Тоже верное значение этого слова! В этом примере имелось в виду: «${r.target||c.translation||""}»`;
+          else if(r.status==="other_sense")verdict.textContent=`Тоже верное значение этого слова! В этом примере имелось в виду: «${cleanWikiGloss(r.target||c.translation||"")}»`;
           else if(r.status==="close")verdict.textContent="Почти верно — проверьте написание.";
-          else verdict.textContent=L1?`Ожидалось: ${c.lemma}`:`Значения: ${(r.all||[]).join("; ")||c.translation||"—"}`;}}
+          else verdict.textContent=L1?`Ожидалось: ${c.lemma}`:`Значения: ${(r.all||[]).join("; ")||cleanWikiGloss(c.translation||"")||"—"}`;}}
       suggestGrade();
       fillBreakdown();
     }
@@ -4617,6 +4690,10 @@ export function mountSRS(container,app,service){
   function speakWord(card){app.audio.pause();return app.dictionary.speak(card.lemma);}
 
   function visualCount(){return visualCards(service.cards,dualVisualCtx).length;}
+  function visualTileSubtitle(){
+    const n=visualCount();if(n>=4)return "Картинка ↔ Слово · Dual Coding";
+    return dualVisualCtx?`Нужно ≥ 4 слов с фото или цветом (сейчас ${n}/4)`:"Картинки загружаются…";
+  }
   async function startVisualQuiz(){const ctx=await dualVisualIndexes();const n=visualCards(service.cards,ctx).length;if(n<4){app.notify(`Нужно ≥ 4 слов с фото, цветом или картинкой (сейчас ${n}/4)`);return;}return startEwa("visual");}
   async function runVisual(){
     const gen=ewa.gen,visualCtx=await dualVisualIndexes();
@@ -4642,7 +4719,7 @@ export function mountSRS(container,app,service){
       async function choose(idx){
         if(st.answered||!ewaAlive(gen))return;st.answered=true;const ok=idx===q.correctIndex;
         btns.forEach((b,i)=>{b.disabled=true;if(i===q.correctIndex)b.classList.add("srs-vq-ok");else if(i===idx)b.classList.add("srs-opt-bad");});
-        if(q.type==="word_to_img"){const cap=node("p",card.lemma+(card.translation?" — "+card.translation:""),"srs-muted");head.append(cap);}
+        if(q.type==="word_to_img"){const cap=node("p",card.lemma+(card.translation?" — "+cleanWikiGloss(card.translation):""),"srs-muted");head.append(cap);}
         fxSound(ok?"good":"again");if(ok){fxVibe("pocket");st.right++;}
         try{await service.rate(q.cardKey,ok?"good":"again",{mode:"l1_to_l2"});}catch(e){report(e);}
         if(!ewaAlive(gen))return;sound.hidden=false;
@@ -4711,10 +4788,10 @@ export function mountSRS(container,app,service){
       const cl=makeCloze(card);let text,label,isTranslation=false;
       if(cl.matched){text=cl.text;label="Вставьте пропущенное слово";}
       else if(card.en_def){text=makeCloze({...card,context:card.en_def}).text;label="Какое слово подходит к определению?";}
-      else{text=card.translation||"Соберите слово, которое услышите";label="Соберите слово";isTranslation=!!card.translation;}
+      else{text=cleanWikiGloss(card.translation||"")||"Соберите слово, которое услышите";label="Соберите слово";isTranslation=!!card.translation;}
       const task=node("div",undefined,"srs-wc-task");task.append(node("p",label,"srs-muted"),node("p",text,"srs-cloze"));
       const tools=node("div",undefined,"srs-actions");tools.append(button("🔊 Послушать",()=>speakWord(card)));
-      if(!isTranslation&&card.translation){const ruBox=node("p",card.translation,"srs-translation");ruBox.hidden=true;const t=button("Показать перевод RU",()=>{ruBox.hidden=!ruBox.hidden;});tools.append(t);task.append(tools,ruBox);}else task.append(tools);
+      if(!isTranslation&&card.translation){const ruBox=node("p",cleanWikiGloss(card.translation),"srs-translation");ruBox.hidden=true;const t=button("Показать перевод RU",()=>{ruBox.hidden=!ruBox.hidden;});tools.append(t);task.append(tools,ruBox);}else task.append(tools);
       const slotsBox=node("div",undefined,"srs-slots"),tilesBox=node("div",undefined,"srs-tiles"),controls=node("div",undefined,"srs-actions"),next=button("Дальше",()=>{st.i++;draw();},"srs-primary");next.hidden=true;
       const hintBtn=button("💡 Подсказка",()=>{if(locked)return;if(wc.hint())paint();checkDone();}),skipBtn=button("Показать слово",()=>skip());controls.append(hintBtn,skipBtn);
       body.append(task,slotsBox,tilesBox,controls,next);
@@ -4751,14 +4828,14 @@ export function mountSRS(container,app,service){
     const order=shuffle(pairs).slice(0,10);let i=0,right=0;const box=node("div",undefined,"srs-contrast");page.append(box);
     const side=card=>{const a=node("article",undefined,"srs-contrast-side");a.append(node("h3",card.lemma));
       if(card.virtual){a.append(node("p","Нет карточки — слово из заметки «Не путать с…»","srs-muted"));return a;}
-      if(card.pos)a.append(node("small",card.pos));a.append(node("p",card.translation||"Перевод не заполнен","srs-translation"));
+      if(card.pos)a.append(node("small",card.pos));a.append(node("p",cleanWikiGloss(card.translation||"")||"Перевод не заполнен","srs-translation"));
       const ex=card.context||card.en_example;if(ex)a.append(node("p",ex,"srs-context"));
       if(card.note)a.append(node("p","Заметка: "+card.note,"srs-note"));if(card.confusable_with)a.append(node("p","Не путать с: "+card.confusable_with,"srs-confusable"));return a;};
     const step=()=>{
       if(i>=order.length){box.replaceChildren(node("h2","Готово"),node("p",`Верно: ${right} из ${order.length}`,"srs-muted"),button("К словам",goHome,"srs-primary"));return;}
       const {a,b}=order[i];let target=Math.random()<.5||b.virtual?a:b,cl=makeCloze(target);
       if(!cl.matched){const alt=target===a?b:a;if(!alt.virtual){const c2=makeCloze(alt);if(c2.matched){target=alt;cl=c2;}}}
-      const other=target===a?b:a,prompt=cl.matched?cl.text:(target.en_def?makeCloze({...target,context:target.en_def}).text:(target.translation||"Выберите подходящее слово"));
+      const other=target===a?b:a,prompt=cl.matched?cl.text:(target.en_def?makeCloze({...target,context:target.en_def}).text:(cleanWikiGloss(target.translation||"")||"Выберите подходящее слово"));
       const head=node("p",`${i+1} / ${order.length}`,"srs-muted"),q=node("p",prompt,"srs-cloze"),row=node("div",undefined,"srs-contrast-choices"),out=node("div");
       const choose=word=>{const ok=keyText(word)===keyText(target.lemma);if(ok)right++;
         for(const b2 of row.querySelectorAll("button"))b2.disabled=true;
@@ -4816,7 +4893,7 @@ export function mountSRS(container,app,service){
     }
     let senses=[...(editing?.senses||[])],ctxs=[...(editing?.contexts||[])];
     if(editing){const ex=node("details",undefined,"srs-extras");ex.append(node("summary","Значения и примеры (дополнительные)"));const list=node("div");
-      const paint=()=>{list.replaceChildren();senses.forEach((s,i)=>{const row=node("div",undefined,"srs-extra-row");row.append(node("span","Значение: "+s.meaning_ru),button("Удалить",()=>{senses.splice(i,1);paint();},"srs-secondary"));list.append(row);});
+      const paint=()=>{list.replaceChildren();senses.forEach((s,i)=>{const row=node("div",undefined,"srs-extra-row");row.append(node("span","Значение: "+cleanWikiGloss(s.meaning_ru||"")),button("Удалить",()=>{senses.splice(i,1);paint();},"srs-secondary"));list.append(row);});
         ctxs.forEach((cx,i)=>{const row=node("div",undefined,"srs-extra-row");row.append(node("span","Пример: "+cx.context),button("Удалить",()=>{ctxs.splice(i,1);paint();},"srs-secondary"));list.append(row);});};
       const nm=input(),nc=input("","textarea");nm.placeholder="Новое значение (RU)";nc.placeholder="Новый пример (EN)";
       const add=button("+ Добавить",()=>{const m=nm.value.trim(),cx=nc.value.trim();if(m)senses.push({id:senseSlug(m)+"-"+Date.now().toString(36),meaning_ru:m,source:"manual"});if(cx)ctxs.push({context:cx,added_at:Date.now()});nm.value="";nc.value="";paint();},"srs-secondary");
@@ -4859,9 +4936,9 @@ export function mountSRS(container,app,service){
     showPage("Все слова и поиск");const search=input();search.type="search";search.placeholder="Слово, перевод, тег";
     const deck=node("select"),status=node("select");for(const name of ["Все слова","Книга","IELTS"]){const op=node("option",name);op.value=name;deck.append(op);}for(const [v,t]of [["active","В изучении"],["known","Архив"],["all","Все состояния"]]){const op=node("option",t);op.value=v;status.append(op);}
     const rows=node("div");let limit=50;const render=()=>{
-      const query=keyText(search.value),list=service.cards.filter(c=>deckMatches(c,deck.value)&&(status.value==="all"||c.status===status.value)&&keyText([c.lemma,c.surface,c.translation,...c.tags||[]].join(" ")).includes(query));
+      const query=keyText(search.value),list=service.cards.filter(c=>deckMatches(c,deck.value)&&(status.value==="all"||c.status===status.value)&&keyText([c.lemma,c.surface,cleanWikiGloss(c.translation||""),...c.tags||[]].join(" ")).includes(query));
       const frag=document.createDocumentFragment();frag.append(node("p",`Найдено: ${list.length}`,"srs-muted"));
-      for(const c of list.slice(0,limit)){const box=node("article",undefined,"srs-list-card");box.append(node("h3",c.lemma),...[needActiveBadge(c)].filter(Boolean),zipfNode(c.zipf),node("p",c.translation||"Перевод не заполнен"),node("small",`${c.status==="known"?"Архив":c.fsrs_state} · ${c.tags?.join(", ")||""}`));
+      for(const c of list.slice(0,limit)){const box=node("article",undefined,"srs-list-card");box.append(node("h3",c.lemma),...[needActiveBadge(c)].filter(Boolean),zipfNode(c.zipf),node("p",cleanWikiGloss(c.translation||"")||"Перевод не заполнен"),node("small",`${c.status==="known"?"Архив":c.fsrs_state} · ${c.tags?.join(", ")||""}`));
         {const sb=[];if(c.senses?.length)sb.push(`${c.senses.length+1} знач.`);if(c.contexts?.length)sb.push(`${c.contexts.length+1} прим.`);if(sb.length)box.append(node("span",sb.join(" · "),"srs-multi-badge"));}
         const controls=node("div",undefined,"srs-actions");controls.append(button("Изменить",()=>showForm(null,c)),button("🔊",()=>{stopAll();app.audio.pause();return app.dictionary.speak(c.lemma);}));
         {const pb=button("Произношение",()=>openPronunciationBridge(c,app.notify));pb.setAttribute("data-testid","srs-to-pronunciation");controls.append(pb);}
@@ -5029,6 +5106,7 @@ export function buildSentenceEvalPrompt(userSentence, targetWords, contextHint =
     "2) Naturalness: collocations, word order, idiom; flag Runglish and calques from Russian.",
     "3) Accuracy of EACH target word: is it used at all, does the meaning match, is the part of speech and word form correct?",
     "4) Nuance and register: is the tone appropriate (neutral / academic / spoken), is the meaning precise.",
+    "Always flag as an issue any unnatural B1 verb+noun pairing or flat intensifier ('do a decision', 'make a research', 'big problem') with the precise collocation, and any register mismatch (conversational, literary or archaic wording in academic text).",
     "Rules:",
     "- No empty praise, apologies or boilerplate introductions. Be specific and concrete; every remark must point at a fragment of the sentence.",
     "- Preserve the learner's intent and content: fix language, do not rewrite the idea into a different one.",

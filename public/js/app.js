@@ -804,7 +804,14 @@ async function start() {
   if (chapterTinderBtn && chapterTinderBtn.parentNode) {
     try { chapterTinderBtn.parentNode.insertBefore(bookQuotaChip, chapterTinderBtn.nextSibling); } catch { /* чип просто останется скрытым */ }
   }
-  document.addEventListener("ear:srschange", paintBookQuotaChip);
+  /* v5.80: внешняя запись карточки приходит раньше, чем SRS перечитает базу
+     (там задержка 50 мс), поэтому сначала обновляем список, потом считаем. */
+  document.addEventListener("ear:srschange", event => {
+    paintBookQuotaChip();
+    const action = event?.detail?.action;
+    if (action !== "save" && action !== "remove") return;
+    try { Promise.resolve(apiRef?.srs?.refresh?.()).then(paintBookQuotaChip, () => {}); } catch { /* SRS ещё не готов */ }
+  });
   document.addEventListener("ear:chapterchange", paintBookQuotaChip);
   queueMicrotask(paintBookQuotaChip);
   /* v5.75: «Поток» — один тап, без словаря и без прерывания чтения.

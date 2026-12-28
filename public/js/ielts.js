@@ -4,6 +4,17 @@
 // Весь DOM строится через createElement / textContent / createTextNode. Без небезопасной HTML-вставки.
 
 import { PACK_FILES, loadPackJson, loadPackAudioUrl, normalizePart2Bank, part2Categories, pickPart2Topics, randomPart2Topic, filterMarkers, markerFunctions, formulasFor, FORMULA_SECTIONS, collocationsFor, tatoebaFor, checkSpellingAnswer, listeningClips, listeningAudioPath, checkSelfCorrectionAnswer, registerUpgradePool, upgradePosLabel, buildUpgradeRound, checkUpgradeAnswer } from "./packs.js";
+
+/* v5.80: единая качественная планка английских проверок (копия одинакова во всех модулях,
+   проверяется тестом): только критерии, без чисел и оценок. */
+const BAND8_RUBRIC = [
+  "Judge against one qualitative standard, the IELTS band-eight level, with exactly four criteria:",
+  "(1) Task Response: every part of the task or both views answered, a clear position, developed support (if no task is given, whether the text makes its point completely);",
+  "(2) Coherence & Cohesion: paragraph logic, precise referencing with this/such/these, no mechanical linkers;",
+  "(3) Lexical Resource: precise collocation and register, no B1 verb+noun calques such as 'do a decision';",
+  "(4) Grammatical Range & Accuracy: articles, subject-verb agreement, controlled complex clauses.",
+  "Never state a band or any numeric score. No empty praise."
+].join(" ");
 export { checkSpellingAnswer, pickPart2Topics, randomPart2Topic, normalizePart2Bank, registerUpgradePool, buildUpgradeRound, checkUpgradeAnswer, checkSelfCorrectionAnswer, filterMarkers };
 
 /* v2.6: бюджеты запросов — скрытые токены рассуждений не должны обрезать JSON. */
@@ -121,11 +132,12 @@ function announceLearningWrite(key) {
   if (typeof globalThis.dispatchEvent !== "function" || typeof CustomEvent !== "function") return;
   globalThis.dispatchEvent(new CustomEvent("hub:learning-write", { detail: { key } }));
 }
-export function saveSpeaking432Session(record, storage = globalThis.localStorage) {
+export const SPEAKING_432_SAVE_FAILED = "История раунда не сохранилась: не хватает места в хранилище браузера. Освободите место и повторите раунд.";
+export function saveSpeaking432Session(record, storage = globalThis.localStorage, onError = null) {
   const list = readSpeaking432Sessions(storage);
   const item = { ...record, savedAt: Number(record?.savedAt) || Date.now() };
   const next = [...list, item].slice(-SPEAKING_432_SESSION_CAP);
-  try { storage?.setItem?.(SPEAKING_432_LS, JSON.stringify(next)); announceLearningWrite(SPEAKING_432_LS); } catch (error) { console.warn("speaking history not saved", error); }
+  try { storage?.setItem?.(SPEAKING_432_LS, JSON.stringify(next)); announceLearningWrite(SPEAKING_432_LS); } catch (error) { console.warn("speaking history not saved", error); onError?.(error); }
   return next;
 }
 
@@ -452,6 +464,28 @@ export function errorLedgerAnswerMatches(input, fixed, buggy = "") {
     : critical.has(op.at) || (op.type === "delete" && (gaps.has(op.at) || gaps.has(op.at + 1))));
   return !touchesError && edits.length <= Math.floor(right.length / 20);
 }
+/* v5.80 (P1-1): ответ прохода 1 годится только с настоящим массивом errors. */
+export function isWritingPass1Payload(data) {
+  return Boolean(data && typeof data === "object" && Array.isArray(data.errors));
+}
+const quoteHaystack = value => String(value ?? "").toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
+/* Замечание показывается, только если цитата дословно есть в эссе (без учёта регистра). */
+export function parseWritingTags(data, essay = "") {
+  if (!isWritingPass1Payload(data)) return { ok: false, tags: [], dropped: 0 };
+  const text = quoteHaystack(essay);
+  const tags = [];
+  let dropped = 0;
+  for (const item of data.errors) {
+    const category = String(item?.category || "").toLowerCase();
+    const quote = String(item?.quote || item?.fragment || "").trim().replace(/^[«"“]+|[»"”]+$/g, "").trim();
+    if (!quote || !WRITING_ERROR_CATEGORIES.includes(category) || !text.includes(quoteHaystack(quote))) { dropped += 1; continue; }
+    const rule = String(item?.rule_ru || item?.rule || "").trim();
+    tags.push({ category, quote, rule: rule && !hasBandScore(rule) ? rule : (WRITING_CATEGORY_RULES[category] || "") });
+  }
+  /* Замечания пришли, но ни одно не проверяется — это не «чистый текст». */
+  return { ok: !(data.errors.length && !tags.length), tags: tags.slice(0, 14), dropped };
+}
+export const WRITING_PASS1_INCOMPLETE = "Ответ ИИ оборвался или пришёл неполным — повторите проверку";
 export function writingRuleFor(tag) {
   return tag?.rule || WRITING_CATEGORY_RULES[tag?.category] || "Проверьте эту конструкцию по правилу.";
 }
@@ -464,9 +498,59 @@ export function writingQuoteStillPresent(text, quote) {
 export function splitWritingSentences(text) {
   return String(text || "").split(/[.!?]+/).map(part => part.trim()).filter(Boolean);
 }
-/* v5.77: store only real buggy → fixed sentence pairs. AI-provided corrections
-   win; otherwise the learner's own edited sentence at the same position is the
-   honest source. Entries with no fixed sentence are never written. */
+/* v5.80 (P1-2): пара «ошибка → исправление» ищется по пересечению слов, а не по
+   номеру предложения: добавленная, удалённая или разделённая фраза не сбивает банк. */
+export const LEDGER_MIN_SIMILARITY = 0.35;
+const sentenceTokens = value => normalizeBuggy(value).split(" ").filter(Boolean);
+function sentenceSimilarity(a, b) {
+  const left = sentenceTokens(a), right = sentenceTokens(b);
+  if (!left.length || !right.length) return 0;
+  const pool = new Map();
+  for (const word of left) pool.set(word, (pool.get(word) || 0) + 1);
+  let shared = 0;
+  for (const word of right) {
+    const count = pool.get(word) || 0;
+    if (count > 0) { shared += 1; pool.set(word, count - 1); }
+  }
+  return (2 * shared) / (left.length + right.length);
+}
+/* Место ошибки (цитата и по слову с каждой стороны) должно сохраниться в паре:
+   иначе при разделении фразы банк взял бы половину без самой правки. */
+function keepsErrorSpot(buggy, quote, candidate) {
+  const source = sentenceTokens(buggy), spot = sentenceTokens(quote);
+  if (!spot.length) return true;
+  const from = source.findIndex((_, i) => spot.every((word, k) => source[i + k] === word));
+  if (from < 0) return true;
+  const anchor = source.slice(Math.max(0, from - 1), from + spot.length + 1);
+  const words = sentenceTokens(candidate);
+  const near = (a, b) => a === b || (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a)));
+  return anchor.filter(word => words.some(other => near(word, other))).length * 2 >= anchor.length;
+}
+export function alignEditedSentence(buggy, editedSentences, quote, at = -1) {
+  const list = (Array.isArray(editedSentences) ? editedSentences : []).map(item => String(item || "").trim()).filter(Boolean);
+  const bonus = index => (at >= 0 ? 0.02 / (1 + Math.abs(index - at)) : 0);
+  let best = null;
+  list.forEach((text, index) => {
+    if (!keepsErrorSpot(buggy, quote, text)) return;
+    const similarity = sentenceSimilarity(buggy, text);
+    const rank = similarity + bonus(index);
+    if (!best || rank > best.rank) best = { text, similarity, rank };
+  });
+  /* Разделённое надвое предложение: склейка соседних берётся, только если она заметно ближе. */
+  for (let index = 0; index + 1 < list.length; index += 1) {
+    const text = `${list[index]}. ${list[index + 1]}`;
+    if (!keepsErrorSpot(buggy, quote, text)) continue;
+    const similarity = sentenceSimilarity(buggy, text);
+    if (!best || similarity > best.similarity + 0.15) best = { text, similarity, rank: similarity + bonus(index) };
+  }
+  if (!best || best.similarity < LEDGER_MIN_SIMILARITY) return "";
+  if (normalizeBuggy(best.text) === normalizeBuggy(buggy)) return "";
+  if (quote && writingQuoteStillPresent(best.text, quote)) return "";
+  return best.text;
+}
+/* Store only real buggy → fixed sentence pairs. AI-provided corrections win;
+   otherwise the closest edited sentence is the honest source. Entries with no
+   fixed sentence are never written. */
 export function buildWritingLedgerEntries({ originalText = "", editedText = "", tags = [], remaining = [], source = "user" } = {}) {
   const list = Array.isArray(tags) ? tags : [];
   const stillThere = new Set((Array.isArray(remaining) ? remaining : []).map(tag => String(tag?.quote || "").toLowerCase()));
@@ -478,9 +562,10 @@ export function buildWritingLedgerEntries({ originalText = "", editedText = "", 
     if (!quote || stillThere.has(quote.toLowerCase())) continue;
     if (!String(tag?.fixed || tag?.corrected || "").trim() && writingQuoteStillPresent(editedText, quote)) continue;
     const fixedDirect = String(tag?.fixed || tag?.corrected || "").trim();
-    const at = original.findIndex(sentence => sentence.toLowerCase().includes(quote.toLowerCase()));
+    let at = original.findIndex(sentence => writingQuoteStillPresent(sentence, quote));
+    if (at < 0) at = original.findIndex(sentence => sentence.toLowerCase().includes(quote.toLowerCase()));
     const buggy = at >= 0 ? original[at] : quote;
-    const fixed = fixedDirect || (at >= 0 ? String(edited[at] || "") : String(edited[0] || "")).trim();
+    const fixed = fixedDirect || alignEditedSentence(buggy, edited, quote, at);
     if (!fixed || normalizeBuggy(fixed) === normalizeBuggy(buggy)) continue;
     entries.push({ category: tag.category, buggy, fixed, rule: writingRuleFor(tag), source });
   }
@@ -1024,7 +1109,9 @@ export function buildSpeakingPrompt(groups) {
   return { system, user: `GROUPS:\n${JSON.stringify(groups)}\n\nReturn JSON: {"items": [ ... ]}` };
 }
 const hash8 = s => { let h = 5381; for (const ch of String(s)) h = ((h << 5) + h + ch.charCodeAt(0)) | 0; return (h >>> 0).toString(36); };
-export const hasBandScore = s => /\b(?:ielts\s*)?band\b[^.\n]{0,12}\d|\b[4-9](?:\.5)?\s*\/\s*9\b|\bbands?\s+score|(?:оценк[аи]|балл[ао]?в?)\s*[:—-]?\s*[0-9](?:[.,][05])?(?:\s*(?:из|\/)\s*9)?/i.test(String(s || ""));
+/* v5.80: ловит и русские формулировки («уровень 8 из 9», «оценка 8/9»). */
+const BAND_SCORE_RE = /\b(?:ielts\s*)?band\b[^.\n]{0,12}\d|\b[4-9](?:[.,]5)?\s*\/\s*9\b|\bbands?\s+score|(?:оценк[аи]|балл[ао]?в?)\s*[:—-]?\s*[0-9](?:[.,][05])?(?:\s*(?:из|\/)\s*9)?|(?:уров(?:ень|ня|не|ню|нем)|балл(?:а|ом|у|ы)?|оцен[а-яё]+|б[эе]нд[а-яё]*)[^.\n]{0,24}?[\s:—–-][4-9](?:[.,]5)?\s*(?:из|\/)\s*9(?!\d)|(?:уров(?:ень|ня|не|ню|нем)|б[эе]нд[а-яё]*)\s*[:—–-]?\s*[4-9][.,]5(?!\d)|(?:^|[\s(])[4-9][.,]5\s*из\s*9(?!\d)/i;
+export const hasBandScore = s => BAND_SCORE_RE.test(String(s || ""));
 export function validateSpeakingPrompt(item, groups, meta = {}) {
   const fail = reason => ({ ok: false, reason });
   if (!isObj(item)) return fail("not_object");
@@ -1080,7 +1167,9 @@ const clean = s => { const t = strOf(s, 500); return hasBandScore(t) ? "" : t; }
 export function buildSpeakingCheckPrompt({ question, part, targets, text }) {
   const system = [
     "You are an English speaking coach reviewing a learner's answer to an IELTS Speaking question. The text is an automatic speech transcript or typed text.",
-    "Do NOT assess pronunciation or fluency of sound. Do NOT give an IELTS Band or any numeric score. Review ONLY word choice, collocations, naturalness for spoken English.",
+    "Do NOT assess pronunciation or fluency of sound. Do NOT give an IELTS Band or any numeric score.",
+    BAND8_RUBRIC,
+    "This is spoken English: judge register as speech, not as an essay. verdict_ru must say whether the question was fully answered and how the ideas connect; naturalness_ru covers collocations and grammar.",
     "Return ONLY JSON: {\"verdict_ru\": string, \"naturalness_ru\": string, \"target_usage\": [{\"lemma\": string, \"used\": boolean, \"natural\": boolean, \"note_ru\": string}], \"quote_fix\": {\"bad_quote\": string, \"better\": string, \"why_ru\": string} | null, \"stronger_phrase_en\": string}.",
     "bad_quote MUST be copied verbatim from the learner's text. If nothing needs fixing set quote_fix to null. Write explanations in Russian."
   ].join("\n");
@@ -1140,6 +1229,8 @@ export function buildPart2CheckPrompt({ card, text, targets = [] }) {
     "You are an IELTS Speaking Part 2 coach reviewing a learner's long turn (automatic transcript or typed text, about 2 minutes).",
     "Do NOT give an IELTS Band, a numeric score, or any grade. Do NOT judge pronunciation of sounds.",
     "Review exactly four criteria: Fluency & Coherence, Lexical Resource, Grammatical Range & Accuracy, Task Coverage (did the answer cover all four cue-card points).",
+    BAND8_RUBRIC,
+    "Here Task Response means Task Coverage and Coherence includes fluency of the long turn. Every one of the four criteria MUST have a non-empty, specific comment_ru.",
     "Return ONLY JSON: {\"summary_ru\": string, \"criteria\": [{\"id\": \"fluency\"|\"lexical\"|\"grammar\"|\"task\", \"comment_ru\": string}], \"improvements\": [{\"bad_quote\": string, \"better\": string, \"why_ru\": string}]}.",
     "Give 2 or 3 improvements. bad_quote MUST be copied verbatim from the learner's text. Write comments in Russian."
   ].join("\n");
@@ -1151,7 +1242,8 @@ export function parsePart2Check(data, userText = "") {
   if (!isObj(data)) throw new Error("Невалидный ответ модели: ожидался объект");
   const byId = new Map((Array.isArray(data.criteria) ? data.criteria : []).filter(isObj).map(c => [String(c.id || "").toLowerCase(), c]));
   const criteria = PART2_CRITERIA.map(c => ({ id: c.id, name: c.name, comment_ru: clean(byId.get(c.id)?.comment_ru) }));
-  if (!criteria.some(c => c.comment_ru)) throw new Error("Невалидный ответ модели: нет разбора по критериям");
+  /* v5.80: пустой критерий — это неполный разбор, а не «без замечаний». */
+  if (!PART2_CRITERIA.every(c => strOf(byId.get(c.id)?.comment_ru, 500))) throw new Error("Невалидный ответ модели: разобраны не все критерии");
   const improvements = [];
   for (const raw of Array.isArray(data.improvements) ? data.improvements : []) {
     if (!isObj(raw)) continue;
@@ -1784,11 +1876,12 @@ export function installIelts(app) {
         const submitted = ta.value.trim(), { seq, signal } = beginCheck();
         try {
           const p = buildPart2CheckPrompt({ card, text: submitted, targets: targets.map(item => item.lemma) });
-          const r = await app.aiTutor.callJson({ system: p.system, user: p.user, signal, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_GEN_TIMEOUT_MS, maxTokens: OUTPUT_GEN_MAX_TOKENS });
+          const validateData = data => { try { parsePart2Check(data, submitted); return true; } catch { return false; } };
+          const r = await app.aiTutor.callJson({ system: p.system, user: p.user, signal, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_GEN_TIMEOUT_MS, maxTokens: OUTPUT_GEN_MAX_TOKENS, validateData });
           if (!alive(seq)) return;
           const c = parsePart2Check(r.data, submitted), nodes = [];
           if (c.summary_ru) nodes.push(h("p", "ielts-verdict", c.summary_ru));
-          for (const crit of c.criteria) { const row = h("p", "ielts-anchor"); row.append(h("strong", "", crit.name + ": "), document.createTextNode(crit.comment_ru || "без замечаний")); nodes.push(row); }
+          for (const crit of c.criteria) { const row = h("p", "ielts-anchor"); row.append(h("strong", "", crit.name + ": "), document.createTextNode(crit.comment_ru || "комментарий скрыт: в нём был балл")); nodes.push(row); }
           if (c.improvements.length) {
             nodes.push(h("p", "ielts-muted", "Что улучшить:"));
             const list = h("ul", "ielts-why");
@@ -1941,7 +2034,7 @@ export function installIelts(app) {
         check.disabled = true; note.textContent = "Разбираю…";
         const { seq, signal } = beginCheck();
         try {
-          const system = ["You are a calm C1–C2 editor for a Russian-speaking writer of IELTS essays.", "Return strict JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"save_candidates\": [{\"phrase\": string, \"meaning_ru\": string}]}.", "verdict_ru: one short encouraging Russian sentence about the paragraph, no scores, no bands, no numbers like 7/9.", "natural_en: the same paragraph rewritten naturally at C1, English only, same meaning, similar length.", "fixes: 1–3 concrete Russian-L1 corrections with short Russian explanations.", "save_candidates: 0–3 short phrases worth keeping in SRS with Russian meaning.", "Never mention band scores, points or grades."].join("\n");
+          const system = ["You are a calm C1–C2 editor for a Russian-speaking writer of IELTS essays.", "Return strict JSON: {\"verdict_ru\": string, \"natural_en\": string, \"fixes\": [{\"wrong\": string, \"right\": string, \"cat\": \"preposition|calque|article|collocation|register|grammar\", \"why_ru\": string}], \"save_candidates\": [{\"phrase\": string, \"meaning_ru\": string}]}.", BAND8_RUBRIC, "verdict_ru: one short Russian sentence naming the most important gap against these criteria (or the next range upgrade); no scores, no bands, no numbers like 7/9.", "natural_en: the same paragraph rewritten naturally at C1, English only, same meaning, similar length.", "fixes: 1–3 concrete Russian-L1 corrections with short Russian explanations.", "save_candidates: 0–3 short phrases worth keeping in SRS with Russian meaning.", "Never mention band scores, points or grades."].join("\n");
           const r = await app.aiTutor.callJson({ system, user: "Paragraph:\n" + text, signal, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_GEN_TIMEOUT_MS, maxTokens: OUTPUT_GEN_MAX_TOKENS });
           if (!alive(seq)) return;
           note.textContent = "";
@@ -2533,27 +2626,24 @@ export function installIelts(app) {
     ];
   }
   const writingTagCategories = () => WRITING_ERROR_CATEGORIES.filter(category => category !== "repetition" && category !== "structure");
-  function parseWritingTags(data) {
-    const list = Array.isArray(data?.errors) ? data.errors : Array.isArray(data?.tags) ? data.tags : [];
-    const outTags = [];
-    for (const item of list) {
-      const category = String(item?.category || "").toLowerCase();
-      const quote = String(item?.quote || item?.fragment || "").trim();
-      if (!quote || !WRITING_ERROR_CATEGORIES.includes(category)) continue;
-      outTags.push({ category, quote, rule: String(item?.rule_ru || item?.rule || WRITING_CATEGORY_RULES[category] || "").trim() });
-    }
-    return outTags.slice(0, 14);
-  }
   async function requestWritingTags(state) {
     const system = [
-      "You are a strict but calm IELTS writing diagnostician for a Russian-speaking candidate.",
+      "You are a strict IELTS Writing examiner-coach for a Russian-speaking candidate aiming at Band 8.0.",
+      "Audit the essay against all four IELTS criteria:",
+      "1) Task Response: every part of the prompt answered (both views where asked), a clear position, ideas developed and not just listed.",
+      "2) Coherence and Cohesion: one central idea per paragraph, logical progression, precise referencing with this/such/these, no mechanical linker chains.",
+      "3) Lexical Resource: collocation precision, register, no B1 verb+noun calques (do a decision, big problem).",
+      "4) Grammatical Range and Accuracy: articles, subject-verb agreement, verb forms, prepositions, control of complex clauses.",
+      "Report Task Response and Coherence problems with category structure.",
       "Return ONLY strict JSON: {\"errors\":[{\"category\":\"article|agreement|verb_form|preposition|word_choice|repetition|structure\",\"quote\":string,\"rule_ru\":string}]}.",
-      "quote must be the exact short fragment copied from the essay (2–8 words) that contains the problem.",
-      "rule_ru is ONE short Russian line naming the rule, never the corrected phrase, never a rewritten sentence.",
-      "List at most 10 real errors. Never give scores, bands, grades or points. Never rewrite the essay."
+      "The errors array is mandatory (empty only if there is truly nothing to fix).",
+      "quote must be an exact substring copied character for character from the essay (2–8 words) that contains the problem.",
+      "rule_ru is ONE short Russian line naming the rule or the missing move, never the corrected phrase, never a rewritten sentence.",
+      "List at most 10 real errors, most damaging first. Never give scores, bands, grades or points. No praise. Never rewrite the essay."
     ].join("\n");
-    const r = await app.aiTutor.callJson({ system, user: `Task type: ${state.taskType}\nEssay:\n${state.text}`, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_CHECK_TIMEOUT_MS, maxTokens: OUTPUT_CHECK_MAX_TOKENS });
-    return parseWritingTags(r?.data);
+    const prompt = state.customPrompt || currentWritingPrompt(state)?.prompt || "";
+    const r = await app.aiTutor.callJson({ system, user: `Task type: ${state.taskType}\nPrompt: ${prompt || "not given"}\nEssay:\n${state.text}`, profile: "deep", temperature: OUTPUT_CHECK_TEMPERATURE, timeoutMs: OUTPUT_CHECK_TIMEOUT_MS, maxTokens: OUTPUT_CHECK_MAX_TOKENS, validateData: isWritingPass1Payload });
+    return parseWritingTags(r?.data, state.text);
   }
   function dueRedoPanel() {
     const box = h("div", "writing-due");
@@ -2574,7 +2664,7 @@ export function installIelts(app) {
   function newWritingLoopState(taskType = "task2") {
     return {
       stage: 1, taskType, promptId: "", customPrompt: "", text: "", editText: "", tags: [], diagnostics: null,
-      structure: [], savedMoves: [], savedCollocations: [], note: "", scheduled: null,
+      structure: [], savedMoves: [], savedCollocations: [], note: "", scheduled: null, aiChecked: false, dropped: 0,
       timer: { total: taskType === "task1" ? 20 * 60 : 40 * 60, left: taskType === "task1" ? 20 * 60 : 40 * 60, running: false }
     };
   }
@@ -2654,27 +2744,69 @@ export function installIelts(app) {
       wrap.append(editor, counter);
       const note = h("p", "ielts-status", state.note);
       note.setAttribute("aria-live", "polite");
+      const failure = h("div", "writing-pass1-error");
+      failure.setAttribute("data-testid", "writing-pass1-error");
+      failure.setAttribute("role", "alert");
+      failure.hidden = true;
+      const finishPass1 = (target, aiChecked) => {
+        target.aiChecked = aiChecked;
+        target.diagnostics = { ...computeWritingDiagnostics(target.text, target.tags), aiChecked };
+        stopLoopTimer();
+        target.stage = 2;
+        renderWritingLoop();
+      };
       const pass1 = btn("Проход 1 · Найти ошибки", "ielts-primary writing-pass1", async () => {
         const text = editor.value.trim();
         if ((text.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length < 40) { note.textContent = "Напишите хотя бы 40 слов черновика."; return; }
-        writingLoop.text = text;
-        writingLoop.structure = assessWritingStructure(text, writingLoop.taskType);
-        writingLoop.tags = [];
-        writingLoop.note = "";
-        writingLoop.offline = !canAi();
+        const target = writingLoop;
+        target.text = text;
+        target.structure = assessWritingStructure(text, target.taskType);
+        target.tags = [];
+        target.dropped = 0;
+        target.note = "";
+        target.offline = !canAi();
+        failure.hidden = true;
+        if (target.offline) {
+          target.note = "Офлайн-режим: теги ошибок появятся с ключом ИИ, диагностика и чек-лист работают сейчас.";
+          finishPass1(target, false);
+          return;
+        }
         pass1.disabled = true;
         note.textContent = "Ищу ошибки по категориям…";
-        if (canAi()) {
-          try { writingLoop.tags = await requestWritingTags(writingLoop); }
-          catch (error) { if (error?.name === "AbortError") return; writingLoop.offline = true; writingLoop.note = "ИИ недоступен: показана объективная диагностика без исправлений."; }
-        } else writingLoop.note = "Офлайн-режим: теги ошибок появятся с ключом ИИ, диагностика и чек-лист работают сейчас.";
-        writingLoop.diagnostics = computeWritingDiagnostics(writingLoop.text, writingLoop.tags);
-        stopLoopTimer();
-        writingLoop.stage = 2;
-        renderWritingLoop();
+        let result = null, problem = "";
+        try {
+          result = await requestWritingTags(target);
+          if (!result.ok) problem = result.dropped ? "ИИ прислал замечания, но их цитат нет в вашем тексте — повторите проверку" : WRITING_PASS1_INCOMPLETE;
+        } catch (error) {
+          if (error?.name === "AbortError") { pass1.disabled = false; note.textContent = ""; return; }
+          const reason = String(error?.message || "").slice(0, 120);
+          problem = error?.truncated || /JSON|проверку качества|обрезан|отказной|Пустой/i.test(reason)
+            ? WRITING_PASS1_INCOMPLETE
+            : `Проверка ИИ не выполнена${reason ? ` (${reason})` : ""} — повторите`;
+          console.warn("writing pass 1:", error);
+        }
+        if (writingLoop !== target || !failure.isConnected) return;
+        pass1.disabled = false;
+        if (problem) {
+          note.textContent = "";
+          const retry = btn("Повторить проверку", "ielts-primary", () => pass1.click());
+          retry.setAttribute("data-testid", "writing-pass1-retry");
+          const skip = btn("Дальше без разметки ИИ", "ielts-secondary", () => {
+            target.offline = true;
+            target.note = "Разметка ИИ не проводилась — это не значит, что ошибок нет.";
+            finishPass1(target, false);
+          });
+          skip.setAttribute("data-testid", "writing-pass1-skip");
+          failure.replaceChildren(h("p", "ielts-verdict", problem), h("div", "ielts-row", retry, skip));
+          failure.hidden = false;
+          return;
+        }
+        target.tags = result.tags;
+        target.dropped = result.dropped;
+        finishPass1(target, true);
       });
       pass1.setAttribute("data-testid", "writing-pass1-btn");
-      wrap.append(h("div", "ielts-row", pass1), note);
+      wrap.append(h("div", "ielts-row", pass1), note, failure);
     } else if (state.stage === 2) {
       wrap.append(h("h3", "writing-loop-title", "Проход 1 · только названия ошибок"), h("p", "ielts-muted", "Никаких готовых исправлений: отметьте, что видите сами. Справа — объективная диагностика без оценок."));
       if (state.tags.length) {
@@ -2685,13 +2817,14 @@ export function installIelts(app) {
           list.append(li);
         }
         wrap.append(list);
-      } else wrap.append(h("p", "ielts-muted", state.note || "Ошибки не размечены — работайте по чек-листу и повторам."));
+      } else wrap.append(h("p", "ielts-muted", state.note || "ИИ не разметил ошибок в этом тексте — это не гарантия, что их нет."));
+      if (state.dropped) wrap.append(h("p", "ielts-muted", `Замечаний без точной цитаты из текста скрыто: ${state.dropped}.`));
       const checklist = h("div", "writing-checklist");
       for (const check of state.structure) checklist.append(h("p", "writing-check" + (check.done ? " is-done" : ""), `${check.done ? "✓" : "—"} ${check.label}`));
       wrap.append(h("p", "ielts-verdict", "Структура: 5 объективных проверок"), checklist);
       if (state.diagnostics) {
-        const strip = h("p", "writing-strip", state.offline && !state.tags.length
-          ? `Офлайн-проверка: явных шаблонных меток не найдено · слов: ${state.diagnostics.wordCount}`
+        const strip = h("p", "writing-strip", !state.aiChecked
+          ? `Ошибки не проверялись ИИ · слов: ${state.diagnostics.wordCount}`
           : `Ошибок на 100 слов: ${state.diagnostics.errorsPer100} · слов: ${state.diagnostics.wordCount}`);
         wrap.append(strip);
         if (state.diagnostics.repeatedLemmas.length) wrap.append(h("p", "writing-repeat", "Повторы: " + state.diagnostics.repeatedLemmas.join(", ")));
@@ -2730,9 +2863,11 @@ export function installIelts(app) {
       wrap.append(h("h3", "writing-loop-title", "Оставшиеся правки и правило одной строкой"));
       const remaining = Array.isArray(state.remaining) ? state.remaining : [];
       if (!remaining.length) {
-        const copy = !Array.isArray(state.tags) || !state.tags.length
-          ? "Офлайн-проверка не нашла явных меток — для полного разбора используйте ИИ"
-          : "Все размеченные ошибки исправлены — отличная самоправка.";
+        const copy = !state.aiChecked
+          ? "Разметка ИИ не проводилась — для полного разбора используйте ИИ."
+          : !state.tags.length
+            ? "ИИ не разметил ошибок — это не гарантия, что их нет."
+            : "Все размеченные ошибки исправлены — отличная самоправка.";
         wrap.append(h("p", "ielts-muted", copy));
       }
       const list = h("ul", "writing-tags");
@@ -2814,7 +2949,7 @@ export function installIelts(app) {
     let words = 0, article = 0, agreement = 0;
     for (const session of sessions) {
       const diag = session?.diagnostics;
-      if (!diag) continue;
+      if (!diag || diag.aiChecked === false) continue;
       words += Number(diag.wordCount) || 0;
       article += Number(diag.counts?.article) || 0;
       agreement += Number(diag.counts?.agreement) || 0;
@@ -2965,7 +3100,11 @@ export function installIelts(app) {
     st.phase = "done";
     const avgWpm = Math.round(st.results.reduce((sum, r) => sum + r.wpm, 0) / Math.max(1, st.results.length));
     const avgPauses = Math.round((st.results.reduce((sum, r) => sum + r.longPausesPerMin, 0) / Math.max(1, st.results.length)) * 10) / 10;
-    st.history = saveSpeaking432Session({ date: new Date().toISOString().slice(0, 10), preset: st.preset, prompt: st.prompt, rounds: st.results, avgWpm, avgPausesPerMin: avgPauses });
+    st.saveError = "";
+    st.history = saveSpeaking432Session({ date: new Date().toISOString().slice(0, 10), preset: st.preset, prompt: st.prompt, rounds: st.results, avgWpm, avgPausesPerMin: avgPauses }, globalThis.localStorage, () => {
+      st.saveError = SPEAKING_432_SAVE_FAILED;
+      app.notify?.(SPEAKING_432_SAVE_FAILED);
+    });
     stopSpeaking432Timer();
     render();
   }
@@ -2973,6 +3112,11 @@ export function installIelts(app) {
     const st = speaking432, body = h("div", "ielts-body ielts-432-body");
     body.setAttribute("data-testid", "speaking-432-studio");
     body.append(h("span", "ielts-badge", "Speaking 4/3/2 Studio"));
+    if (st.saveError) {
+      const warning = h("p", "ielts-note", st.saveError);
+      warning.setAttribute("role", "alert"); warning.setAttribute("data-testid", "speaking-432-save-error");
+      body.append(warning);
+    }
     const presetRow = h("div", "ielts-chips");
     for (const preset of SPEAKING_432_PRESET_LIST) {
       const chip = btn(preset.label, "ielts-chip", () => { if (preset.id !== st.preset) startSpeaking432(preset.id); });

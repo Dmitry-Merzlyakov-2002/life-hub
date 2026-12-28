@@ -328,7 +328,7 @@
 
 /* v4.3: симметричная центрированная композиция под текстовым полем. */
 .pron-record-row { justify-content: center; }
-.pron-record-row .pron-vu { order: 3; flex: 1 1 100%; max-width: 420px; margin-inline: auto; }
+.pron-vu { width: 100%; max-width: 420px; margin-inline: auto; }
 .pron-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1057,3 +1057,14 @@
 .pron-prosody-status { margin: 0; min-height: 20px; color: var(--muted); font: 500 13px/1.4 var(--font-ui); }
 
 
+
+/* ===== v5.81: диагностика текста — симметричная сетка 2×2 ===== */
+.pron-record-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.pron-record-row .pron-record, .pron-record-row .pron-btn { width: 100%; min-width: 0; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+.pron-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pron-actions .pron-primary, .pron-actions .pron-btn { min-height: 48px; min-width: 0; }
+.pron-take-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.pron-take-row[hidden] { display: none; }
+.pron-take-row .pron-btn { min-height: 44px; min-width: 150px; }
+
+@media (pointer: coarse) { .pron-dialog-head button { min-height: 44px; } }

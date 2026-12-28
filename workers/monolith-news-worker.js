@@ -510,14 +510,21 @@ export function buildGdeltUrl(regionId) {
       : '(world OR global) (technology OR science OR economy OR culture)';
   return `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}&mode=artlist&maxrecords=75&timespan=24h&format=json&sort=hybridrel`;
 }
+/* v5.80: английские ключи проверяются только целыми словами — иначе «start»
+   давал «art», а «embankment» — «bank». Русские основы остаются подстроками:
+   \b в JavaScript не понимает кириллицу. */
+const NEWS_TOPIC_RULES = [
+  ["biotech", /\b(?:biotech(?:nology)?|medicines?|medical|clinical|vaccines?|vaccination|health(?:care)?|genomes?|genomics?|pharma(?:ceuticals?)?)\b|биотех|медицин|вакцин|здоров|геном|фарм/],
+  ["ai", /\b(?:ai|openai|anthropic|deepmind|artificial intelligence|llms?|(?:chat)?gpt)\b|искусственн|нейросет/],
+  ["economy", /\b(?:econom(?:y|ies|ic|ics|ists?)|markets?|inflation|financ(?:e|es|ial)|trad(?:e|es|ing|ers?)|bank(?:s|ing|ers?)?)\b|экономик|рынок|инфляц|финанс|торгов|банк/],
+  ["science", /\b(?:scien(?:ce|ces|tific|tists?)|research(?:ers?)?|physics|space(?:x|craft)?|astronom(?:y|er|ers|ical))\b|наук|исследован|физик|космос|астроном/],
+  ["culture", /\b(?:cultur(?:e|es|al)|films?|filmmakers?|music(?:al|ians?)?|arts?|artists?|artworks?|theat(?:re|er)s?|festivals?)\b|культур|кино|музык|искусств|театр/],
+  ["tech", /\b(?:(?:fin)?tech(?:nology|nologies|nological)?|software|chips?|chipmakers?|chipsets?|semiconductors?|gadgets?|internet)\b|техно|софт|чип|гаджет|интернет/]
+];
 export function inferNewsTopic(text) {
   const value = String(text || "").toLowerCase();
-  if (/биотех|biotech|медицин|medicine|clinical|вакцин|vaccine|health|здоров|genome|геном|фарм|pharma/.test(value)) return "biotech";
-  if (/искусственн|нейросет|openai|anthropic|deepmind|artificial intelligence|\bai\b|llm|gpt/.test(value)) return "ai";
-  if (/экономик|economy|рынок|market|инфляц|inflation|финанс|finance|торгов|trade|банк|bank/.test(value)) return "economy";
-  if (/наук|science|исследован|research|физик|physics|космос|space|астроном|astronom/.test(value)) return "science";
-  if (/культур|culture|кино|film|музык|music|искусств|art|театр|theatre|festival/.test(value)) return "culture";
-  if (/техно|tech|software|софт|чип|chip|semiconductor|гаджет|gadget|интернет|internet/.test(value)) return "tech";
+  const hit = NEWS_TOPIC_RULES.find(([, pattern]) => pattern.test(value));
+  if (hit) return hit[0];
   /* v5.78: «Неожиданное» — только явные диковинки (как NEWS_TOPIC_RELEVANCE.unexpected в news.js).
      Обычные новости без темы в ячейки не попадают. */
   if (/unexpected|(?:^|[^a-z])odd(?:ity|ities|ly)?(?:[^a-z]|$)|weird|bizarre|необычн|неожидан|рекорд|редк|находк|курьёз|курьез|загадк|феномен|впервые|удивит|neobičn/.test(value)) return "unexpected";

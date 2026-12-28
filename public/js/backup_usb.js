@@ -32,7 +32,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.79";
+export const APP_VERSION = "5.81";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -313,7 +313,7 @@ export const LEARNING_BACKUP_TYPE = "hub_learning_progress_backup";
 export function exportLearningProgressBackup() {
   return {
     type: LEARNING_BACKUP_TYPE,
-    version: 5.79,
+    version: 5.81,
     exportedAt: new Date().toISOString(),
     entries: readLearningRegistry(),
     ...readLearningExtras()
@@ -485,6 +485,39 @@ export function writeUsbBackupState(patch = {}) {
   } catch { return false; }
 }
 
+/* v5.80: настройки из hub_prefs.json, которые раньше терялись при восстановлении.
+   Возвращает число применённых полей. */
+export function applyUsbExtraPrefs(data, storage = globalThis.localStorage) {
+  if (!data || typeof data !== "object" || !storage) return 0;
+  const json = (key, fallback) => {
+    try { return JSON.parse(storage.getItem(key) || "null") ?? fallback; } catch { return fallback; }
+  };
+  let touched = 0;
+  const put = (key, value) => { try { storage.setItem(key, value); touched += 1; } catch { /* приватный режим */ } };
+  const interval = data.usb?.intervalDays;
+  if (USB_INTERVAL_OPTIONS.includes(Number(interval)) && interval !== null && interval !== undefined) {
+    put(USB_INTERVAL_LS, String(Number(interval)));
+  }
+  if (typeof data.quietMode === "boolean") {
+    put("hub_quiet_mode_v1", data.quietMode ? "1" : "0");
+    try { storage.setItem("hub_quiet_mode_at_v1", String(Date.now())); } catch { /* приватный режим */ }
+  }
+  if (data.englishReminders && typeof data.englishReminders === "object") {
+    const local = json("hub_english_reminders_v1", null);
+    /* Более новое локальное время не затираем старым архивом. */
+    if (!local || Number(data.englishReminders.updatedAt || 0) >= Number(local.updatedAt || 0)) {
+      put("hub_english_reminders_v1", JSON.stringify(data.englishReminders));
+    }
+  }
+  if (Array.isArray(data.photoHidden)) {
+    const local = json("ear_photo_hidden_v1", []);
+    const union = new Set([...(Array.isArray(local) ? local : []), ...data.photoHidden]
+      .map(item => String(item || "").toLowerCase()).filter(Boolean));
+    put("ear_photo_hidden_v1", JSON.stringify([...union]));
+  }
+  return touched;
+}
+
 /* ---------- v5.62: спокойный индикатор «Здоровье бэкапа» ---------- */
 export const BACKUP_HEALTH_HIDE_LS = "hub_backup_health_hide_until_v1";
 
@@ -646,6 +679,10 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
     ambientFavs: readJsonLS("hub_ambient_favs_v1", null),
     weatherCity: readJsonLS("hub_weather_city_v1", null),
     gentleEnglish: readJsonLS("hub_gentle_english_v1", null),
+    /* v5.80: тихий режим, время английских напоминаний и скрытые фото слов. */
+    quietMode: flag("hub_quiet_mode_v1"),
+    englishReminders: readJsonLS("hub_english_reminders_v1", null),
+    photoHidden: readJsonLS("ear_photo_hidden_v1", null),
     usb: readUsbBackupState(),
     ambience: {
       presets: readJsonLS("hub_ambience_presets_v1", null),

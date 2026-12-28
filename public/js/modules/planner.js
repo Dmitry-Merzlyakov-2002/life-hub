@@ -400,6 +400,119 @@ export function plannerMagneticStep(items, bounds = {}, dt = 1 / 60, options = {
   return { items: list, collisions, bounds: { width, height, padding, gap } };
 }
 
+/* ---------- v5.81: невесомые сферы ----------
+   Чистые функции: раскладка по золотому углу и шаг спокойного дрейфа 10–22 px/с.
+   Сферы мягко отворачивают от стен и упруго расходятся друг с другом, не слипаясь. */
+export const PLANNER_FLOAT_MIN_SPEED = 10;
+export const PLANNER_FLOAT_MAX_SPEED = 22;
+export const PLANNER_FLOAT_GAP = 12;
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+function floatLimits(item, width, height, padding) {
+  const minX = item.r + padding, minY = item.r + padding;
+  return { minX, maxX: Math.max(minX, width - item.r - padding), minY, maxY: Math.max(minY, height - item.r - padding) };
+}
+
+/* Разводит пересечения. Остановленная (paused) сфера стоит на месте, уступает только свободная. */
+function separateFloat(list, width, height, padding, gap, passes, bounce) {
+  let worst = 0;
+  for (let pass = 0; pass < passes; pass += 1) {
+    worst = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      const a = list[i];
+      for (let j = i + 1; j < list.length; j += 1) {
+        const b = list[j];
+        let dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy);
+        const minDist = a.r + b.r + gap;
+        if (dist >= minDist) continue;
+        if (dist < 0.001) { dx = Math.cos((i + j + 1) * GOLDEN_ANGLE); dy = Math.sin((i + j + 1) * GOLDEN_ANGLE); dist = 1; }
+        const nx = dx / dist, ny = dy / dist, overlap = minDist - Math.hypot(b.x - a.x, b.y - a.y);
+        worst = Math.max(worst, overlap);
+        const aShare = a.paused === b.paused ? 0.5 : a.paused ? 0 : 1;
+        a.x -= nx * overlap * aShare; a.y -= ny * overlap * aShare;
+        b.x += nx * overlap * (1 - aShare); b.y += ny * overlap * (1 - aShare);
+        if (bounce && pass === 0) {
+          const closing = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (closing < 0) {
+            if (!a.paused && !b.paused) { a.vx += closing * nx; a.vy += closing * ny; b.vx -= closing * nx; b.vy -= closing * ny; }
+            else if (!a.paused) { const v = a.vx * nx + a.vy * ny; if (v > 0) { a.vx -= 2 * v * nx; a.vy -= 2 * v * ny; } }
+            else if (!b.paused) { const v = b.vx * nx + b.vy * ny; if (v < 0) { b.vx -= 2 * v * nx; b.vy -= 2 * v * ny; } }
+          }
+        }
+      }
+    }
+    for (const item of list) {
+      const { minX, maxX, minY, maxY } = floatLimits(item, width, height, padding);
+      if (item.x < minX) { item.x = minX; if (bounce) item.vx = Math.abs(item.vx); }
+      else if (item.x > maxX) { item.x = maxX; if (bounce) item.vx = -Math.abs(item.vx); }
+      if (item.y < minY) { item.y = minY; if (bounce) item.vy = Math.abs(item.vy); }
+      else if (item.y > maxY) { item.y = maxY; if (bounce) item.vy = -Math.abs(item.vy); }
+    }
+    if (worst < 0.25) break;
+  }
+  return worst;
+}
+
+/* radii — радиусы в px; seeds — прежние позиции (после перерисовки сферы не прыгают). */
+export function plannerFloatLayout(radii = [], { width = 360, minHeight = 360, padding = PLANNER_MAGNETIC_PADDING, gap = PLANNER_FLOAT_GAP, seeds = [] } = {}) {
+  const list = (Array.isArray(radii) ? radii : []).map(value => Math.max(8, Number(value) || 56));
+  const count = list.length;
+  const area = list.reduce((sum, r) => sum + (2 * r + gap) ** 2, 0);
+  let height = Math.max(minHeight, Math.ceil(area * 1.7 / Math.max(120, width - padding * 2)));
+  let items = [];
+  for (let attempt = 0; attempt < 16; attempt += 1) {
+    items = list.map((r, index) => {
+      const seed = seeds[index];
+      const angle = index * GOLDEN_ANGLE - Math.PI / 2;
+      const rho = count < 2 ? 0 : Math.sqrt((index + 0.6) / count);
+      const heading = index * GOLDEN_ANGLE * 1.7 + 0.6;
+      const cruise = PLANNER_FLOAT_MIN_SPEED + 1 + ((index * 5) % 10);
+      return {
+        r, paused: false, cruise, phase: index * 1.37,
+        x: seed ? seed.x : width / 2 + Math.cos(angle) * rho * Math.max(0, width / 2 - r - padding),
+        y: seed ? seed.y : height / 2 + Math.sin(angle) * rho * Math.max(0, height / 2 - r - padding),
+        vx: seed ? seed.vx : Math.cos(heading) * cruise,
+        vy: seed ? seed.vy : Math.sin(heading) * cruise
+      };
+    });
+    if (separateFloat(items, width, height, padding, gap, 240, false) < 0.5) break;
+    height += 64;
+  }
+  return { width, height, padding, gap, items };
+}
+
+export function plannerFloatStep(items, bounds = {}, dt = 1 / 60, { time = 0, padding = PLANNER_MAGNETIC_PADDING, gap = PLANNER_FLOAT_GAP } = {}) {
+  const width = Math.max(120, Number(bounds.width) || 360);
+  const height = Math.max(160, Number(bounds.height) || 420);
+  const step = Math.max(1 / 240, Math.min(1 / 20, Number(dt) || 1 / 60));
+  const soft = 26;
+  const list = (Array.isArray(items) ? items : []).map(item => ({ ...item }));
+  for (const item of list) {
+    if (item.paused) {
+      const damp = Math.pow(0.82, step * 60);
+      item.vx *= damp; item.vy *= damp;
+      if (Math.hypot(item.vx, item.vy) < 0.6) { item.vx = 0; item.vy = 0; }
+    } else {
+      let speed = Math.hypot(item.vx, item.vy);
+      let heading = speed > 0.01 ? Math.atan2(item.vy, item.vx) : (item.phase || 0) * 2.4;
+      heading += Math.sin(time * 0.00027 + (item.phase || 0) * 3.1) * 0.22 * step;
+      speed += ((item.cruise || 14) - speed) * Math.min(1, step * 1.2);
+      item.vx = Math.cos(heading) * speed; item.vy = Math.sin(heading) * speed;
+      const { minX, maxX, minY, maxY } = floatLimits(item, width, height, padding);
+      if (item.x - minX < soft) item.vx += (soft - (item.x - minX)) * 0.9 * step;
+      if (maxX - item.x < soft) item.vx -= (soft - (maxX - item.x)) * 0.9 * step;
+      if (item.y - minY < soft) item.vy += (soft - (item.y - minY)) * 0.9 * step;
+      if (maxY - item.y < soft) item.vy -= (soft - (maxY - item.y)) * 0.9 * step;
+      const next = Math.hypot(item.vx, item.vy);
+      if (next > PLANNER_FLOAT_MAX_SPEED) { item.vx *= PLANNER_FLOAT_MAX_SPEED / next; item.vy *= PLANNER_FLOAT_MAX_SPEED / next; }
+    }
+    item.x += item.vx * step;
+    item.y += item.vy * step;
+  }
+  separateFloat(list, width, height, padding, gap, 8, true);
+  return { items: list, bounds: { width, height, padding, gap } };
+}
+
 /* v5.14: раскладка виджета Roadmap. Одна задача — одна широкая карточка,
    две — ровно 2×1 без сжатия текста. */
 export function roadmapWidgetLayout(count = 0) {
@@ -614,6 +727,20 @@ export async function writePlannerTask(task) {
   if (db) await idbRequest(db, "readwrite", (store) => store.put(clean));
   mirrorWrite([...(await readPlannerTasks()).filter((item) => item.id !== clean.id), clean]);
   return clean;
+}
+
+/* «Готово» из уведомления: отметить дело, не открывая интерфейс Планнера. */
+export async function completeTaskById(id, { now = Date.now() } = {}) {
+  const taskId = String(id || "");
+  if (!taskId) return { ok: false, error: "дело не найдено" };
+  const task = (await readPlannerTasks()).find(item => item && item.id === taskId);
+  if (!task || task.deleted) return { ok: false, error: "дело не найдено" };
+  if (task.done) return { ok: true, already: true, task };
+  await writePlannerTask({ ...task, done: true, doneAt: now, updatedAt: Math.max(now, Number(task.updatedAt || 0) + 1) });
+  const saved = (await readPlannerTasks()).find(item => item && item.id === taskId);
+  if (!saved?.done) return { ok: false, error: "дело не записалось" };
+  quickPlannerBus({ action: "done", id: taskId });
+  return { ok: true, task: saved };
 }
 
 /* v5.37: восстановление ручного дела из локальной корзины. */
@@ -907,7 +1034,9 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
       button.append(ring);
       button.classList.add("is-holding");
       if (!prefersReducedMotion()) {
-        try { pulse = button.animate([{ transform: "scale(1)" }, { transform: "scale(1.035)" }, { transform: "scale(1)" }], { duration: 900, iterations: Infinity, easing: "ease-in-out" }); } catch { pulse = null; }
+        /* v5.81: пульс на внутреннем слое — transform кнопки занят физикой (translate3d). */
+        const face = button.querySelector(".planner-sphere-orb, .planner-prism-svg") || button;
+        try { pulse = face.animate([{ transform: "scale(1)" }, { transform: "scale(1.035)" }, { transform: "scale(1)" }], { duration: 900, iterations: Infinity, easing: "ease-in-out" }); } catch { pulse = null; }
       }
       const startTs = performance.now();
       const arc = ring.__arc;
@@ -959,88 +1088,104 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
   return { cancel, complete };
 }
 
-/* v5.24: один rAF на поле, 60 fps, без CSS-анимации дрейфа.
-   Позиция через left/top, поэтому масштаб удержания не спорит с физикой. */
+/* v5.81: один requestAnimationFrame на поле; позиция только через translate3d.
+   Цикл гаснет при уходе из модуля, pagehide и скрытой вкладке. env подменяется в тестах. */
 let magneticCleanup = null;
-function startMagneticField(field) {
-  if (typeof magneticCleanup === "function") magneticCleanup();
-  magneticCleanup = null;
-  if (!field || typeof field.querySelectorAll !== "function") return;
+const floatMemory = new Map();
+export function startPlannerFloatField(field, { motion = true, reducedMotion = prefersReducedMotion(), memory = null, env = globalThis } = {}) {
+  if (!field || typeof field.querySelectorAll !== "function") return null;
   const nodes = [...field.querySelectorAll("[data-shape]")];
-  if (!nodes.length) return;
+  if (!nodes.length) return null;
+  const doc = env.document, raf_ = callback => env.requestAnimationFrame(callback), caf_ = id => env.cancelAnimationFrame?.(id);
   field.classList.add("is-magnetic");
-  const padding = PLANNER_MAGNETIC_PADDING, gap = PLANNER_MAGNETIC_GAP;
-  let width = Math.max(200, field.clientWidth || field.getBoundingClientRect?.().width || 320);
-  const measured = nodes.map((node, index) => {
-    const rect = node.getBoundingClientRect?.() || { width: 112, height: 112 };
-    const w = Math.max(46, rect.width || node.offsetWidth || 112);
-    const h = Math.max(46, rect.height || node.offsetHeight || 112);
-    return { node, index, r: Math.max(w, h) / 2 + 2, w, h };
+  field.style.height = "";
+  const moving = motion !== false && !reducedMotion && typeof env.requestAnimationFrame === "function";
+  field.classList.toggle("is-still", !moving);
+  const sizes = nodes.map(node => {
+    const w = Math.max(46, node.offsetWidth || 112), h = Math.max(46, node.offsetHeight || 112);
+    const shape = node.dataset?.shape;
+    /* квадрат привычки и треугольник Roadmap выступают за вписанный круг */
+    const r = Math.max(w, h) * (shape === "square" ? 0.58 : shape === "triangle" ? 0.55 : 0.5);
+    const key = String(node.dataset?.taskId || node.dataset?.habitId || node.dataset?.focusTitle || node.getAttribute?.("aria-label") || "");
+    return { node, w, h, r, key };
   });
-  const maxR = measured.reduce((m, item) => Math.max(m, item.r), 0);
-  const cell = maxR * 2 + gap;
-  const cols = Math.max(1, Math.min(3, Math.floor((width - padding * 2 + gap) / (cell + gap))));
-  const rows = Math.ceil(measured.length / cols);
-  const height = Math.max(240, rows * cell + padding * 2 + gap);
-  const items = measured.map((item, index) => {
-    const col = index % cols, row = Math.floor(index / cols);
-    const x = padding + item.r + col * (width - padding * 2 - item.r * 2) / Math.max(1, cols - 1 || 1);
-    const y = padding + item.r + row * cell;
-    item.node.style.position = "absolute";
-    item.node.style.margin = "0";
-    return { el: item.node, x, y, vx: 0, vy: 0, r: item.r, frozen: false, phase: index * 1.37 };
+  const measure = () => ({ width: Math.max(200, field.clientWidth || 320), minHeight: Math.max(240, field.clientHeight || 360) });
+  let { width, minHeight } = measure();
+  const place = seeds => plannerFloatLayout(sizes.map(item => item.r), { width, minHeight, seeds });
+  let layout = place(sizes.map(item => memory?.get(item.key) || null));
+  let items = layout.items;
+  const render = () => {
+    for (let i = 0; i < items.length; i += 1) {
+      const { node, w, h, key } = sizes[i];
+      node.style.transform = `translate3d(${(items[i].x - w / 2).toFixed(2)}px, ${(items[i].y - h / 2).toFixed(2)}px, 0)`;
+      memory?.set(key, { x: items[i].x, y: items[i].y, vx: items[i].vx, vy: items[i].vy });
+    }
+  };
+  const applyHeight = () => { field.style.height = layout.height + "px"; };
+  for (const { node } of sizes) { node.style.position = "absolute"; node.style.left = "0"; node.style.top = "0"; node.style.margin = "0"; }
+  applyHeight();
+  render();
+
+  /* Пауза отдельной сферы: курсор, палец или фокус — чтобы спокойно читать и удерживать. */
+  const offs = [];
+  const listen = (target, type, handler, options) => {
+    if (!target?.addEventListener) return;
+    target.addEventListener(type, handler, options);
+    offs.push(() => target.removeEventListener(type, handler, options));
+  };
+  sizes.forEach(({ node }, index) => {
+    const reasons = new Set();
+    const set = (reason, on) => () => {
+      if (on) reasons.add(reason); else reasons.delete(reason);
+      items[index].paused = reasons.size > 0;
+    };
+    listen(node, "pointerenter", set("hover", true));
+    listen(node, "pointerleave", () => { set("hover", false)(); set("press", false)(); });
+    listen(node, "pointerdown", set("press", true), { capture: true });
+    listen(node, "pointerup", set("press", false), { capture: true });
+    listen(node, "pointercancel", set("press", false), { capture: true });
+    listen(node, "focus", set("focus", true));
+    listen(node, "blur", set("focus", false));
   });
-  const unfreeze = new WeakMap();
-  for (const item of items) {
-    const down = () => { item.frozen = true; };
-    const up = () => { item.frozen = false; };
-    item.el.addEventListener("pointerdown", down, { capture: true });
-    item.el.addEventListener("pointerup", up, { capture: true });
-    item.el.addEventListener("pointercancel", up, { capture: true });
-    item.el.addEventListener("pointerleave", up, { capture: true });
-    unfreeze.set(item.el, () => {
-      item.el.removeEventListener("pointerdown", down, { capture: true });
-      item.el.removeEventListener("pointerup", up, { capture: true });
-      item.el.removeEventListener("pointercancel", up, { capture: true });
-      item.el.removeEventListener("pointerleave", up, { capture: true });
-    });
-  }
+
   let raf = 0, last = 0, live = true;
-  let bounds = { width, height };
-  /* v5.53: высота поля — по нижней кромке сфер плюс запас под палец. */
-  const syncFieldHeight = list => {
-    const maxItemBottom = list.reduce((bottom, item) => Math.max(bottom, item.y + item.r), 0);
-    const nextHeight = Math.ceil(Math.max(240, maxItemBottom + 44));
-    if (field.style.height !== nextHeight + "px") field.style.height = nextHeight + "px";
-    bounds.height = nextHeight;
-  };
-  syncFieldHeight(items);
-  const onResize = () => {
-    width = Math.max(200, field.clientWidth || width);
-    bounds = { width, height };
-  };
-  globalThis.addEventListener?.("resize", onResize, { passive: true });
-  const paint = now => {
-    if (!live || !field.isConnected) { if (live) raf = requestAnimationFrame(paint); return; }
-    const dt = last ? Math.min(0.05, Math.max(0.001, (now - last) / 1000)) : 1 / 60;
+  const tick = now => {
+    raf = 0;
+    if (!live || doc?.hidden) return;
+    if (field.isConnected !== false) {
+      const dt = last ? (now - last) / 1000 : 1 / 60;
+      items = plannerFloatStep(items, layout, dt, { time: now, padding: layout.padding, gap: layout.gap }).items;
+      render();
+    }
     last = now;
-    const next = plannerMagneticStep(items, bounds, dt, { time: now, padding, gap, wander: 5.2, wall: 42 });
-    next.items.forEach(item => {
-      item.el.style.left = (item.x - item.r) + "px";
-      item.el.style.top = (item.y - item.r) + "px";
-    });
-    items.forEach((item, i) => { item.x = next.items[i].x; item.y = next.items[i].y; item.vx = next.items[i].vx; item.vy = next.items[i].vy; });
-    syncFieldHeight(items);
-    raf = requestAnimationFrame(paint);
+    raf = raf_(tick);
   };
-  raf = requestAnimationFrame(paint);
-  magneticCleanup = () => {
-    live = false;
-    if (raf) cancelAnimationFrame(raf);
-    globalThis.removeEventListener?.("resize", onResize);
-    for (const item of items) unfreeze.get(item.el)?.();
-    field.classList.remove("is-magnetic");
-    magneticCleanup = null;
+  const resume = () => { if (live && moving && !raf && !doc?.hidden) { last = 0; raf = raf_(tick); } };
+  const halt = () => { if (raf) caf_(raf); raf = 0; };
+  listen(doc, "visibilitychange", () => { if (doc.hidden) halt(); else resume(); });
+  listen(env, "pagehide", halt);
+  listen(env, "pageshow", resume);
+  listen(env, "resize", () => {
+    const next = measure().width;
+    if (Math.abs(next - width) < 2) return;
+    width = next;
+    layout = place(items.map(item => ({ x: item.x, y: item.y, vx: item.vx, vy: item.vy })));
+    const paused = items.map(item => item.paused);
+    items = layout.items.map((item, i) => ({ ...item, paused: paused[i] }));
+    applyHeight();
+    render();
+  }, { passive: true });
+  resume();
+  return {
+    moving,
+    running: () => Boolean(raf),
+    items: () => items,
+    stop() {
+      live = false;
+      halt();
+      for (const off of offs.splice(0)) off();
+      field.classList.remove("is-magnetic");
+    }
   };
 }
 
@@ -1538,7 +1683,7 @@ export async function mount(container, ctx = {}) {
       enabled: !task.done,
       onTap: () => openModule("roadmap"),
       onPop: () => {
-        completeRoadmapTask(task);
+        if (!completeRoadmapTask(task)) ctx.notify?.("Не удалось сохранить: не хватает места в хранилище браузера");
         /* v5.42 (AUDIT-W2): кэш Roadmap сбрасываем сразу — иначе лопнувшая
            призма воскресает на следующей перерисовке. */
         quietRoadmap = null;
@@ -1809,7 +1954,12 @@ export async function mount(container, ctx = {}) {
        иначе замеры clientWidth и радиусы сфер были нулевыми. */
     if (typeof requestAnimationFrame === "function") {
       requestAnimationFrame(() => {
-        try { if (field.isConnected) startMagneticField(field); } catch { /* физика не критична */ }
+        try {
+          if (!field.isConnected) return;
+          magneticCleanup?.();
+          const handle = startPlannerFloatField(field, { motion: prefs.sphereMotion !== false, memory: floatMemory });
+          magneticCleanup = handle ? () => { handle.stop(); magneticCleanup = null; } : null;
+        } catch { /* физика не критична */ }
       });
     }
     const quiet = quietRows(cursorISO);
@@ -2245,6 +2395,7 @@ try { registerBackupProvider("planner", exportPlannerBackup, importPlannerBackup
 
 export function unmount() {
   if (typeof magneticCleanup === "function") magneticCleanup();
+  floatMemory.clear();
   /* v5.42 (AUDIT-W2): открытый диалог не должен переживать уход из модуля. */
   try {
     const dlg = dialogRefs?.dialog;

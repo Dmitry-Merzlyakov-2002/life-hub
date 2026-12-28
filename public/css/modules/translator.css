@@ -95,6 +95,7 @@
   resize: vertical;
 }
 
+.tr-input::placeholder { color: var(--muted); opacity: 1; }
 .tr-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .tr-status { margin: 0; font-size: 12.5px; color: var(--muted); }
@@ -319,3 +320,18 @@
   color: color-mix(in srgb, var(--text) 82%, transparent);
 }
 .translator-root :is(.tr-sub, .tr-status, .tr-ipa, .tr-muted, .tr-history-result) { font-size: max(12px, 1em); }
+
+/* ===== v5.81: полноценный переводчик на планшете и ноутбуке ===== */
+@media (min-width: 720px) {
+  .translator-root { width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box; }
+  .translator-root .tr-input { min-height: 150px; padding: 16px; font-size: 17px; }
+  .translator-root .tr-dir-row { justify-content: center; }
+  .translator-root .tr-dir-row .tr-swap { flex: 0 1 380px; min-height: 48px; font-size: 15px; }
+  .translator-root .tr-online { align-self: center; justify-self: center; justify-content: center; text-align: center; width: min(100%, 380px); min-height: 50px; font-size: 16px; }
+}
+@media (min-width: 960px) {
+  .translator-root .tr-history-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1080px) {
+  .translator-root { max-width: 880px; }
+}

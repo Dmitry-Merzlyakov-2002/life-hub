@@ -40,7 +40,7 @@ export function normalizeTypography(v = {}) {
 export function normalizeModulePrefs(module, v = {}) {
   const updatedAt = Math.max(0, Number(v?.updatedAt) || 0);
   if (module === "news") return { activeSpheres: Array.isArray(v?.activeSpheres) ? SPHERES.filter(id => v.activeSpheres.includes(id)) : [...SPHERES], spheres: Array.isArray(v?.spheres) ? SPHERES.filter(id => v.spheres.includes(id)) : [...SPHERES], autoTranslate: v?.autoTranslate !== false, depth: choose(v?.depth, ["brief", "detailed"], "detailed"), fontFamily: choose(v?.fontFamily, ["hub", "serif", "sans"], "hub"), fontScale: choose(v?.fontScale, ["sm", "md", "lg"], "md"), horizon: choose(Number(v?.horizon), [24,48,168],24), perSphere: choose(Number(v?.perSphere), [1,2,3],1), customSpheres: normalizeNewsCustomSpheres(v?.customSpheres), workerUrl: String(v?.workerUrl || DEFAULT_NEWS_WORKER).trim().slice(0, 500), updatedAt };
-  if (module === "planner") return { showRoadmap: v?.showRoadmap !== false, showHabits: v?.showHabits !== false, sphereSize: choose(v?.sphereSize, ["auto", "large", "compact"], "auto"), completionSound: v?.completionSound === true, rolloverMode: choose(v?.rolloverMode, ["ask", "auto"], "ask"), updatedAt };
+  if (module === "planner") return { showRoadmap: v?.showRoadmap !== false, showHabits: v?.showHabits !== false, sphereSize: choose(v?.sphereSize, ["auto", "large", "compact"], "auto"), sphereMotion: v?.sphereMotion !== false, completionSound: v?.completionSound === true, rolloverMode: choose(v?.rolloverMode, ["ask", "auto"], "ask"), updatedAt };
   return { fontFamily: choose(v?.fontFamily, ["hub", "sans", "serif", "mono"], "hub"), fontScale: choose(v?.fontScale, ["sm", "md", "lg"], "md"), updatedAt };
 }
 export function readPreference(key, storage = globalThis.localStorage) {
@@ -154,7 +154,7 @@ export function openModuleSettings(module, { root, onChange = () => {}, onTransl
     };
     renderCustom();
   }else if(module==="planner"){
-    field("Показывать задачи Roadmap в Сферах","showRoadmap");field("Показывать привычки в Сферах","showHabits");field("Размер сфер","sphereSize",[["auto","Авто"],["large","Крупнее"],["compact","Компактнее"]]);field("Звук завершения дела","completionSound");field("Невыполненные дела", "rolloverMode", [["ask","Спрашивать"],["auto","Переносить автоматически"]]);
+    field("Показывать задачи Roadmap в Сферах","showRoadmap");field("Показывать привычки в Сферах","showHabits");field("Размер сфер","sphereSize",[["auto","Авто"],["large","Крупнее"],["compact","Компактнее"]]);field("Движение сфер","sphereMotion");field("Звук завершения дела","completionSound");field("Невыполненные дела", "rolloverMode", [["ask","Спрашивать"],["auto","Переносить автоматически"]]);
   }else{field("Шрифт редактора","fontFamily",[["hub","Как в Хабе"],["sans","Sans"],["serif","Serif"],["mono","Mono"]]);field("Размер текста в заметках","fontScale",scales);}
   d.append(head,body);d.addEventListener("close",()=>d.remove(),{once:true});document.body.append(d);d.showModal();return d;
 }

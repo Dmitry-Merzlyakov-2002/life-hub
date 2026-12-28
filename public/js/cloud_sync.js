@@ -162,14 +162,15 @@ export const SECTION_FIELDS = Object.freeze({
   srs_summary: ["cards", "options", "updatedAt", "deviceId"],
   /* v5.76 (P1-1): режим и даты плана — часть Roadmap, а не только days. */
   roadmap: ["version", "kind", "title", "days", "startDate", "examDate", "paceMode", "trackMode", "updatedAt", "deviceId"],
-  hub_prefs: ["typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "weatherCity", "focusLog", "focusAutoplay", "ambientFavs", "gentleEnglish", "updatedAt", "deviceId"],
+  hub_prefs: ["typography", "newsPrefs", "plannerPrefs", "notesPrefs", "moduleThemes", "moduleModes", "dailyQuotePref", "ambience", "habitsDateMode", "inspiration", "weatherCity", "focusLog", "focusAutoplay", "ambientFavs", "gentleEnglish", "quietMode", "englishReminders", "expensesLink", "updatedAt", "deviceId"],
   math: ["progress", "updatedAt", "deviceId"],
   /* v5.67: журнал изменений Clayden одной строкой — закладки, заметки, позиция. */
   clayden: ["progress", "updatedAt", "deviceId"],
   notes: ["notes", "folders", "tombstones", "updatedAt", "deviceId"],
   pronunciation: ["progress", "accent", "updatedAt", "deviceId"],
   /* v4.7: шаблоны авто-подписок расходов — только личные, НЕ в workspaces/{wsId}. */
-  expenses_subs: ["subscriptions", "tombstones", "updatedAt", "deviceId"],
+  /* v5.81: wsLink — только код пространства и отметки времени, без самих трат. */
+  expenses_subs: ["subscriptions", "tombstones", "wsLink", "updatedAt", "deviceId"],
   /* v5.0: Планнер — только задачи, без заметок Сейфа и секретов. */
   planner: ["tasks", "updatedAt", "deviceId"],
   /* v5.9: привычки и их отметки — без секретов. */
@@ -512,7 +513,22 @@ export function createCloudSync(app) {
     return () => listeners.delete(fn);
   }
 
+  /* v5.81: после сверки облака Расходы узнают канонический код пространства, даже если модуль закрыт. */
+  function dispatchCloudSynced(detail) {
+    try {
+      if (typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") {
+        globalThis.dispatchEvent(new CustomEvent("hub:cloud-synced", { detail }));
+      }
+    } catch { /* событие не критично */ }
+  }
+
   function dispatchApplied(payload) {
+    const pulled = payload?.pulled || {};
+    dispatchCloudSynced({
+      uid: String(payload?.uid || ""),
+      applied: Array.isArray(payload?.applied) ? payload.applied : [],
+      expensesLinks: [pulled.expenses_subs?.wsLink, pulled.hub_prefs?.expensesLink].filter(Boolean)
+    });
     /* v5.49 (addendum): облачный дайджест лёг в локальное хранилище —
        открытый модуль Новостей перерисует ленту без повторной траты токенов. */
     try {
@@ -601,7 +617,7 @@ export function createCloudSync(app) {
       hydratedUid = uid;
       persist();
       setState({ status: "signed", uid, email: current.email || "", message: "Синхронизировано" });
-      dispatchApplied({ uid, sections: Object.keys(result.pulled || {}), applied: result.applied || [] });
+      dispatchApplied({ uid, sections: Object.keys(result.pulled || {}), applied: result.applied || [], pulled: result.pulled || {} });
       if (queue.size) setTimeout(() => { void flush(); }, 0);
       return true;
     })().finally(() => { hydrating.delete(uid); });
@@ -755,6 +771,10 @@ export function createCloudSync(app) {
     } else if (lastWarning) {
       lastWarning = "";
     }
+    /* v5.81: облако выбрало другое пространство расходов — устройство должно перейти на него. */
+    if (section === "expenses_subs" && clean.wsLink && localPayload.wsLink && clean.wsLink.wsId !== localPayload.wsLink.wsId) {
+      dispatchCloudSynced({ uid: String(user?.uid || ""), applied: [], expensesLinks: [clean.wsLink] });
+    }
     return { ok: true, section, warning: preflight.warning, message: preflight.message || "" };
   }
 
@@ -866,7 +886,7 @@ export function createCloudSync(app) {
     }
     if (!isActive()) return { ok: false, reason: "uid-changed", pending: queue.size };
     const applied = await applyPulledSections(pulled, { isActive });
-    dispatchApplied({ uid, sections: Object.keys(pulled), applied: applied.applied || [] });
+    dispatchApplied({ uid, sections: Object.keys(pulled), applied: applied.applied || [], pulled });
     return { ok: Boolean(sent?.ok), sent, pulled, applied: applied.applied || [], pending: queue.size };
   }
 

@@ -2924,14 +2924,15 @@ export async function mount(container, ctx = {}) {
   back.addEventListener("click", () => { try { ctx.close?.(); } catch { /* возврат не критичен */ } });
   const title = el("h2", { class: "news-title", text: "Новости" });
   const actions = el("div", { class: "news-head-actions" });
+  /* v5.81: три кнопки шапки — один монохромный набор значков с общей толщиной штриха. */
   const refreshBtn = el("button", {
-    type: "button", class: "news-icon-btn news-refresh-btn", text: "↻",
+    type: "button", class: "news-icon-btn news-refresh-btn",
     "aria-label": "Обновить новости", title: "Обновить 21 историю",
     "data-testid": "news-refresh-btn"
   });
   refreshBtn.addEventListener("click", () => { if (!state.matrixBusy) { state.newsCleared = false; void loadNewsMatrix(true); } });
   const searchToggle = el("button", {
-    type: "button", class: "news-icon-btn news-topic-toggle", text: "🔍",
+    type: "button", class: "news-icon-btn news-topic-toggle",
     "aria-label": "Поиск по своей теме", title: "Своя тема за 24 ч",
     "data-testid": "news-topic-toggle", "aria-expanded": "false"
   });
@@ -2942,11 +2943,17 @@ export async function mount(container, ctx = {}) {
     paint();
   });
   const settingsBtn = el("button", {
-    type: "button", class: "news-icon-btn news-settings-btn", text: "⚙",
+    type: "button", class: "news-icon-btn news-settings-btn",
     "aria-label": "Настройки новостей", title: "Настройки новостей",
     "data-testid": "news-settings-btn"
   });
   settingsBtn.addEventListener("click", () => openNewsSettings());
+  const searchIcon = createUiIcon("search", 20);
+  const refreshIcon = createUiIcon("refresh", 20);
+  const gearIcon = createUiIcon("settings", 20);
+  if (refreshIcon) refreshBtn.append(refreshIcon);
+  if (searchIcon) searchToggle.append(searchIcon);
+  if (gearIcon) settingsBtn.append(gearIcon);
   actions.append(refreshBtn, searchToggle, settingsBtn);
   head.append(back, title, actions);
   const body = el("div", { class: "news-body" });

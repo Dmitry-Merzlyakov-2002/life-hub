@@ -37,8 +37,9 @@ import {
 import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
 import { collectLocalSection, mergeSyncPayload, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
 import { playback } from "./playback_controller.js";
+import { cleanWikiGloss } from "./dictionary.js";
 import {
-  buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue,
+  buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue, applyUsbExtraPrefs,
   shouldRemindUsbBackup, usbBannerPlacement, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
   BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
   loadAllBackupProviders, getBackupProvider, getBackupProviders, backupEntryName, BACKUP_SECTIONS, importResultCount,
@@ -1430,7 +1431,7 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
       if (!card || card.deleted === true) continue;
       add({
         id: "srs:" + String(card.key || card.lemma || ""), category: "srs", title: card.lemma,
-        body: [card.translation, card.ru, card.en_def, card.context, card.example].filter(Boolean).join(" "),
+        body: [cleanWikiGloss(card.translation || ""), cleanWikiGloss(card.ru || ""), card.en_def, card.context, card.example].filter(Boolean).join(" "),
         updatedAt: epoch(card.updated_at || card.created_at), route: { moduleId: "srs" }
       });
     }
@@ -1491,7 +1492,8 @@ export function installHub(app, options = {}) {
   const moduleHost = el("div", { id: "hub-module-view", class: "hub-module-view", hidden: true });
   document.body.append(quoteLayer, backdrop, moduleHost);
   /* v5.34: ярлыки Android/manifest — разбираем ещё до первого кадра. */
-  const launchAction = parseLaunchAction(typeof window !== "undefined" ? window.location.search : "");
+  const reminderLaunch = parseReminderLaunch(typeof window !== "undefined" ? window.location.search : "");
+  const launchAction = reminderLaunch ? null : parseLaunchAction(typeof window !== "undefined" ? window.location.search : "");
   const quickHost = el("div", { class: "hub-quick-wrap", "data-testid": "hub-quick-wrap" });
   let quickApi = null;
   let quickReturnFocus = null;
@@ -1594,6 +1596,8 @@ export function installHub(app, options = {}) {
   const quoteCardHosts = new Set();
   /* v5.6 (P1-06): один AbortController на все глобальные слушатели Хаба + защита от гонок монтирования. */
   const hubAbort = new AbortController();
+  /* v5.80: настройки просят планировщик проверить время сразу после изменения. */
+  let reminderScanRef = null;
   const globalOpts = extra => ({ ...(extra || {}), signal: hubAbort.signal });
   let unsubSyncBus = () => {};
   let mountSeq = 0;
@@ -1757,8 +1761,9 @@ export function installHub(app, options = {}) {
   function closeQuote(seen) {
     if (quoteLayer.hidden) return;
     const kind = quoteLayer.dataset.kind || "chest";
+    /* v5.81: под открытым Хабом/модулем ридер остаётся изолированным и после Сундучка. */
     const appRoot = document.getElementById("app");
-    if (appRoot) appRoot.inert = false;
+    if (appRoot) appRoot.inert = appRoot.getAttribute(READER_SHELL_FLAG) === "on";
     const hubRootEl = document.querySelector(".hub-root");
     if (hubRootEl) hubRootEl.inert = false;
     quoteLayer.hidden = true;
@@ -2366,6 +2371,23 @@ export function installHub(app, options = {}) {
     }
   }
   const cloudSectionTimer = setInterval(() => { void enqueueLocalSections(); }, 20000);
+  /* v5.81: после входа в тот же Google-аккаунт Расходы переезжают на общее пространство сразу,
+     даже если модуль ещё не открывали. Модуль подгружается только динамически. */
+  window.addEventListener("hub:cloud-synced", event => {
+    if (!cloud.uid || cloud.isPaused?.()) return;
+    void (async () => {
+      const mod = await import("./modules/expenses.js");
+      const { db } = await cloud.init();
+      const uid = String(cloud.uid || "");
+      if (!db || !uid) return;
+      const result = await mod.reconcileAndPullWorkspace({ db, uid, hints: event.detail?.expensesLinks || [] });
+      if (!result?.changed) return;
+      notify(result.previousId
+        ? `Расходы: подключено пространство аккаунта. Прежний код ${result.previousId} — записи остались в облаке.`
+        : "Расходы синхронизированы с вашим аккаунтом.");
+      await enqueueLocalSections({ force: true });
+    })().catch(error => console.warn("expenses link not reconciled", error));
+  }, globalOpts());
   /* v5.78 (P0-4): любая запись учебного ключа ставит секцию в очередь сразу. */
   let learningPushTimer = 0;
   async function enqueueLearningSection() {
@@ -3301,6 +3323,10 @@ export function installHub(app, options = {}) {
             openSrsView();
           })
         );
+        quick.append(button("Напоминания об английском", "english-studio-reminders", () => {
+          try { dialog.close(); } catch { /* уже закрыт */ }
+          openHubSettings("hub-sec-reminders");
+        }));
         panel.append(quick);
         const extras = el("section", { class: "hub-studio-extras", "data-testid": "english-free-extras" });
         extras.append(el("p", { class: "hub-muted hub-studio-extras-label", text: "Дополнительно по настроению" }));
@@ -3536,15 +3562,12 @@ export function installHub(app, options = {}) {
       icon: "./icons/icon-192.png",
       badge: "./icons/icon-192.png",
       tag: "monolith-vault-expiry",
-      data: { url: "./?module=vault&tab=docs" }
+      data: { kind: "vault", url: "./?module=vault&tab=docs" }
     };
-    let registration = null;
-    try { registration = await navigator.serviceWorker?.ready || null; } catch { registration = null; }
+    const registration = await readyServiceWorkerRegistration();
     if (registration?.showNotification) {
       try { await registration.showNotification(title, options); } catch { /* уведомление не критично */ }
-      return;
     }
-    try { new Notification(title, options); } catch { /* уведомление не критично */ }
   }
   function syncVaultBadgeAndNotification(reminder, todayISO) {
     syncVaultBadge(reminder);
@@ -4293,7 +4316,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.79" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.81" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -4932,9 +4955,83 @@ export function installHub(app, options = {}) {
         reminderHelp.textContent = reminderStatusLabel();
       })();
     });
-    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундук знаний", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList, row("Мягкая практика английского", gentleToggle), gentleHelp, row("Уведомления в телефоне", reminderToggle), reminderHelp);
+    uiCard.append(row("Стартовый экран", startSelect), row("Показывать «Пульс» в Хабе", pulseToggle), row("Сундук знаний", quoteSelect), row("Своя тема для каждого модуля", ownThemeToggle), themeHelp, themeList, row("Мягкая практика английского", gentleToggle), gentleHelp);
     const visHost = el("div", { class: "hub-set-visuals" }); uiCard.append(visHost); adopt("sys-visuals", visHost);
     const iconHost = el("div", { class: "hub-set-icon" }); uiCard.append(iconHost); adopt("setting-app-icon-block", iconHost);
+
+    /* v5.80: «Напоминания» — тихий режим, английский по расписанию, проверка и календарь. */
+    const remindCard = card("Напоминания", "hub-set-reminders"); remindCard.dataset.section = "hub-sec-reminders";
+    const quietToggle = switchEl("hub-quiet-toggle", "Тихий режим");
+    quietToggle.checked = quietModeOn();
+    quietToggle.addEventListener("change", () => {
+      try {
+        localStorage.setItem(HUB_QUIET_MODE_LS, quietToggle.checked ? "1" : "0");
+        localStorage.setItem("hub_quiet_mode_at_v1", String(Date.now()));
+      } catch { quietToggle.checked = quietModeOn(); notify("Не удалось сохранить настройку."); return; }
+      void enqueueLocalSections({ force: true });
+      refreshVaultBanner();
+    });
+    const readEnglishTimes = () => {
+      try { return normalizeEnglishReminders(JSON.parse(localStorage.getItem(HUB_ENGLISH_REMINDERS_LS) || "null")); }
+      catch { return normalizeEnglishReminders(null); }
+    };
+    const englishInput = (slot, testId, label) => {
+      const input = el("input", { type: "time", class: "hub-set-time", "data-testid": testId, "aria-label": label });
+      input.value = readEnglishTimes()[slot];
+      input.addEventListener("change", () => {
+        const next = { ...readEnglishTimes(), [slot]: input.value, updatedAt: Date.now() };
+        try { localStorage.setItem(HUB_ENGLISH_REMINDERS_LS, JSON.stringify(normalizeEnglishReminders(next))); }
+        catch { input.value = readEnglishTimes()[slot]; notify("Не удалось сохранить время."); return; }
+        if (input.value) document.dispatchEvent(new CustomEvent("ear:reminder-permission"));
+        void enqueueLocalSections({ force: true });
+        reminderScanRef?.();
+      });
+      return input;
+    };
+    const morningInput = englishInput("morning", "hub-english-morning", "Утренний английский (SRS + Roadmap)");
+    const eveningInput = englishInput("evening", "hub-english-evening", "Вечерний английский (2 мин Active Recall)");
+    const testStatus = el("p", { class: "hub-muted hub-set-help", "data-testid": "hub-reminder-test-status", text: "Разрешение: " + reminderStatusLabel().toLowerCase() + "." });
+    const testButton = wideRow("Проверить уведомление", "hub-reminder-test", () => {
+      void (async () => {
+        const api = globalThis.Notification;
+        if (typeof api !== "function") { testStatus.textContent = "Этот браузер не поддерживает уведомления."; return; }
+        let result = api.permission;
+        if (result !== "granted" && result !== "denied") {
+          try { result = await api.requestPermission(); } catch { result = "denied"; }
+        }
+        reminderToggle.checked = result === "granted";
+        reminderHelp.textContent = reminderStatusLabel();
+        if (result !== "granted") { testStatus.textContent = "Разрешение: " + reminderStatusLabel().toLowerCase() + ". Тестовое уведомление не отправлено."; return; }
+        let sent = false;
+        try {
+          const registration = await readyServiceWorkerRegistration();
+          if (registration?.showNotification) {
+            await registration.showNotification("MONOLITH · Проверка", {
+              body: "Уведомления работают.", tag: "monolith-test",
+              icon: "./icons/icon-192.png", badge: "./icons/icon-192.png",
+              data: { url: "./?module=english_studio", kind: "english", id: "test", key: "" }
+            });
+            sent = true;
+          }
+        } catch { sent = false; }
+        testStatus.textContent = sent ? "Разрешение: включены. Тестовое уведомление отправлено."
+          : "Разрешение есть, но service worker ещё не готов — обновите страницу и повторите.";
+      })();
+    });
+    const honestNote = el("p", { class: "hub-muted hub-set-help", "data-testid": "hub-reminder-note", text: "Напоминания приходят, пока приложение открыто или свёрнуто и не выгружено системой. Календарь (.ics) напомнит и в режиме Android Doze." });
+    const icsButton = wideRow("В календарь (.ics)", "hub-english-ics", () => {
+      const text = buildEnglishIcs(readEnglishTimes());
+      if (!text) { notify("Сначала выберите время утреннего или вечернего английского."); return; }
+      downloadIcs(text, "monolith-english.ics");
+    });
+    remindCard.append(
+      row("Уведомления в телефоне", reminderToggle), reminderHelp,
+      row("Тихий режим", quietToggle),
+      el("p", { class: "hub-muted hub-set-help", text: "Молчат напоминания Сейфа, дел, привычек и английского." }),
+      row("Утренний английский (SRS + Roadmap)", morningInput),
+      row("Вечерний английский (2 мин Active Recall)", eveningInput),
+      testButton, testStatus, honestNote, icsButton
+    );
 
     /* 2. Звук */
     const soundCard = card("Звук и тактильность", "hub-set-sound"); soundCard.dataset.section = "hub-sec-sound";
@@ -4959,7 +5056,7 @@ export function installHub(app, options = {}) {
       bannerHost.replaceChildren();
       renderBackupBanner();
     });
-    const backupNow = el("button", { type: "button", class: "hub-set-btn", text: "Экспорт .zip", title: "Копия всех 13 модулей и зашифрованных сейфов", "data-testid": "hub-backup-now" });
+    const backupNow = el("button", { type: "button", class: "hub-set-btn", text: "Экспорт .zip", title: "Копия всех модулей и зашифрованных сейфов", "data-testid": "hub-backup-now" });
     backupNow.addEventListener("click", () => { void runUsbExport(backupNow); });
     const importBtn = el("button", { type: "button", class: "hub-set-btn", text: "Импорт .zip", title: "Восстановление данных из архива", "data-testid": "hub-import-open" });
     const fileInput = el("input", { type: "file", accept: ".zip,application/zip", hidden: true });
@@ -4967,7 +5064,7 @@ export function installHub(app, options = {}) {
     fileInput.addEventListener("change", () => { void previewBackupImport(fileInput.files?.[0]); });
     const pair = el("div", { class: "hub-set-pair settings-btn-grid" });
     pair.append(backupNow, importBtn, fileInput);
-    cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), pair, el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает все 13 модулей и зашифрованные сейфы. Сейф и секреты без E2E-облака остаются на устройстве, а в архив попадают только зашифрованными." }));
+    cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), pair, el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает все модули и зашифрованные сейфы. Сейф и секреты без E2E-облака остаются на устройстве, а в архив попадают только зашифрованными." }));
 
     cloudCard.append(
       (() => { const f = fold("Офлайн-пакеты и авиарежим", "hub-set-offline"); f.dataset.section = "hub-sec-offline"; adopt("offline-panel", f); adopt("settings-packs", f); return f; })(),
@@ -4982,7 +5079,7 @@ export function installHub(app, options = {}) {
     const helpCard = card("Справка и руководство", "hub-set-help-card"); helpCard.dataset.section = "hub-sec-help";
     adopt("btn-open-guide", helpCard);
 
-    body.append(uiCard, soundCard, aiCard, cloudCard, helpCard);
+    body.append(uiCard, remindCard, soundCard, aiCard, cloudCard, helpCard);
 
     /* 6. Обслуживание и версия — строго последняя карточка перед футером. */
     const maintHost = el("section", { class: "hub-set-card hub-set-maint settings-card", "data-section": "hub-sec-maint" });
@@ -5077,6 +5174,7 @@ export function installHub(app, options = {}) {
             try { localStorage.setItem(key, data[field] ? "1" : "0"); touched += 1; } catch { /* приватный режим */ }
           }
         }
+        touched += applyUsbExtraPrefs(data);
         refreshQuoteCards();
         applyTheme(state.moduleId || "hub");
         bump(touched);
@@ -5210,7 +5308,6 @@ export function installHub(app, options = {}) {
     if (!(shell instanceof HTMLElement)) return;
     const already = shell.getAttribute(READER_SHELL_FLAG) === "on";
     if (isolated) {
-      if (already) return;
       shell.setAttribute(READER_SHELL_FLAG, "on");
       shell.setAttribute("aria-hidden", "true");
       shell.inert = true;
@@ -5508,7 +5605,7 @@ export function installHub(app, options = {}) {
     /* v5.6 (P1-06): одно событие ear:bookchange — и цитата, и просьба о постоянном хранилище. */
     void ensurePersistentStorage().catch(() => {});
     if (state.open) return;
-    if (launchAction) return;
+    if (launchAction || reminderLaunch) return;
     try { showDailyQuote(); } catch { /* цитата не должна мешать чтению */ }
   };
   document.addEventListener("ear:bookchange", onBookChange, globalOpts());
@@ -5519,84 +5616,17 @@ export function installHub(app, options = {}) {
   const reminderStorage = () => {
     try { return globalThis.localStorage || null; } catch { return null; }
   };
-  const reminderReadList = key => {
-    const storage = reminderStorage();
-    if (!storage) return [];
-    try {
-      const parsed = JSON.parse(storage.getItem(key) || "[]");
-      return Array.isArray(parsed) ? parsed : [];
-    } catch { return []; }
-  };
-  const reminderReadFired = () => {
-    const storage = reminderStorage();
-    if (!storage) return {};
-    try {
-      const parsed = JSON.parse(storage.getItem(HUB_REMINDERS_FIRED_LS) || "{}");
-      return parsed && typeof parsed === "object" ? parsed : {};
-    } catch { return {}; }
-  };
-  const reminderWriteFired = next => {
-    const storage = reminderStorage();
-    if (!storage) return;
-    try { storage.setItem(HUB_REMINDERS_FIRED_LS, JSON.stringify(next)); } catch { /* приватный режим */ }
-  };
-  const reminderLogsMap = () => {
-    const map = {};
-    for (const record of reminderReadList("hub_habits_cache_logs")) {
-      if (!record || !record.habitId || !record.date) continue;
-      if (record.deleted) continue;
-      if (!map[record.habitId]) map[record.habitId] = {};
-      map[record.habitId][record.date] = Number(record.count) || 0;
-    }
-    return map;
-  };
-  const reminderDeliver = async reminder => {
-    const heading = reminder.kind === "task" ? "Дело" : "Привычка";
-    const body = (reminder.title || "") + (reminder.time ? " · " + reminder.time : "");
-    const payload = {
-      body,
-      tag: reminder.key,
-      icon: "./icons/icon-192.png",
-      badge: "./icons/icon-192.png",
-      data: { kind: reminder.kind, id: reminder.id, key: reminder.key, time: reminder.time },
-      actions: [{ action: "done", title: "Готово" }, { action: "snooze", title: "+15 мин" }]
-    };
-    try {
-      const registration = await globalThis.navigator?.serviceWorker?.ready;
-      if (registration && typeof registration.showNotification === "function") {
-        await registration.showNotification(heading, payload);
-        return true;
-      }
-    } catch { /* нет service worker — доставим иначе */ }
-    try {
-      if (typeof globalThis.Notification === "function" && globalThis.Notification.permission === "granted") {
-        new globalThis.Notification(heading, payload);
-        return true;
-      }
-    } catch { /* уведомления запрещены */ }
-    try { notify?.(body); } catch { /* без тоста */ }
-    return false;
-  };
+  const reminderPermissionState = () => (typeof globalThis.Notification === "function" ? globalThis.Notification.permission : "unsupported");
+  let reminderScanBusy = false;
   const reminderScan = () => {
-    void (async () => {
-      try {
-        const now = Date.now();
-        const due = collectDueReminders({
-          tasks: reminderReadList("hub_planner_mirror_v1"),
-          habits: reminderReadList("hub_habits_cache_habits"),
-          logs: reminderLogsMap(),
-          now,
-          firedKeys: reminderReadFired()
-        });
-        if (!due.length) return;
-        const fired = reminderReadFired();
-        for (const reminder of due) {
-          const shown = await reminderDeliver(reminder);
-          if (shown) fired[reminder.key] = { firedAt: now };
-        }
-        reminderWriteFired(fired);
-      } catch { /* напоминания не ломают Хаб */ }
-    })();
+    if (quietModeOn() || reminderScanBusy) return;
+    reminderScanBusy = true;
+    void runReminderScan({
+      storage: reminderStorage(),
+      permission: reminderPermissionState(),
+      getRegistration: () => readyServiceWorkerRegistration(),
+      toast: message => notify(message)
+    }).catch(() => { /* напоминания не ломают Хаб */ }).finally(() => { reminderScanBusy = false; });
   };
   const reminderPermission = async () => {
     try {
@@ -5609,49 +5639,95 @@ export function installHub(app, options = {}) {
   /* Разрешение спрашиваем только по явному жесту: включили напоминание или тумблер. */
   document.addEventListener("ear:reminder-permission", () => { void reminderPermission(); }, globalOpts());
   /* «В календарь (.ics)» — файл, который переживает Android Doze. */
-  document.addEventListener("ear:task-ics", event => {
-    const task = event?.detail?.task;
-    const text = buildTaskIcs(task);
-    if (!text) { try { notify?.("У дела нет даты — календарю нечего добавить."); } catch { /* без тоста */ } return; }
+  function downloadIcs(text, filename) {
     try {
       const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "ear-" + String(task?.date || "task") + ".ics";
+      link.download = filename;
       document.body.append(link);
       link.click();
       link.remove();
       setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* уже отозван */ } }, 4000);
-    } catch { /* браузер без Blob */ }
+    } catch { notify("Этот браузер не смог сохранить файл календаря."); }
+  }
+  document.addEventListener("ear:task-ics", event => {
+    const task = event?.detail?.task;
+    const text = buildTaskIcs(task);
+    if (!text) { try { notify?.("У дела нет даты — календарю нечего добавить."); } catch { /* без тоста */ } return; }
+    downloadIcs(text, "ear-" + String(task?.date || "task") + ".ics");
   }, globalOpts());
-  /* Действия из уведомления: закрыть, пометить готовым или отложить на 15 минут. */
+  document.addEventListener("ear:habit-ics", event => {
+    const text = buildHabitIcs(event?.detail?.habit);
+    if (!text) { notify("Сначала укажите время напоминания привычки."); return; }
+    downloadIcs(text, "monolith-habit.ics");
+  }, globalOpts());
+  /* «Готово» из уведомления: пишем в базу модуля, ставим в очередь облака, обновляем «Пульс». */
+  document.addEventListener("ear:reminder-done", event => {
+    const detail = event?.detail;
+    if (!detail || (detail.kind !== "task" && detail.kind !== "habit")) return;
+    detail.promise = completeReminderTarget(detail, {
+      loadPlanner: () => import("./modules/planner.js"),
+      loadHabits: () => import("./modules/habits.js"),
+      enqueuePlanner: () => enqueueLocalSections({ force: true }),
+      enqueueHabits: payload => { if (cloud.uid && !cloud.isPaused?.()) cloud.enqueue("habits", payload); },
+      refresh: () => { refreshPulseCard(); refreshRhythmRow(); }
+    });
+  }, globalOpts());
+  /* Переход к нужному разделу по нажатию на уведомление. */
+  async function openReminderTarget(kind, id) {
+    for (const dialog of document.querySelectorAll("dialog.hub-settings-dialog[open]")) {
+      if (kind === "english" && dialog.classList.contains("hub-studio")) continue;
+      try { dialog.close(); } catch { /* уже закрыт */ }
+    }
+    if (kind === "english") {
+      if (document.querySelector('dialog.hub-studio[open]')) return;
+      if (state.moduleId) await closeModule();
+      openHub();
+      openEnglishStudio();
+      return;
+    }
+    if (kind === "task") { await openModule("planner"); return; }
+    if (kind === "habit") { await openModule("habits", id ? { highlightHabitId: id } : {}); return; }
+    if (kind === "vault") {
+      try { globalThis.__hubVaultTab = "docs"; } catch { /* глобальный флаг не критичен */ }
+      await openModule("vault", { tab: "docs" });
+    }
+  }
+  const handleReminderRequest = request => applyReminderAction(request, {
+    storage: reminderStorage(),
+    complete: async detail => {
+      const payload = { ...detail };
+      try { document.dispatchEvent(new CustomEvent("ear:reminder-done", { detail: payload })); } catch { /* без события */ }
+      return payload.promise;
+    },
+    openTarget: openReminderTarget,
+    toast: message => notify(message)
+  }).catch(() => ({ status: "failed" }));
   try {
     globalThis.navigator?.serviceWorker?.addEventListener?.("message", event => {
       const data = event?.data;
       if (!data || data.type !== "REMINDER_ACTION") return;
       const detail = data.detail && typeof data.detail === "object" ? data.detail : {};
-      const key = String(detail.key || reminderFireKey(detail.kind, detail.id, reminderDayKey(), detail.time || ""));
-      const fired = reminderReadFired();
-      if (data.action === "snooze") {
-        fired[key] = { snoozeUntil: Date.now() + REMINDER_SNOOZE_MS };
-        reminderWriteFired(fired);
-        return;
-      }
-      if (data.action === "done") {
-        fired[key] = { firedAt: Date.now() };
-        reminderWriteFired(fired);
-        try { document.dispatchEvent(new CustomEvent("ear:reminder-done", { detail: { kind: detail.kind, id: detail.id } })); } catch { /* без события */ }
-        if (detail.kind === "task" || detail.kind === "habit") void openModule(detail.kind === "task" ? "planner" : "habits");
-      }
-    });
+      void handleReminderRequest({
+        action: String(data.action || "open"),
+        kind: String(detail.kind || data.kind || ""),
+        id: String(detail.id || data.id || ""),
+        key: String(detail.key || ""),
+        time: String(detail.time || "")
+      });
+    }, globalOpts());
+    globalThis.navigator?.serviceWorker?.startMessages?.();
   } catch { /* service worker недоступен */ }
+  reminderScanRef = reminderScan;
   reminderScan();
   const reminderTimer = setInterval(reminderScan, REMINDER_CLOCK_MS);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") reminderScan();
   }, globalOpts());
   try { globalThis.addEventListener?.("pagehide", () => clearInterval(reminderTimer), globalOpts()); } catch { /* уже закрыто */ }
+  try { hubAbort.signal.addEventListener("abort", () => clearInterval(reminderTimer), { once: true }); } catch { /* уже снят */ }
 
   /* v4.7/v5.6: шина hub:link — модули просят Хаб сохранить цитату или заметку.
      Обещание кладём в detail.promise, чтобы вызывающий модуль показал честный результат. */
@@ -5703,10 +5779,17 @@ export function installHub(app, options = {}) {
     setTimeout(() => {
       /* ждём проверенные цитаты не дольше 600 мс — затем показываем то, что есть */
       Promise.race([verifiedReady, new Promise(resolve => setTimeout(resolve, 600))]).finally(() => {
-        if (launchAction) return;
+        if (launchAction || reminderLaunch) return;
         try { showDailyQuote(); } catch { /* цитата не должна мешать запуску */ }
       });
     }, 300);
+  }
+
+  /* Приложение открыто из уведомления: выполняем действие один раз и чистим адрес. */
+  if (reminderLaunch && typeof window !== "undefined") {
+    try { window.history.replaceState(null, "", window.location.pathname + window.location.hash); } catch { /* старый браузер */ }
+    openHub();
+    setTimeout(() => { void handleReminderRequest(reminderLaunch); }, 0);
   }
 
   /* v5.34: ярлык срабатывает один раз на холодный запуск и не мешает обычному входу. */
@@ -5792,7 +5875,91 @@ export function reminderFireState(firedKeys, key, now = Date.now()) {
 }
 
 /* Задачи и привычки, которым пора напомнить. Итог детерминирован: порядок по времени. */
-export function collectDueReminders({ tasks = [], habits = [], logs = {}, now = Date.now(), firedKeys = {}, catchupMinutes = REMINDER_CATCHUP_MINUTES } = {}) {
+export const HUB_QUIET_MODE_LS = "hub_quiet_mode_v1";
+export const HUB_ENGLISH_REMINDERS_LS = "hub_english_reminders_v1";
+export const REMINDER_FIRED_TTL_MS = 7 * 86400000;
+const REMINDER_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/* Время английских напоминаний: пустая строка — выключено. */
+export function normalizeEnglishReminders(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const clean = value => (REMINDER_TIME_RE.test(String(value || "")) ? String(value) : "");
+  return { morning: clean(source.morning), evening: clean(source.evening), updatedAt: Number(source.updatedAt) || 0 };
+}
+
+export function parseReminderKey(key) {
+  const match = /^([a-z]+):(.*):(\d{4}-\d{2}-\d{2}):(.*)$/.exec(String(key || ""));
+  return match ? { kind: match[1], id: match[2], date: match[3], time: match[4] } : null;
+}
+
+/* Журнал отправленного держим неделю: дальше ключ с датой уже не повторится. */
+export function pruneFiredReminders(fired, now = Date.now()) {
+  const out = {};
+  if (!fired || typeof fired !== "object") return out;
+  for (const [key, entry] of Object.entries(fired)) {
+    let stamp = Math.max(Number(entry?.firedAt) || 0, Number(entry?.doneAt) || 0, Number(entry?.snoozeUntil) || 0);
+    if (!stamp) {
+      const parsed = parseReminderKey(key);
+      stamp = parsed ? Date.parse(parsed.date + "T23:59:59") || 0 : 0;
+    }
+    if (stamp && Number(now) - stamp > REMINDER_FIRED_TTL_MS) continue;
+    out[key] = entry;
+  }
+  return out;
+}
+
+function reminderStoredJson(storage, key, fallback) {
+  try {
+    const parsed = JSON.parse(storage?.getItem?.(key) || "null");
+    return parsed && typeof parsed === "object" ? parsed : fallback;
+  } catch { return fallback; }
+}
+export function readReminderFired(storage) {
+  return reminderStoredJson(storage, HUB_REMINDERS_FIRED_LS, {});
+}
+export function writeReminderFired(storage, fired, now = Date.now()) {
+  try { storage?.setItem?.(HUB_REMINDERS_FIRED_LS, JSON.stringify(pruneFiredReminders(fired, now))); return true; }
+  catch { return false; }
+}
+
+/* Запланирована ли привычка на сегодня. Зеркалит isHabitScheduledForDate из
+   модуля Привычек (статически импортировать его Хабу нельзя) и дополнительно
+   молчит в дни паузы и после закрытой недельной цели. */
+export function isHabitReminderDay(habit, dateISO, logs = {}) {
+  if (!habit || habit.deleted || habit.archived || habit.paused) return false;
+  if (!REMINDER_DATE_RE.test(String(dateISO || ""))) return false;
+  if (Array.isArray(habit.frozenDates) && habit.frozenDates.map(String).includes(dateISO)) return false;
+  const startDate = REMINDER_DATE_RE.test(String(habit.startDate || "")) ? String(habit.startDate) : "";
+  if (startDate && dateISO < startDate) return false;
+  const schedule = habit.schedule && typeof habit.schedule === "object" ? habit.schedule : {};
+  const date = new Date(dateISO + "T00:00:00");
+  const weekday = date.getDay() || 7;
+  if (schedule.type === "weekdays") {
+    const days = (Array.isArray(schedule.days) ? schedule.days : []).map(Number).filter(day => day >= 1 && day <= 7);
+    return (days.length ? days : [1, 3, 5]).includes(weekday);
+  }
+  if (schedule.type === "every_n_days") {
+    const every = Math.min(365, Math.max(1, Math.round(Number(schedule.every) || 2)));
+    const anchor = new Date((startDate || dateISO) + "T00:00:00");
+    const diff = Math.round((date.getTime() - anchor.getTime()) / 86400000);
+    return diff >= 0 && diff % every === 0;
+  }
+  if (schedule.type === "times_per_week") {
+    const times = Math.min(7, Math.max(1, Math.round(Number(schedule.times) || 3)));
+    const goal = Math.min(20, Math.max(1, Math.round(Number(habit.goal) || 1)));
+    const dayLogs = logs && typeof logs === "object" ? logs[habit.id] : null;
+    let done = 0;
+    for (let offset = 0; offset < 7; offset += 1) {
+      const day = new Date(date.getFullYear(), date.getMonth(), date.getDate() - (weekday - 1) + offset);
+      if (Number(dayLogs?.[reminderDayKey(day)] || 0) >= goal) done += 1;
+    }
+    return done < times;
+  }
+  return true;
+}
+
+/* Задачи, привычки и английский, которым пора напомнить. Порядок по времени. */
+export function collectDueReminders({ tasks = [], habits = [], logs = {}, english = null, eveningDoneDate = "", now = Date.now(), firedKeys = {}, catchupMinutes = REMINDER_CATCHUP_MINUTES } = {}) {
   const moment = new Date(Number(now) || Date.now());
   const todayISO = reminderDayKey(moment);
   const minutesNow = moment.getHours() * 60 + moment.getMinutes();
@@ -5802,7 +5969,11 @@ export function collectDueReminders({ tasks = [], habits = [], logs = {}, now = 
     const key = reminderFireKey(kind, id, todayISO, time);
     if (reminderFireState(firedKeys, key, now) !== "due") return;
     const due = reminderMinutes(time);
-    if (due < 0 || due > minutesNow || minutesNow - due > window) return;
+    if (due < 0) return;
+    /* Отложенное «+15 мин» отсчитывает окно от конца паузы, а не от исходного времени. */
+    const snoozeUntil = Number(firedKeys?.[key]?.snoozeUntil || 0);
+    if (snoozeUntil) { if (Number(now) - snoozeUntil > window * 60000) return; }
+    else if (due > minutesNow || minutesNow - due > window) return;
     out.push({ kind, id: String(id), title: String(title || ""), time, date: todayISO, body: String(body || ""), key, dueAt: due });
   };
   for (const task of Array.isArray(tasks) ? tasks : []) {
@@ -5812,15 +5983,247 @@ export function collectDueReminders({ tasks = [], habits = [], logs = {}, now = 
     push("task", task.id, task.title || "Дело", time, task.note || "");
   }
   for (const habit of Array.isArray(habits) ? habits : []) {
-    if (!habit || habit.deleted || habit.archived) continue;
+    if (!habit || habit.deleted || habit.archived || habit.paused) continue;
     const time = String(habit.reminderTime || "");
     if (reminderMinutes(time) < 0) continue;
+    if (!isHabitReminderDay(habit, todayISO, logs)) continue;
     const dayLogs = logs && typeof logs === "object" ? logs[habit.id] : null;
     const count = Number(dayLogs && dayLogs[todayISO] ? dayLogs[todayISO] : 0) || 0;
     if (count >= Math.max(1, Number(habit.goal) || 1)) continue;
     push("habit", habit.id, habit.name || "Привычка", time, habit.note || "");
   }
+  if (english) {
+    const config = normalizeEnglishReminders(english);
+    if (config.morning) push("english", "morning", "Утренний английский (SRS + Roadmap)", config.morning, "");
+    if (config.evening && String(eveningDoneDate || "") !== todayISO) {
+      push("english", "evening", "Вечерний английский (2 мин Active Recall)", config.evening, "");
+    }
+  }
   return out.sort((a, b) => a.dueAt - b.dueAt || a.title.localeCompare(b.title, "ru"));
+}
+
+export const REMINDER_MODULE_BY_KIND = Object.freeze({ task: "planner", habit: "habits", english: "english_studio", vault: "vault" });
+
+export function reminderNotification(reminder) {
+  const heading = reminder.kind === "task" ? "Дело" : reminder.kind === "english" ? "Английский" : "Привычка";
+  const body = (reminder.title || "") + (reminder.time ? " · " + reminder.time : "");
+  const data = { kind: reminder.kind, id: reminder.id, key: reminder.key, time: reminder.time };
+  if (reminder.kind === "english") data.url = "./?module=english_studio";
+  return {
+    title: heading,
+    options: {
+      body,
+      tag: reminder.key,
+      icon: "./icons/icon-192.png",
+      badge: "./icons/icon-192.png",
+      data,
+      actions: reminder.kind === "english"
+        ? [{ action: "open", title: "Открыть" }, { action: "snooze", title: "+15 мин" }]
+        : [{ action: "done", title: "Готово" }, { action: "snooze", title: "+15 мин" }]
+    }
+  };
+}
+
+/* ready без активного service worker не завершается никогда — ждём ограниченно. */
+export async function readyServiceWorkerRegistration(nav = globalThis.navigator, timeoutMs = 4000) {
+  const container = nav?.serviceWorker;
+  if (!container?.ready) return null;
+  let timer = 0;
+  try {
+    return await Promise.race([container.ready, new Promise(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); })]);
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+/* Системное уведомление — только через service worker и только с разрешением.
+   Иначе один спокойный тост. В обоих случаях напоминание считается доставленным. */
+export async function deliverReminder(reminder, { permission = "default", getRegistration = null, toast = null } = {}) {
+  const { title, options } = reminderNotification(reminder);
+  if (permission === "granted" && getRegistration) {
+    try {
+      const registration = await getRegistration();
+      if (registration && typeof registration.showNotification === "function") {
+        await registration.showNotification(title, options);
+        return true;
+      }
+    } catch { /* покажем тост */ }
+  }
+  try { toast?.(options.body); } catch { /* без тоста */ }
+  return true;
+}
+
+/* Один проход планировщика: всё состояние читается из storage. */
+export async function runReminderScan({ storage, now = Date.now(), permission = "default", getRegistration = null, toast = null } = {}) {
+  const quiet = () => { try { return storage?.getItem?.(HUB_QUIET_MODE_LS) === "1"; } catch { return false; } };
+  if (!storage || quiet()) return [];
+  const list = key => { const value = reminderStoredJson(storage, key, []); return Array.isArray(value) ? value : []; };
+  const logs = {};
+  for (const record of list("hub_habits_cache_logs")) {
+    if (!record || !record.habitId || !record.date || record.deleted) continue;
+    if (!logs[record.habitId]) logs[record.habitId] = {};
+    logs[record.habitId][record.date] = Number(record.count) || 0;
+  }
+  let eveningDoneDate = "";
+  try { eveningDoneDate = String(storage.getItem(HUB_EVENING_DONE_LS) || ""); } catch { /* нет хранилища */ }
+  const due = collectDueReminders({
+    tasks: list("hub_planner_mirror_v1"),
+    habits: list("hub_habits_cache_habits"),
+    logs,
+    english: reminderStoredJson(storage, HUB_ENGLISH_REMINDERS_LS, null),
+    eveningDoneDate,
+    now,
+    firedKeys: readReminderFired(storage)
+  });
+  const delivered = [];
+  for (const reminder of due) {
+    if (quiet()) break;
+    if (!(await deliverReminder(reminder, { permission, getRegistration, toast }))) continue;
+    /* Перечитываем перед записью: «+15 мин» из уведомления могло прийти во время доставки. */
+    const fired = readReminderFired(storage);
+    fired[reminder.key] = { firedAt: now };
+    writeReminderFired(storage, fired, now);
+    delivered.push(reminder);
+  }
+  return delivered;
+}
+
+/* Холодный старт из уведомления: ./?module=…&reminderAction=… */
+export function parseReminderLaunch(search) {
+  let params;
+  try { params = new URLSearchParams(String(search || "").replace(/^\?/, "")); } catch { return null; }
+  const action = String(params.get("reminderAction") || "");
+  if (!action) {
+    return params.get("module") === "english_studio" ? { action: "open", kind: "english", id: "", key: "", time: "" } : null;
+  }
+  const kind = String(params.get("reminderKind") || "");
+  if (!["open", "done", "snooze"].includes(action) || !Object.prototype.hasOwnProperty.call(REMINDER_MODULE_BY_KIND, kind)) return null;
+  return {
+    action,
+    kind,
+    id: String(params.get("reminderId") || "").slice(0, 120),
+    key: String(params.get("reminderKey") || "").slice(0, 200),
+    time: String(params.get("reminderTime") || "").slice(0, 5)
+  };
+}
+
+/* Отметка из уведомления. Сама запись в базы живёт в модулях (ленивый импорт). */
+export async function completeReminderTarget(detail, { loadPlanner, loadHabits, enqueuePlanner, enqueueHabits, refresh } = {}) {
+  const id = String(detail?.id || "");
+  if (!id) return { ok: false, error: "нет идентификатора" };
+  try {
+    let result = null;
+    if (detail.kind === "task") {
+      const mod = await loadPlanner();
+      result = await mod.completeTaskById(id);
+      if (result?.ok) await enqueuePlanner?.();
+    } else if (detail.kind === "habit") {
+      const mod = await loadHabits();
+      const todayISO = REMINDER_DATE_RE.test(String(detail.date || "")) ? String(detail.date) : undefined;
+      result = await mod.completeHabitTodayById(id, todayISO ? { todayISO } : {});
+      if (result?.ok && typeof mod.collectHabitsCloudPayload === "function") {
+        const payload = await mod.collectHabitsCloudPayload();
+        if (payload) await enqueueHabits?.(payload);
+      }
+    } else return { ok: false, error: "нечего отмечать" };
+    if (result?.ok) refresh?.();
+    return result || { ok: false, error: "не удалось отметить" };
+  } catch (error) { return { ok: false, error: error?.message || "не удалось отметить" }; }
+}
+
+/* «Открыть» / «Готово» / «+15 мин» — один путь и для живой вкладки, и для холодного старта. */
+export async function applyReminderAction(request, { storage, now = Date.now(), complete, openTarget, toast } = {}) {
+  if (!request || !Object.prototype.hasOwnProperty.call(REMINDER_MODULE_BY_KIND, request.kind)) return { status: "ignored" };
+  const key = String(request.key || reminderFireKey(request.kind, request.id, reminderDayKey(new Date(now)), request.time || ""));
+  if (request.action === "snooze") {
+    const fired = readReminderFired(storage);
+    fired[key] = { snoozeUntil: now + REMINDER_SNOOZE_MS };
+    writeReminderFired(storage, fired, now);
+    try { toast?.("Напомню через 15 минут, пока приложение открыто."); } catch { /* без тоста */ }
+    return { status: "snoozed" };
+  }
+  if (request.action === "done" && (request.kind === "task" || request.kind === "habit")) {
+    let status = "already-done";
+    if (!readReminderFired(storage)[key]?.doneAt) {
+      const result = await complete?.({ kind: request.kind, id: request.id, date: parseReminderKey(key)?.date || "" });
+      status = result?.ok ? "done" : "failed";
+      const fired = readReminderFired(storage);
+      fired[key] = result?.ok ? { firedAt: now, doneAt: now } : { firedAt: now };
+      writeReminderFired(storage, fired, now);
+      try {
+        toast?.(result?.ok ? (request.kind === "task" ? "Дело отмечено выполненным." : "Привычка отмечена.")
+          : "Не удалось отметить: " + (result?.error || "откройте запись вручную") + ".");
+      } catch { /* без тоста */ }
+    }
+    await openTarget?.(request.kind, request.id);
+    return { status };
+  }
+  await openTarget?.(request.kind, request.id);
+  return { status: "opened" };
+}
+
+/* Повторяющиеся события в «плавающем» местном времени — для календаря телефона. */
+export function buildRecurringIcs(events, now = Date.now()) {
+  const rows = (Array.isArray(events) ? events : []).filter(item =>
+    item && item.title && REMINDER_DATE_RE.test(String(item.startDate || "")) && reminderMinutes(item.time) >= 0);
+  if (!rows.length) return "";
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MONOLITH//earApp v5.81//RU", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
+  for (const item of rows) {
+    const minutes = reminderMinutes(item.time);
+    const end = Math.min(23 * 60 + 59, minutes + 15);
+    const clock = value => String(Math.floor(value / 60)).padStart(2, "0") + String(value % 60).padStart(2, "0") + "00";
+    const day = item.startDate.replace(/-/g, "");
+    lines.push(
+      "BEGIN:VEVENT",
+      "UID:" + icsEscape(item.uid || "reminder@ear-app"),
+      "DTSTAMP:" + icsStamp(now),
+      "DTSTART:" + day + "T" + clock(minutes),
+      "DTEND:" + day + "T" + clock(end),
+      "RRULE:" + (item.rrule || "FREQ=DAILY"),
+      "SUMMARY:" + icsEscape(item.title),
+      "DESCRIPTION:" + icsEscape(item.description || ""),
+      "BEGIN:VALARM",
+      "TRIGGER:-PT0M",
+      "ACTION:DISPLAY",
+      "DESCRIPTION:" + icsEscape(item.title),
+      "END:VALARM",
+      "END:VEVENT"
+    );
+  }
+  lines.push("END:VCALENDAR");
+  return lines.join("\r\n") + "\r\n";
+}
+
+export function buildEnglishIcs(config, now = Date.now()) {
+  const times = normalizeEnglishReminders(config);
+  const startDate = reminderDayKey(new Date(now));
+  return buildRecurringIcs([
+    times.morning && { uid: "english-morning@ear-app", title: "Утренний английский (SRS + Roadmap)", time: times.morning, startDate },
+    times.evening && { uid: "english-evening@ear-app", title: "Вечерний английский (2 мин Active Recall)", time: times.evening, startDate }
+  ], now);
+}
+
+export function buildHabitIcs(habit, now = Date.now()) {
+  if (!habit || reminderMinutes(habit.reminderTime) < 0) return "";
+  const name = String(habit.name || "").trim() || "Привычка";
+  const probe = { ...habit, archived: false, deleted: false, paused: false, frozenDates: [] };
+  const base = new Date(now);
+  let startDate = "";
+  for (let offset = 0; offset <= 400 && !startDate; offset += 1) {
+    const day = reminderDayKey(new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset));
+    if (isHabitReminderDay(probe, day, {})) startDate = day;
+  }
+  const schedule = habit.schedule && typeof habit.schedule === "object" ? habit.schedule : {};
+  let rrule = "FREQ=DAILY";
+  let description = "";
+  if (schedule.type === "weekdays") {
+    const codes = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+    const days = (Array.isArray(schedule.days) ? schedule.days : []).map(Number).filter(day => day >= 1 && day <= 7);
+    rrule = "FREQ=WEEKLY;BYDAY=" + [...new Set(days.length ? days : [1, 3, 5])].sort((a, b) => a - b).map(day => codes[day - 1]).join(",");
+  } else if (schedule.type === "every_n_days") {
+    rrule = "FREQ=DAILY;INTERVAL=" + Math.min(365, Math.max(1, Math.round(Number(schedule.every) || 2)));
+  } else if (schedule.type === "times_per_week") {
+    description = "Цель: " + (Number(schedule.times) || 3) + " раз в неделю";
+  }
+  return buildRecurringIcs([{ uid: "habit-" + String(habit.id || name) + "@ear-app", title: name, time: habit.reminderTime, startDate, rrule, description }], now);
 }
 
 function icsEscape(value) {

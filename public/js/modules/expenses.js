@@ -12,7 +12,7 @@
    Чистое ядро (курсы, конвертация, статистика, id) не трогает DOM и тестируется в Node. */
 
 import { registerBackupProvider } from "../backup_registry.js";
-import { SUBS_TOMBSTONES_LS } from "../sync_merge.js";
+import { SUBS_TOMBSTONES_LS, collectLocalSection, mergeExpensesPrefs, normalizeExpensesLink } from "../sync_merge.js";
 import { monthKey, parseDayKey } from "../time.js";
 import { createUiIcon } from "../ui_icons.js";
 import { THEME_LABELS, addTrashItem } from "../storage.js";
@@ -909,8 +909,8 @@ export async function joinWorkspaceSequence({ db, uid, email = "", code, arrayUn
   /* 2) members ∪ {uid}; если правила уже открыты/общие — ошибку доступа тихо игнорируем */
   try { await ref.set({ members: arrayUnion(uid) }, { merge: true }); }
   catch (error) { if (!/permission/i.test(String(error?.code || error?.message || ""))) throw error; }
-  /* 3) users/{uid}.workspaceId */
-  await db.collection("users").doc(uid).set({ workspaceId: target, email }, { merge: true });
+  /* 3) users/{uid}.workspaceId. v5.81: wsJoinedAt — явный вход сильнее старых пространств на других устройствах. */
+  await db.collection("users").doc(uid).set({ workspaceId: target, email, wsJoinedAt: Date.now(), wsCreatedAt: 0 }, { merge: true });
   /* 3b) читаем обратно: если users/{uid}.workspaceId не равен коду — это не «подключено» */
   try {
     const check = await db.collection("users").doc(uid).get();
@@ -1609,6 +1609,10 @@ function readPrefs() {
     categories: DEFAULT_CATEGORIES.map(cat => ({ ...cat })),
     workspaceId: "",
     workspaceLeft: false,
+    wsCreatedAt: 0,
+    wsJoinedAt: 0,
+    wsUpdatedAt: 0,
+    prevWorkspaceId: "",
     lastCurrency: "EUR",
     lastCatId: "food",
     lastMethod: "card",
@@ -1628,6 +1632,10 @@ function readPrefs() {
       categories: categories.length ? categories : defaults.categories,
       workspaceId: typeof parsed.workspaceId === "string" ? parsed.workspaceId : "",
       workspaceLeft: parsed.workspaceLeft === true,
+      wsCreatedAt: Number(parsed.wsCreatedAt) > 0 ? Number(parsed.wsCreatedAt) : 0,
+      wsJoinedAt: Number(parsed.wsJoinedAt) > 0 ? Number(parsed.wsJoinedAt) : 0,
+      wsUpdatedAt: Number(parsed.wsUpdatedAt) > 0 ? Number(parsed.wsUpdatedAt) : 0,
+      prevWorkspaceId: typeof parsed.prevWorkspaceId === "string" ? parsed.prevWorkspaceId : "",
       lastCurrency: CURRENCIES.includes(parsed.lastCurrency) ? parsed.lastCurrency : defaults.lastCurrency,
       lastCatId: typeof parsed.lastCatId === "string" ? parsed.lastCatId : defaults.lastCatId,
       lastMethod: PAYMENT_METHODS.includes(parsed.lastMethod) ? parsed.lastMethod : defaults.lastMethod,
@@ -1639,6 +1647,203 @@ function readPrefs() {
 function writePrefs(prefs) {
   try { localStorage.setItem(EXPENSES_PREFS_LS, JSON.stringify(prefs)); return true; }
   catch { return false; }
+}
+
+/* ---------- v5.81: одно пространство на один Google-аккаунт ----------
+   Код пространства и отметки времени едут в users/{uid} и hub_sync. Новое устройство
+   переходит на пространство аккаунта сразу после входа, даже если модуль не открывали. */
+export const EXPENSES_WS_EVENT = "hub:expenses-workspace";
+
+function storedPrefsObject() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(EXPENSES_PREFS_LS) || "null");
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch { return null; }
+}
+
+function emitWorkspaceEvent(detail) {
+  try {
+    if (typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") {
+      globalThis.dispatchEvent(new CustomEvent(EXPENSES_WS_EVENT, { detail }));
+    }
+  } catch { /* событие не критично */ }
+}
+
+async function countLocalRecords() {
+  try {
+    const database = await openDb();
+    const [expenses, fx] = await Promise.all([idbAll(database, "expenses"), idbAll(database, "fx")]);
+    database.close();
+    return expenses.length + fx.length;
+  } catch { return 0; }
+}
+
+function writeLinkPrefs(link, extra = {}) {
+  return writePrefs({
+    ...(storedPrefsObject() || {}),
+    workspaceId: link.wsId, workspaceLeft: false,
+    wsCreatedAt: link.wsCreatedAt || 0, wsJoinedAt: link.wsJoinedAt || 0, wsUpdatedAt: link.wsUpdatedAt || Date.now(),
+    ...extra
+  });
+}
+
+/* Переключение локального кошелька на другое пространство. Неотправленные записи переезжают
+   вместе с пользователем; уже отправленные остаются в прежнем пространстве в облаке. */
+export async function applyWorkspaceLink(link, { uid = "", now = Date.now() } = {}) {
+  const target = normalizeExpensesLink(link);
+  if (!target) return { changed: false, previousId: "" };
+  const previousId = String(storedPrefsObject()?.workspaceId || "");
+  if (previousId === target.wsId) { writeLinkPrefs(target); return { changed: false, previousId }; }
+  emitWorkspaceEvent({ phase: "before", wsId: target.wsId, previousId });
+  try {
+    const database = await openDb();
+    const [expenses, fx, queue, meta] = await Promise.all(
+      ["expenses", "fx", "queue", EXPENSES_META_STORE].map(name => idbAll(database, name)));
+    const zombies = new Set(readExpenseZombieIds());
+    const synced = meta.find(row => row?.id === EXPENSES_SYNCED_META_ID) || {};
+    const known = { expense: new Set((synced.expenses || []).map(String)), fx: new Set((synced.fx || []).map(String)) };
+    if (previousId && (expenses.length || fx.length || queue.length)) saveJoinSafetySnapshot({ expenses, fx, queue });
+    const waiting = new Set();
+    for (const op of queue) {
+      const creation = op.op === "expense" || op.op === "fx";
+      const mine = !op.ownerUid || !uid || op.ownerUid === uid;
+      if (creation && mine && (!op.workspaceId || op.workspaceId === previousId)) {
+        await idbPut(database, "queue", { ...op, workspaceId: target.wsId });
+        waiting.add(op.id);
+      } else if (previousId) await idbDelete(database, "queue", op.id);
+    }
+    for (const [store, op, rows] of [["expenses", "expense", expenses], ["fx", "fx", fx]]) {
+      for (const item of rows) {
+        const id = `${op}:${item.id}`;
+        const unsent = waiting.has(id) || !known[op].has(String(item.id));
+        if (zombies.has(String(item.id)) || (previousId && !unsent)) { await idbDelete(database, store, item.id); continue; }
+        if (unsent && !waiting.has(id)) {
+          await idbPut(database, "queue", { id, op, payload: item, at: now, ownerUid: uid, workspaceId: target.wsId });
+        }
+      }
+    }
+    await idbPut(database, EXPENSES_META_STORE, { id: EXPENSES_SYNCED_META_ID, expenses: [], fx: [], at: now });
+    await idbPut(database, EXPENSES_META_STORE, { id: "workspace_id", value: target.wsId, at: now });
+    database.close();
+  } catch { /* без IndexedDB переключаем хотя бы код пространства */ }
+  for (const name of ["expenses", "fx", "queue"]) {
+    try { localStorage.removeItem(`hub_expenses_cache_${name}`); } catch { /* приватный режим */ }
+  }
+  writeLinkPrefs({ ...target, wsUpdatedAt: now }, { prevWorkspaceId: previousId });
+  clearLeftWorkspaceId();
+  emitWorkspaceEvent({ phase: "after", wsId: target.wsId, previousId });
+  return { changed: true, previousId };
+}
+
+async function probeWorkspace(db, link) {
+  const ref = db.collection("workspaces").doc(link.wsId);
+  const doc = await ref.get();
+  if (!doc?.exists) {
+    if (doc?.metadata?.fromCache) throw new Error("облако не ответило");
+    return null;
+  }
+  let hasExpenses = link.hasExpenses;
+  if (!hasExpenses) {
+    const rows = ref.collection("expenses");
+    const snap = await (typeof rows.limit === "function" ? rows.limit(1) : rows).get();
+    hasExpenses = Boolean(snap?.docs?.length);
+  }
+  return { ...link, hasExpenses, wsCreatedAt: link.wsCreatedAt || timestampMs((doc.data() || {}).createdAt) };
+}
+
+async function runReconcile({ db, uid, hints = [] }) {
+  const userRef = db.collection("users").doc(uid);
+  let userData = {};
+  try {
+    const snap = await userRef.get();
+    userData = snap?.exists ? (snap.data() || {}) : {};
+  } catch { return { changed: false, reason: "offline" }; }
+  const mirrors = [...(Array.isArray(hints) ? hints : [])];
+  for (const [section, field] of [["hub_prefs", "expensesLink"], ["expenses_subs", "wsLink"]]) {
+    try {
+      const snap = await userRef.collection("hub_sync").doc(section).get();
+      if (snap?.exists) mirrors.push((snap.data() || {})[field]);
+    } catch { /* зеркало не обязательно: есть users/{uid} */ }
+  }
+  const pointer = normalizeExpensesLink({ wsId: userData.workspaceId, wsCreatedAt: userData.wsCreatedAt, wsJoinedAt: userData.wsJoinedAt });
+  const leftId = readLeftWorkspaceId();
+  const leftUid = readLeftWorkspaceUid();
+  const remote = [pointer, ...mirrors.map(normalizeExpensesLink)]
+    .filter(link => link && !(leftId && leftUid === uid && link.wsId === leftId))
+    .reduce((acc, link) => mergeExpensesPrefs(acc, link), null);
+  const prefs = storedPrefsObject() || {};
+  const previousId = String(prefs.workspaceId || "");
+  const local = normalizeExpensesLink({ ...prefs, wsId: previousId, txCount: previousId ? await countLocalRecords() : 0 });
+  let winner = local;
+  if (remote && !local) {
+    try { winner = await probeWorkspace(db, remote); } catch { winner = remote; }
+  } else if (remote && local.wsId !== remote.wsId) {
+    let mine = null, cloud = null;
+    try { mine = await probeWorkspace(db, local); }
+    catch (error) { if (!/permission/i.test(String(error?.code || ""))) return { changed: false, reason: "probe-failed" }; }
+    try { cloud = await probeWorkspace(db, remote); }
+    catch { return { changed: false, reason: "probe-failed" }; }
+    winner = mergeExpensesPrefs(mine, cloud) || local;
+  } else if (remote) winner = mergeExpensesPrefs(local, remote);
+  if (!winner) return { changed: false, reason: "no-workspace" };
+  const applied = await applyWorkspaceLink(winner, { uid });
+  if (pointer?.wsId !== winner.wsId) {
+    try {
+      await userRef.set({ workspaceId: winner.wsId, wsCreatedAt: winner.wsCreatedAt || 0, wsJoinedAt: winner.wsJoinedAt || 0 }, { merge: true });
+    } catch { /* указатель обновится при следующей сверке */ }
+  }
+  return { changed: applied.changed, previousId: applied.previousId, wsId: winner.wsId };
+}
+
+const reconciling = new Map();
+export function reconcileWorkspaceLink({ db, uid, hints = [] } = {}) {
+  const key = String(uid || "").trim();
+  if (!db || !key) return Promise.resolve({ changed: false, reason: "signedout" });
+  if (reconciling.has(key)) return reconciling.get(key);
+  const job = runReconcile({ db, uid: key, hints }).finally(() => reconciling.delete(key));
+  reconciling.set(key, job);
+  return job;
+}
+
+/* Траты и обмены пространства — прямо в IndexedDB, чтобы Хаб видел их без открытия модуля. */
+export async function pullWorkspaceRecords({ db, workspaceId } = {}) {
+  const id = String(workspaceId || "").trim();
+  if (!db || !id) return { ok: false, expenses: 0, fx: 0 };
+  const ref = db.collection("workspaces").doc(id);
+  const [expSnap, fxSnap] = await Promise.all([ref.collection("expenses").get(), ref.collection("fxTrades").get()]);
+  if (expSnap?.metadata?.fromCache || fxSnap?.metadata?.fromCache) return { ok: false, expenses: 0, fx: 0 };
+  const database = await openDb();
+  if (String(storedPrefsObject()?.workspaceId || "") !== id) { database.close(); return { ok: false, expenses: 0, fx: 0 }; }
+  const [queue, meta] = await Promise.all([idbAll(database, "queue"), idbAll(database, EXPENSES_META_STORE)]);
+  const skip = new Set(readExpenseZombieIds());
+  for (const op of queue) if (op.op === "delete-expense" || op.op === "delete-fx") skip.add(String(op.payload?.id || ""));
+  const synced = meta.find(row => row?.id === EXPENSES_SYNCED_META_ID) || {};
+  const counts = { expenses: 0, fx: 0 };
+  const known = { expenses: new Set((synced.expenses || []).map(String)), fx: new Set((synced.fx || []).map(String)) };
+  for (const [store, snap, normalize] of [["expenses", expSnap, normalizeExpense], ["fx", fxSnap, normalizeFx]]) {
+    for (const doc of snap?.docs || []) {
+      const item = normalize({ id: doc.id, ...(doc.data?.() || {}) });
+      if (!item || skip.has(String(item.id))) continue;
+      await idbPut(database, store, item);
+      known[store].add(String(item.id));
+      counts[store] += 1;
+    }
+  }
+  await idbPut(database, EXPENSES_META_STORE, { id: EXPENSES_SYNCED_META_ID, expenses: [...known.expenses], fx: [...known.fx], at: Date.now() });
+  database.close();
+  return { ok: true, ...counts };
+}
+
+/* Вызывается Хабом после сверки облака: принять код аккаунта и сразу подтянуть траты. */
+export async function reconcileAndPullWorkspace({ db, uid, hints = [] } = {}) {
+  const result = await reconcileWorkspaceLink({ db, uid, hints });
+  const workspaceId = String(storedPrefsObject()?.workspaceId || "");
+  if (workspaceId && (result.changed || !(await countLocalRecords()))) {
+    try { result.pulled = await pullWorkspaceRecords({ db, workspaceId }); }
+    catch { result.pulled = { ok: false, expenses: 0, fx: 0 }; }
+    if (result.pulled.ok) emitWorkspaceEvent({ phase: "pulled", wsId: workspaceId });
+  }
+  return result;
 }
 
 function serverTimestamp() {
@@ -1853,7 +2058,10 @@ export async function mount(container, ctx = {}) {
   }
 
   /* ---------- Загрузка и сохранение ---------- */
+  /* v5.81: код пространства, под который сейчас загружены списки. */
+  let boundWorkspaceId = state.prefs.workspaceId;
   async function loadAll() {
+    boundWorkspaceId = state.prefs.workspaceId;
     const [expenses, fx, queue] = await Promise.all([store.all("expenses"), store.all("fx"), store.all("queue")]);
     state.expenses = sortExpenses(expenses.map(normalizeExpense).filter(Boolean));
     state.fx = fx.map(normalizeFx).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -1896,7 +2104,21 @@ export async function mount(container, ctx = {}) {
     const cloud = ctx.hub?.cloud;
     if (!cloud || typeof cloud.enqueue !== "function") return false;
     try {
-      cloud.enqueue(SUBSCRIPTIONS_SYNC_SECTION, { subscriptions: state.subs.map(sub => ({ ...sub })), tombstones: readSubsTombstones(), updatedAt: Date.now() });
+      const wsLink = normalizeExpensesLink({ ...readPrefs(), txCount: state.expenses.length + state.fx.length });
+      cloud.enqueue(SUBSCRIPTIONS_SYNC_SECTION, { subscriptions: state.subs.map(sub => ({ ...sub })), tombstones: readSubsTombstones(), ...(wsLink ? { wsLink } : {}), updatedAt: Date.now() });
+      return true;
+    } catch { return false; }
+  }
+
+  /* v5.81: после создания или входа остальные устройства аккаунта узнают код пространства. */
+  async function publishWorkspaceLink() {
+    const cloud = ctx.hub?.cloud;
+    if (!cloud || typeof cloud.enqueue !== "function") return false;
+    try {
+      for (const section of [SUBSCRIPTIONS_SYNC_SECTION, "hub_prefs"]) {
+        const payload = await collectLocalSection(section);
+        if (payload) cloud.enqueue(section, payload);
+      }
       return true;
     } catch { return false; }
   }
@@ -1960,7 +2182,13 @@ export async function mount(container, ctx = {}) {
   }
 
   async function persistPrefs(patch = {}) {
-    state.prefs = { ...state.prefs, ...patch };
+    /* v5.81: открытый модуль не затирает код пространства, принятый облачной сверкой. */
+    const linkPatch = {};
+    if (!Object.prototype.hasOwnProperty.call(patch, "workspaceId") && storedPrefsObject()) {
+      const stored = readPrefs();
+      for (const key of ["workspaceId", "workspaceLeft", "wsCreatedAt", "wsJoinedAt", "wsUpdatedAt", "prevWorkspaceId"]) linkPatch[key] = stored[key];
+    }
+    state.prefs = { ...state.prefs, ...linkPatch, ...patch };
     writePrefs(state.prefs);
     /* v5.34: способ оплаты для Quick Capture всегда совпадает с последним в Расходах. */
     syncQuickLastMethod(state.prefs.lastMethod);
@@ -2009,7 +2237,7 @@ export async function mount(container, ctx = {}) {
           local: localId, remote: remoteId,
           leftId: readLeftWorkspaceId(), leftUid: readLeftWorkspaceUid(), uid
         })) {
-          await persistPrefs({ workspaceId: remoteId, workspaceLeft: false });
+          await persistPrefs({ workspaceId: remoteId, workspaceLeft: false, wsCreatedAt: 0, wsJoinedAt: Number(data?.wsJoinedAt) || 0 });
         }
       }
       return { db, uid, cloud };
@@ -2027,6 +2255,7 @@ export async function mount(container, ctx = {}) {
     const data = snap && snap.exists ? (snap.data() || {}) : null;
     if (!data) return;
     const patch = {};
+    if (!state.prefs.wsCreatedAt && timestampMs(data.createdAt)) patch.wsCreatedAt = timestampMs(data.createdAt);
     if (CURRENCIES.includes(data.baseCurrency) && data.baseCurrency !== state.prefs.baseCurrency) patch.baseCurrency = data.baseCurrency;
     const remoteCats = Array.isArray(data.categories) ? data.categories.filter(cat => cat && typeof cat.id === "string" && typeof cat.name === "string") : [];
     if (remoteCats.length) {
@@ -2095,7 +2324,13 @@ export async function mount(container, ctx = {}) {
 
   async function createWorkspace(handle) {
     const { db, uid } = handle;
-    const workspaceId = makeClientTxId("ws", `${uid}:${Date.now()}`);
+    /* v5.81: если у аккаунта уже есть пространство, подключаемся к нему, а не плодим пустое. */
+    try { await reconcileWorkspaceLink({ db, uid }); } catch { /* нет сети — ниже сработает обычное создание */ }
+    const existing = readPrefs().workspaceId;
+    if (existing) { state.prefs = readPrefs(); await loadAll(); return { id: existing, adopted: true }; }
+    const createdAtMs = Date.now();
+    const rejoined = readLeftWorkspaceId() && readLeftWorkspaceUid() === String(uid) ? createdAtMs : 0;
+    const workspaceId = makeClientTxId("ws", `${uid}:${createdAtMs}`);
     const payload = {
       createdBy: uid,
       baseCurrency: state.prefs.baseCurrency,
@@ -2105,9 +2340,10 @@ export async function mount(container, ctx = {}) {
     };
     /* v5.13 (Phase 1): схема корня пространства сохраняется — только merge. */
     await db.collection("workspaces").doc(workspaceId).set(payload, { merge: true });
-    await db.collection("users").doc(uid).set({ workspaceId, email: cloudStatus().email || "" }, { merge: true });
-    await persistPrefs({ workspaceId, workspaceLeft: false });
-    return workspaceId;
+    await db.collection("users").doc(uid).set({ workspaceId, email: cloudStatus().email || "", wsCreatedAt: createdAtMs, wsJoinedAt: rejoined }, { merge: true });
+    await persistPrefs({ workspaceId, workspaceLeft: false, wsCreatedAt: createdAtMs, wsJoinedAt: rejoined, wsUpdatedAt: createdAtMs });
+    await publishWorkspaceLink();
+    return { id: workspaceId, adopted: false };
   }
 
   async function joinWorkspace(handle, rawCode) {
@@ -2140,7 +2376,8 @@ export async function mount(container, ctx = {}) {
         startLive: () => startLiveSync(),
         rerender: () => { refreshSettingsView(); paint(); },
         setWorkspace: async id => {
-          await persistPrefs({ workspaceId: id, workspaceLeft: false });
+          const joinedAt = Date.now();
+          await persistPrefs({ workspaceId: id, workspaceLeft: false, wsCreatedAt: 0, wsJoinedAt: joinedAt, wsUpdatedAt: joinedAt, prevWorkspaceId: state.prefs.workspaceId });
           state.workspaceId = id;
           state.lastSync = 0; state.syncFailed = false;
           try { await store.put(EXPENSES_META_STORE, { id: "workspace_id", value: id, at: Date.now() }); } catch { /* запасная копия не критична */ }
@@ -2155,6 +2392,7 @@ export async function mount(container, ctx = {}) {
       if (CURRENCIES.includes(data.baseCurrency)) await persistPrefs({ baseCurrency: data.baseCurrency });
     } catch { /* валюту подтянет живая подписка */ }
     await loadAll();
+    await publishWorkspaceLink();
     refreshSettingsView();
     return code;
   }
@@ -2170,8 +2408,9 @@ export async function mount(container, ctx = {}) {
     syncedIds.expenses = new Set(); syncedIds.fx = new Set();
     authoritativeDone.expenses = false; authoritativeDone.fx = false;
     try { await saveSyncedIds(); } catch { /* не критично */ }
-    await persistPrefs({ workspaceId: "", workspaceLeft: true });
+    await persistPrefs({ workspaceId: "", workspaceLeft: true, wsCreatedAt: 0, wsJoinedAt: 0, wsUpdatedAt: Date.now() });
     state.workspaceId = "";
+    boundWorkspaceId = "";
     state.lastSync = 0; state.syncFailed = false;
     try { await store.put(EXPENSES_META_STORE, { id: "workspace_id", value: "", at: Date.now() }); } catch { /* запасная копия не критична */ }
     refreshSettingsView();
@@ -2357,6 +2596,11 @@ export async function mount(container, ctx = {}) {
         if (!auto) { notify("Сначала подключите облако в настройках расходов."); openSettings(); }
         return;
       }
+      /* v5.81: сначала сверяем код пространства с аккаунтом — устройство не должно жить в пустой копии. */
+      try {
+        const link = await reconcileWorkspaceLink({ db: handle.db, uid: handle.uid });
+        if (link.changed) await loadAll();
+      } catch { /* сверка повторится при следующей синхронизации */ }
       const workspaceId = await ensureWorkspace(handle);
       if (!workspaceId) {
         state.syncFailed = false;
@@ -3389,8 +3633,8 @@ export async function mount(container, ctx = {}) {
         try {
           const handle = await cloudHandle();
           if (!handle) { notify("Сначала подключите облако — вход в Google."); return; }
-          const id = await createWorkspace(handle);
-          notify(id ? "Пространство создано. Передайте код партнёру." : "Не удалось создать пространство.");
+          const { id, adopted } = await createWorkspace(handle);
+          notify(adopted ? `Подключено пространство вашего аккаунта: ${id}` : "Пространство создано. Передайте код партнёру.");
           await startLiveSync();
           paint();
         } catch { notify("Не удалось создать пространство. Проверьте сеть."); }
@@ -3790,10 +4034,36 @@ export async function mount(container, ctx = {}) {
   const onOnline = () => paint();
   const onOffline = () => paint();
   const onPageHide = () => { void commitPendingDelete(); };
+  /* v5.81: облачная сверка сменила пространство — переключаем живой список без перезагрузки. */
+  let switching = false;
+  const onWorkspaceSwitch = async event => {
+    if (event?.type === "storage" && event.key !== EXPENSES_PREFS_LS) return;
+    if (event?.type === EXPENSES_WS_EVENT && event.detail?.phase === "before") { stopLiveSync(); return; }
+    if (event?.type === EXPENSES_WS_EVENT && event.detail?.phase === "pulled") { await loadAll(); paint(); return; }
+    const stored = readPrefs();
+    if (switching || !storedPrefsObject() || stored.workspaceId === boundWorkspaceId) return;
+    switching = true;
+    stopLiveSync();
+    state.prefs = stored;
+    state.workspaceId = stored.workspaceId;
+    state.lastSync = 0; state.syncFailed = false;
+    state.expenses = []; state.fx = []; state.queue = [];
+    authoritativeDone.expenses = false; authoritativeDone.fx = false;
+    try {
+      await loadAll();
+      refreshSettingsView();
+      paint();
+      await startLiveSync();
+    } finally { switching = false; }
+    if (online()) void syncNow(null, { auto: true });
+  };
   if (typeof window !== "undefined") {
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("storage", onWorkspaceSwitch);
+    window.addEventListener("hub:cloud-synced", onWorkspaceSwitch);
+    window.addEventListener(EXPENSES_WS_EVENT, onWorkspaceSwitch);
   }
   mounted = {
     root,
@@ -3802,6 +4072,9 @@ export async function mount(container, ctx = {}) {
         window.removeEventListener("online", onOnline);
         window.removeEventListener("offline", onOffline);
         window.removeEventListener("pagehide", onPageHide);
+        window.removeEventListener("storage", onWorkspaceSwitch);
+        window.removeEventListener("hub:cloud-synced", onWorkspaceSwitch);
+        window.removeEventListener(EXPENSES_WS_EVENT, onWorkspaceSwitch);
       }
       if (toastTimer) clearTimeout(toastTimer);
       if (rerenderTimer) clearTimeout(rerenderTimer);

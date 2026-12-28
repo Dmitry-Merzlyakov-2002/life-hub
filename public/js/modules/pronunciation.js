@@ -210,6 +210,16 @@ function announceLearningWrite(key) {
   globalThis.dispatchEvent(new CustomEvent("hub:learning-write", { detail: { key } }));
 }
 export const HVPT_STATS_LS = "hub_hvpt_contrast_stats_v1";
+/* v5.80: выбор «Тест (новый голос)» переживает переоткрытие модуля. */
+export const HVPT_PREFS_LS = "hub_hvpt_prefs_v1";
+export function readHvptPrefs(storage = globalThis.localStorage) {
+  try { return { heldOut: JSON.parse(storage?.getItem(HVPT_PREFS_LS) || "{}")?.heldOut === true }; }
+  catch { return { heldOut: false }; }
+}
+export function writeHvptPrefs(prefs, storage = globalThis.localStorage) {
+  try { storage.setItem(HVPT_PREFS_LS, JSON.stringify({ heldOut: prefs?.heldOut === true })); return true; }
+  catch { return false; }
+}
 export function readHvptContrastStats(storage = globalThis.localStorage) {
   try {
     const raw = storage?.getItem?.(HVPT_STATS_LS);
@@ -582,7 +592,10 @@ export function buildPronunciationPrompt(referenceText, accent = "rp", options =
       "Слушай реальное аудио и сравнивай с эталонным текстом. Отвечай строго JSON без markdown.",
       "Схема: {\"overall_clarity\": число 1..100, \"word_scores\": [{\"word\": string, \"status\": \"good|attention|error\",",
       "\"heard_as\": string, \"phoneme_ipa\": string, \"tip_ru\": string}], \"rhythm_intonation_ru\": string,",
-      "\"drill_words\": [string]}.",
+      "\"word_stress\": [{\"word\": string, \"expected\": string, \"heard\": string, \"tip_ru\": string}],",
+      "\"nuclear_stress_ru\": string, \"fluency_pauses_ru\": string, \"drill_words\": [string]}.",
+      "word_stress: только слова, где ударение реально прозвучало не там; expected и heard — по слогам, ударный заглавными (reCORD / REcord). Если ошибок нет — пустой массив.",
+      "nuclear_stress_ru: какое слово во фразе получило главное логическое ударение и какое должно было. fluency_pauses_ru: где паузы, запинки или повторы разрывают смысловую группу.",
       "overall_clarity — ориентир, а не экзаменационная оценка: так и объясняй в rhythm_intonation_ru.",
       "Проверяй русскую ловушку оглушения: звонкие /b, d, g, v, z/ на конце не должны терять голос (bag/back, bed/bet).",
       "Проверяй длину гласных перед звонкими: в beat гласный обрывается, в bead тянется заметно дольше.",
@@ -636,6 +649,12 @@ export function parsePronunciationFeedback(raw) {
     clarity: clampNumber(data.overall_clarity, 1, 100, null),
     words,
     rhythm: cleanText(data.rhythm_intonation_ru || data.rhythm_intonation, 600),
+    wordStress: (Array.isArray(data.word_stress) ? data.word_stress : [])
+      .filter(item => item && typeof item === "object")
+      .map(item => ({ word: cleanText(item.word, 60), expected: cleanText(item.expected, 60), heard: cleanText(item.heard, 60), tip_ru: cleanText(item.tip_ru, 300) }))
+      .filter(item => item.word && (item.expected || item.tip_ru)).slice(0, 8),
+    nuclearStress: cleanText(data.nuclear_stress_ru || data.nuclear_stress, 400),
+    fluencyPauses: cleanText(data.fluency_pauses_ru || data.fluency_pauses, 400),
     drills
   };
 }
@@ -701,6 +720,7 @@ export async function exportPronunciationBackup() {
     schema_version: "1.0",
     exported_at: new Date().toISOString(),
     prefs: { ...readPrefs(), azureKey: "", azureRegion: "" },
+    hvpt: readHvptPrefs(),
     progress: readJson(PRON_PROGRESS_LS, {})
   };
 }
@@ -716,6 +736,7 @@ export async function importPronunciationBackup(payload) {
       azureRegion: current.azureRegion
     });
   }
+  if (data.hvpt && typeof data.hvpt === "object") writeHvptPrefs(data.hvpt);
   /* v5.76 (P1-2): сессии произношения не затираются архивом другого устройства.
      Одинаковая отметка времени считается одной сессией, побеждает более свежая
      запись; порядок — от новой к старой, как и при обычной записи. */
@@ -885,6 +906,7 @@ export async function mount(container, ctx = {}) {
     getKind: () => "voice"
   });
   let lastRecording = null;
+  let takeRow = null;
 
   const header = () => {
     const bar = el("header", { class: "pron-top" });
@@ -966,7 +988,7 @@ export async function mount(container, ctx = {}) {
       primeAudioContext();
       void startRecording(input.value, record, vuFill);
     });
-    controls.append(record, vu, say);
+    controls.append(record, say);
     wrap.append(controls);
 
     const actions = el("div", { class: "pron-actions" });
@@ -974,10 +996,17 @@ export async function mount(container, ctx = {}) {
     analyze.addEventListener("click", () => void analyzeCurrent(input.value, wrap));
     const demo = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-demo", text: "◇ Демо-разбор" });
     demo.addEventListener("click", () => { renderFeedback({ ...buildDemoFeedback(input.value), demo: true }, wrap); notify("Демо-разбор: пример интерфейса без обращения к ИИ."); });
+    actions.append(analyze, demo);
+    wrap.append(actions, vu);
+
+    /* v5.81: «Моя запись» и «Сброс записи» — по центру и только когда запись есть. */
     const play = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-mine", text: "🎙 Моя запись" });
     play.addEventListener("click", playRecording);
-    actions.append(analyze, demo, play);
-    wrap.append(actions);
+    const reset = el("button", { type: "button", class: "pron-btn", "data-testid": "pron-reset", text: "Сброс записи" });
+    reset.addEventListener("click", resetRecording);
+    takeRow = el("div", { class: "pron-take-row", "data-testid": "pron-take-row" }, play, reset);
+    takeRow.hidden = !lastRecording;
+    wrap.append(takeRow);
 
     const feedbackHost = el("div", { class: "pron-feedback-host", "data-testid": "pron-feedback" });
     wrap.append(feedbackHost);
@@ -1835,6 +1864,7 @@ export async function mount(container, ctx = {}) {
       mediaRecorder.addEventListener("dataavailable", event => { if (event.data && event.data.size) chunks.push(event.data); });
       mediaRecorder.addEventListener("stop", () => {
         lastRecording = new Blob(chunks, { type: mediaRecorder?.mimeType || "audio/webm" });
+        if (takeRow) takeRow.hidden = false;
         notify("Запись готова: послушайте её или отправьте на разбор.");
       });
       mediaRecorder.start();
@@ -1899,6 +1929,15 @@ export async function mount(container, ctx = {}) {
     if (mediaStream) { for (const track of mediaStream.getTracks()) track.stop(); mediaStream = null; }
   }
 
+  function resetRecording() {
+    if (recording) stopRecording();
+    try { playbackAudio?.pause?.(); } catch { /* уже остановлено */ }
+    if (playbackUrl) { try { URL.revokeObjectURL(playbackUrl); } catch { /* уже освобождён */ } playbackUrl = ""; }
+    lastRecording = null;
+    if (takeRow) takeRow.hidden = true;
+    notify("Запись удалена.");
+  }
+
   function playRecording() {
     if (!lastRecording) { notify("Сначала запишите фразу."); return; }
     /* v5.13 (I-06): прежний blob:-URL освобождается, новый — на ended/error/abort. */
@@ -1953,7 +1992,7 @@ export async function mount(container, ctx = {}) {
         user: prompt.user,
         audioBase64,
         mimeType: lastRecording.type || "audio/webm",
-        maxTokens: 1200,
+        maxTokens: 2048,
         timeoutMs: 45000
       });
       const parsed = parsePronunciationFeedback(data);
@@ -2075,6 +2114,12 @@ export async function mount(container, ctx = {}) {
     }
 
     if (feedback.rhythm) card.append(el("p", { class: "pron-rhythm", text: feedback.rhythm }));
+    for (const item of feedback.wordStress || []) {
+      const parts = [item.word + ": " + (item.expected || "проверьте ударение"), item.heard ? "прозвучало " + item.heard : "", item.tip_ru].filter(Boolean);
+      card.append(el("p", { class: "pron-rhythm", "data-testid": "pron-word-stress", text: "Ударение в слове · " + parts.join(" · ") }));
+    }
+    if (feedback.nuclearStress) card.append(el("p", { class: "pron-rhythm", "data-testid": "pron-nuclear-stress", text: "Фразовое ударение · " + feedback.nuclearStress }));
+    if (feedback.fluencyPauses) card.append(el("p", { class: "pron-rhythm", "data-testid": "pron-fluency", text: "Паузы и беглость · " + feedback.fluencyPauses }));
 
     if (feedback.drills.length) {
       const drills = el("div", { class: "pron-drills" });
@@ -2169,7 +2214,7 @@ export async function mount(container, ctx = {}) {
 
   /* v5.38: спокойный тренажёр минимальных пар — раунды или спринт, без фейковых баллов. */
   let earState = null;
-  let earSetup = { mode: "rounds", contrastId: "", heldOut: false };
+  let earSetup = { mode: "rounds", contrastId: "", heldOut: readHvptPrefs().heldOut };
 
   /* v5.43 (AUDIT-W3): ждём фактический конец воспроизведения, а не фиксированную
      паузу — иначе «Сравнить A → B» обрезало слово A на полуслове. */
@@ -2295,7 +2340,7 @@ export async function mount(container, ctx = {}) {
       }
       const held = el("button", { type: "button", class: "pron-ear-mode", "data-testid": "pron-ear-heldout", "aria-pressed": String(Boolean(earSetup.heldOut)), text: "Тест (новый голос)" });
       if (earSetup.heldOut) held.classList.add("is-active");
-      held.addEventListener("click", () => { earSetup = { ...earSetup, heldOut: !earSetup.heldOut }; paint(); });
+      held.addEventListener("click", () => { earSetup = { ...earSetup, heldOut: !earSetup.heldOut }; writeHvptPrefs(earSetup); paint(); });
       const singleVoice = hvptVoiceCount(globalThis.speechSynthesis?.getVoices?.() || []) === 1;
       if (singleVoice) {
         earSetup = { ...earSetup, heldOut: false };

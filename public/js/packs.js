@@ -721,7 +721,7 @@ export const PACK_GROUPS = Object.freeze([
   { id: "ruen", label: "Словарь RU → EN", hint: "30 шардов и словоформы (~4,4 МБ)" },
   { id: "pron", label: "Аудио: произношение Kokoro", hint: "492 клипа (~3,8 МБ)" },
   { id: "listening", label: "Аудио: IELTS Listening Traps", hint: "284 клипа (~6,2 МБ)" },
-  { id: "thumbs", label: "Миниатюры Dual Coding", hint: "4 369 слов · 254 листа атласа v2 (~36 МБ) и 349 старых картинок" }
+  { id: "thumbs", label: "Миниатюры Dual Coding", hint: "4 369 слов: 4 052 карточки атласа (254 листа, ~36 МБ) и 349 базовых картинок" }
 ]);
 export async function packGroupFiles(groupId, loadJson = loadPackJson) {
   if (groupId === "study") return [PACK_FILES.cefr, PACK_FILES.britfone, PACK_FILES.nuance, PACK_FILES.collocations, PACK_FILES.tatoeba, PACK_FILES.lexicon, PACK_FILES.part2, PACK_FILES.dualIndex, PACK_FILES.quotes, PACK_FILES.freqConsensus, PACK_FILES.pronManifest, PACK_FILES.listeningManifest];
@@ -854,18 +854,32 @@ export async function dualVisualCreditText(visual, { creditsLoader = null } = {}
     return hit ? [hit.author, hit.licence].filter(Boolean).join(" · ") : "";
   } catch { return ""; }
 }
+/* v5.81: в индексе глоссы обрезаны ровно по 40 символам, часто посреди слова.
+   Такой хвост откатываем до последнего целого слова и честно ставим «…». */
+export function cleanDualGloss(gloss) {
+  const raw = String(gloss ?? "");
+  const text = raw.replace(/\s+/g, " ").trim();
+  const hardCut = raw.length >= 39 && raw.length <= 41 && !/[.!?…)\]»"]$/.test(text);
+  if (!hardCut) return text;
+  const space = text.lastIndexOf(" ");
+  const whole = /\s$/.test(raw) || space < 0 ? text : text.slice(0, space);
+  return whole.replace(/[\s,;:(\[«"'–—-]+$/, "") + "…";
+}
 function fillZoom(dialog, visual, { label = "", creditsLoader = null } = {}) {
   const close = node("button", "pk-dual-close", "×");
   close.type = "button"; close.setAttribute("aria-label", "Закрыть");
   close.addEventListener("click", () => dialog.close());
   const box = node("section", "pk-dual-zoom");
-  const art = createDualVisualNode({ ...visual, credit: "" }, { size: 256, zoomable: false, label });
+  /* Шапка целиком над картинкой: слово слева, «×» справа — поверх арта ничего не лежит. */
+  const head = node("header", "pk-dual-zoom-head");
+  head.append(node("p", "pk-dual-zoom-word", label), close);
+  box.append(head);
+  const art = createDualVisualNode({ ...visual, credit: "" }, { size: 256, zoomable: false, label, showCredit: false });
   if (art) box.append(art);
-  if (label) box.append(node("p", "pk-dual-zoom-word", label));
-  if (visual.gloss) box.append(node("p", "pk-dual-zoom-gloss", visual.gloss));
+  const gloss = cleanDualGloss(visual.gloss);
+  if (gloss) box.append(node("p", "pk-dual-zoom-gloss", gloss));
   const credit = node("p", "pk-dual-zoom-credit");
   box.append(credit);
-  box.append(close);
   dialog.replaceChildren(box);
   void dualVisualCreditText(visual, { creditsLoader }).then(text => { if (text && credit.isConnected) credit.textContent = text; });
 }
@@ -907,27 +921,14 @@ export function createDualVisualNode(visual, { size = 104, zoomable = false, lab
     img.src = url; fig.append(img);
     if (typeof visual.credit === "string" && visual.credit) fig.title = visual.credit;
   }
-  if (visual.tier === "photo" && showCredit) {
-    const sign = node("button", "pk-dual-credit", "©");
-    sign.type = "button";
-    sign.setAttribute("aria-label", "Источник фотографии");
-    sign.addEventListener("click", event => {
-      event.stopPropagation?.();
-      void dualVisualCreditText(visual, { creditsLoader }).then(text => {
-        if (!text || !fig.isConnected) return;
-        let cap = fig.querySelector(".pk-dual-caption");
-        if (!cap) { cap = node("figcaption", "pk-dual-caption"); fig.append(cap); }
-        cap.textContent = text;
-      });
-    });
-    fig.append(sign);
-  }
-  if (zoomable) {
+  /* v5.81: на миниатюрах нет кнопки «©». Атрибуция фото живёт в увеличенном виде,
+     поэтому фото (кроме квиза, где showCredit: false) всегда открывается по нажатию. */
+  if (zoomable || (visual.tier === "photo" && showCredit)) {
     fig.tabIndex = 0;
     fig.setAttribute("role", "button");
     fig.setAttribute("aria-label", "Открыть картинку" + (label ? " " + label : ""));
     const open = () => openDualZoom(visual, { label, creditsLoader });
-    fig.addEventListener("click", event => { if (event.target?.closest?.(".pk-dual-credit")) return; open(); });
+    fig.addEventListener("click", open);
     fig.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault?.(); open(); } });
   }
   return fig;

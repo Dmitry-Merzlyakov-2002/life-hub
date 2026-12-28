@@ -566,7 +566,7 @@
   background: var(--surface-raised, var(--surface));
 }
 .planner-roadmap-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.planner-roadmap-kicker { font: 700 11px/1.4 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.planner-roadmap-kicker { font: 700 12px/1.4 var(--font-ui); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .planner-roadmap-count { flex: 0 0 auto; font: 700 12px/1.2 var(--font-ui); color: var(--accent); }
 .planner-roadmap-cards { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
 .planner-roadmap-day[data-columns="2"] .planner-roadmap-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -692,9 +692,6 @@
 .planner-prism-check circle { fill: color-mix(in srgb, #d8b46a 70%, var(--surface, #fff)); stroke: #b8924a; stroke-width: 1; }
 .planner-prism-check path { fill: none; stroke: #5b4317; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .planner-prism.is-done { filter: drop-shadow(0 6px 16px rgba(196, 158, 78, 0.16)); }
-.planner-prism.is-done .planner-prism-stop-top { stop-color: #fbf8ef; }
-.planner-prism.is-done .planner-prism-stop-mid { stop-color: #ede4d3; }
-.planner-prism.is-done .planner-prism-stop-base { stop-color: #d7cbb5; }
 .planner-prism.is-done .planner-prism-sheen { fill: rgba(255, 255, 255, .38); }
 .planner-prism.is-done .planner-prism-shape { stroke: color-mix(in srgb, #c8a253 55%, var(--muted)); }
 .planner-prism-text {
@@ -740,18 +737,10 @@
 :root[data-mode="dark"] .planner-prism {
   filter: drop-shadow(0 0 24px rgba(216, 180, 106, 0.22));
 }
-:root[data-mode="dark"] .planner-prism-stop-top { stop-color: #4b4945; }
-:root[data-mode="dark"] .planner-prism-stop-mid { stop-color: #2d2c29; }
-:root[data-mode="dark"] .planner-prism-stop-base { stop-color: #181817; }
-:root[data-mode="dark"] .planner-prism-shape { stroke: #d8b46a; }
+/* v5.81: градиент призмы задаётся пастелью inline и в тёмной теме остаётся светлым,
+   поэтому чернила #1b1814 (выше) читаются одинаково; угольных стопов здесь больше нет. */
 :root[data-mode="dark"] .planner-prism-sheen { fill: rgba(255, 248, 226, .2); }
-:root[data-mode="dark"] .planner-prism-kicker,
-:root[data-mode="dark"] .planner-prism-title { color: #1b1814; }
 :root[data-mode="dark"] .planner-prism.is-done { filter: drop-shadow(0 0 15px rgba(216, 180, 106, 0.13)); }
-:root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-top { stop-color: #3a3935; }
-:root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-mid { stop-color: #292825; }
-:root[data-mode="dark"] .planner-prism.is-done .planner-prism-stop-base { stop-color: #171716; }
-:root[data-mode="dark"] .planner-prism.is-done .planner-prism-shape { stroke: color-mix(in srgb, #d8b46a 60%, var(--muted)); }
 
 
 /* v5.18 module preferences */
@@ -778,11 +767,22 @@
 .planner-sphere-field.is-magnetic {
   position: relative;
   display: block;
-  min-height: 240px;
+  /* v5.81: сферы плавают по всему холсту, а не стоят одним рядом сверху. */
+  min-height: clamp(360px, 56vh, 620px);
   max-height: none;
   padding: 0;
-  overflow: visible;
+  overflow: hidden;
+  scrollbar-gutter: auto;
   touch-action: pan-y;
+}
+@media (min-width: 720px) {
+  .planner-sphere-field.is-magnetic { min-height: clamp(440px, 64vh, 680px); }
+}
+/* v5.81: на телефоне сферы чуть компактнее — иначе им негде плавать. */
+@media (max-width: 479px) {
+  .planner-root[data-sphere-size="auto"] .planner-sphere-field.is-magnetic > .planner-sphere { width: 98px; height: 98px; min-height: 98px; }
+  .planner-root[data-sphere-size="auto"] .planner-sphere-field.is-magnetic > .planner-sphere.is-main { width: 124px; height: 124px; min-height: 124px; }
+  .planner-root[data-sphere-size="auto"] .planner-sphere-field.is-magnetic > .planner-prism { width: 112px; height: auto; aspect-ratio: 140 / 132; }
 }
 .planner-sphere-field.is-magnetic > [data-shape] {
   position: absolute;
@@ -790,7 +790,9 @@
   margin: 0;
   transition: none;
   animation: none !important;
-  will-change: left, top;
+  left: 0;
+  top: 0;
+  will-change: transform;
   touch-action: pan-y;
 }
 .planner-sphere-field.is-magnetic > .planner-prism:hover,

@@ -905,8 +905,72 @@ const HUB_PREFS_FIELDS = Object.freeze([
   /* v5.57: выбранный город погоды синхронизируется вместе с Хабом. */
   "weatherCity",
   /* v5.47: «мягкая практика английского» — часть настроек Хаба. */
-  "gentleEnglish"
+  "gentleEnglish",
+  /* v5.80: тихий режим и время английских напоминаний — каждое поле со своим временем. */
+  "quietMode", "englishReminders",
+  /* v5.81: компактное зеркало ссылки на пространство расходов. */
+  "expensesLink"
 ]);
+
+function readQuietPref(store) {
+  const raw = readLS(store, "hub_quiet_mode_v1", null);
+  if (raw === null) return null;
+  return { on: Number(raw) === 1, updatedAt: Number(readLS(store, "hub_quiet_mode_at_v1", 0)) || 0 };
+}
+
+/* ---------- v5.81: каноническая ссылка на пространство расходов ----------
+   Раньше wsId жил только в localStorage и users/{uid}.workspaceId: новое устройство могло
+   создать пустое пространство и увести аккаунт за собой. Ссылка едет в hub_sync. */
+export const EXPENSES_PREFS_SYNC_LS = "hub_expenses_prefs_v1";
+const EXPENSES_WS_ID = /^[A-Za-z0-9_-]{4,128}$/;
+
+export function normalizeExpensesLink(raw) {
+  if (!plain(raw)) return null;
+  const wsId = String(raw.wsId || raw.workspaceId || "").trim();
+  if (!EXPENSES_WS_ID.test(wsId)) return null;
+  const stamp = value => {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? Math.trunc(number) : 0;
+  };
+  return {
+    wsId,
+    wsCreatedAt: stamp(raw.wsCreatedAt),
+    wsJoinedAt: stamp(raw.wsJoinedAt),
+    wsUpdatedAt: stamp(raw.wsUpdatedAt),
+    hasExpenses: raw.hasExpenses === true || Number(raw.txCount) > 0
+  };
+}
+
+/* local — это устройство, remote — облако. Порядок правил:
+   1) явный вход по коду партнёра (wsJoinedAt) сильнее более старых пространств;
+   2) пространство с тратами сильнее пустого;
+   3) из двух пустых берётся облачное: свежесозданный локальный код никогда не побеждает;
+   4) из двух с тратами — более старое, а если возраст неизвестен, облачное. */
+export function mergeExpensesPrefs(local, remote) {
+  const mine = normalizeExpensesLink(local), cloud = normalizeExpensesLink(remote);
+  if (!mine) return cloud;
+  if (!cloud) return mine;
+  if (mine.wsId === cloud.wsId) {
+    const created = [mine.wsCreatedAt, cloud.wsCreatedAt].filter(Boolean);
+    return {
+      wsId: mine.wsId,
+      wsCreatedAt: created.length ? Math.min(...created) : 0,
+      wsJoinedAt: Math.max(mine.wsJoinedAt, cloud.wsJoinedAt),
+      wsUpdatedAt: Math.max(mine.wsUpdatedAt, cloud.wsUpdatedAt),
+      hasExpenses: mine.hasExpenses || cloud.hasExpenses
+    };
+  }
+  const newerWithData = (other, joined) => other.hasExpenses && other.wsCreatedAt > joined.wsJoinedAt;
+  if (mine.wsJoinedAt || cloud.wsJoinedAt) {
+    if (mine.wsJoinedAt && cloud.wsJoinedAt) return mine.wsJoinedAt > cloud.wsJoinedAt ? mine : cloud;
+    if (mine.wsJoinedAt) return newerWithData(cloud, mine) ? cloud : mine;
+    return newerWithData(mine, cloud) ? mine : cloud;
+  }
+  if (mine.hasExpenses !== cloud.hasExpenses) return mine.hasExpenses ? mine : cloud;
+  if (!mine.hasExpenses) return cloud;
+  if (mine.wsCreatedAt && cloud.wsCreatedAt && mine.wsCreatedAt < cloud.wsCreatedAt) return mine;
+  return cloud;
+}
 
 function mergeHubPrefs(local, remote) {
   const l = plain(local) ? local : {};
@@ -915,7 +979,14 @@ function mergeHubPrefs(local, remote) {
   const out = {};
   for (const key of HUB_PREFS_FIELDS) {
     if (key in l || key in r) {
-      if (["typography","newsPrefs","plannerPrefs","notesPrefs"].includes(key)) {
+      if (key === "quietMode" || key === "englishReminders") {
+        /* Побеждает более позднее изменение самого поля, а не время всей секции. */
+        out[key] = !l[key] ? r[key] : !r[key] ? l[key] : timeOf(r[key]) > timeOf(l[key]) ? r[key] : l[key];
+      } else if (key === "expensesLink") {
+        /* v5.81: зеркало ссылки на пространство расходов — по тем же правилам, что и основная. */
+        const link = mergeExpensesPrefs(l[key], r[key]);
+        if (link) out[key] = link;
+      } else if (["typography","newsPrefs","plannerPrefs","notesPrefs"].includes(key)) {
         const chosen = !l[key] ? r[key] : !r[key] ? l[key] : timeOf(r[key]) > timeOf(l[key]) ? r[key] : l[key];
         out[key] = key === "typography" ? normalizeTypography(chosen) : normalizeModulePrefs(key.replace("Prefs", ""), chosen);
       } else out[key] = mergeValue(l[key], r[key], lTime, rTime);
@@ -1381,6 +1452,8 @@ export function mergeSyncPayload(section, localPayload, remotePayload, now = Dat
       tombstones: keptTombstones,
       updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
     };
+    const wsLink = mergeExpensesPrefs(localPayload.wsLink, remotePayload.wsLink);
+    if (wsLink) merged.wsLink = wsLink;
   }
   else if (section === "reading_state") merged = mergeReading(localPayload, remotePayload, now);
   else if (section === "srs_summary") merged = mergeSrs(localPayload, remotePayload, now);
@@ -1627,6 +1700,12 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
           }
         }
         if (merged.habitsDateMode !== undefined) mark(writeLS(store, "hub_habits_datemode_v1", merged.habitsDateMode));
+        if (plain(merged.quietMode)) {
+          /* writeLS кодирует в JSON: число 1/0 ложится в ключ ровно как «1»/«0». */
+          mark(writeLS(store, "hub_quiet_mode_v1", merged.quietMode.on ? 1 : 0));
+          mark(writeLS(store, "hub_quiet_mode_at_v1", Number(merged.quietMode.updatedAt) || 0));
+        }
+        if (plain(merged.englishReminders)) mark(writeLS(store, "hub_english_reminders_v1", merged.englishReminders));
       } else if (section === "math") {
         const progress = plain(merged.progress) ? merged.progress : {};
         let wrote = true;
@@ -1690,10 +1769,13 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     const spec = IDB_DB.expenses, db = await openLocalDb(spec);
     if (!db) return null;
     const subs = await idbAll(db, "subscriptions");
+    const records = (await idbAll(db, "expenses")).length + (await idbAll(db, "fx")).length;
     db.close();
     const tombstones = readLS(store, SUBS_TOMBSTONES_LS, []);
-    if (!subs.length && !list(tombstones).length) return null;
-    return { subscriptions: subs, tombstones: list(tombstones) };
+    const prefs = readLS(store, EXPENSES_PREFS_SYNC_LS, null);
+    const wsLink = normalizeExpensesLink(prefs ? { ...prefs, txCount: records } : null);
+    if (!subs.length && !list(tombstones).length && !wsLink) return null;
+    return { subscriptions: subs, tombstones: list(tombstones), ...(wsLink ? { wsLink } : {}) };
   }
   if (section === "reading_state") {
     const spec = IDB_DB.ear, db = await openLocalDb(spec);
@@ -1787,7 +1869,10 @@ export async function collectLocalSection(section, { storage = null } = {}) {
         customMixes: readLS(store, "hub_ambient_custom_mixes_v1", null),
         studioMix: readLS(store, "hub_ambient_studio_mix_v1", null)
       },
-      habitsDateMode: readLS(store, "hub_habits_datemode_v1", null)
+      habitsDateMode: readLS(store, "hub_habits_datemode_v1", null),
+      quietMode: readQuietPref(store),
+      englishReminders: readLS(store, "hub_english_reminders_v1", null),
+      expensesLink: normalizeExpensesLink(readLS(store, EXPENSES_PREFS_SYNC_LS, null))
     };
     const clean = {};
     for (const [key, value] of Object.entries(payload)) {

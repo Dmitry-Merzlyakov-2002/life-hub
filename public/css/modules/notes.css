@@ -90,6 +90,8 @@
   border-radius: 12px;
 }
 
+.notes-search::placeholder { color: var(--muted); opacity: 1; }
+
 .notes-root .notes-primary {
   flex: 0 0 auto;
   min-height: 44px;
@@ -298,7 +300,7 @@
 
 /* v5.20: шестерёнка Notes — крайняя справа в стандартной рамке 40×40. */
 .notes-top .notes-title { flex: 1 1 auto; min-width: 0; }
-.notes-top .module-settings-button { flex: 0 0 auto; margin-left: auto; display: inline-grid; place-items: center; width: 40px; height: 40px; min-width: 40px; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); font-size: 18px; line-height: 1; }
+.notes-top .module-settings-button { flex: 0 0 auto; margin-left: auto; display: inline-grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); font-size: 18px; line-height: 1; }
 /* Отступ над «Пароль №1»: зелёное кольцо фокуса не задевает предупреждение. */
 .notes-dialog .notes-hint + input, .notes-dialog input[data-testid="notes-secret-pass"] { margin-top: 12px; }
 .notes-dialog input[data-testid="notes-secret-pass"] { margin-top: 12px; }
@@ -498,3 +500,12 @@
 }
 :root[data-theme="editorial-light"] .notes-root :is(.notes-card, .notes-preview, .notes-checklist-item) { color: var(--text); }
 .notes-root :is(.notes-hint, .notes-meta, .notes-empty, .notes-card-progress, .notes-card-meta) { font-size: max(12px, 1em); }
+
+/* ===== v5.81: лента папок мягко гаснет у правого края — видно, что её можно листать ===== */
+@media (max-width: 759px) {
+  .notes-folders {
+    padding-right: 28px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+}

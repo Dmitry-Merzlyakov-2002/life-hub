@@ -336,10 +336,10 @@ test("v5.57 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.57 VERSION: shell, docs, CI, guide и backup синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.79");
+  assert.equal(version, "5.81");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v579-1");
+  assert.equal(shell, "ear-shell-v581-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -350,7 +350,7 @@ test("v5.57 VERSION: shell, docs, CI, guide и backup синхронны", () =>
   assert.ok(pages.includes(`APP_VERSION = "${version}"`));
   assert.ok(pages.includes(`MONOLITH v${version}`));
   assert.ok(pages.includes("sleep 20"));
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.79"));
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.81"));
   assert.ok(readText("README.md").includes("## MONOLITH v5.59"));
 });
 
@@ -366,7 +366,7 @@ test("v5.57 SHELL: 119 одинаковых путей, library.json после�
 test("v5.57 GUIDE: ровно пять вкладок и новые маркеры v5.57", () => {
   const guide = readSource("js/guide.js");
   const labels = [...guide.matchAll(/\{ id: "(start|modules|reading|sync|formats)", label: "([^"]+)"/g)].map(match => match[2]);
-  assert.deepEqual(labels, ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
+  assert.deepEqual(labels, ["Старт", "12 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
   for (const marker of ["v5.9", "v5.49", "v5.50", "v5.51", "v5.52", "v5.53", "v5.55", "v5.56", "Что нового в v5.56", "v5.57", "Что нового в v5.57"]) {
     assert.ok(guide.includes(marker), `guide.js потерял ${marker}`);
   }

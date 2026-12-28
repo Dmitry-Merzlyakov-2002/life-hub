@@ -416,3 +416,9 @@
 .reader-action-strip .reader-book-quota { order: 9; }
 #app[data-screen="reader"][data-reading-mode="read"] #view-reader { padding-bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 20px); }
 #app[data-screen="reader"][data-reading-mode="read"] #view-reader:has(#return-current:not([hidden])) { padding-bottom: calc(var(--player-h) + var(--nav-h) + env(safe-area-inset-bottom, 0px) + 68px); }
+
+/* ===== v5.81: нижний ряд Ридера — ровный шаг 8px, подписи по центру ===== */
+.reader-action-strip { gap: 8px; justify-content: center; text-align: center; }
+.reader-action-strip .reader-chapter-tinder:not([hidden]),
+.reader-action-strip .reader-flow-toggle:not([hidden]),
+.reader-action-strip .reader-flow-count:not([hidden]) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: center; }

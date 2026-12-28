@@ -1401,6 +1401,7 @@
 
 /* v5.61: напоминание привычки в телефоне — поле в форме и бейдж в строке дня. */
 .habits-field input[type="time"] { min-height: 44px; }
+.habits-ics { min-height: 44px; width: 100%; margin-top: 4px; }
 @media (pointer: coarse) {
   .habits-field input[type="time"] { min-height: 44px; font-size: 16px; }
 }

@@ -10,6 +10,17 @@ import { openInspector } from "./inspector.js";
 import { resolvePath, fetchJSON, recordDiagEvent } from "./storage.js";
 import { findPhraseAudioSlice, pcm16ToWav } from "./audio.js";
 import { playback } from "./playback_controller.js";
+
+/* v5.80: единая качественная планка английских проверок (копия одинакова во всех модулях,
+   проверяется тестом): только критерии, без чисел и оценок. */
+const BAND8_RUBRIC = [
+  "Judge against one qualitative standard, the IELTS band-eight level, with exactly four criteria:",
+  "(1) Task Response: every part of the task or both views answered, a clear position, developed support (if no task is given, whether the text makes its point completely);",
+  "(2) Coherence & Cohesion: paragraph logic, precise referencing with this/such/these, no mechanical linkers;",
+  "(3) Lexical Resource: precise collocation and register, no B1 verb+noun calques such as 'do a decision';",
+  "(4) Grammatical Range & Accuracy: articles, subject-verb agreement, controlled complex clauses.",
+  "Never state a band or any numeric score. No empty praise."
+].join(" ");
 export { findPhraseAudioSlice };
 
 export const AI_KEYS_LS = "ear_ai_keys_v1";
@@ -70,7 +81,6 @@ const GEMINI_PRESETS = Object.freeze([
     { id: "gemini-4-carbon", note: "флагман, рассуждения" },
     { id: "gemini-4-neon", note: "флагман" },
     { id: "gemini-3.1-pro-preview", note: "Pro, preview" },
-    { id: "gemini-3-flash-preview", note: "Flash, preview" },
     { id: "gemini-flash-latest", note: "алиас на последний Flash" },
     { id: "gemini-flash-lite-latest", note: "алиас на последний Flash-Lite" },
     { id: "gemini-pro-latest", note: "алиас на последний Pro" },
@@ -690,29 +700,87 @@ export function buildPhraseUserPrompt(chunks, ci, tappedWord = "") {
 /* ---------------- парсер ---------------- */
 export class AiParseError extends Error {}
 
-function extractJsonText(text) {
-  const src = String(text ?? "").replace(/^\uFEFF/, "").trim();
-  try { JSON.parse(src); return src; } catch { /* дальше */ }
-  const fence = src.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) { try { JSON.parse(fence[1].trim()); return fence[1].trim(); } catch { /* дальше */ } }
-  for (let start = src.search(/[\[{]/); start >= 0 && start < src.length;) {
-    const open = src[start], close = open === "{" ? "}" : "]";
-    let depth = 0, inStr = false, esc = false;
-    for (let i = start; i < src.length; i++) {
-      const c = src[i];
-      if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === "\"") inStr = false; continue; }
-      if (c === "\"") inStr = true;
-      else if (c === open) depth++;
-      else if (c === close && --depth === 0) {
-        const cand = src.slice(start, i + 1);
-        try { JSON.parse(cand); return cand; } catch { break; }
-      }
+/* v5.80: похоже ли на начало JSON (а не на фигурную скобку в обычной фразе). */
+const JSON_OPENING_RE = /^(?:\{\s*(?:"|\}|$)|\[\s*(?:[\[{"\]\-\d]|true\b|false\b|null\b|$))/;
+/* v5.80: лишняя запятая перед } или ] — единственный дефект, который чинится
+   без потери данных. Строки не трогаем. */
+function stripTrailingCommas(json) {
+  let out = "", inStr = false, esc = false;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (inStr) { out += c; if (esc) esc = false; else if (c === "\\") esc = true; else if (c === "\"") inStr = false; continue; }
+    if (c === "\"") inStr = true;
+    else if (c === ",") {
+      let j = i + 1;
+      while (j < json.length && /\s/.test(json[j])) j++;
+      if (json[j] === "}" || json[j] === "]") continue;
     }
-    const next = src.slice(start + 1).search(/[\[{]/);
-    if (next < 0) break;
-    start += 1 + next;
+    out += c;
+  }
+  return out;
+}
+/* Конец сбалансированной конструкции, начатой в start, или -1, если ответ оборван. */
+function jsonEndIndex(src, start) {
+  const stack = [];
+  let inStr = false, esc = false;
+  for (let i = start; i < src.length; i++) {
+    const c = src[i];
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === "\"") inStr = false; continue; }
+    if (c === "\"") inStr = true;
+    else if (c === "{") stack.push("}");
+    else if (c === "[") stack.push("]");
+    else if (c === "}" || c === "]") {
+      if (stack.pop() !== c) return i;
+      if (!stack.length) return i;
+    }
+  }
+  return -1;
+}
+const parsesAsJson = text => { try { JSON.parse(text); return true; } catch { return false; } };
+
+/* v5.80 (P1-1): корневой объект либо читается целиком, либо ответ считается
+   испорченным. Вложенный объект из оборванного или битого корня не берём. */
+export function extractJsonText(text) {
+  const src = String(text ?? "").replace(/^\uFEFF/, "").trim();
+  if (parsesAsJson(src)) return src;
+  const fence = src.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence && parsesAsJson(fence[1].trim())) return fence[1].trim();
+  let from = 0;
+  while (from < src.length) {
+    const offset = src.slice(from).search(/[\[{]/);
+    if (offset < 0) break;
+    const start = from + offset;
+    const looksJson = JSON_OPENING_RE.test(src.slice(start));
+    const end = jsonEndIndex(src, start);
+    if (end < 0) {
+      if (looksJson) break;
+      from = start + 1;
+      continue;
+    }
+    const cand = src.slice(start, end + 1);
+    if (parsesAsJson(cand)) return cand;
+    if (looksJson) {
+      const repaired = stripTrailingCommas(cand);
+      if (parsesAsJson(repaired)) return repaired;
+      break;
+    }
+    from = end + 1;
   }
   throw new AiParseError("В ответе нет валидного JSON.");
+}
+
+/* v5.80: модель упёрлась в лимит длины — у каждого провайдера своё имя признака. */
+export function isTruncatedResponse(link, data) {
+  if (link?.provider === "gemini") return data?.candidates?.[0]?.finishReason === "MAX_TOKENS";
+  if (link?.provider === "cohere") return data?.finish_reason === "MAX_TOKENS";
+  return data?.choices?.[0]?.finish_reason === "length";
+}
+/* Оборванный JSON — повод перейти к следующей модели, а не вернуть обрезок. */
+export function isClippedJson(text) {
+  const body = stripThinkingOutput(text).replace(/^```(?:json)?\s*/i, "");
+  if (!JSON_OPENING_RE.test(body)) return false;
+  const end = jsonEndIndex(body, 0);
+  return end < 0 || !parsesAsJson(stripTrailingCommas(body.slice(0, end + 1)));
 }
 
 /* v5.21: строгий JSON карты лояльности. Никаких лишних полей и HTML. */
@@ -1503,7 +1571,11 @@ export class ProviderChain {
             maxOutput = Math.max(2048, Math.floor(Number(opts.maxOutputTokens) || 0));
             continue;
           }
-          return extractText(link, data);
+          const answer = extractText(link, data);
+          if (!opts.plain && isTruncatedResponse(link, data) && isClippedJson(answer)) {
+            throw Object.assign(new AiError("Ответ обрезан по лимиту длины (MAX_TOKENS)", 0, link.id), { truncated: true });
+          }
+          return answer;
         }
         let detail = ""; try { detail = await response.text(); } catch { /* тело недоступно */ }
         const raw = rawApiError(response.status, detail);
@@ -1915,7 +1987,10 @@ export const phraseCacheChunkId = (chunkId, word) => `${chunkId}~${phraseWordSlu
 
 /* ---------------- v5.7: мост «Говорение ↔ Произношение» — голосовой ответ в конце главы ---------------- */
 export const VOICE_BRIDGE_MIN_SEC = 45, VOICE_BRIDGE_MAX_SEC = 60;
-const voiceNoBand = text => !/\b(?:ielts\s*)?band\b[^.\n]{0,12}\d|\b[4-9](?:\.5)?\s*\/\s*9\b|\bbands?\s+score|(?:оценк[аи]|балл[ао]?в?)\s*[:—-]?\s*[0-9](?:[.,][05])?/i.test(String(text || ""));
+/* v5.80: тот же строгий фильтр баллов, что и в IELTS Lab (ielts.js). */
+const BAND_SCORE_RE = /\b(?:ielts\s*)?band\b[^.\n]{0,12}\d|\b[4-9](?:[.,]5)?\s*\/\s*9\b|\bbands?\s+score|(?:оценк[аи]|балл[ао]?в?)\s*[:—-]?\s*[0-9](?:[.,][05])?(?:\s*(?:из|\/)\s*9)?|(?:уров(?:ень|ня|не|ню|нем)|балл(?:а|ом|у|ы)?|оцен[а-яё]+|б[эе]нд[а-яё]*)[^.\n]{0,24}?[\s:—–-][4-9](?:[.,]5)?\s*(?:из|\/)\s*9(?!\d)|(?:уров(?:ень|ня|не|ню|нем)|б[эе]нд[а-яё]*)\s*[:—–-]?\s*[4-9][.,]5(?!\d)|(?:^|[\s(])[4-9][.,]5\s*из\s*9(?!\d)/i;
+export const hasBandScore = text => BAND_SCORE_RE.test(String(text || ""));
+const voiceNoBand = text => !hasBandScore(text);
 export function buildVoiceBridgePrompts({ question = "", targets = [], level = "B2", explainLang = "ru" } = {}) {
   const words = (Array.isArray(targets) ? targets : []).map(w => String(w).trim()).filter(Boolean).slice(0, 6);
   const system = [
@@ -2069,8 +2144,10 @@ export function buildRecapReviewPrompts({ level, explainLang, digest, question, 
   return {
     system: ["You are a kind but precise English coach. Return ONLY one JSON object, no markdown.",
       `Learner level: ${level}. Judge the answer for meaning against the chapter digest, and for language at that level.`,
-      "Schema: {\"praise\": [1-2 specific things done well], \"native_version\": how a native speaker would say it (natural, not formal), \"fixes\": [0-3 of {original, better, reason}], \"useful_pattern\"?: {template, examples_en: [2 items]}}.",
-      ru ? "LANGUAGE: praise and fixes[].reason in Russian; native_version, fixes[].original/better, useful_pattern in English."
+      "Schema: {\"praise\": [0-2 specific strengths, only if real], \"native_version\": how a native speaker would say it (natural, not formal), \"fixes\": [0-3 of {original, better, reason}], \"upgrade\"?: string, \"useful_pattern\"?: {template, examples_en: [2 items]}}.",
+      BAND8_RUBRIC,
+      "Do not add praise for its own sake. If the answer has no errors, keep fixes empty and put into upgrade ONE specific Band 8.0 range or collocation improvement for this answer.",
+      ru ? "LANGUAGE: praise, upgrade and fixes[].reason in Russian; native_version, fixes[].original/better, useful_pattern in English."
         : "LANGUAGE: everything in English.",
       "Russian-L1 lens: watch for omitted articles (a/the), literal calques (actual, depends from, explain me, make a photo, feel myself), unhedged categorical claims, and filler overload (like, you know, basically). Mention them only if they really appear.",
       "Never invent errors; if the answer is fine, fixes may be empty. Each fixes[].original MUST be an exact, continuous substring of the learner's answer.",
@@ -2086,8 +2163,7 @@ export function sanitizeRecapTask(raw) {
   return question && words.length ? { question, target_words: words } : null;
 }
 const BAND_EN_RE = /\b(?:ielts\s*)?band(?:\s*score)?\s*[:—-]?\s*[0-9](?:[.,][05])?/i;
-const BAND_RU_RE = /(?:оценк[аи]|балл[ао]?в?)\s*[:—-]?\s*[0-9](?:[.,][05])?(?:\s*(?:из|\/)\s*9)?/i;
-const hasBandText = s => BAND_EN_RE.test(s) || BAND_RU_RE.test(s);
+const hasBandText = s => BAND_EN_RE.test(s) || hasBandScore(s);
 const normApos = text => String(text || "").replace(/[’‘]/g, "'");
 export function sanitizeRecapReview(raw, answer = null) {
   if (!isObj(raw)) return null;
@@ -2103,6 +2179,8 @@ export function sanitizeRecapReview(raw, answer = null) {
     if (original && better && (!haystack || haystack.includes(normApos(original).replace(/\s+/g, " ").toLocaleLowerCase()))) { const reason = str(f.reason, 300); fixes.push({ original, better, reason: hasBandText(reason) ? "" : reason }); }
   }
   const review = { praise: praiseSrc.map(p => str(p, 320)).filter(p => p && !hasBandText(p)).slice(0, 2), native_version, fixes: fixes.slice(0, 3) };
+  const upgrade = str(raw.upgrade, 320);
+  if (upgrade && !hasBandText(upgrade)) review.upgrade = upgrade;
   if (isObj(raw.useful_pattern) && str(raw.useful_pattern.template, 140)) {
     review.useful_pattern = { template: str(raw.useful_pattern.template, 140),
       examples_en: (Array.isArray(raw.useful_pattern.examples_en) ? raw.useful_pattern.examples_en : []).map(e => str(e, 200)).filter(Boolean).slice(0, 3) };
@@ -3741,6 +3819,9 @@ export function installAiTutor(app) {
       if (review.praise.length) {
         const b = $el("section", "ai-block ai-praise"); b.append($el("h4", undefined, "Что получилось"));
         const ul = $el("ul"); for (const p of review.praise) ul.append($el("li", undefined, p)); b.append(ul); out.push(b);
+      }
+      if (review.upgrade) {
+        const b = $el("section", "ai-block ai-upgrade"); b.append($el("h4", undefined, "Следующий шаг"), $el("p", undefined, review.upgrade)); out.push(b);
       }
       const nv = $el("section", "ai-block ai-native"); const np = $el("p", undefined, review.native_version); np.lang = "en";
       nv.append($el("h4", undefined, "Как сказал бы носитель"), np); out.push(nv);

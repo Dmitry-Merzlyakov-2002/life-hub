@@ -698,7 +698,7 @@ test("v4.6: 99 путей, guide.js, новые модули и library.json п�
 });
 test("v3.2.1: руководство содержит шесть разделов и безопасный ленивый модуль", async () => {
   const guide = await import("../public/js/guide.js");
-  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
+  assert.deepEqual(guide.GUIDE_SECTIONS.map(section => section.label), ["Старт", "12 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
   assert.equal(guide.GUIDE_SECTIONS.length, 5);
   assert.ok(guide.GUIDE_SECTIONS.every(section => section.markdown.length > 100));
   const source = readFileSync(new URL("../public/js/guide.js", import.meta.url), "utf8");
@@ -3228,7 +3228,7 @@ test("v5.0: ui_icons — шестерёнка не солнце, Σ и planner �
 });
 
 test("v5.0: руководство — ровно 5 вкладок без старых версий", () => {
-  assert.deepEqual(guide50.GUIDE_SECTIONS.map(section => section.label), ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
+  assert.deepEqual(guide50.GUIDE_SECTIONS.map(section => section.label), ["Старт", "12 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]);
   const text = guide50.GUIDE_SECTIONS.map(section => section.markdown).join("\n");
   assert.doesNotMatch(text, /v4\.[2-8]/);
 });

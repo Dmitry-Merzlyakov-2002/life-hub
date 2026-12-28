@@ -265,13 +265,13 @@ test("CI: 119 одинаковых SHELL_PATHS и версия 5.79 во все�
   assert.deepEqual(sw, offline);
   assert.equal(sw.at(-1), "./data/library.json");
   for (const [file, needle] of [
-    ["public/js/profile.js", 'APP_VERSION = "5.79"'], ["public/js/backup_usb.js", 'APP_VERSION = "5.79"'],
-    ["public/js/offline.js", 'APP_RELEASE = "5.79"'], ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v579-1"'],
-    ["public/sw.js", 'SHELL_CACHE = "ear-shell-v579-1"'], ["public/js/hub.js", "MONOLITH v5.79"],
-    ["public/js/guide.js", "Что нового в v5.79"], ["README.md", "## MONOLITH v5.79"],
-    [".github/workflows/pages.yml", "MONOLITH v5.79"], [".github/workflows/pages.yml", "sleep 20"]
+    ["public/js/profile.js", 'APP_VERSION = "5.81"'], ["public/js/backup_usb.js", 'APP_VERSION = "5.81"'],
+    ["public/js/offline.js", 'APP_RELEASE = "5.81"'], ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v581-1"'],
+    ["public/sw.js", 'SHELL_CACHE = "ear-shell-v581-1"'], ["public/js/hub.js", "MONOLITH v5.81"],
+    ["public/js/guide.js", "Что нового в v5.79"], ["README.md", "## MONOLITH v5.81"],
+    [".github/workflows/pages.yml", "MONOLITH v5.81"], [".github/workflows/pages.yml", "sleep 20"]
   ]) assert.ok(read(file).includes(needle), file + ": " + needle);
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.79"));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.81"));
 });
 
 test("CI: Zero-XSS (включая комментарии), без lookbehind и статических модулей в hub.js", () => {

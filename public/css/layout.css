@@ -1717,18 +1717,30 @@ body.hub-open .topbar { display: none; }
 .pk-atlas-frame { box-sizing: border-box; width: var(--dc-size, 104px); height: var(--dc-size, 104px); max-width: 100%; overflow: hidden; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-raised); }
 .pk-atlas-frame > .pk-atlas-img { display: block; width: var(--dc-scale, 400%); height: var(--dc-scale, 400%); max-width: none; max-height: none; transform: translate3d(var(--dc-tx, 0%), var(--dc-ty, 0%), 0); }
 .pk-dual-img { box-sizing: border-box; display: block; width: var(--dc-size, 72px); height: var(--dc-size, 72px); max-width: 100%; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-raised); }
-.pk-dual-credit { position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 10px; background: var(--surface-raised); color: var(--text); font: inherit; font-size: 13px; line-height: 1; opacity: 1; cursor: pointer; }
-.pk-dual-credit:hover, .pk-dual-credit:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-.pk-dual-caption { margin: 4px 0 0; max-width: 220px; font-size: 11px; color: var(--muted); }
 .pk-dual:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 12px; }
 .pk-dual-dialog { max-width: min(92vw, 420px); padding: 0; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text); }
 .pk-dual-dialog::backdrop { background: rgba(0, 0, 0, .55); }
-.pk-dual-zoom { position: relative; display: grid; gap: 10px; justify-items: center; padding: 18px 18px 16px; }
-.pk-dual-zoom-word { margin: 0; font-size: 16px; font-weight: 600; }
-.pk-dual-zoom-gloss, .pk-dual-zoom-credit { margin: 0; font-size: 12px; color: var(--muted); text-align: center; }
-.pk-dual-close { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
+/* v5.81: вертикальный стек — шапка со словом и «×», чистый арт, глосса, атрибуция. */
+.pk-dual-zoom { display: grid; gap: 10px; justify-items: center; box-sizing: border-box; width: min(92vw, 320px); padding: 12px 18px 16px; }
+.pk-dual-zoom-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-width: 0; }
+.pk-dual-zoom-word { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 600; }
+.pk-dual-zoom-gloss, .pk-dual-zoom-credit { margin: 0; font-size: 12px; line-height: 1.45; color: var(--muted); text-align: center; }
+.pk-dual-zoom-credit:empty { display: none; }
+.pk-dual-close { flex: 0 0 44px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; margin-left: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .srs-dual-visual { display: grid; justify-items: center; margin: 10px 0; }
 .srs-triage-card .srs-dual-visual { justify-items: start; margin: 8px 0 0; }
 .srs-answer .srs-dual-visual { margin: 8px 0; }
 .srs-vq-visual .pk-dual, .srs-vq-cell .pk-dual { display: grid; place-items: center; width: 100%; height: 100%; }
 .srs-vq-visual .pk-atlas-frame, .srs-vq-cell .pk-atlas-frame { max-width: 100%; max-height: 100%; }
+
+/* ===== v5.81: 5 вкладок Справки — одна строка: пилюли с прокруткой на телефоне, равные колонки шире ===== */
+.user-guide .guide-tabs { flex: 0 0 auto; flex-wrap: nowrap; justify-content: flex-start; align-items: stretch; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.user-guide .guide-tabs::-webkit-scrollbar { display: none; }
+.user-guide .guide-tab { display: inline-flex; align-items: center; justify-content: center; text-align: center; white-space: nowrap; }
+@media (min-width: 720px) {
+  .user-guide .guide-tabs { justify-content: center; overflow-x: visible; }
+  .user-guide .guide-tab { flex: 1 1 0; min-width: 0; white-space: normal; line-height: 1.25; padding-inline: 8px; }
+}
+
+/* v5.81: плейсхолдеры читаемы во всех 12 палитрах (WCAG AA). */
+:where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }

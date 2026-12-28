@@ -17,7 +17,7 @@
 
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v579-1";
+const SHELL_CACHE = "ear-shell-v581-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -571,57 +571,54 @@ self.addEventListener("fetch", event => {
   if (shellURLs.has(url.href)) event.respondWith(cacheFirst(request, SHELL_CACHE).catch(() => Response.error()));
 });
 
-/* v5.36: клик по локальному напоминанию Сейфа открывает документы; без сети и без имени документа. */
+/* Клик по локальному напоминанию. Открытое приложение получает сообщение и само
+   переходит к разделу; закрытое открывается с параметрами действия. Без сети. */
+const REMINDER_MODULES = { task: "planner", habit: "habits", english: "english_studio", vault: "vault" };
+
+function isAppWindow(client) {
+  try {
+    const url = new URL(client.url);
+    return url.origin === scope.origin && (url.pathname === scope.pathname || url.pathname === scope.pathname + "index.html");
+  } catch { return false; }
+}
+
+function reminderLaunchURL(reminder, action) {
+  const params = new URLSearchParams({ module: REMINDER_MODULES[reminder.kind] });
+  if (reminder.kind === "vault") params.set("tab", "docs");
+  params.set("reminderAction", action);
+  params.set("reminderKind", reminder.kind);
+  params.set("reminderId", String(reminder.id || ""));
+  params.set("reminderKey", String(reminder.key || ""));
+  params.set("reminderTime", String(reminder.time || ""));
+  return "./?" + params.toString();
+}
+
 self.addEventListener("notificationclick", event => {
   event.notification?.close?.();
-  /* v5.61: напоминание о деле или привычке — «Готово» и «+15 мин» уходят в Хаб. */
-  const reminder = event.notification?.data || null;
-  if (reminder && (reminder.kind === "task" || reminder.kind === "habit")) {
-    const action = String(event.action || "open");
-    event.waitUntil((async () => {
-      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const client = windows.find(item => {
-        try { return new URL(item.url).origin === scope.origin; } catch { return false; }
-      });
-      if (!client) {
-        if (action === "done" || action === "snooze") return;
-        await self.clients.openWindow("./?module=" + (reminder.kind === "task" ? "planner" : "habits"));
-        return;
-      }
-      try { await client.focus(); } catch { /* окно уже закрыто */ }
-      if (action !== "done" && action !== "snooze") return;
-      try {
-        client.postMessage({
-          type: "REMINDER_ACTION",
-          action,
-          kind: reminder.kind,
-          id: String(reminder.id || ""),
-          detail: {
-            kind: reminder.kind,
-            id: String(reminder.id || ""),
-            key: String(reminder.key || ""),
-            time: String(reminder.time || "")
-          }
-        });
-      } catch { /* окно без postMessage */ }
-    })());
-    return;
-  }
+  const data = event.notification?.data || null;
+  const kind = data && REMINDER_MODULES[data.kind] ? data.kind : "";
+  const action = ["done", "snooze"].includes(event.action) ? event.action : "open";
   event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const client = windows.find(isAppWindow);
+    if (kind) {
+      const reminder = { kind, id: String(data.id || ""), key: String(data.key || ""), time: String(data.time || "") };
+      if (!client) { await self.clients.openWindow(reminderLaunchURL(reminder, action)); return; }
+      /* «Готово» и «+15 мин» не крадут фокус насильно: фокус нужен, но его отказ не мешает действию. */
+      try { await client.focus(); } catch { /* окно уже закрыто */ }
+      try {
+        client.postMessage({ type: "REMINDER_ACTION", action, kind, id: reminder.id, detail: reminder });
+      } catch { await self.clients.openWindow(reminderLaunchURL(reminder, action)); }
+      return;
+    }
+    /* Старые уведомления без kind: открываем только адрес внутри приложения. */
     let target = "./?module=vault&tab=docs";
     try {
-      const requested = String(event.notification?.data?.url || target);
-      const parsed = new URL(requested, scope);
+      const parsed = new URL(String(data?.url || target), scope);
       if (parsed.origin === scope.origin) target = parsed.href;
     } catch { /* оставляем тихий маршрут по умолчанию */ }
-    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const exact = windows.find(client => client.url === target);
-    if (exact) { await exact.focus(); return; }
-    const existing = windows.find(client => {
-      try { return new URL(client.url).origin === scope.origin; } catch { return false; }
-    });
-    if (existing) {
-      try { await existing.focus(); await existing.navigate(target); return; } catch { /* откроем новое окно */ }
+    if (client) {
+      try { await client.focus(); await client.navigate(target); return; } catch { /* откроем новое окно */ }
     }
     await self.clients.openWindow(target);
   })());
