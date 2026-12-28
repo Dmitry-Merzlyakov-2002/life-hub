@@ -3063,3 +3063,22 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   #glow-steps > button, .ui-select-trigger { min-height: 44px; }
   #hub-settings-dialog input[type="range"] { min-height: 44px; }
 }
+
+/* v5.81: Monolith Easter egg artwork with seamless vignette into pure black */
+.hub-monolith-img {
+  position: relative;
+  display: block;
+  height: min(86dvh, 740px);
+  width: auto;
+  max-width: 92vw;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-mask-image: radial-gradient(ellipse 48% 49% at 50% 50%, black 76%, transparent 99%);
+  mask-image: radial-gradient(ellipse 48% 49% at 50% 50%, black 76%, transparent 99%);
+  filter: drop-shadow(0 0 26px rgba(56, 242, 255, 0.22));
+  animation: hub-monolith-core 6.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-monolith-img { animation: none; }
+}
