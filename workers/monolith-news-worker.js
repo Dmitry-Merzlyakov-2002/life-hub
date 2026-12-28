@@ -514,12 +514,12 @@ export function buildGdeltUrl(regionId) {
    давал «art», а «embankment» — «bank». Русские основы остаются подстроками:
    \b в JavaScript не понимает кириллицу. */
 const NEWS_TOPIC_RULES = [
-  ["biotech", /\b(?:biotech(?:nology)?|medicines?|medical|clinical|vaccines?|vaccination|health(?:care)?|genomes?|genomics?|pharma(?:ceuticals?)?)\b|биотех|медицин|вакцин|здоров|геном|фарм/],
-  ["ai", /\b(?:ai|openai|anthropic|deepmind|artificial intelligence|llms?|(?:chat)?gpt)\b|искусственн|нейросет/],
-  ["economy", /\b(?:econom(?:y|ies|ic|ics|ists?)|markets?|inflation|financ(?:e|es|ial)|trad(?:e|es|ing|ers?)|bank(?:s|ing|ers?)?)\b|экономик|рынок|инфляц|финанс|торгов|банк/],
-  ["science", /\b(?:scien(?:ce|ces|tific|tists?)|research(?:ers?)?|physics|space(?:x|craft)?|astronom(?:y|er|ers|ical))\b|наук|исследован|физик|космос|астроном/],
-  ["culture", /\b(?:cultur(?:e|es|al)|films?|filmmakers?|music(?:al|ians?)?|arts?|artists?|artworks?|theat(?:re|er)s?|festivals?)\b|культур|кино|музык|искусств|театр/],
-  ["tech", /\b(?:(?:fin)?tech(?:nology|nologies|nological)?|software|chips?|chipmakers?|chipsets?|semiconductors?|gadgets?|internet)\b|техно|софт|чип|гаджет|интернет/]
+  ["biotech", /\b(?:biotech(?:nology)?|medicines?|medical|clinical|vaccines?|vaccination|health(?:care)?|genomes?|genomics?|pharma(?:ceuticals?)?)\b|биотех|медицин|вакцин|здоров|геном|фарм|biotehnolog|medicin|vakcin|zdravlj|zdravstv|bolnic|lekar|klini\u010dk|klinik|farmac|genom|terapij|onkolog|kardiolog|epidemij|imunolog|hirurg|pacijent|ishran|vitamin|protein|virus|bakterij|lek(?:ov|ar)|\u0437\u0434\u0440\u0430\u0432\u0459|\u0431\u043e\u043b\u043d\u0438\u0446|\u043b\u0435\u043a\u0430\u0440|\u043f\u0430\u0446\u0438\u0458\u0435\u043d\u0442|\u0432\u0438\u0440\u0443\u0441/],
+  ["ai", /\b(?:ai|openai|anthropic|deepmind|artificial intelligence|llms?|(?:chat)?gpt)\b|искусственн|нейросет|anthropic[a-z]?|openai|deepmind|chatgpt|deepseek|ve\u0161ta\u010dk[a-z\u010d\u0107\u0161\u017e\u0111]*\s+inteligencij|neuronsk|ma\u0161insk[a-z\u010d\u0107\u0161\u017e\u0111]*\s+u\u010denj|\u010detbot|\u0432\u0435\u0448\u0442\u0430\u0447\u043a[^\s]*\s+\u0438\u043d\u0442\u0435\u043b\u0438\u0433\u0435\u043d\u0446\u0438\u0458|\u043d\u0435\u0443\u0440\u043e\u043d\u0441\u043a/],
+  ["economy", /\b(?:econom(?:y|ies|ic|ics|ists?)|markets?|inflation|financ(?:e|es|ial)|trad(?:e|es|ing|ers?)|bank(?:s|ing|ers?)?)\b|экономик|рынок|инфляц|финанс|торгов|банк|ekonom|privred|tr\u017ei\u0161t|inflacij|finans|trgovin|bankar|\bbank[aeui]\b|\bberz|investicij|\bbdp\b|\bdinar[a-z]*\b|poslovanj|preduze\u0107|\u0435\u043a\u043e\u043d\u043e\u043c|\u043f\u0440\u0438\u0432\u0440\u0435\u0434|\u0442\u0440\u0436\u0438\u0448\u0442|\u0438\u043d\u0444\u043b\u0430\u0446\u0438\u0458|\u0434\u0438\u043d\u0430\u0440|\u0431\u0434\u043f/],
+  ["science", /\b(?:scien(?:ce|ces|tific|tists?)|research(?:ers?)?|physics|space(?:x|craft)?|astronom(?:y|er|ers|ical))\b|наук|исследован|физик|космос|астроном|nauk|nau\u010dn|istra\u017eiv|fizik|svemir|astronom|biolog|hemij|arheolog|laboratorij|otkri\u0107|teleskop|klimat|ekolog|planet|kvantn|\u043d\u0430\u0443\u0447\u043d|\u0438\u0441\u0442\u0440\u0430\u0436\u0438\u0432|\u0441\u0432\u0435\u043c\u0438\u0440|\u0431\u0438\u043e\u043b\u043e\u0433\u0438\u0458|\u043a\u043b\u0438\u043c\u0430\u0442/],
+  ["culture", /\b(?:cultur(?:e|es|al)|films?|filmmakers?|music(?:al|ians?)?|arts?|artists?|artworks?|theat(?:re|er)s?|festivals?)\b|культур|кино|музык|искусств|театр|kultur|pozori\u0161|muzik|muzi\u010d|umetn|izlo\u017eb|knji\u017eev|koncert|muzej|bioskop|glumac|glumic|reditelj|galerij|balet|predstav|festival|\u043f\u043e\u0437\u043e\u0440\u0438\u0448|\u0443\u043c\u0435\u0442\u043d|\u0438\u0437\u043b\u043e\u0436\u0431|\u043a\u045a\u0438\u0436\u0435\u0432|\u043a\u043e\u043d\u0446\u0435\u0440\u0442|\u043c\u0443\u0437\u0435\u0458|\u0431\u0430\u043b\u0435\u0442/],
+  ["tech", /\b(?:(?:fin)?tech(?:nology|nologies|nological)?|software|chips?|chipmakers?|chipsets?|semiconductors?|gadgets?|internet)\b|техно|софт|чип|гаджет|интернет|tehnolog|softver|hardver|aplikacij|digitalizacij|digitaln|ra\u010dunar|kompjuter|startap|sajber|kibernet|procesor|\u010dipov|smartfon|telekom|elektronik|robotik|satelit|inovacij|programir|blok\u010dejn|\b(?:android|iphone|samsung|nvidia|huawei|xiaomi|kaspersky)\b|\u0441\u043e\u0444\u0442\u0432\u0435\u0440|\u0434\u0438\u0433\u0438\u0442\u0430\u043b|\u0440\u0430\u0447\u0443\u043d\u0430\u0440|\u0441\u0442\u0430\u0440\u0442\u0430\u043f|\u0441\u0430\u0458\u0431\u0435\u0440|\u0441\u043c\u0430\u0440\u0442\u0444\u043e\u043d/]
 ];
 export function inferNewsTopic(text) {
   const value = String(text || "").toLowerCase();
@@ -840,7 +840,7 @@ async function handleMatrix(request, url) {
         cells, regions: regions.map(entry => ({ regionId: entry.regionId, totalPoolScanned: entry.totalPoolScanned, outlets: entry.outlets }))
       };
     } else {
-      result = await buildRegionMatrix(regionId, { budget, now, directLimit: 18, widenCap: 3 });
+      result = await buildRegionMatrix(regionId, { budget, now, directLimit: 24, widenCap: 3 });
     }
     return jsonResponse(result, 200, {
       "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`,
