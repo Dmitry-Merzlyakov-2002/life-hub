@@ -1,5 +1,6 @@
 
 
+
 /* v5.67: плитка «math» — две интерактивные книги («Живая математика» и Clayden),
    изоляция прогресса, бэкап, облачное слияние и офлайн по требованию. */
 import { test } from "node:test";
@@ -413,10 +414,10 @@ test("v5.67 release sync: версия, документы, CI и пять вк�
   assert.match(readPublic("js/profile.js"), /APP_VERSION = "5\.\d+"/);
   assert.match(readPublic("js/offline.js"), /APP_RELEASE = "5\.\d+"/);
   assert.match(readPublic("js/backup_usb.js"), /APP_VERSION = "5\.\d+"/);
-  assert.match(readPublic("sw.js"), /ear-shell-v578-1/);
-  assert.match(readPublic("js/offline.js"), /ear-shell-v578-1/);
-  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.78"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.78"));
+  assert.match(readPublic("sw.js"), /ear-shell-v579-1/);
+  assert.match(readPublic("js/offline.js"), /ear-shell-v579-1/);
+  assert.ok(readPublic("js/hub.js").includes('text: "MONOLITH v5.79"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.79"));
   const readme = read("README.md");
   assert.match(readme, /^## MONOLITH v5\.67/m);
   assert.equal((readme.match(/```/g) || []).length % 2, 0);
@@ -425,8 +426,9 @@ test("v5.67 release sync: версия, документы, CI и пять вк�
   assert.ok(guide.includes("Clayden"));
   for (const tab of ["Старт", "13 модулей", "Чтение и ИИ", "Синхр. и Сейф", "Форматы книг"]) assert.ok(guide.includes(tab), tab);
   const ci = read(".github/workflows/pages.yml");
-  for (const needle of ["MONOLITH v5.78", "ear-shell-v578-1", 'APP_VERSION = "5.78"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
+  for (const needle of ["MONOLITH v5.79", "ear-shell-v579-1", 'APP_VERSION = "5.79"', "sleep 20"]) assert.ok(ci.includes(needle), needle);
 });
+
 
 
 

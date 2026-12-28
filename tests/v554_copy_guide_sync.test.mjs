@@ -10,6 +10,7 @@
 
 
 
+
 /* v5.54: контракт точных текстов о приватности, пяти вкладок руководства,
    состава USB-бэкапа и синхронной версии. Только node:test, без внешних зависимостей. */
 import test from "node:test";
@@ -112,10 +113,10 @@ test("v5.54 SHELL: 119 одинаковых путей, library.json после�
 
 test("v5.54 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.78");
+  assert.equal(version, "5.79");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v578-1");
+  assert.equal(shell, "ear-shell-v579-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -132,6 +133,7 @@ test("v5.54 VERSION: profile, offline, sw, backup, hub, guide, docs и CI син
   assert.ok(spec.startsWith(`# CURRENT_SPEC — earApp v${version}`));
   assert.ok(spec.includes(`SHELL_CACHE=${shell}`));
 });
+
 
 
 

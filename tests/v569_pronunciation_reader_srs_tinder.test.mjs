@@ -1,5 +1,6 @@
 
 
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -167,26 +168,26 @@ test("v5.69 WORD TINDER: заметная карточка на «Словах»
 });
 
 test("v5.69 ГИГИЕНА: версии, оболочка, документация и CI-маркеры", () => {
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.78";'));
-  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.78";'));
-  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v578-1";'));
-  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v578-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.78";'));
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.78"'));
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.79";'));
+  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.79";'));
+  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v579-1";'));
+  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v579-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.79";'));
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.79"'));
   const guide = read("public/js/guide.js");
   assert.ok(guide.includes("Что нового в v5.69"));
   assert.equal((guide.match(/^ {2}\{ id: "/gm) || []).length, 5, "в руководстве должно остаться ровно 5 вкладок");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.78"), "CURRENT_SPEC.md начинается с заголовка v5.69");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v578-1"));
-  assert.ok(spec.includes("APP_RELEASE=5.78"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.79"), "CURRENT_SPEC.md начинается с заголовка v5.69");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v579-1"));
+  assert.ok(spec.includes("APP_RELEASE=5.79"));
   assert.ok(spec.includes("tests/v569_pronunciation_reader_srs_tinder.test.mjs"));
   const readme = read("README.md");
-  assert.ok(readme.includes("## MONOLITH v5.78"));
+  assert.ok(readme.includes("## MONOLITH v5.79"));
   assert.equal((readme.match(/^```/gm) || []).length % 2, 0, "код-фенсы в README должны быть парными");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.78"));
-  assert.ok(pages.includes("ear-shell-v578-1"));
+  assert.ok(pages.includes("MONOLITH v5.79"));
+  assert.ok(pages.includes("ear-shell-v579-1"));
   assert.ok(pages.includes("sleep 20"));
   /* Оболочка не выросла: те же 119 путей и ./data/library.json последним. */
   for (const source of [swJs, offlineJs]) {
@@ -224,6 +225,7 @@ test("v5.69 БЕЗОПАСНОСТЬ: ноль XSS-вызовов, ноль look
   }
   assert.equal(srsCss.includes("var(--accent) 12%"), false);
 });
+
 
 
 

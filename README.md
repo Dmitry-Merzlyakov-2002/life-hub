@@ -10,7 +10,8 @@
 
 
 
-# English Audio Reader (`earApp`) · MONOLITH v5.78
+
+# English Audio Reader (`earApp`) · MONOLITH v5.79
 
 Офлайн-first PWA для чтения и прослушивания книг на английском языке, интервального повторения лексики (SRS) и прицельной подготовки к **IELTS (ориентир B2 → C1)**.  
 Оптимизирован под управление одной рукой в **Android Chrome** (Samsung Galaxy S24 FE, 360–412 CSS px), работает полностью без сборки и внешних npm-зависимостей (чистые ES-модули, HTML5, CSS).
@@ -142,12 +143,19 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.79 — Dual Coding v2 Hybrid Atlas Release
+
+- Dual Coding: гибридный резолвер `resolveDualCodingVisual` соединяет атлас v2 (4 052 плитки, 254 листа) с 349 legacy-картинками — 4 369 слов с офлайн-визуалом; омонимы различаются по части речи.
+- Словарь пропускает вики-фото, если локальная картинка уже есть; SRS показывает визуал только на обороте карточки, воронка новых слов — сразу при знакомстве.
+- Визуальный квиз работает на всём локальном наборе; кредиты фото грузятся лениво по кнопке ©.
+- Версии: `APP_VERSION=APP_RELEASE=5.79`, `SHELL_CACHE=ear-shell-v579-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет.
+
 ## MONOLITH v5.78 — Zero-Blocker Freeze Release
 
 - Учёба: честная оценка в SRS без штрафа за мысленное вспоминание, рабочий IELTS Writing Loop и банк ошибок, сохранение активных проходов конвейера.
 - Данные: полный учебный прогресс в облаке, деление большого словаря на части, объединение ZIP-архивов без потери отметок.
 - Интерфейс: ридер без перекрытия плеером, «Сундук знаний», контраст тем, шестерёнка на узком телефоне.
-- Версии: `APP_VERSION=APP_RELEASE=5.78`, `SHELL_CACHE=ear-shell-v578-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет.
+- Версии: `APP_VERSION=APP_RELEASE=5.79`, `SHELL_CACHE=ear-shell-v579-1` (119 путей, `./data/library.json` последним); новых JS/CSS файлов в `public/` нет.
 - Проверки: `tests/v578_zero_blocker_freeze.test.mjs`.
 
 ## MONOLITH v5.77 — Study Accuracy, Mobile/Desktop Polish, Honest UX & Code Freeze
@@ -630,6 +638,7 @@ News layout and engine release. Only the 52 px header is sticky (home left, titl
 ## MONOLITH v5.18
 
 Authenticated Groq routing, unified five-provider diagnostics and text routing, current-event News with safe entity decoding and on-demand Russian translation, global typography and module settings. See `docs/RELEASE_v5_18.md` for verification results and remaining environment limitations. Run the bounded mobile fixture with `python tests/smoke_v518.py` (Playwright + Chromium required).
+
 
 
 

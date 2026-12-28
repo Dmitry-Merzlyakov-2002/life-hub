@@ -1,4 +1,15 @@
-# CURRENT_SPEC — earApp v5.78
+# CURRENT_SPEC — earApp v5.79
+
+## v5.79 — Dual Coding v2 Hybrid Atlas Release
+
+- Dual Coding: `resolveDualCodingVisual(lemma,{pos,v2Index,legacyIndex})` идёт каскадом v2 `key|pos` → v2 `defaults[key]` → legacy 349 картинок; `normalizeDualPos` сводит noun/verb/adjective/adverb к `n/v/adj/adv`, `dualV2SheetUrl` принимает только целые листы 0..999. Покрытие — 4 369 уникальных слов.
+- Рендер: Safari-safe спрайт `<img class="pk-atlas-img">` в обрезанной рамке с `--dc-scale/--dc-tx/--dc-ty`, ленивый `loading`, тихое удаление при ошибке; тап открывает зум 256×256 с подписью автора и лицензии.
+- Кредиты: `CREDITS_VISUALS.json` не грузится заранее — только по кнопке © или в зуме фото; `creditForVisualKey` читает британское `licence`.
+- Словарь: часть речи из первой словарной статьи передаётся в `buildWordPackNode`, вики-фото не запрашивается при наличии локального визуала. SRS: визуал строго на раскрытом обороте, воронка показывает 72 px при знакомстве.
+- Квиз: `cardVisual(c, visualCtx)` сохраняет прежние цвет и https-фото, а с контекстом отдаёт атлас; `buildVisualQuizQuestions(cards,limit,rng,visualCtx)` дедуплицирует по `hex/key/url`.
+- Офлайн-пакет `thumbs`: манифест, индекс, кредиты v2, 254 листа `s_000..s_253.webp`, legacy-индекс и 349 картинок.
+- Совместимость: `APP_VERSION=APP_RELEASE=5.79`, `SHELL_CACHE=ear-shell-v579-1`, `DATA_CACHE=ear-data-v551-1`; 119 путей `SHELL_PATHS`, `./data/library.json` последним, новых JS/CSS в `public/` нет.
+- Проверки: `tests/v579_dual_coding_v2.test.mjs`.
 
 ## v5.78 — Zero-Blocker Freeze Release
 
@@ -586,7 +597,7 @@
 - See `docs/RELEASE_v5_18.md` for exact verification limits and forensic findings.
 
 ## Кэши и SW
-`SHELL_CACHE=ear-shell-v578-1` (119 путей, `library.json` последним), `APP_RELEASE=5.78`, `APP_VERSION=5.78`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v551-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v551-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
+`SHELL_CACHE=ear-shell-v579-1` (119 путей, `library.json` последним), `APP_RELEASE=5.79`, `APP_VERSION=5.79`, `PACKS_CACHE=ear-packs-v2` (`PACKS_VERSION=2`), `DATA_CACHE=ear-data-v551-1`, `EXT_CACHE=ear-dict-ext-v7b-1`. `navigate` — сначала оболочка из кэша. SW не вызывает `skipWaiting()` сам: только по сообщению `SKIP_WAITING`. `activate` удаляет устаревшие `ear-shell-*`, ВСЕ `ear-data-*`, кроме текущего `ear-data-v551-1`, и старые `ear-ambience-*`; `ear-dict-ext-*` не удаляются автоматически. Сетевой fallback `navigate` без оболочки в кэше — 3500 мс.
 `forceRefresh()` неразрушающий: офлайн → отмена; пробник `fetch("./sw.js",{cache:"reload"})` (8 с) не OK → отмена, ничего не удалено; затрагивается только `getRegistration("./")` с точной сверкой `reg.scope === new URL("./", location.href).href`; `reg.update()`, при появлении `reg.installing` — ожидание `installed`/`redundant` (15 с), затем `SKIP_WAITING` (ошибка `postMessage` → статус `false`); оболочка пересобирается и чужие `ear-shell-*` удаляются только если нет активного `reg.installing`; `ear-data-*`, `ear-dict-ext-*`, OPFS, IndexedDB и `ear_ai_keys_v1` не трогаются. `checkForUpdate()` → `update_ready | latest | offline | failed | unsupported`.
 
 ## Хранилища
@@ -1015,6 +1026,7 @@
 - USB-бэкап: `vault_docs` (строго зашифрован) и `vault_cards` (карты и изображения) — независимые провайдеры; импорт Сейфа валидирует конверт (`iterations >= 100000`, salt >= 16 байт, iv = 12 байт, ct >= 16 байт).
 - ZIP/файлы: CRC-32 и распакованный размер проверяются, `RU_MAX_TEXT_BYTES=50 MiB`, `RU_MAX_EPUB_BYTES=100 MiB`; ошибки IndexedDB и записи полки не проглатываются.
 - SRS: интервалы и `due_at` в горизонте 3650 дней, `ear_srs_last_now_v1` для отката часов; blob:-URL освобождаются в словаре, SRS и Произношении; SW отдаёт диапазоны через `blob.slice`.
+
 
 
 

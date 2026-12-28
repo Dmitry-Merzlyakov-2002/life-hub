@@ -3,6 +3,7 @@
 
 
 
+
 /* v5.1: офлайн-пакеты данных — общий ленивый менеджер и чистые помощники.
    Ничего из public/data/ и public/audio/ не входит в SHELL_PATHS: каждый файл грузится по первому обращению,
    живёт в памяти модуля (без повторных fetch) и кэшируется Service Worker-ом в ear-packs-*.
@@ -27,6 +28,11 @@ export const PACK_FILES = Object.freeze({
   lexicon: "./data/ielts/ielts_c1_lexicon.json",
   part2: "./data/ielts/ielts_part2_bank.json",
   dualIndex: "./data/dual_coding/index.json",
+  /* v5.79: Dual Coding v2 — атлас 254 листов. Индекс (~391 КБ) грузится один раз
+     за сессию, а кредиты (~120 КБ) — строго по требованию (кнопка © или зум фото). */
+  dualV2Manifest: "./data/dual_coding/v2/manifest.json",
+  dualV2Index: "./data/dual_coding/v2/index.json",
+  dualV2Credits: "./data/dual_coding/v2/CREDITS_VISUALS.json",
   quotes: "./data/quotes_verified.json",
   /* v5.50: консенсус частотности — компактный файл (~364 КБ), только лениво. */
   freqConsensus: "./data/freq_consensus.json",
@@ -213,6 +219,85 @@ export function dualCodingUrl(word, index) {
 export function dualCodingCredit(word, index) {
   const entry = hasOwn(index, String(word ?? "").toLowerCase()) ? index[String(word).toLowerCase()] : null;
   return entry ? [str(entry.author, 80), str(entry.license, 60)].filter(Boolean).join(" · ") : "";
+}
+
+/* ---------- v5.79: чистый гибридный резолвер Dual Coding v2 + legacy ---------- */
+const DUAL_POS_ALIASES = Object.freeze({
+  noun: "n", "noun.": "n", n: "n", "n.": "n", "сущ": "n", "сущ.": "n", "существительное": "n",
+  verb: "v", "verb.": "v", v: "v", "v.": "v", "глаг": "v", "глаг.": "v", "глагол": "v",
+  adjective: "adj", "adjective.": "adj", adj: "adj", "adj.": "adj", "прил": "adj", "прил.": "adj", "прилагательное": "adj",
+  adverb: "adv", "adverb.": "adv", adv: "adv", "adv.": "adv", "нареч": "adv", "нареч.": "adv", "наречие": "adv"
+});
+export function normalizeDualPos(pos) {
+  const key = String(pos ?? "").trim().toLowerCase();
+  return hasOwn(DUAL_POS_ALIASES, key) ? DUAL_POS_ALIASES[key] : "";
+}
+/* Лист атласа: строго целое 0..999, иначе пустая строка (без path traversal). */
+export function dualV2SheetUrl(sheet) {
+  const valid = typeof sheet === "number" || (typeof sheet === "string" && /^\d{1,4}$/.test(sheet));
+  if (!valid) return "";
+  const value = Number(sheet);
+  if (!Number.isInteger(value) || value < 0 || value > 999) return "";
+  return "./data/dual_coding/v2/sheets/s_" + String(value).padStart(3, "0") + ".webp";
+}
+
+/* Гибрид: v2 точный key|pos → v2 defaults[key] → legacy 349 слов. Всё чисто и без DOM. */
+export function resolveDualCodingVisual(lemma, { pos = "", v2Index = null, legacyIndex = null } = {}) {
+  const key = String(lemma ?? "").trim().toLowerCase();
+  if (!key) return null;
+  const posNorm = normalizeDualPos(pos);
+  const items = isObj(v2Index) && isObj(v2Index.items) ? v2Index.items : null;
+  if (items) {
+    let itemKey = "";
+    if (posNorm && hasOwn(items, key + "|" + posNorm)) itemKey = key + "|" + posNorm;
+    if (!itemKey) {
+      const defaults = isObj(v2Index.defaults) ? v2Index.defaults : null;
+      const target = defaults && typeof defaults[key] === "string" ? defaults[key] : "";
+      if (target && hasOwn(items, target)) itemKey = target;
+    }
+    if (itemKey) {
+      const tuple = items[itemKey];
+      const grid = Number(v2Index.grid) || 4;
+      if (Array.isArray(tuple) && tuple.length >= 4) {
+        const sheet = Number(tuple[0]), row = Number(tuple[1]), col = Number(tuple[2]);
+        const url = dualV2SheetUrl(sheet);
+        if (url && Number.isInteger(sheet) && Number.isInteger(row) && Number.isInteger(col) &&
+          row >= 0 && row < grid && col >= 0 && col < grid) {
+          return {
+            kind: "atlas", key: itemKey, lemma: key, sheet, row, col, grid,
+            tileSize: Number(v2Index.tileSize) || 256, url,
+            tier: String(tuple[3] || ""), style: String(tuple[4] || ""), gloss: String(tuple[5] || "")
+          };
+        }
+      }
+    }
+  }
+  const url = dualCodingUrl(key, legacyIndex);
+  if (url) return { kind: "legacy", key, lemma: key, url, credit: dualCodingCredit(key, legacyIndex), tier: "photo", style: "", gloss: "" };
+  return null;
+}
+
+/* Кредиты фото по ключу элемента v2. Британское licence — основное, license — запасное. */
+const creditLookup = new WeakMap();
+export function creditForVisualKey(itemKey, creditsJson) {
+  if (!isObj(creditsJson)) return null;
+  let map = creditLookup.get(creditsJson);
+  if (!map) {
+    map = new Map();
+    for (const photo of Array.isArray(creditsJson.photos) ? creditsJson.photos : []) {
+      if (isObj(photo) && typeof photo.key === "string" && !map.has(photo.key)) map.set(photo.key, photo);
+    }
+    creditLookup.set(creditsJson, map);
+  }
+  const photo = map.get(String(itemKey ?? ""));
+  if (!photo) return null;
+  return {
+    author: str(photo.author, 120),
+    licence: str(photo.licence ?? photo.license, 90),
+    title: str(photo.title, 180),
+    filePage: str(photo.file_page, 400),
+    licenceUrl: str(photo.licence_url ?? photo.license_url, 400)
+  };
 }
 
 export function collocationsFor(word, data, max = 5) {
@@ -623,7 +708,7 @@ export function freqConsensusEntry(lemma, data = freqConsensus) {
 }
 
 /* ---------- Групповая подгрузка для карточки слова ---------- */
-export const WORD_BASE_KEYS = Object.freeze(["cefr", "britfone", "nuance", "dualIndex"]);
+export const WORD_BASE_KEYS = Object.freeze(["cefr", "britfone", "nuance", "dualIndex", "dualV2Index"]);
 export const WORD_DEEP_KEYS = Object.freeze(["collocations", "tatoeba", "lexicon"]);
 export async function loadPackGroup(keys, loadJson = loadPackJson) {
   const entries = await Promise.all(keys.map(async key => [key, await loadJson(PACK_FILES[key])]));
@@ -636,7 +721,7 @@ export const PACK_GROUPS = Object.freeze([
   { id: "ruen", label: "Словарь RU → EN", hint: "30 шардов и словоформы (~4,4 МБ)" },
   { id: "pron", label: "Аудио: произношение Kokoro", hint: "492 клипа (~3,8 МБ)" },
   { id: "listening", label: "Аудио: IELTS Listening Traps", hint: "284 клипа (~6,2 МБ)" },
-  { id: "thumbs", label: "Миниатюры Dual Coding", hint: "600 картинок (~2,9 МБ)" }
+  { id: "thumbs", label: "Миниатюры Dual Coding", hint: "4 369 слов · 254 листа атласа v2 (~36 МБ) и 349 старых картинок" }
 ]);
 export async function packGroupFiles(groupId, loadJson = loadPackJson) {
   if (groupId === "study") return [PACK_FILES.cefr, PACK_FILES.britfone, PACK_FILES.nuance, PACK_FILES.collocations, PACK_FILES.tatoeba, PACK_FILES.lexicon, PACK_FILES.part2, PACK_FILES.dualIndex, PACK_FILES.quotes, PACK_FILES.freqConsensus, PACK_FILES.pronManifest, PACK_FILES.listeningManifest];
@@ -648,8 +733,27 @@ export async function packGroupFiles(groupId, loadJson = loadPackJson) {
   if (groupId === "pron") return pronunciationFiles(await loadJson(PACK_FILES.pronManifest));
   if (groupId === "listening") return listeningFiles(await loadJson(PACK_FILES.listeningManifest));
   if (groupId === "thumbs") {
-    const index = await loadJson(PACK_FILES.dualIndex);
-    return [...new Set(Object.keys(isObj(index) ? index : {}).map(k => dualCodingUrl(k, index)).filter(Boolean))];
+    /* v5.79: гибридный пакет — манифест, индекс и кредиты v2, все 254 листа s_000..s_253,
+       затем legacy-индекс и его 349 картинок. Кредиты не грузятся при чтении слова,
+       но нужны офлайн для подписи фото. */
+    const [manifest, index, legacyIndex] = await Promise.all([
+      loadJson(PACK_FILES.dualV2Manifest),
+      loadJson(PACK_FILES.dualV2Index),
+      loadJson(PACK_FILES.dualIndex)
+    ]);
+    const fromIndex = Number(index?.sheetCount) || 0;
+    const fromManifest = Number(manifest?.sheetCount) || 0;
+    const sheetCount = Math.max(fromIndex, fromManifest, 0);
+    const sheets = [];
+    for (let sheet = 0; sheet < sheetCount; sheet++) {
+      const url = dualV2SheetUrl(sheet);
+      if (url) sheets.push(url);
+    }
+    const legacy = [...new Set(Object.keys(isObj(legacyIndex) ? legacyIndex : {}).map(k => dualCodingUrl(k, legacyIndex)).filter(Boolean))];
+    return [...new Set([
+      PACK_FILES.dualV2Manifest, PACK_FILES.dualV2Index, PACK_FILES.dualV2Credits,
+      ...sheets, PACK_FILES.dualIndex, ...legacy
+    ])];
   }
   return [];
 }
@@ -726,14 +830,118 @@ export function thumbNode(lemma, index, { size = 72 } = {}) {
   return fig;
 }
 
+/* ---------- v5.79: спрайт-рендер атласа, зум и ленивые кредиты ---------- */
+const DUAL_ZOOM_ID = "pk-dual-zoom";
+function zoomDialog() {
+  let dialog = document.getElementById(DUAL_ZOOM_ID);
+  if (dialog) return dialog;
+  dialog = node("dialog", "pk-dual-dialog");
+  dialog.id = DUAL_ZOOM_ID;
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  dialog.addEventListener("cancel", event => { event.preventDefault?.(); dialog.close(); });
+  dialog.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault?.(); dialog.close(); } });
+  document.body.append(dialog);
+  return dialog;
+}
+export async function dualVisualCreditText(visual, { creditsLoader = null } = {}) {
+  if (!isObj(visual)) return "";
+  if (typeof visual.credit === "string" && visual.credit) return visual.credit;
+  if (visual.tier !== "photo" || !visual.key) return "";
+  try {
+    const load = creditsLoader || (() => loadPackJson(PACK_FILES.dualV2Credits));
+    const credits = await load();
+    const hit = creditForVisualKey(visual.key, credits);
+    return hit ? [hit.author, hit.licence].filter(Boolean).join(" · ") : "";
+  } catch { return ""; }
+}
+function fillZoom(dialog, visual, { label = "", creditsLoader = null } = {}) {
+  const close = node("button", "pk-dual-close", "×");
+  close.type = "button"; close.setAttribute("aria-label", "Закрыть");
+  close.addEventListener("click", () => dialog.close());
+  const box = node("section", "pk-dual-zoom");
+  const art = createDualVisualNode({ ...visual, credit: "" }, { size: 256, zoomable: false, label });
+  if (art) box.append(art);
+  if (label) box.append(node("p", "pk-dual-zoom-word", label));
+  if (visual.gloss) box.append(node("p", "pk-dual-zoom-gloss", visual.gloss));
+  const credit = node("p", "pk-dual-zoom-credit");
+  box.append(credit);
+  box.append(close);
+  dialog.replaceChildren(box);
+  void dualVisualCreditText(visual, { creditsLoader }).then(text => { if (text && credit.isConnected) credit.textContent = text; });
+}
+export function openDualZoom(visual, { label = "", creditsLoader = null } = {}) {
+  if (!isObj(visual) || typeof document === "undefined") return false;
+  const dialog = zoomDialog();
+  fillZoom(dialog, visual, { label, creditsLoader });
+  if (typeof dialog.showModal === "function") { try { if (!dialog.open) dialog.showModal(); return true; } catch { /* уже открыт */ } }
+  dialog.setAttribute("open", "");
+  return true;
+}
+/* Спрайт Safari-safe: <img> внутри обрезанной рамки, сдвиг считается в JS (без background-position). */
+export function createDualVisualNode(visual, { size = 104, zoomable = false, label = "", creditsLoader = null, showCredit = true } = {}) {
+  if (!isObj(visual) || typeof document === "undefined") return null;
+  const px = Math.max(44, Math.min(320, Math.trunc(Number(size) || 104)));
+  const url = typeof visual.url === "string" ? visual.url : "";
+  if (!url) return null;
+  const fig = node("figure", "pk-dual");
+  if (visual.kind === "atlas") {
+    const grid = Math.max(1, Math.trunc(Number(visual.grid) || 4));
+    const col = Math.max(0, Math.trunc(Number(visual.col) || 0));
+    const row = Math.max(0, Math.trunc(Number(visual.row) || 0));
+    const frame = node("div", "pk-atlas-frame");
+    frame.style.setProperty("--dc-size", px + "px");
+    const img = node("img", "pk-atlas-img");
+    img.style.setProperty("--dc-scale", (grid * 100) + "%");
+    img.style.setProperty("--dc-tx", (-(col * 100 / grid)) + "%");
+    img.style.setProperty("--dc-ty", (-(row * 100 / grid)) + "%");
+    img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.setAttribute("aria-hidden", "true");
+    img.addEventListener("error", () => fig.remove(), { once: true });
+    frame.append(img); fig.append(frame);
+    img.src = url;
+  } else {
+    const img = node("img", "pk-thumb-img pk-dual-img");
+    img.width = px; img.height = px;
+    img.style.setProperty("--dc-size", px + "px");
+    img.loading = "lazy"; img.decoding = "async"; img.alt = ""; img.setAttribute("aria-hidden", "true");
+    img.addEventListener("error", () => fig.remove(), { once: true });
+    img.src = url; fig.append(img);
+    if (typeof visual.credit === "string" && visual.credit) fig.title = visual.credit;
+  }
+  if (visual.tier === "photo" && showCredit) {
+    const sign = node("button", "pk-dual-credit", "©");
+    sign.type = "button";
+    sign.setAttribute("aria-label", "Источник фотографии");
+    sign.addEventListener("click", event => {
+      event.stopPropagation?.();
+      void dualVisualCreditText(visual, { creditsLoader }).then(text => {
+        if (!text || !fig.isConnected) return;
+        let cap = fig.querySelector(".pk-dual-caption");
+        if (!cap) { cap = node("figcaption", "pk-dual-caption"); fig.append(cap); }
+        cap.textContent = text;
+      });
+    });
+    fig.append(sign);
+  }
+  if (zoomable) {
+    fig.tabIndex = 0;
+    fig.setAttribute("role", "button");
+    fig.setAttribute("aria-label", "Открыть картинку" + (label ? " " + label : ""));
+    const open = () => openDualZoom(visual, { label, creditsLoader });
+    fig.addEventListener("click", event => { if (event.target?.closest?.(".pk-dual-credit")) return; open(); });
+    fig.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault?.(); open(); } });
+  }
+  return fig;
+}
+
 /* Компактный блок: пилюли + миниатюра; «Глубже · C1» раскрывается лениво. opts.onAddUpgrade(word) — добавить слово в SRS. */
-export async function buildWordPackNode(lemma, { showThumb = true, deep = true, onAddWord = null, loadJson = loadPackJson } = {}) {
+export async function buildWordPackNode(lemma, { showThumb = true, pos = "", size = 72, zoomable = false, deep = true, onAddWord = null, loadJson = loadPackJson } = {}) {
   const key = String(lemma ?? "").trim().toLowerCase();
   if (!key || key.length > 60 || typeof document === "undefined") return null;
   const base = await loadPackGroup(WORD_BASE_KEYS, loadJson);
   const nuance = nuanceFor(key, base.nuance);
   const badges = [...cefrBadges(hasOwn(base.cefr, key) ? base.cefr[key] : null), ...(nuance?.register || [])];
-  const thumb = showThumb ? thumbNode(key, base.dualIndex) : null;
+  const visual = showThumb ? resolveDualCodingVisual(key, { pos, v2Index: base.dualV2Index, legacyIndex: base.dualIndex }) : null;
+  const thumb = visual ? createDualVisualNode(visual, { size, zoomable, label: key }) : null;
   const root = node("section", "pk-block"); root.lang = "en";
   root.setAttribute("aria-label", "Учебные пакеты IELTS");
   if (thumb || badges.length) {
@@ -804,10 +1012,12 @@ export function buildSrsC1Block(key, data = {}) {
   }
   return root;
 }
-export async function attachSrsPackExtras(back, lemma, { loadJson = loadPackJson } = {}) {
+export async function attachSrsPackExtras(back, lemma, { loadJson = loadPackJson, showThumb = false } = {}) {
   try {
     if (!back || back.querySelector?.(".pk-block, .srs-c1")) return;
-    const block = await buildWordPackNode(lemma, { showThumb: true, deep: false, loadJson });
+    /* v5.79: отдельная крупная картинка Dual Coding живёт на обороте сама,
+       поэтому миниатюра внутри блока не дублируется. */
+    const block = await buildWordPackNode(lemma, { showThumb, deep: false, loadJson });
     if (block && back.isConnected !== false && !back.querySelector(".pk-block")) {
       const anchor = back.querySelector(".srs-verdict");
       if (anchor?.nextSibling) back.insertBefore(block, anchor.nextSibling); else back.append(block);
@@ -899,6 +1109,7 @@ export function buildPronunciationBridgePayload({ word, ipa = "", phonemeId = ""
     at: Date.now()
   };
 }
+
 
 
 

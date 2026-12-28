@@ -1,3 +1,4 @@
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -235,3 +236,4 @@ test("v5.36 ZERO-XSS: изменённые JS не создают HTML-стро�
     assert.equal(/\binnerHTML\b|\bouterHTML\b|\binsertAdjacentHTML\b|\beval\s*\(|\bnew Function\b|\bdocument\.write\b/.test(readSource(path)), false, path);
   }
 });
+

@@ -1,9 +1,11 @@
 
 
+
 import { resolvePath, fetchJSON } from "./storage.js";
 import {
   pickIpa, peekPackJson, PACK_FILES, buildWordPackNode, loadPackGroup,
-  extractTopRuPhonemesFromIpa, buildPronunciationBridgePayload
+  extractTopRuPhonemesFromIpa, buildPronunciationBridgePayload,
+  normalizeDualPos, resolveDualCodingVisual
 } from "./packs.js";
 
 const WORD_PATTERN = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
@@ -690,6 +692,15 @@ export function countAddedToday(cards, now = Date.now()) {
 }
 const PHOTO_STOP = new Set("a an the of to in on at by for with from and or but is are was were be been it its this that these those he she they we you i his her their our my your not no as if so than then there here very just into out up down over under again more most some any all one two".split(" "));
 export function isNounSense(pos) { return /^(?:n|noun)\b/i.test(String(pos || "").trim()); }
+/* v5.79: первая часть речи словарной статьи — чтобы bat|n и bat|v не путались. */
+export function primaryPosOf(entry) {
+  for (const field of ["sm", "wn", "wk"]) {
+    const row = rows(entry, field)[0];
+    const pos = normalizeDualPos(row ? row[0] : "");
+    if (pos) return pos;
+  }
+  return "";
+}
 export function photoCandidates(words, wordIndex, lemma) {
   const tok = (Array.isArray(words) ? words : []).map(w => String(Array.isArray(w) ? w[0] : w || "").toLowerCase().replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""));
   const base = String(lemma || tok[wordIndex] || "").toLowerCase().trim(), out = [];
@@ -1377,6 +1388,13 @@ export function installDictionary(app) {
     if (!nounRows.some(r => isNounSense(r[0])) || String(value.lemma).length < 3 || PHOTO_STOP.has(String(value.lemma).toLowerCase())) return;
     const lemma = String(value.lemma).toLowerCase();
     if (hiddenPhotos().includes(lemma)) return;
+    /* v5.79: если локальная картинка Dual Coding уже есть, вики-фото не тянем —
+       никаких двух конкурирующих изображений и лишних сетевых запросов. */
+    try {
+      const indexes = await loadPackGroup(["dualV2Index", "dualIndex"]);
+      if (!current() && !isCurrent(s)) return;
+      if (resolveDualCodingVisual(lemma, { pos: primaryPosOf(e), v2Index: indexes.dualV2Index, legacyIndex: indexes.dualIndex })) return;
+    } catch { /* индекс недоступен — вики-фото работает как раньше */ }
     const cache = await openExtCache(); let hit = null;
     for (const cand of photoCandidates(s.payload.chunk?.words, s.payload.wordIndex, value.lemma)) {
       if (!current() && !isCurrent(s)) return;
@@ -1409,6 +1427,10 @@ export function installDictionary(app) {
       if (!current()) return;
       if (loaded.britfone && s.meta) s.meta.replaceChildren(...metaBadges(value));
       const block = await buildWordPackNode(lemma, {
+        pos: primaryPosOf(value.enCore || value.enExt || null),
+        showThumb: true,
+        size: 104,
+        zoomable: true,
         onAddWord: async word => {
           try { await api.saveCard({ lemma: word, tags: ["IELTS C1"] }); app.notify("«" + word + "» добавлено в словарь"); }
           catch (error) { app.notify("Не удалось добавить слово: " + error.message); }
@@ -1733,6 +1755,7 @@ if (globalThis.window?.earApp) {
     catch (error) { (event.detail || window.earApp)?.notify(error.message); }
   }, { once: true });
 }
+
 
 
 

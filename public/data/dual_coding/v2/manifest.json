@@ -1,0 +1,24 @@
+{
+ "pack": "monolith_visuals_5k",
+ "version": 2,
+ "pipeline_version": "1.0.0",
+ "generated_at": "2026-12-28T00:52:26Z",
+ "count": 4052,
+ "tileSize": 256,
+ "grid": 4,
+ "sheetCount": 254,
+ "atlasBytes": 35992330,
+ "tiers": {
+  "photo": 466,
+  "scene": 2827,
+  "metaphor": 759
+ },
+ "pos": {
+  "n": 2762,
+  "adj": 412,
+  "v": 876,
+  "adv": 2
+ },
+ "photoCount": 466,
+ "indexDefaults": 4020
+}

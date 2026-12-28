@@ -6,12 +6,13 @@
 
 
 
+
 import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
 import { wordDiff } from "./ielts.js";
 import { cleanWikiGloss } from "./dictionary.js";
-import { attachSrsPackExtras, loadFreqConsensus, loadPackJson, PACK_FILES } from "./packs.js";
+import { attachSrsPackExtras, createDualVisualNode, loadFreqConsensus, loadPackJson, PACK_FILES, resolveDualCodingVisual } from "./packs.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
 export const AWL_SIZE = AWL_WORDS.size;
 export function isAcademicWord(lemma){return AWL_WORDS.has(keyText(lemma));}
@@ -1147,6 +1148,35 @@ const emit = (type,detail) => document.dispatchEvent(new CustomEvent(type,{detai
 const node = (tag,text,className) => {const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(className)e.className=className;return e;};
 const button = (text,fn,className) => {const e=node("button",text,className);e.type="button";e.addEventListener("click",()=>{try{Promise.resolve(fn()).catch(report);}catch(err){report(err);}});return e;};
 const report = e => emit("ear:srserror",e);
+/* v5.79: локальные индексы Dual Coding — грузятся один раз за сессию, без сети на карточку. */
+let dualVisualCtx=null,dualVisualTask=null;
+function dualVisualIndexes(){
+  if(dualVisualCtx)return Promise.resolve(dualVisualCtx);
+  if(dualVisualTask)return dualVisualTask;
+  dualVisualTask=Promise.all([loadPackJson(PACK_FILES.dualV2Index),loadPackJson(PACK_FILES.dualIndex)])
+    .then(([v2,legacy])=>{dualVisualTask=null;const ctx={v2Index:v2||null,legacyIndex:legacy||null};/* пустой ответ не кэшируем: сеть могла отвалиться и стоит повторить. */if(ctx.v2Index||ctx.legacyIndex)dualVisualCtx=ctx;return ctx;})
+    .catch(()=>{dualVisualTask=null;return {v2Index:null,legacyIndex:null};});
+  return dualVisualTask;
+}
+function photoHiddenFor(lemma){
+  try{const list=JSON.parse(globalThis.localStorage?.getItem?.("ear_photo_hidden_v1")||"[]");return Array.isArray(list)&&list.includes(String(lemma||"").toLowerCase());}catch{return false;}
+}
+/* Картинка для кодирования смысла: только после раскрытия ответа или в воронке новых слов. */
+async function attachDualVisual(host,card,{size=144}={}){
+  if(!host||!card)return null;
+  const lemma=keyText(card.lemma);if(!lemma)return null;
+  if(card.imageHidden===true||photoHiddenFor(lemma))return null;
+  try{
+    const ctx=await dualVisualIndexes();
+    const visual=resolveDualCodingVisual(lemma,{pos:card.pos,v2Index:ctx.v2Index,legacyIndex:ctx.legacyIndex});
+    if(!visual)return null;
+    const fig=createDualVisualNode(visual,{size,zoomable:true,label:lemma});
+    if(!fig)return null;
+    const slot=node("div",undefined,"srs-dual-visual");
+    slot.append(fig);host.append(slot);
+    return fig;
+  }catch{return null;}
+}
 /* v5.72: компактные пилюли коллокаций — под словом на подтверждении Топ-5
    и на обороте карточки SRS. Мягкий серый вид, чтобы не спорить со словом. */
 export const collocationPillList = value => (Array.isArray(value) ? value : [])
@@ -2221,31 +2251,38 @@ const fallbackPool = (pos,lang) => {const src=lang==="ru"?FALLBACK_RU:FALLBACK_E
 
 /* ===== v3.3: Визуальный квиз (Dual Coding) ===== */
 const HEX_RE=/^#[0-9a-fA-F]{6}$/;
-export function cardVisual(c){
+/* v5.79: без visualCtx поведение прежнее (цвет и https-фото). С visualCtx подключается
+   локальный атлас Dual Coding v2 и legacy-картинки — без единого сетевого запроса. */
+export function cardVisual(c,visualCtx=null){
   if(!c||c.imageHidden===true)return null;
   const hex=typeof c.colorHex==="string"&&HEX_RE.test(c.colorHex)?c.colorHex.toLowerCase():"";
   const url=typeof c.imageUrl==="string"&&/^https:\/\//.test(c.imageUrl)&&c.imageUrl.length<=500?c.imageUrl:"";
   if(hex)return {kind:"color",hex,url:""};
   if(url)return {kind:"image",hex:"",url};
-  return null;
+  if(!visualCtx)return null;
+  const v=resolveDualCodingVisual(c.lemma,{pos:c.pos,v2Index:visualCtx.v2Index||null,legacyIndex:visualCtx.legacyIndex||null});
+  if(!v)return null;
+  if(v.kind==="atlas")return {...v,hex:""};
+  return {kind:"image",hex:"",url:v.url,key:v.key,credit:v.credit||"",tier:v.tier||"photo",gloss:v.gloss||"",style:v.style||""};
 }
-export const visualCards=cards=>(Array.isArray(cards)?cards:[]).filter(c=>c&&c.status!=="known"&&cardVisual(c));
-export function buildVisualQuizQuestions(cards,limit=8,rng=Math.random){
-  const pool=visualCards(cards);if(pool.length<4)return [];
+export const visualCards=(cards,visualCtx=null)=>(Array.isArray(cards)?cards:[]).filter(c=>c&&c.status!=="known"&&cardVisual(c,visualCtx));
+export function buildVisualQuizQuestions(cards,limit=8,rng=Math.random,visualCtx=null){
+  const pool=visualCards(cards,visualCtx);if(pool.length<4)return [];
   const lemmaKey=c=>keyText(c.lemma),syn=c=>new Set((c.synonyms_en||[]).map(keyText));
-  const info=c=>({key:c.key,lemma:c.lemma,...cardVisual(c)});
+  const visKey=v=>v.hex||v.key||v.url;
+  const info=c=>({...cardVisual(c,visualCtx),key:c.key,lemma:c.lemma});
   const targets=shuffle(pool,rng).slice(0,Math.max(0,Math.min(Math.floor(limit)||0,pool.length)));const out=[];
   for(const t of targets){
     const type=out.length%2===0?"img_to_word":"word_to_img";
-    const v=cardVisual(t),tl=lemmaKey(t),ts=syn(t),tr=keyText(t.translation||"");
-    const sameKind=pool.filter(c=>cardVisual(c).kind===v.kind);
+    const v=cardVisual(t,visualCtx),tl=lemmaKey(t),ts=syn(t),tr=keyText(t.translation||"");
+    const sameKind=pool.filter(c=>cardVisual(c,visualCtx).kind===v.kind);
     const order=[...(sameKind.length>=4?shuffle(sameKind,rng):[]),...shuffle(pool,rng)];
-    const used=new Set([tl]),usedVis=new Set([v.hex||v.url]),picked=[];
+    const used=new Set([tl]),usedVis=new Set([visKey(v)]),picked=[];
     for(const c of order){
       if(picked.length>=3)break;if(c.key===t.key)continue;
-      const l=lemmaKey(c),cv=cardVisual(c);
-      if(used.has(l)||ts.has(l)||syn(c).has(tl)||(tr&&keyText(c.translation||"")===tr)||usedVis.has(cv.hex||cv.url))continue;
-      used.add(l);usedVis.add(cv.hex||cv.url);picked.push(c);
+      const l=lemmaKey(c),cv=cardVisual(c,visualCtx);
+      if(used.has(l)||ts.has(l)||syn(c).has(tl)||(tr&&keyText(c.translation||"")===tr)||usedVis.has(visKey(cv)))continue;
+      used.add(l);usedVis.add(visKey(cv));picked.push(c);
     }
     if(picked.length<3)continue;
     const options=shuffle([t,...picked],rng).map(info);
@@ -3384,6 +3421,8 @@ export function mountSRS(container,app,service){
           else sentence.append(document.createTextNode(part.text));
         }
         card.append(top, badge, sentence);
+        /* v5.79: новое слово кодируется сразу — слово + смысл + картинка. */
+        void attachDualVisual(card, { lemma: item.lemma, pos: item.pos }, { size: 72 });
         const cardPills = collocationPills(item.collocations);
         if (cardPills) card.append(cardPills);
         let startX = 0, dx = 0, dragging = false;
@@ -4439,7 +4478,7 @@ export function mountSRS(container,app,service){
     function reveal(){
       if(revealed||session?.queue[0]!==cardKey)return;revealed=true;try{activeDict?.stop?.();}catch{}answerMs=Date.now()-session.startedAt;
       wordEl.hidden=false;if(ipaEl.textContent)ipaEl.hidden=false;if(ctxText){ctxEl.hidden=false;if(clozeEl&&(promptKind==="cloze"||promptKind==="recognition"))clozeEl.hidden=true;}
-      back.hidden=false;back.classList.add("srs-answer-in");showBtn.hidden=true;if(shouldAutoShowTranslation(c))setRu(true);void attachSrsPackExtras(back,c.lemma);if(!swipeMode)classicRow.hidden=false;fxSound("flip");
+      back.hidden=false;back.classList.add("srs-answer-in");showBtn.hidden=true;if(shouldAutoShowTranslation(c))setRu(true);void attachSrsPackExtras(back,c.lemma);void attachDualVisual(back,c,{size:144});if(!swipeMode)classicRow.hidden=false;fxSound("flip");
       if(typed){const diff=node("p",undefined,"srs-spelling-diff");for(const part of spellingDiff(typed,stage==="active"?activePrompt(ce).answer:c.lemma)){const x=node("span",part.text,part.ok?"srs-letter-ok":"srs-letter-error");if(!part.ok)x.title="Ожидалось: "+(part.expected||"без символа");diff.append(x);}back.prepend(diff);}
       {let r=null;if(L1&&typed.trim())r=checkMeaningAnswer(typed,c,{activeSense,direction:"en"});else if((stage==="passive"||stage==="audio")&&typedRu.trim())r=checkMeaningAnswer(typedRu,c,{activeSense,direction:"ru"});
         if(r){verdict.hidden=false;verdict.dataset.status=r.status;
@@ -4572,17 +4611,19 @@ export function mountSRS(container,app,service){
     clearEwa();ewa={kind,deck:selectedDeck,lang:"en",gen:++ewaGen,onLang:null,langBtn:null,round:0};
     app.audio.cancelShadowing?.("srs-ewa");app.audio.pause();
     openDialog(ewaDialog);
-    if(kind==="quiz")runQuiz();else if(kind==="pairs")runPairs();else if(kind==="visual")runVisual();else runWord();
+    if(kind==="quiz")runQuiz();else if(kind==="pairs")runPairs();else if(kind==="visual")void runVisual().catch(report);else runWord();
   }
   const ewaAlive=gen=>alive&&ewa&&ewa.gen===gen&&ewaDialog.open;
   function speakWord(card){app.audio.pause();return app.dictionary.speak(card.lemma);}
 
-  function visualCount(){return visualCards(service.cards).length;}
-  function startVisualQuiz(){const n=visualCount();if(n<4){app.notify(`Нужно ≥ 4 слов с фото или цветом (сейчас ${n}/4)`);return;}return startEwa("visual");}
-  function runVisual(){
-    const gen=ewa.gen,qs=buildVisualQuizQuestions(service.cards,8);
-    if(!qs.length)return ewaMessage("🖼 Визуальный квиз",`Нужно ≥ 4 слов с фото или цветом (сейчас ${visualCount()}/4)`);
-    const st={i:0,right:0,answered:false},srcOf=async(v,el)=>{if(v.kind==="color"){el.style.backgroundColor=v.hex;return;}const img=node("img");img.alt="";img.decoding="async";img.referrerPolicy="no-referrer";el.append(img);let created="";const src=await resolveImageSrc(v.url,url=>{created=url;});const release=()=>{if(!created)return;try{URL.revokeObjectURL(created);}catch{/* уже освобождён */}created="";};img.addEventListener("load",release,{once:true});img.addEventListener("error",release,{once:true});img.src=src;};
+  function visualCount(){return visualCards(service.cards,dualVisualCtx).length;}
+  async function startVisualQuiz(){const ctx=await dualVisualIndexes();const n=visualCards(service.cards,ctx).length;if(n<4){app.notify(`Нужно ≥ 4 слов с фото, цветом или картинкой (сейчас ${n}/4)`);return;}return startEwa("visual");}
+  async function runVisual(){
+    const gen=ewa.gen,visualCtx=await dualVisualIndexes();
+    if(!ewaAlive(gen))return;
+    const qs=buildVisualQuizQuestions(service.cards,8,Math.random,visualCtx);
+    if(!qs.length)return ewaMessage("🖼 Визуальный квиз",`Нужно ≥ 4 слов с фото, цветом или картинкой (сейчас ${visualCount()}/4)`);
+    const st={i:0,right:0,answered:false},srcOf=async(v,el,size)=>{if(v.kind==="color"){el.style.backgroundColor=v.hex;return;}if(v.kind==="atlas"){const fig=createDualVisualNode(v,{size:size||240,zoomable:false,showCredit:false});if(fig)el.append(fig);return;}const img=node("img");img.alt="";img.decoding="async";img.referrerPolicy="no-referrer";el.append(img);let created="";const src=await resolveImageSrc(v.url,url=>{created=url;});const release=()=>{if(!created)return;try{URL.revokeObjectURL(created);}catch{/* уже освобождён */}created="";};img.addEventListener("load",release,{once:true});img.addEventListener("error",release,{once:true});img.src=src;};
     const draw=()=>{
       if(!ewaAlive(gen))return;st.answered=false;
       if(st.i>=qs.length)return ewaDone("🖼 Визуальный квиз",`С первой попытки: ${st.right} из ${qs.length}`,"Ещё раунд",()=>startEwa("visual"));
@@ -4590,11 +4631,11 @@ export function mountSRS(container,app,service){
       if(!card){st.i++;return draw();}
       const head=node("div",undefined,"srs-vq-head"),opts=node("div",undefined,q.type==="img_to_word"?"srs-options srs-vq-words":"srs-vq-grid"),next=button("Дальше",()=>{st.i++;draw();},"srs-primary"),sound=button("🔊 Озвучить",()=>speakWord(card),"srs-secondary srs-vq-sound");next.hidden=true;sound.hidden=true;
       const btns=[];
-      if(q.type==="img_to_word"){const pv=node("div",undefined,"srs-vq-visual");pv.setAttribute("role","img");pv.setAttribute("aria-label","Картинка или цвет: какое это слово?");void srcOf(q.prompt,pv);head.append(pv,node("p","Какое это слово?","srs-muted"));}
+      if(q.type==="img_to_word"){const pv=node("div",undefined,"srs-vq-visual");pv.setAttribute("role","img");pv.setAttribute("aria-label","Картинка или цвет: какое это слово?");void srcOf(q.prompt,pv,180);head.append(pv,node("p","Какое это слово?","srs-muted"));}
       else head.append(node("h2",card.lemma,"srs-word"),node("p","Выберите подходящую картинку или цвет","srs-muted"));
       q.options.forEach((o,idx)=>{
         const b=button("",()=>choose(idx),q.type==="img_to_word"?"srs-option srs-vq-word":"srs-vq-cell");
-        if(q.type==="img_to_word")b.textContent=o.lemma;else{b.setAttribute("aria-label","Вариант "+(idx+1));const v=node("span",undefined,"srs-vq-visual srs-vq-small");void srcOf(o,v);b.append(v);}
+        if(q.type==="img_to_word")b.textContent=o.lemma;else{b.setAttribute("aria-label","Вариант "+(idx+1));const v=node("span",undefined,"srs-vq-visual srs-vq-small");void srcOf(o,v,96);b.append(v);}
         btns.push(b);opts.append(b);
       });
       body.append(head,opts,sound,next);
@@ -5074,6 +5115,7 @@ export async function installSRS(app){
 function boot(app){void installSRS(app).catch(e=>app.notify("SRS: "+e.message));}
 if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
+
 
 
 
