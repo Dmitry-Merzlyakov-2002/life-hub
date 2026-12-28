@@ -181,7 +181,7 @@ export function matchesTopicRelevance(article, topicId) {
   const pattern = NEWS_TOPIC_RELEVANCE[String(topicId || "").toLowerCase()];
   if (!pattern) return true;
   const text = normalizeNewsText([
-    article?.title, article?.origTitle, article?.summary, article?.details, article?.query
+    article?.title, article?.origTitle, article?.summary, article?.origSummary, article?.details, article?.query
   ].filter(Boolean).join(" ")).toLowerCase();
   if (!text) return false;
   return pattern.test(text);
@@ -782,6 +782,7 @@ export function parseNewsMatrixPayload(payload, regionId = "world") {
       title: trimToCompleteSentence(title, 180),
       origTitle: String(story.origTitle || story.title || title).slice(0, 240),
       summary: normalizeNewsText(story.summary || story.details || "").slice(0, 600),
+      origSummary: normalizeNewsText(story.origSummary || story.summary || story.details || "").slice(0, 600),
       details: normalizeNewsText(story.details || "").slice(0, 900),
       source: String(story.source || story.publisher || newsSourceDomain(url) || "").slice(0, 120),
       url,
@@ -843,30 +844,49 @@ export function parseNewsMatrixCuration(raw, cards) {
   const list = Array.isArray(cards) ? cards.slice() : [];
   let data = raw;
   if (typeof raw === "string") {
-    const start = raw.indexOf("{");
-    const end = raw.lastIndexOf("}");
-    if (start < 0 || end <= start) return list;
-    try { data = JSON.parse(raw.slice(start, end + 1)); } catch { return list; }
+    const trimmed = raw.trim();
+    const objStart = trimmed.indexOf("{");
+    const objEnd = trimmed.lastIndexOf("}");
+    const arrStart = trimmed.indexOf("[");
+    const arrEnd = trimmed.lastIndexOf("]");
+    const useArr = arrStart >= 0 && arrEnd > arrStart && (objStart < 0 || arrStart < objStart);
+    const slice = useArr ? trimmed.slice(arrStart, arrEnd + 1) : (objStart >= 0 && objEnd > objStart ? trimmed.slice(objStart, objEnd + 1) : "");
+    if (!slice) return list;
+    try { data = JSON.parse(slice); } catch { return list; }
   }
-  const rows = Array.isArray(data) ? data : Array.isArray(data?.cards) ? data.cards : Array.isArray(data?.items) ? data.items : [];
+  const rows = Array.isArray(data) ? data
+    : Array.isArray(data?.cards) ? data.cards
+    : Array.isArray(data?.items) ? data.items
+    : Array.isArray(data?.stories) ? data.stories
+    : Array.isArray(data?.news) ? data.news
+    : Array.isArray(data?.articles) ? data.articles
+    : Array.isArray(data?.results) ? data.results : [];
   const byCell = new Map();
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
-    const cellId = String(row.cellId || "");
-    if (!byCell.has(cellId)) byCell.set(cellId, row);
+    const rawId = String(row.cellId || row.cell_id || row.id || "").trim().toLowerCase();
+    if (rawId && !byCell.has(rawId)) byCell.set(rawId, row);
+    const topic = String(row.topicId || row.topic_id || row.topic || "").trim().toLowerCase();
+    if (topic && !byCell.has(topic)) byCell.set(topic, row);
   }
-  for (const card of list) {
-    const row = byCell.get(card.cellId);
-    if (!row) continue;
-    const title = normalizeNewsText(row.title || "").slice(0, 180);
+  const positionalFallback = byCell.size === 0 && rows.length === list.length;
+  list.forEach((card, idx) => {
+    const cid = String(card.cellId || "").toLowerCase();
+    const tid = String(card.topicId || "").toLowerCase();
+    const row = byCell.get(cid)
+      || byCell.get(cid.replace(":", "_"))
+      || byCell.get(tid)
+      || (positionalFallback ? rows[idx] : null);
+    if (!row) return;
+    const title = normalizeNewsText(row.title || row.headline || "").slice(0, 180);
     const summary = normalizeNewsText(row.summary || "").slice(0, 600);
     const details = normalizeNewsText(row.details || "").slice(0, 900);
-    const whyTop = normalizeNewsText(row.whyTop || "").slice(0, 220);
+    const whyTop = normalizeNewsText(row.whyTop || row.why_top || "").slice(0, 220);
     if (title) card.title = trimToCompleteSentence(title, 180);
     if (summary) card.summary = summary;
     if (details) card.details = details;
     if (whyTop) card.whyTop = whyTop;
-  }
+  });
   return list;
 }
 
@@ -3910,7 +3930,8 @@ export async function mount(container, ctx = {}) {
       const { data } = await ai.callJson({
         system: "Ты выпускающий редактор MONOLITH. Выбираешь главные новости для матрицы 3 × 7 и пишешь кратко по-русски без выдумок.",
         user: buildNewsMatrixPrompt(cards, region.id),
-        maxTokens: 2400,
+        maxTokens: 3600,
+        thinkingBudget: 0,
         timeoutMs: 28000,
         signal: matrixAbort?.signal
       });

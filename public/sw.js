@@ -623,4 +623,4 @@ self.addEventListener("notificationclick", event => {
     await self.clients.openWindow(target);
   })());
 });
-/* v5.81: monolith artwork + news 21/21 + cloud cache refresh 5 */
+/* v5.81: monolith artwork + news 21/21 + cloud cache refresh 6 */
