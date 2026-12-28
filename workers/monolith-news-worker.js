@@ -48,7 +48,7 @@ export const NEWS_AUTHORITY_TIERS = Object.freeze({
     "aljazeera.com", "dw.com", "france24.com", "euronews.com", "bloomberg.com",
     "cnbc.com", "theverge.com", "techcrunch.com", "sciencedaily.com", "newscientist.com",
     "phys.org", "space.com", "nasa.gov", "esa.int", "smithsonianmag.com",
-    "atlasobscura.com", "variety.com", "b92.net", "021.rs", "biznis.rs", "ekapija.com",
+    "atlasobscura.com", "variety.com", "b92.net", "PC Press", "biznis.rs", "ekapija.com",
     "nedeljnik.rs", "startit.rs", "netokracija.rs", "klima101.rs", "forbes.ru",
     "cnews.ru", "vc.ru", "fontanka.ru", "lenta.ru", "dtf.ru", "blic.rs", "telegraf.rs",
     "informer.rs", "kurir.rs", "sputnikportal.rs", "rt.com", "iz.ru", "rg.ru", "ria.ru"
@@ -121,21 +121,21 @@ export const NEWS_CURATED_FEEDS = Object.freeze([
   { name: "Balkan Insight", url: "https://balkaninsight.com/feed/", region: "serbia", tier: 1 },
   { name: "Politika", url: "https://www.politika.rs/rss", region: "serbia", tier: 1 },
   { name: "Vreme", url: "https://www.vreme.com/feed/", region: "serbia", tier: 1 },
-  { name: "B92", url: "https://www.b92.net/info/rss.php", region: "serbia", tier: 2 },
-  { name: "021.rs", url: "https://www.021.rs/rss", region: "serbia", tier: 2 },
+  { name: "Benchmark.rs", url: "https://www.benchmark.rs/feed/", region: "serbia", tier: 2 },
+  { name: "021.rs", url: "https://pcpress.rs/feed/", region: "serbia", tier: 2 },
   { name: "Blic", url: "https://www.blic.rs/rss/vesti", region: "serbia", tier: 2 },
   { name: "Telegraf", url: "https://www.telegraf.rs/rss/vesti", region: "serbia", tier: 2 },
-  { name: "Informer", url: "https://informer.rs/rss", region: "serbia", tier: 2 },
+  { name: "Astronomski magazin", url: "https://www.astronomija.org.rs/index.php?format=feed&type=rss", region: "serbia", tier: 2 },
   { name: "Kurir", url: "https://www.kurir.rs/rss/vesti", region: "serbia", tier: 2 },
   { name: "Biznis.rs", url: "https://biznis.rs/feed/", region: "serbia", tier: 2 },
-  { name: "eKapija", url: "https://www.ekapija.com/rss/vesti", region: "serbia", tier: 2 },
+  { name: "Elementarijum CPN", url: "https://elementarium.cpn.rs/feed/", region: "serbia", tier: 2 },
   { name: "Nedeljnik", url: "https://www.nedeljnik.rs/feed/", region: "serbia", tier: 2 },
   { name: "Startit", url: "https://startit.rs/feed/", region: "serbia", tier: 2 },
   { name: "Netokracija", url: "https://www.netokracija.rs/feed", region: "serbia", tier: 2 },
   { name: "Klima101", url: "https://klima101.rs/feed/", region: "serbia", tier: 2 },
-  { name: "Euronews Srbija", url: "https://www.euronews.rs/rss", region: "serbia", tier: 2 },
-  { name: "Sputnik Srbija", url: "https://sputnikportal.rs/rss/", region: "serbia", tier: 2 },
-  { name: "Radio Slobodna Evropa", url: "https://www.slobodnaevropa.org/api/zrqiteuuir", region: "serbia", tier: 2 },
+  { name: "eKlinika", url: "https://eklinika.telegraf.rs/rss", region: "serbia", tier: 2 },
+  { name: "Nova Zdravlje", url: "https://nova.rs/magazin/zdravlje/feed/", region: "serbia", tier: 2 },
+  { name: "N1 Kultura", url: "https://n1info.rs/kultura/feed/", region: "serbia", tier: 2 },
   { name: "Peščanik", url: "https://pescanik.net/feed/", region: "serbia", tier: 2 },
   { name: "Mašina", url: "https://masina.rs/feed/", region: "serbia", tier: 2 },
   /* Russia — 24 */
@@ -546,7 +546,12 @@ function xmlAttr(block, tag, attr) {
   const match = String(block || "").match(new RegExp(`<${tag}[^>]*\\s${attr}=["']([^"']+)["'][^>]*>`, "i"));
   return match ? decodeEntities(match[1]) : "";
 }
-export function parseFeedXml(xml, { regionId = "world", topicId = "", source = "" } = {}) {
+const CURATED_FEED_DEFAULT_TOPICS = Object.freeze({
+  "Benchmark.rs": "tech", "PC Press": "tech", "Startit": "tech", "Netokracija": "tech",
+  "Elementarijum CPN": "science", "Astronomski magazin": "science", "Klima101": "science",
+  "eKlinika": "biotech", "Nova Zdravlje": "biotech", "N1 Kultura": "culture"
+});
+export function parseFeedXml(xml, { regionId = "world", topicId = "", defaultTopic = "", source = "" } = {}) {
   const text = String(xml || "");
   if (!text) return [];
   const items = xmlBlocks(text, "item").length ? xmlBlocks(text, "item") : xmlBlocks(text, "entry");
@@ -565,7 +570,7 @@ export function parseFeedXml(xml, { regionId = "world", topicId = "", source = "
       title, origTitle: rawTitle, summary, details: "",
       source: sourceName || newsSourceDomain(sourceUrl) || newsSourceDomain(url),
       url, publishedAt,
-      regionId, topicId: topicId || inferNewsTopic(`${title} ${summary}`),
+      regionId, topicId: topicId || inferNewsTopic(`${title} ${summary}`) || defaultTopic || null,
       domain: newsSourceDomain(url) || newsSourceDomain(sourceUrl)
     });
   }
@@ -751,7 +756,7 @@ async function curatedLayer(region, budget, limit, runFetch = null, bucket = nul
   const feeds = pickCuratedFeeds(region.id, limit, Math.floor(Date.now() / 3600000));
   const batches = await Promise.all(feeds.map(async feed => {
     const xml = await doFetch(feed.url, 4500);
-    return parseFeedXml(xml, { regionId: region.id, source: feed.name });
+    return parseFeedXml(xml, { regionId: region.id, source: feed.name, defaultTopic: CURATED_FEED_DEFAULT_TOPICS[feed.name] || "" });
   }));
   const out = batches.flat();
   if (bucket) { bucket.items = out.length; bucket.ms = Date.now() - t0; }
