@@ -588,21 +588,68 @@ function textResponse(text, status = 200) {
   return new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "access-control-allow-origin": "*" } });
 }
 function createBudget(limit = NEWS_MAX_SUBREQUESTS - 2) { return { left: Math.max(0, limit), used: 0 }; }
-async function fetchText(url, budget, timeoutMs = 8000) {
+function createLimiter(max = 5) {
+  let active = 0;
+  const queue = [];
+  const next = () => {
+    while (active < max && queue.length) {
+      const job = queue.shift();
+      active += 1;
+      Promise.resolve().then(job.fn).then(job.resolve, job.reject).finally(() => { active -= 1; next(); });
+    }
+  };
+  return fn => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
+}
+async function fetchText(url, budget, timeoutMs = 8000, bucket = null) {
   if (!budget || budget.left <= 0) return "";
   budget.left -= 1;
   budget.used += 1;
+  const ms = Math.max(1000, Number(timeoutMs) || 8000);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Math.max(1000, Number(timeoutMs) || 8000));
+  let timer;
+  let done = false;
+  const record = status => {
+    if (!bucket || done) return;
+    done = true;
+    const k = String(status);
+    bucket.statuses[k] = (bucket.statuses[k] || 0) + 1;
+  };
+  if (bucket) bucket.req += 1;
+  const timeoutPromise = new Promise(resolve => {
+    timer = setTimeout(() => {
+      try { controller.abort(); } catch {}
+      record("timeout");
+      resolve("");
+    }, ms);
+  });
+  const workPromise = (async () => {
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          "user-agent": "MONOLITH-News-Matrix/5.66 (+https://monolith.local)",
+          accept: "application/rss+xml, application/xml, application/json, text/xml, */*"
+        }
+      });
+      if (!response.ok) {
+        record(response.status);
+        try { await response.body?.cancel?.(); } catch {}
+        return "";
+      }
+      record(response.status);
+      const text = await response.text();
+      if (bucket && text) bucket.ok += 1;
+      return text;
+    } catch {
+      record("neterr");
+      return "";
+    }
+  })();
   try {
-    const response = await fetch(url, {
-      signal: controller.signal,
-      headers: { "user-agent": "MONOLITH-News-Matrix/5.66 (+https://monolith.local)", accept: "application/rss+xml, application/xml, application/json, text/xml, */*" }
-    });
-    if (!response.ok) return "";
-    return await response.text();
-  } catch { return ""; }
-  finally { clearTimeout(timer); }
+    return await Promise.race([workPromise, timeoutPromise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 function parseGdeltDate(value) {
   const digits = String(value || "").replace(/\D/g, "");
@@ -647,9 +694,11 @@ function dedupeRawCandidates(items) {
   return out;
 }
 
-async function googleLayer(region, budget, budgetCap) {
+async function googleLayer(region, budget, budgetCap, runFetch = null, bucket = null) {
+  const t0 = Date.now();
+  const doFetch = runFetch || ((u, ms) => fetchText(u, budget, ms, bucket));
   const first = await Promise.all(NEWS_TOPICS.map(async topic => {
-    const xml = await fetchText(buildGoogleNewsUrl(region.id, topic.id, "1d"), budget, 6500);
+    const xml = await doFetch(buildGoogleNewsUrl(region.id, topic.id, "1d"), 3000);
     return { topicId: topic.id, xml };
   }));
   const byTopic = new Map();
@@ -660,12 +709,13 @@ async function googleLayer(region, budget, budgetCap) {
     if (rows.length < 4) thin.push(entry.topicId);
   }
   let widened = 0;
-  const wave3d = thin.slice(0, Math.max(0, Math.min(budgetCap, budget.left - 2)));
+  const firstTotal = [...byTopic.values()].reduce((s, r) => s + r.length, 0);
+  const wave3d = firstTotal > 0 ? thin.slice(0, Math.max(0, Math.min(budgetCap, budget.left - 2))) : [];
   if (wave3d.length) {
     widened += wave3d.length;
     const extra3 = await Promise.all(wave3d.map(async topicId => ({
       topicId,
-      rows: parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "3d"), budget, 6500), { regionId: region.id, topicId })
+      rows: parseFeedXml(await doFetch(buildGoogleNewsUrl(region.id, topicId, "3d"), 5000), { regionId: region.id, topicId })
     })));
     for (const item of extra3) {
       byTopic.set(item.topicId, dedupeRawCandidates([...byTopic.get(item.topicId), ...item.rows]));
@@ -677,34 +727,50 @@ async function googleLayer(region, budget, budgetCap) {
   if (wave7d.length) {
     const extra7 = await Promise.all(wave7d.map(async topicId => ({
       topicId,
-      rows: parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "7d"), budget, 6500), { regionId: region.id, topicId })
+      rows: parseFeedXml(await doFetch(buildGoogleNewsUrl(region.id, topicId, "7d"), 5000), { regionId: region.id, topicId })
     })));
     for (const item of extra7) {
       byTopic.set(item.topicId, dedupeRawCandidates([...byTopic.get(item.topicId), ...item.rows]));
     }
   }
-  return [...byTopic.values()].flat();
+  const out = [...byTopic.values()].flat();
+  if (bucket) { bucket.items = out.length; bucket.ms = Date.now() - t0; }
+  return out;
 }
-async function gdeltLayer(region, budget) {
-  const text = await fetchText(buildGdeltUrl(region.id), budget, GDELT_TIMEOUT_MS);
-  return parseGdeltArticles(text, region.id);
+async function gdeltLayer(region, budget, runFetch = null, bucket = null) {
+  const t0 = Date.now();
+  const doFetch = runFetch || ((u, ms) => fetchText(u, budget, ms, bucket));
+  const text = await doFetch(buildGdeltUrl(region.id), GDELT_TIMEOUT_MS);
+  const out = parseGdeltArticles(text, region.id);
+  if (bucket) { bucket.items = out.length; bucket.ms = Date.now() - t0; }
+  return out;
 }
-async function curatedLayer(region, budget, limit) {
+async function curatedLayer(region, budget, limit, runFetch = null, bucket = null) {
+  const t0 = Date.now();
+  const doFetch = runFetch || ((u, ms) => fetchText(u, budget, ms, bucket));
   const feeds = pickCuratedFeeds(region.id, limit, Math.floor(Date.now() / 3600000));
   const batches = await Promise.all(feeds.map(async feed => {
-    const xml = await fetchText(feed.url, budget, 5000);
+    const xml = await doFetch(feed.url, 4500);
     return parseFeedXml(xml, { regionId: region.id, source: feed.name });
   }));
-  return batches.flat();
+  const out = batches.flat();
+  if (bucket) { bucket.items = out.length; bucket.ms = Date.now() - t0; }
+  return out;
 }
 
 export async function buildRegionMatrix(regionId, { budget = createBudget(), now = Date.now(), directLimit = 18, widenCap = 3, includeRaw = false } = {}) {
   const region = NEWS_REGIONS.find(item => item.id === regionId) || NEWS_REGIONS[0];
-  const [google, gdelt, curated] = await Promise.all([
-    googleLayer(region, budget, widenCap),
-    gdeltLayer(region, budget),
-    curatedLayer(region, budget, directLimit)
+  const limiter = createLimiter(5);
+  const makeBucket = () => ({ req: 0, ok: 0, items: 0, ms: 0, statuses: {} });
+  const googleBucket = makeBucket();
+  const gdeltBucket = makeBucket();
+  const curatedBucket = makeBucket();
+  const [curated, google, gdelt] = await Promise.all([
+    curatedLayer(region, budget, directLimit, (u, ms) => limiter(() => fetchText(u, budget, ms, curatedBucket)), curatedBucket),
+    googleLayer(region, budget, widenCap, (u, ms) => limiter(() => fetchText(u, budget, ms, googleBucket)), googleBucket),
+    gdeltLayer(region, budget, (u, ms) => limiter(() => fetchText(u, budget, ms, gdeltBucket)), gdeltBucket)
   ]);
+  const tRank = Date.now();
   const candidates = dedupeRawCandidates([...google, ...gdelt, ...curated].map(item => ({ ...item, regionId: region.id })));
   const cells = [];
   for (const topic of NEWS_TOPICS) {
@@ -720,6 +786,7 @@ export async function buildRegionMatrix(regionId, { budget = createBudget(), now
     });
   }
   dedupeMatrixCells(cells);
+  const rankMs = Date.now() - tRank;
   const outlets = new Set(candidates.map(item => item.domain || newsSourceDomain(item.url)).filter(Boolean));
   return {
     regionId: region.id,
@@ -727,6 +794,7 @@ export async function buildRegionMatrix(regionId, { budget = createBudget(), now
     totalPoolScanned: candidates.length,
     outlets: outlets.size,
     subrequestsUsed: budget.used,
+    layerStats: { google: googleBucket, gdelt: gdeltBucket, curated: curatedBucket, rankMs },
     cells,
     ...(includeRaw ? { candidates } : {})
   };
@@ -741,7 +809,7 @@ async function cachedJson(request, cacheKey, fresh, producer) {
     } catch { /* cache is best effort */ }
   }
   const response = await producer();
-  if (cache) {
+  if (cache && response.ok && response.headers.get("x-monolith-cacheable") !== "0") {
     try {
       const put = cache.put(cacheKey, response.clone());
       if (typeof put?.catch === "function") put.catch(() => {});
@@ -777,7 +845,8 @@ async function handleMatrix(request, url) {
     return jsonResponse(result, 200, {
       "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`,
       "x-monolith-worker": "5.66",
-      "x-monolith-subrequests": String(budget.used)
+      "x-monolith-subrequests": String(budget.used),
+      "x-monolith-cacheable": Number(result?.totalPoolScanned) > 0 ? "1" : "0"
     });
   });
 }
