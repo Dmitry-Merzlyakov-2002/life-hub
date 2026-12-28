@@ -555,7 +555,7 @@ export function createCloudSync(app) {
     auth = sdk.auth(firebaseApp);
     db = sdk.firestore(firebaseApp);
     try {
-      /* v5.81: avoid Firestore localStorage tab-sync writes that hit 5MB QuotaExceededError on mobile */
+      /* v5.81: skip enablePersistence() to avoid Firestore localStorage tab-sync writes that hit 5MB QuotaExceededError on mobile */
       if (typeof localStorage !== "undefined") {
         const stale = [];
         for (let i = 0; i < localStorage.length; i += 1) {
