@@ -2041,10 +2041,10 @@ export function installHub(app, options = {}) {
 
     clipped.append(sheenRect);
     svg.append(base, rubbleA, rubbleB, rubbleC, body, shadowSide, leftFacet, coreGlow, coreShape, coreInner, coreHot, veinA, veinB, crackA, crackB, crackC, clipped, outline, crownA);
-    svg.hidden = true;
+    svg.style.display = "none";
     const art = el("img", { class: "hub-monolith-img", alt: "", "aria-hidden": "true", "data-testid": "hub-monolith-img" });
     art.decoding = "async";
-    art.addEventListener("error", () => { art.remove(); svg.hidden = false; }, { once: true });
+    art.addEventListener("error", () => { art.remove(); svg.style.display = ""; }, { once: true });
     art.src = "./data/monolith_art.jpg";
     wrap.append(aura, halo, art, svg);
     wrap.addEventListener("click", () => closeQuote(false));
