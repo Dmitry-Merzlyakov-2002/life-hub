@@ -1249,7 +1249,9 @@ export function formatNewsDate(value, now = Date.now()) {
 /* Карточке нужен перевод: заголовок не русский. Русские карточки не переводят. */
 export function needsNewsTranslation(item) {
   if (!item) return false;
-  return !isMostlyRussian(item.title);
+  if (isMostlyRussian(item.title)) return false;
+  if (item.summary && /[\u0410-\u042f\u0430-\u044f\u0401\u0451]{3,}/.test(String(item.title || "")) && isMostlyRussian(`${item.title || ""} ${item.summary}`)) return false;
+  return true;
 }
 
 const NEWS_REFUSAL_PHRASES = Object.freeze([
@@ -3909,7 +3911,7 @@ export async function mount(container, ctx = {}) {
         system: "Ты выпускающий редактор MONOLITH. Выбираешь главные новости для матрицы 3 × 7 и пишешь кратко по-русски без выдумок.",
         user: buildNewsMatrixPrompt(cards, region.id),
         maxTokens: 2400,
-        timeoutMs: 9000,
+        timeoutMs: 28000,
         signal: matrixAbort?.signal
       });
       return parseNewsMatrixCuration(data, cards);
@@ -3937,7 +3939,7 @@ export async function mount(container, ctx = {}) {
       const fetched = await Promise.all(NEWS_REGIONS.map(async region => {
         const url = `${base}/matrix?region=${encodeURIComponent(region.id)}${force ? "&fresh=1" : ""}`;
         try {
-          const payload = await fetchJson(url, 22000, controller.signal);
+          const payload = await fetchJson(url, 45000, controller.signal);
           return { region, ...parseNewsMatrixPayload(payload, region.id) };
         } catch { return { region, cards: [], poolScanned: 0, outlets: 0 }; }
       }));

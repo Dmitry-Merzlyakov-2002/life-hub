@@ -649,7 +649,7 @@ function dedupeRawCandidates(items) {
 
 async function googleLayer(region, budget, budgetCap) {
   const first = await Promise.all(NEWS_TOPICS.map(async topic => {
-    const xml = await fetchText(buildGoogleNewsUrl(region.id, topic.id, "1d"), budget, 9000);
+    const xml = await fetchText(buildGoogleNewsUrl(region.id, topic.id, "1d"), budget, 6500);
     return { topicId: topic.id, xml };
   }));
   const byTopic = new Map();
@@ -660,15 +660,27 @@ async function googleLayer(region, budget, budgetCap) {
     if (rows.length < 4) thin.push(entry.topicId);
   }
   let widened = 0;
-  for (const topicId of thin) {
-    if (widened >= budgetCap || budget.left <= 2) break;
-    const three = parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "3d"), budget, 9000), { regionId: region.id, topicId });
-    byTopic.set(topicId, dedupeRawCandidates([...byTopic.get(topicId), ...three]));
-    widened += 1;
-    if (byTopic.get(topicId).length < 4 && widened < budgetCap && budget.left > 2) {
-      const seven = parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "7d"), budget, 9000), { regionId: region.id, topicId });
-      byTopic.set(topicId, dedupeRawCandidates([...byTopic.get(topicId), ...seven]));
-      widened += 1;
+  const wave3d = thin.slice(0, Math.max(0, Math.min(budgetCap, budget.left - 2)));
+  if (wave3d.length) {
+    widened += wave3d.length;
+    const extra3 = await Promise.all(wave3d.map(async topicId => ({
+      topicId,
+      rows: parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "3d"), budget, 6500), { regionId: region.id, topicId })
+    })));
+    for (const item of extra3) {
+      byTopic.set(item.topicId, dedupeRawCandidates([...byTopic.get(item.topicId), ...item.rows]));
+    }
+  }
+  const stillThin = wave3d.filter(topicId => byTopic.get(topicId).length < 4);
+  const leftCap = Math.max(0, Math.min(budgetCap - widened, budget.left - 2));
+  const wave7d = stillThin.slice(0, leftCap);
+  if (wave7d.length) {
+    const extra7 = await Promise.all(wave7d.map(async topicId => ({
+      topicId,
+      rows: parseFeedXml(await fetchText(buildGoogleNewsUrl(region.id, topicId, "7d"), budget, 6500), { regionId: region.id, topicId })
+    })));
+    for (const item of extra7) {
+      byTopic.set(item.topicId, dedupeRawCandidates([...byTopic.get(item.topicId), ...item.rows]));
     }
   }
   return [...byTopic.values()].flat();
@@ -680,7 +692,7 @@ async function gdeltLayer(region, budget) {
 async function curatedLayer(region, budget, limit) {
   const feeds = pickCuratedFeeds(region.id, limit, Math.floor(Date.now() / 3600000));
   const batches = await Promise.all(feeds.map(async feed => {
-    const xml = await fetchText(feed.url, budget, 6500);
+    const xml = await fetchText(feed.url, budget, 5000);
     return parseFeedXml(xml, { regionId: region.id, source: feed.name });
   }));
   return batches.flat();
@@ -688,9 +700,11 @@ async function curatedLayer(region, budget, limit) {
 
 export async function buildRegionMatrix(regionId, { budget = createBudget(), now = Date.now(), directLimit = 18, widenCap = 3, includeRaw = false } = {}) {
   const region = NEWS_REGIONS.find(item => item.id === regionId) || NEWS_REGIONS[0];
-  const google = await googleLayer(region, budget, widenCap);
-  const gdelt = await gdeltLayer(region, budget);
-  const curated = await curatedLayer(region, budget, directLimit);
+  const [google, gdelt, curated] = await Promise.all([
+    googleLayer(region, budget, widenCap),
+    gdeltLayer(region, budget),
+    curatedLayer(region, budget, directLimit)
+  ]);
   const candidates = dedupeRawCandidates([...google, ...gdelt, ...curated].map(item => ({ ...item, regionId: region.id })));
   const cells = [];
   for (const topic of NEWS_TOPICS) {

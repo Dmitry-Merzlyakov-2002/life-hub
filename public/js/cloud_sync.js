@@ -555,8 +555,16 @@ export function createCloudSync(app) {
     auth = sdk.auth(firebaseApp);
     db = sdk.firestore(firebaseApp);
     try {
-      await db.enablePersistence({ synchronizeTabs: true });
-    } catch { /* несколько вкладок или Safari — работаем без persistence */ }
+      /* v5.81: avoid Firestore localStorage tab-sync writes that hit 5MB QuotaExceededError on mobile */
+      if (typeof localStorage !== "undefined") {
+        const stale = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith("firestore_")) stale.push(k);
+        }
+        for (const k of stale) { try { localStorage.removeItem(k); } catch {} }
+      }
+    } catch { /* cleanup optional */ }
     auth.onAuthStateChanged(next => {
       user = next || null;
       hydratedUid = "";
