@@ -1406,4 +1406,7 @@
   .habits-field input[type="time"] { min-height: 44px; font-size: 16px; }
 }
 
-
+/* ===== v5.83 (UX1): светлая тема — будущие дни, «сегодня» и название привычки ===== */
+:root[data-mode="light"] .habits-root .habits-cell[data-future="true"] { opacity: .52 !important; color: var(--muted); }
+:root[data-mode="light"] .habits-root .habits-center-marker-text { color: var(--accent); opacity: 1; font-weight: 650; }
+:root[data-mode="light"] .habits-root .habits-strip { background: transparent; }

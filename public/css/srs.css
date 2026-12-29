@@ -925,6 +925,13 @@
 .srs-funnel-seed { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
 .srs-funnel-input { font-size: 16px; }
 .srs-funnel-parse, .srs-funnel-finish, .srs-funnel-promote { min-height: 48px; width: 100%; }
+/* v5.83 (UX2): главное действие воронки всегда акцентное. Общее правило `.srs-triage button` иначе перекрашивает его в серый. */
+.srs-triage button.srs-funnel-parse,
+.srs-triage button.srs-funnel-finish,
+.srs-triage button.srs-funnel-promote {
+  background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); border: 1px solid var(--accent-fill, var(--accent));
+  font-weight: 650; text-align: center; justify-content: center;
+}
 .srs-funnel-found { margin: 0; font-weight: 600; }
 .srs-funnel-hint, .srs-funnel-backlog { margin: 0; }
 .srs-funnel-top .srs-triage-row { align-items: flex-start; }

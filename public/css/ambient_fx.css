@@ -1289,4 +1289,32 @@ body.ambience-open { overflow: hidden; }
 /* v5.52: минимальная тач-зона 44px. */
 .ambience-channel-grid .ambience-layer-slider, .ambience-custom-loop, .ambience-sleep-pill, .ambience-scene, .ambience-sheet .ambience-category-tabs .ambience-category-tab, .ambience-top-tab, .ambience-sleep .ambience-reset, .ambience-mix-chip, .ambience-card-slot, .ambience-mix-close, .ambience-sheet .ambience-card-fav, .focus-preset, .focus-stepper, .focus-toggle, .focus-autoplay-mix { min-height: 44px; }
 
+/* ===== v5.83 (UX1): одна высота листа на «Атмосфера», «Фокус», «Музыка темы» =====
+   760px, а не 680: иначе «Начать фокус» уходит под нижний край. */
+.ambience-panel { display: flex; flex-direction: column; height: min(92svh, 760px); min-height: min(82svh, 680px); max-height: 92svh; }
+.ambience-panel > * { flex: 0 0 auto; }
+.ambience-panel > .ambience-pane { flex: 1 0 auto; }
+.ambience-panel > .ambience-pane[data-pane="focus"] { align-content: start; }
+@media (min-width: 640px) {
+  .ambience-sheet { place-items: center; }
+  .ambience-panel {
+    padding-bottom: 0;
+    border-radius: 22px; border: 1px solid var(--border);
+    box-shadow: 0 28px 90px rgb(0 0 0 / 0.42);
+  }
+  .ambience-panel > .ambience-pane[data-pane="focus"],
+  .ambience-panel > .ambience-pane[data-pane="music"] { padding-bottom: 22px; }
+  /* Транспорт липнет к низу центрированного листа, а не к низу окна. */
+  .ambience-panel > .ambience-pane[data-pane="atmosphere"] { display: flex; flex-direction: column; padding-bottom: 0; }
+  .ambience-pane[data-pane="atmosphere"] > * { flex-shrink: 0; }
+  .ambience-pane[data-pane="atmosphere"] > .ambience-dock-transport {
+    position: sticky; left: auto; bottom: 0; transform: none;
+    width: auto; margin: auto -16px 0;
+  }
+}
 
+/* v5.83: ритуал фокуса читается по центру. */
+.focus-presets { flex-wrap: wrap; justify-content: center; overflow-x: visible; }
+.focus-custom, .focus-actions, .focus-complete-actions, .focus-comfort { justify-content: center; }
+.focus-actions .focus-start { display: inline-flex; align-items: center; justify-content: center; min-width: min(220px, 100%); text-align: center; }
+.focus-stats { text-align: center; }

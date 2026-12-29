@@ -1318,6 +1318,27 @@ export function h(tag, cls, ...children) {
 }
 const btn = (text, cls, fn) => { const b = h("button", cls, text); b.type = "button"; if (fn) b.addEventListener("click", fn); return b; };
 
+/* v5.83 (UX2): монохромные значки плиток хаба вместо цветных эмодзи (штрих currentColor). */
+const TILE_ICON_PATHS = Object.freeze({
+  writing: ["M5 16.5 16.8 4.7l2.5 2.5L7.5 19H5z", "M14.8 6.7l2.5 2.5"],
+  writingloop: ["M12 6a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z", "M12 9.5v4l2.5 1.8", "M9.5 3h5", "M12 3v3"],
+  errorledger: ["M9.5 6V5a2 2 0 0 1 4 0v1H18v4.5h1a2 2 0 0 1 0 4h-1V19h-4.5v-1a2 2 0 0 0-4 0v1H5v-4.5h1a2 2 0 0 0 0-4H5V6z"],
+  speaking432: ["M12 4.2a2.6 2.6 0 0 0-2.6 2.6v4.6a2.6 2.6 0 0 0 5.2 0V6.8A2.6 2.6 0 0 0 12 4.2z", "M6.4 11.4a5.6 5.6 0 0 0 11.2 0", "M12 17v3", "M9.2 20h5.6"],
+  decode: ["M4.5 15v-3a7.5 7.5 0 0 1 15 0v3", "M4.5 14.5h2.2a1 1 0 0 1 1 1v3.2a1 1 0 0 1-1 1H5.7a1.2 1.2 0 0 1-1.2-1.2z", "M19.5 14.5h-2.2a1 1 0 0 0-1 1v3.2a1 1 0 0 0 1 1h1a1.2 1.2 0 0 0 1.2-1.2z"]
+});
+function tileHead(id, title) {
+  const label = h("strong", "", title), paths = TILE_ICON_PATHS[id];
+  if (!paths || typeof document.createElementNS !== "function") return label;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  for (const [name, value] of [["viewBox", "0 0 24 24"], ["width", "18"], ["height", "18"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.7"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"], ["focusable", "false"]]) svg.setAttribute(name, value);
+  for (const d of paths) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return h("span", "ielts-tile-head", svg, label);
+}
+
 
 /* ================= v5.47: Runglish Detox 50+ (офлайн, без Band score) ================= */
 /* Русские кальки уровня B2→C1. `pattern` — короткий шаблон для тихого сканера,
@@ -1673,7 +1694,7 @@ export function installIelts(app) {
     const tiles = h("div", "ielts-tiles");
     const groups = new Map([["writing", []], ["speaking", []], ["listening", []], ["vocab", []]]);
     const addTile = (group, tile) => { (groups.get(group) || groups.get("vocab")).push(tile); };
-    for (const [type, title, sub] of [["collocation_cloze", "Academic Collocation Cloze", "Reading / Writing · Ввод → 1 из 4"], ["paraphrase_match", "Paraphrase Match", "Reading T/F/NG & Headings"], ["speaking_prompt", "Speaking 45s", "Part 2 / Part 3 · 2–3 слова дня"], ["register_upgrade", "Register Upgrade", "Writing Task 2 · B1 → C1 + hedging"]]) {
+    for (const [type, title, sub] of [["collocation_cloze", "Academic Collocation Cloze", "Reading / Writing · Ввод → 1 из 4"], ["paraphrase_match", "Paraphrase Match", "Reading T/F/NG & Headings"], ["speaking_prompt", "Speaking 45s", "Part 2 / Part 3 · 2–3 слова дня"], ["register_upgrade", "Register Upgrade · письмо (ИИ)", "Writing Task 2 · B1 → C1 + hedging"]]) {
       const t = btn("", "ielts-tile", () => (type === "speaking_prompt" ? startSpeaking() : type === "register_upgrade" ? startRegister() : startType(type)).catch(e => app.notify(e.message)));
       t.append(h("strong", "", title), h("span", "ielts-sub", sub), h("span", "ielts-count", type === "speaking_prompt" ? `Готово: ${snapshot[type]} · офлайн-вопросов: ${OFFLINE_QUESTIONS.length}` : `Готово офлайн: ${snapshot[type]}`));
       addTile(type === "speaking_prompt" ? "speaking" : type === "register_upgrade" ? "writing" : "vocab", t);
@@ -1685,18 +1706,18 @@ export function installIelts(app) {
     for (const [id, title, sub, fn] of [
       ["bank", "Part 2 · банк 60 тем", "8 категорий · шпаргалка C1 · случайная тема", () => startBank()],
       ["ref", "Связки и формулы", "60 discourse markers · академические формулы", () => startRef()],
-      ["upgrade", "Register Upgrade B1 → C1", "Офлайн: выбери академичный эквивалент", () => startUpgrade()],
+      ["upgrade", "Register Upgrade B1 → C1 · офлайн", "Выбери академичный эквивалент", () => startUpgrade()],
       ["runglish", "Runglish Detox · 2 мин", "Офлайн: русские кальки и ошибки согласования", () => startRunglish()],
-      ["writing", "✍️ Writing C1–C2", "Каркасы эссе · B2 → C1 · 100% офлайн", () => startWriting()],
+      ["writing", "Writing C1–C2", "Каркасы эссе · B2 → C1 · 100% офлайн", () => startWriting()],
       ["traps", "Listening Traps", "Диктант · омофоны и UK · Self-Correction", () => startTraps()],
-      ["writingloop", "⏱ Writing Loop · 6 этапов", "Таймер · самоправка · модель · повтор +7 дней", () => { writingLoop = newWritingLoopState("task2"); renderWritingLoop(); }],
-      ["errorledger", "🧩 Банк ошибок", "Артикли · согласование · вперемешку", () => { startErrorDrill("interleaved", ""); }],
-      ["speaking432", "🗣 Speaking 4/3/2 Studio", "План 2 мин · 3 раунда · темп и паузы без оценок", () => { startSpeaking432("quick"); }],
-      ["decode", "🎧 Listening Decoding", "30 с прогноз · один прослух · разбор сцепок", () => { startDecodeDrill(); }]
+      ["writingloop", "Writing Loop · 6 этапов", "Таймер · самоправка · модель · повтор +7 дней", () => { writingLoop = newWritingLoopState("task2"); renderWritingLoop(); }],
+      ["errorledger", "Банк ошибок", "Артикли · согласование · вперемешку", () => { startErrorDrill("interleaved", ""); }],
+      ["speaking432", "Speaking 4/3/2 Studio", "План 2 мин · 3 раунда · темп и паузы без оценок", () => { startSpeaking432("quick"); }],
+      ["decode", "Listening Decoding", "30 с прогноз · один прослух · разбор сцепок", () => { startDecodeDrill(); }]
     ]) {
       const t = btn("", "ielts-tile", () => { Promise.resolve(fn()).catch(e => app.notify(e?.message || "Раздел недоступен")); });
       t.setAttribute("data-testid", "ielts-pack-" + id);
-      t.append(h("strong", "", title), h("span", "ielts-sub", sub));
+      t.append(tileHead(id, title), h("span", "ielts-sub", sub));
       const group = ({ bank: "speaking", ref: "speaking", upgrade: "writing", runglish: "vocab", writing: "writing", traps: "listening", writingloop: "writing", errorledger: "writing", speaking432: "speaking", decode: "listening" })[id] || "vocab";
       addTile(group, t);
     }
@@ -2678,10 +2699,10 @@ export function installIelts(app) {
     return bar;
   }
   function writingPromptPicker(state) {
-    const row = h("div", "ielts-row");
+    const row = h("div", "ielts-row writing-picker");
     const select = h("select", "ielts-select");
     select.setAttribute("aria-label", "Тип задания");
-    for (const [value, label] of [["task2", "Task 2 · 40 мин · 250+ слов"], ["task1", "Task 1 Academic · 20 мин · 150+ слов"]]) {
+    for (const [value, label] of [["task2", "Task 2 · 40 мин"], ["task1", "Task 1 · 20 мин"]]) {
       const option = h("option", "", label); option.value = value; select.append(option);
     }
     select.value = state.taskType;
@@ -2976,16 +2997,19 @@ export function installIelts(app) {
     const statRow = h("div", "error-stats");
     statRow.append(h("span", "error-stat", `Артикли / 100 слов: ${stats.article}`), h("span", "error-stat", `Согласование / 100 слов: ${stats.agreement}`), h("span", "error-stat", `Всего ошибок: ${stats.total}`));
     wrap.append(statRow);
-    const modes = h("div", "ielts-row");
-    modes.append(
-      btn("Вперемешку (3 мин)", "ielts-chip" + (state.mode === "interleaved" ? " is-active" : ""), () => startErrorDrill("interleaved", "")),
-      btn("По правилу", "ielts-chip" + (state.mode === "blocked" ? " is-active" : ""), () => startErrorDrill("blocked", "article"))
-    );
+    const modes = h("div", "ielts-row error-mode-row");
+    const modeChip = (label, mode, category) => {
+      const chip = btn(label, "ielts-chip" + (state.mode === mode ? " is-active" : ""), () => startErrorDrill(mode, category));
+      chip.setAttribute("aria-pressed", String(state.mode === mode));
+      return chip;
+    };
+    modes.append(modeChip("Вперемешку (3 мин)", "interleaved", ""), modeChip("По правилу", "blocked", "article"));
     wrap.append(modes);
     if (state.mode === "blocked") {
       const cats = h("div", "ielts-chips");
       for (const [value, label] of [["article", "Артикли"], ["agreement", "Согласование"], ["verb_form", "Глаголы"]]) {
         const chip = btn(label, "ielts-chip" + (state.focusCategory === value ? " is-active" : ""), () => startErrorDrill("blocked", value));
+        chip.setAttribute("aria-pressed", String(state.focusCategory === value));
         cats.append(chip);
       }
       wrap.append(cats);

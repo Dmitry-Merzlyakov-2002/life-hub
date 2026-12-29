@@ -143,6 +143,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.83
+
+Визуальная полировка 12 палитр, 6 иконок шапки Хаба, центр модалок, Roadmap/IELTS/Произношение и фикс словаря
+
 ## MONOLITH v5.82
 
 Словарь 40k, tombstones синка, Atmosphere в шапке, темы Перельмана и мост Clayden

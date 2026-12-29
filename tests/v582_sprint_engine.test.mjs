@@ -1,4 +1,4 @@
-/* v5.82: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
+/* v5.83: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
    приоритета, ротацию, лемматизатор, cloze, надгробия и мост Clayden. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 /* Windows-safe: пути только через fileURLToPath(new URL(..., import.meta.url)). */
 const repoPath = rel => fileURLToPath(new URL("../" + rel, import.meta.url));
 
-/* v5.82: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
+/* v5.83: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
    SHELL_PATHS остался ровно 119 путей. Тесты исполняют тот же исходник, что и
    приложение: импорты отрезаем, потому что в сниппете нет части пакетов. */
 const coreSource = fs.readFileSync(repoPath("public/js/srs.js"), "utf8")
@@ -29,6 +29,11 @@ import {
   makeTombstone, mergeWithTombstones, reconcileDayScreenTasks, dedupeHabits,
   filterTombstoned, tombstoneIndex
 } from "../public/js/sync_merge.js";
+
+import {
+  lemmaCandidatesFor as dictLemmaCandidatesFor,
+  lemmaCandidates as dictLemmaCandidates
+} from "../public/js/dictionary.js";
 
 const rec = (word, zipf, extra = {}) => ({ word, zipf, encounterCount: 1, ...extra });
 const byWord = list => list.map(item => item.word);
@@ -284,11 +289,11 @@ test("v5.82 Zero-XSS и Safari: без innerHTML и lookbehind в новых м�
 test("v5.82 polish: Escape слоёв Атмосферы, архивные запреты и bump тестов", () => {
   const ambient = fs.readFileSync(repoPath("public/js/ambient_fx.js"), "utf8");
   const hub = fs.readFileSync(repoPath("public/js/hub.js"), "utf8");
-  /* v5.82 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
+  /* v5.83 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
   assert.match(ambient, /function closeTopmostAmbienceLayer\(\)/);
   assert.match(ambient, /event\.stopImmediatePropagation\(\)/);
   assert.match(ambient, /closeTopmostAmbienceLayer\(\);[\s\S]*?\}, true\);/);
-  /* v5.82 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
+  /* v5.83 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
   assert.match(hub, /const onEscape[\s\S]*?ambience-open[\s\S]*?querySelector/);
 
   const release = fs.readFileSync(repoPath("scripts/release.mjs"), "utf8");
@@ -300,4 +305,24 @@ test("v5.82 polish: Escape слоёв Атмосферы, архивные за�
   assert.match(bump, /\^v5\\d\+_\.\*\\\.test\\\.mjs\$/);
   assert.match(bump, /tests\\\/v5\\d\+_/);
   assert.match(bump, /\(\$\{newCache\}\)\./);
+});
+
+test("v5.82 регрессия: лемматизация словаря не падает с «lexText is not defined»", () => {
+  const cases = [
+    [dictLemmaCandidatesFor, "serendipitously"],
+    [dictLemmaCandidatesFor, "stages"],
+    [dictLemmaCandidates, "serendipitously"],
+    [dictLemmaCandidatesFor, "STAGES"]
+  ];
+  for (const [fn, word] of cases) {
+    const out = fn(word);
+    assert.ok(Array.isArray(out) && out.length > 0, `${word}: нет кандидатов`);
+    for (const candidate of out) assert.equal(candidate, candidate.toLowerCase(), `${word}: ${candidate}`);
+  }
+  assert.deepEqual(dictLemmaCandidatesFor(""), []);
+
+  const source = fs.readFileSync(repoPath("public/js/dictionary.js"), "utf8");
+  if (/\blexText\s*\(/.test(source)) {
+    assert.match(source, /(?:const|function)\s+lexText\b|import\s*\{[^}]*\blexText\b[^}]*\}/, "lexText вызывается без определения");
+  }
 });

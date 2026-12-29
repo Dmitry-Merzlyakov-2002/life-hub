@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.82
+# CURRENT_SPEC — earApp v5.83
+
+## v5.83 — Визуальная полировка 12 палитр, 6 иконок шапки Хаба, центр модалок, Roadmap/IELTS/Произношение и фикс словаря
+
+- Версии: `APP_VERSION=APP_RELEASE=5.83`, `SHELL_CACHE=ear-shell-v583-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.82 — Словарь 40k, tombstones синка, Atmosphere в шапке, темы Перельмана и мост Clayden
 

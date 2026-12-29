@@ -1036,3 +1036,14 @@
 
 /* v5.81: карточка кода пары не прилипает к кнопке «+ Расход». */
 .expenses-body .expenses-ws-card { margin-bottom: 12px; }
+
+/* ===== v5.83 (UX1): мягкий край у периодов и спокойное «Присоединиться» ===== */
+@media (max-width: 480px) {
+  .expenses-chips[aria-label="Период"] { padding-right: 22px; }
+  .expenses-chips[aria-label="Период"][data-scroll-end="true"] { --fade-r: 22px; }
+}
+.expenses-root .expenses-ws-card[data-state="unlinked"] .expenses-ws-choice .expenses-primary {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--text);
+  border: 1px solid var(--accent-fill, var(--accent));
+}

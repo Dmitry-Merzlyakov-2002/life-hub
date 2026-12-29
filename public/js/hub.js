@@ -1357,6 +1357,12 @@ function hubSearchPush(map, entry) {
 
 /* Собираем только разрешённые семь источников. Секретные заметки,
    документы Сейфа и ключи ИИ не читаются и не индексируются. */
+/* v5.83: теги идут отдельной группой «· #тег», а не слипаются с текстом заметки. */
+function hubSearchTagLine(tags) {
+  const list = (Array.isArray(tags) ? tags : []).map(tag => String(tag || "").trim().replace(/^#+/, "")).filter(Boolean);
+  return list.length ? "· " + list.map(tag => "#" + tag).join(" ") : "";
+}
+
 export async function collectHubSearchIndex({ env = globalThis, app: appRef = null } = {}) {
   const runtime = env || globalThis;
   const application = appRef || runtime?.earApp || null;
@@ -1371,7 +1377,7 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
       if (String(note.folder || "").toLocaleLowerCase("en") === "secret") continue;
       add({
         id: "note:" + String(note.id || ""), category: "notes",
-        title: note.title, body: [note.body, ...(Array.isArray(note.tags) ? note.tags : [])].filter(Boolean).join(" "),
+        title: note.title, body: [note.body, hubSearchTagLine(note.tags)].filter(Boolean).join("\n"),
         updatedAt: epoch(note.updatedAt || note.createdAt), route: { moduleId: "notes" }
       });
     }
@@ -1381,7 +1387,7 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
     if (String(note.folder || "").toLocaleLowerCase("en") === "secret") continue;
     add({
       id: "note:" + String(note.id || ""), category: "notes",
-      title: note.title, body: [note.body, ...(Array.isArray(note.tags) ? note.tags : [])].filter(Boolean).join(" "),
+      title: note.title, body: [note.body, hubSearchTagLine(note.tags)].filter(Boolean).join("\n"),
       updatedAt: epoch(note.updatedAt || note.createdAt), route: { moduleId: "notes" }
     });
   }
@@ -1582,6 +1588,15 @@ export function installHub(app, options = {}) {
   /* v5.80: настройки просят планировщик проверить время сразу после изменения. */
   let reminderScanRef = null;
   const globalOpts = extra => ({ ...(extra || {}), signal: hubAbort.signal });
+  /* v5.83 (UX1): стартовый фокус на кнопке (а значит и кольцо) — только для клавиатуры.
+     Safari и Chrome считают программный фокус «клавиатурным», одним CSS это не убрать. */
+  let keyboardInput = false;
+  document.addEventListener("keydown", () => { keyboardInput = true; }, globalOpts({ capture: true }));
+  document.addEventListener("pointerdown", () => { keyboardInput = false; }, globalOpts({ capture: true }));
+  const calmFocus = node => {
+    if (keyboardInput || !node) return;
+    try { node.setAttribute("tabindex", "-1"); node.focus({ preventScroll: true }); } catch { /* фокус не критичен */ }
+  };
   let unsubSyncBus = () => {};
   let mountSeq = 0;
 
@@ -3096,13 +3111,14 @@ export function installHub(app, options = {}) {
       "aria-label": "Книги: английский или русский ридер"
     });
     const head = el("div", { class: "hub-settings-head hub-picker-head" });
+    const close = el("button", { type: "button", class: "hub-picker-close hub-studio-close", text: "×" });
+    close.setAttribute("aria-label", "Закрыть");
+    close.addEventListener("click", () => { try { dialog.close(); } catch { /* уже закрыт */ } });
     head.append(
       el("h2", { text: "Книги" }),
+      close,
       el("p", { class: "hub-muted", text: "Английский и русский ридеры" })
     );
-    const close = el("button", { type: "button", class: "hub-picker-close", text: "Закрыть" });
-    close.addEventListener("click", () => { try { dialog.close(); } catch { /* уже закрыт */ } });
-    head.append(close);
     const body = el("div", { class: "hub-settings-body hub-picker-body" });
     const card = (testId, title, subtitle, onPick) => {
       const button = el("button", { type: "button", class: "hub-picker-card", "data-testid": testId });
@@ -3125,6 +3141,7 @@ export function installHub(app, options = {}) {
     document.body.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+    calmFocus(dialog);
   }
 
   /* ===== v5.70 (TASK 1): «Английский» — единая студия языка в 4 вкладки ===== */
@@ -3455,6 +3472,7 @@ export function installHub(app, options = {}) {
     });
     showTab("plan");
     try { dialog.showModal(); } catch { dialog.setAttribute("open", "open"); }
+    calmFocus(dialog);
   }
 
   /* v5.0: одна тема на все модули, пока пользователь не включит «свою тему». */
@@ -3850,7 +3868,7 @@ export function installHub(app, options = {}) {
     if (weatherTitle) weatherTitle.textContent = weatherCity.name;
     if (weatherRegion) weatherRegion.textContent = weatherCityRegion(weatherCity);
     setWeatherCityDrawer(false);
-    if (!weatherDialog.open) weatherDialog.showModal();
+    if (!weatherDialog.open) { weatherDialog.showModal(); calmFocus(weatherDialog); }
     renderWeatherSheet();
     paintWeatherPill();
     if (!weatherConsensus || weatherStale) void refreshWeather(false);
@@ -4000,7 +4018,14 @@ export function installHub(app, options = {}) {
   let hubSearchIndex = null, hubSearchLoading = null;
 
   function hubSearchSnippet(value, max = 132) {
-    const text = String(value || "").replace(/\s+/g, " ").trim();
+    /* v5.83: чек-листы markdown «- [x] » / «- [ ] » превращаются в спокойный разделитель «·». */
+    const text = String(value || "")
+      .replace(/(^|\s)[-*+][ \t]+\[[ xXхХ]?\](?=\s|$)/g, "$1·")
+      .replace(/\s+/g, " ")
+      .replace(/·(?: ·)+/g, "·")
+      .trim()
+      .replace(/^· ?/, "")
+      .replace(/ ?·$/, "");
     return text.length > max ? text.slice(0, Math.max(0, max - 1)).trimEnd() + "…" : text;
   }
 
@@ -4273,7 +4298,7 @@ export function installHub(app, options = {}) {
     gearDot.hidden = !app?.offline?.waiting;
     settingsBtn.append(gearDot);
     settingsBtn.addEventListener("click", openHubSettings);
-    headActions.append(searchTrigger, quickTrigger, syncBtn, chestBtn, modeBtn, settingsBtn);
+    headActions.append(quickTrigger, searchTrigger, chestBtn, syncBtn, modeBtn, settingsBtn);
     const titleEl = el("h1", { class: "hub-title" }, wordmark);
     titleRow.append(titleEl, headActions);
     header.append(titleRow, greetingRow);
@@ -4315,7 +4340,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.82" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.83" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5128,6 +5153,7 @@ export function installHub(app, options = {}) {
     refreshTrashSettingsLabel();
     settingsDialog.addEventListener("close", () => { release(); settingsDialog?.remove(); settingsDialog = null; });
     settingsDialog.showModal();
+    calmFocus(settingsDialog);
     if (wanted) scrollHubSettingsTo(wanted);
     return settingsDialog;
   }
@@ -5335,7 +5361,8 @@ export function installHub(app, options = {}) {
     setReaderShellIsolated(true);
     void animateIn(backdrop.firstElementChild);
     const first = backdrop.querySelector(".hub-tile");
-    if (first instanceof HTMLElement) first.focus({ preventScroll: true });
+    if (keyboardInput && first instanceof HTMLElement) first.focus({ preventScroll: true });
+    else calmFocus(backdrop);
     void enqueueLocalSections({ force: true });
   }
 
@@ -5452,7 +5479,8 @@ export function installHub(app, options = {}) {
     setReaderShellIsolated(true);
     /* v5.3 (RED-10): возвращаем клавиатурный фокус на плитку закрытого модуля. */
     const tile = state.lastModuleId ? document.getElementById("hub-tile-" + state.lastModuleId) : null;
-    if (tile instanceof HTMLElement) tile.focus({ preventScroll: true });
+    if (keyboardInput && tile instanceof HTMLElement) tile.focus({ preventScroll: true });
+    else calmFocus(backdrop);
     /* v5.20: если размонтирование модуля погасило Атмосферу — возвращаем её. */
     if (ambienceBefore?.mix?.length && typeof ambienceApi?.resume === "function") {
       try {

@@ -211,3 +211,10 @@
 
 /* v5.52: минимальная тач-зона 44px. */
 .insp-btn, .insp-chip, .insp-mini, .insp-secondary { min-height: 44px; }
+
+/* v5.83 (UX1): на телефоне правый чип тегов уходит в мягкое затухание. */
+@media (max-width: 480px) {
+  .insp-tags { --fade-r: 18px; padding-right: 22px; }
+  .insp-tags[data-scroll-end="true"] { --fade-r: 18px; }
+  .insp-tags[data-scroll-end="false"] { --fade-r: 0px; }
+}

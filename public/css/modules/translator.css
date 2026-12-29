@@ -326,8 +326,8 @@
   .translator-root { width: 100%; max-width: 760px; margin-inline: auto; box-sizing: border-box; }
   .translator-root .tr-input { min-height: 150px; padding: 16px; font-size: 17px; }
   .translator-root .tr-dir-row { justify-content: center; }
-  .translator-root .tr-dir-row .tr-swap { flex: 0 1 380px; min-height: 48px; font-size: 15px; }
-  .translator-root .tr-online { align-self: center; justify-self: center; justify-content: center; text-align: center; width: min(100%, 380px); min-height: 50px; font-size: 16px; }
+  .translator-root .tr-dir-row .tr-swap { flex: 1 1 auto; min-height: 48px; font-size: 15px; }
+  .translator-root .tr-online { align-self: stretch; justify-content: center; text-align: center; width: 100%; min-height: 50px; font-size: 16px; }
 }
 @media (min-width: 960px) {
   .translator-root .tr-history-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -1771,7 +1771,9 @@ export async function mount(container, ctx = {}) {
         book.id === last ? el("span", { class: "math-card-last", text: "Открывали в прошлый раз" }) : null
       )
     ));
-    const picker = el("div", { class: "math-picker", "data-testid": "books-picker" }, el("div", { class: "math-picker-grid" }, cards));
+    const picker = el("div", { class: "math-picker", "data-testid": "books-picker" },
+      el("p", { class: "math-picker-kicker", text: "Выберите книгу" }),
+      el("div", { class: "math-picker-grid" }, cards));
     stage.replaceChildren(picker);
     void probeClaydenOffline().then(ready => {
       if ((ready && !installTask) || !picker.isConnected) return;

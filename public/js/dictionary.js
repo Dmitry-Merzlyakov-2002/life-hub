@@ -10,6 +10,9 @@ import {
 const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
 const EDGE_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
+/* Локальная копия lexText из srs.js: импорт оттуда замкнул бы цикл, а без неё
+   поиск редких слов падал с ReferenceError. */
+const lexText = value => String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'");
 
 export function lemmaCandidatesFor(raw) {
   const word = lexText(raw).replace(EDGE_RE, "");

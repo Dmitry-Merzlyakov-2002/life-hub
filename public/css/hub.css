@@ -2466,7 +2466,6 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   .hub-search-input { font-size: 16px; min-height: 48px; }
 }
 @media (max-width: 430px) {
-  .hub-head-actions .hub-ambience-btn { display: none; }
   .hub-search-dialog { width: calc(100vw - 12px); max-width: calc(100vw - 12px); max-height: 90dvh; }
   .hub-search-head { padding-inline-start: 14px; }
   .hub-search-bar { margin-inline: 10px; }
@@ -3081,4 +3080,98 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) {
   .hub-monolith-img { animation: none; }
+}
+
+/* ===== v5.83 (UX1): шапка Хаба — все шесть кнопок в один ряд на 360px ===== */
+.hub-header .hub-head-actions .hub-icon-btn svg { width: 21px; height: 21px; }
+@media (max-width: 400px) {
+  html .hub-root { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
+  .hub-header .hub-title-row { gap: 4px; }
+  .hub-header .hub-title { font-size: 13.5px; letter-spacing: 0.02em; white-space: nowrap; }
+  /* Антиква «Редакционного» шрифта шире: уменьшаем слово, чтобы оно не заезжало под «+». */
+  :root[data-ui-font="editorial"] .hub-header .hub-title { font-size: 12px; letter-spacing: 0; }
+  .hub-header .hub-head-actions { gap: 0; }
+  .hub-header .hub-head-actions .hub-icon-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+  .hub-header .hub-head-actions .hub-icon-btn svg { width: 19px; height: 19px; }
+}
+/* 360px: ещё по 2px с краёв — запас для более широких системных шрифтов iOS. */
+@media (max-width: 374px) {
+  html .hub-root { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+}
+/* Уже 360px шесть целей по 44px рядом со словом не помещаются — ряд кнопок переносится. */
+@media (max-width: 359px) {
+  .hub-header .hub-title-row { flex-wrap: wrap; }
+  .hub-header .hub-head-actions { margin-left: auto; }
+}
+
+/* ===== v5.83 (UX1): диалоги — шторка на телефоне, по центру экрана от 640px ===== */
+@media (max-width: 639.98px) {
+  .hub-settings-dialog.bottom-sheet,
+  .hub-studio.bottom-sheet,
+  .hub-readers-picker.bottom-sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    margin: 0 auto; width: 100%; max-width: 100%; box-sizing: border-box;
+  }
+}
+@media (min-width: 640px) {
+  .hub-settings-dialog.hub-settings-dialog[open],
+  .hub-search-dialog.hub-search-dialog[open],
+  .hub-rhythm-dialog.hub-rhythm-dialog[open] {
+    position: fixed; inset: 0; left: 0; right: 0; top: 0; bottom: 0; margin: auto;
+    height: fit-content; max-height: min(88dvh, 840px); box-sizing: border-box;
+    border-radius: 22px; border: 1px solid var(--border); box-shadow: 0 28px 90px rgb(0 0 0 / 0.42);
+  }
+  .hub-settings-dialog.hub-settings-dialog[open] { width: min(600px, calc(100vw - 32px)); max-width: 600px; }
+  .hub-settings-dialog.hub-readers-picker[open] { width: min(440px, calc(100vw - 32px)); }
+  .hub-search-dialog.hub-search-dialog[open] { width: min(680px, calc(100vw - 32px)); max-width: 680px; }
+  .hub-rhythm-dialog.hub-rhythm-dialog[open] { width: min(640px, calc(100vw - 32px)); }
+}
+
+/* v5.83: одна высота на все четыре вкладки студии — прокручивается только тело. */
+.hub-settings-dialog.hub-studio[open] { display: flex; flex-direction: column; height: min(84dvh, 680px); max-height: 90dvh; }
+.hub-studio > .hub-studio-head, .hub-studio > .hub-studio-tabs { flex: 0 0 auto; }
+.hub-studio > .hub-studio-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; }
+
+/* v5.83: крестик выбора ридера — 44×44 в правом верхнем углу. */
+.hub-picker-head .hub-picker-close { flex: 0 0 auto; width: 44px; height: 44px; padding: 0; font-size: 18px; }
+
+/* v5.83: кольцо фокуса только для клавиатуры. */
+.hub-tile:focus:not(:focus-visible),
+.hub-icon-btn:focus:not(:focus-visible),
+.hub-picker-card:focus:not(:focus-visible),
+.hub-studio-close:focus:not(:focus-visible),
+.hub-picker-close:focus:not(:focus-visible),
+.hub-search-close:focus:not(:focus-visible),
+.hub-weather-close:focus:not(:focus-visible) { outline: none; }
+/* Контейнер, принимающий стартовый фокус при открытии мышью/касанием, сам кольца не рисует. */
+.hub-root:focus, .hub-root:focus-visible,
+dialog.hub-settings-dialog:focus, dialog.hub-settings-dialog:focus-visible,
+dialog.hub-weather-dialog:focus, dialog.hub-weather-dialog:focus-visible { outline: none; }
+
+/* v5.83: подвал поиска без одинокого последнего слова. */
+.hub-search-foot { text-wrap: balance; }
+
+/* v5.83: настройки модулей переносят подписи только между словами. */
+.module-settings-body label > span { word-break: normal; overflow-wrap: normal; hyphens: none; flex: 1 1 auto; min-width: 140px; }
+.module-settings-body label > select { flex: 0 1 46%; max-width: 170px; }
+
+/* v5.83: выбор учебника начинается сверху, а не висит в середине экрана. */
+.math-picker { flex-direction: column; justify-content: flex-start; align-items: flex-start; padding: 20px 16px 28px; }
+.math-picker-kicker { flex: 0 0 auto; width: min(100%, 760px); margin: 0 auto 12px; font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.math-picker-grid { flex: 0 0 auto; margin: 0 auto; width: min(100%, 760px); }
+@media (max-width: 599px) {
+  .math-picker { padding: 16px 12px 24px; }
+}
+@media (min-width: 760px) {
+  .math-root[data-view="picker"] .math-top { padding-inline: max(10px, calc((100% - 960px) / 2)); }
+  .math-root[data-view="picker"] .math-center { justify-content: flex-start; }
+}
+
+/* v5.83: мягкий правый край у прокручиваемых вкладок Справки. */
+@media (max-width: 480px) {
+  .user-guide .guide-tabs {
+    padding-right: 22px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 22px), transparent 100%);
+  }
 }
