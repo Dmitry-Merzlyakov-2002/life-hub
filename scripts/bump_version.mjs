@@ -69,7 +69,7 @@ edit("public/js/guide.js", s => {
   const m = s.match(new RegExp(`("###\\s*(\\d+)\\.(\\d+)\\.\\s*Что нового в v${esc(oldVer)}")`));
   if (!m) return s;
   const nextNum = `${m[2]}.${Number(m[3]) + 1}`;
-  return s.replace(m[1], `"### ${nextNum}. Что нового в v${newVer}",\n    "- ${releaseTitle}.",\n    "",\n    ${m[1]}`);
+  return s.replace(m[1], `"### ${nextNum}. Что нового в v${newVer}",\n    "- ${releaseTitle} (${newCache}).",\n    "",\n    ${m[1]}`);
 });
 
 /* 7. CURRENT_SPEC.md */
@@ -128,5 +128,24 @@ edit("tests/core.test.mjs", s => {
   }).join(nl);
 });
 
+/* 10b. tests/v5*.test.mjs: версии и кэш в утверждениях, без исторических имён. */
+const testsDir = path.join(ROOT, "tests");
+if (fs.existsSync(testsDir)) {
+  for (const name of fs.readdirSync(testsDir).filter(item => /^v5\d+_.*\.test\.mjs$/.test(item)).sort()) {
+    const rel = `tests/${name}`;
+    const before = read(rel);
+    if (!before.includes(oldVer) && !before.includes(oldCache)) continue;
+    edit(rel, text => {
+      const nl = text.includes("\r\n") ? "\r\n" : "\n";
+      return text.split(/\r?\n/).map(line => {
+        /* Имена исторических тестов и ссылки на их файлы не переписываем. */
+        if (/^\s*test\(/.test(line) || /tests\/v5\d+_/.test(line)) return line;
+        return line.replaceAll(oldCache, newCache).replaceAll(oldVer, newVer);
+      }).join(nl);
+    });
+  }
+}
+
 console.log(`BUMP ${oldVer} (${oldCache}) -> ${newVer} (${newCache}) | SHELL_PATHS=${shellCount}${dryRun ? " [DRY-RUN]" : ""}`);
 for (const line of report) console.log(line);
+

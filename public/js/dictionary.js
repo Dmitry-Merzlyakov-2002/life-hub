@@ -1,6 +1,3 @@
-
-
-
 import { resolvePath, fetchJSON } from "./storage.js";
 import {
   pickIpa, peekPackJson, PACK_FILES, buildWordPackNode, loadPackGroup,
@@ -8,41 +5,31 @@ import {
   normalizeDualPos, resolveDualCodingVisual
 } from "./packs.js";
 
-const WORD_PATTERN = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
-const MAX_INPUT = 180;
+/* v5.82: правила лемматизации влиты сюда, чтобы не добавлять новый файл
+   в public/js и не создавать цикл srs.js ⇄ dictionary.js. */
+const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
+const EDGE_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
-export function normalizeKey(value) {
-  const text = String(value ?? "").normalize("NFKC")
-    .toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'");
-  return (text.match(WORD_PATTERN) || []).join(" ");
-}
 
-const wordTokens = value => normalizeKey(value).split(" ").filter(Boolean);
-const withoutArticle = value => normalizeKey(value).replace(/^(?:a|an|the)\s+/, "");
-const getSenses = entry => Array.isArray(entry?.s)
-  ? entry.s.filter(pair => Array.isArray(pair) && typeof pair[1] === "string") : [];
-const firstTranslation = entry => cleanWikiGloss(getSenses(entry)[0]?.[1] || "");
-const recordEntry = record => record?.entry || null;
-
-export function lemmaCandidates(raw) {
-  const word = normalizeKey(raw);
+export function lemmaCandidatesFor(raw) {
+  const word = lexText(raw).replace(EDGE_RE, "");
   if (!word || word.includes(" ")) return [];
   const result = new Set();
-  const add = value => {
-    if (value && value !== word && value.length >= 2) result.add(value);
-  };
-  const unDouble = stem => {
-    if (/([^aeiouy])\1$/.test(stem)) add(stem.slice(0, -1));
-  };
+  const add = value => { if (value && value !== word && value.length >= 2) result.add(value); };
+  const unDouble = stem => { if (/([^aeiouy])\1$/.test(stem)) add(stem.slice(0, -1)); };
   if (word.endsWith("ies")) add(word.slice(0, -3) + "y");
   if (word.endsWith("ied")) add(word.slice(0, -3) + "y");
-  if (word.endsWith("es")) add(word.slice(0, -2));
+  /* -ges/-ces/-ses/-zes/-ves/-nes/-mes/-tes/-les/-kes/-res: сначала e-основа. */
+  if (word.endsWith("es")) {
+    add(word.slice(0, -1));
+    add(word.slice(0, -2));
+  }
   if (word.endsWith("s") && !word.endsWith("ss")) add(word.slice(0, -1));
   for (const ending of ["ed", "ing"]) {
     if (word.endsWith(ending) && word.length > ending.length + 2) {
       const stem = word.slice(0, -ending.length);
-      add(stem);
       add(stem + "e");
+      add(stem);
       unDouble(stem);
     }
   }
@@ -63,16 +50,57 @@ export function lemmaCandidates(raw) {
   }
   const variants = value => {
     for (const [pattern, replacement] of [
-      [/ise$/, "ize"], [/ize$/, "ise"],
-      [/our$/, "or"], [/or$/, "our"],
+      [/ise$/, "ize"], [/ize$/, "ise"], [/our$/, "or"], [/or$/, "our"],
       [/re$/, "er"], [/er$/, "re"]
-    ]) {
-      if (pattern.test(value)) add(value.replace(pattern, replacement));
-    }
+    ]) if (pattern.test(value)) add(value.replace(pattern, replacement));
   };
   variants(word);
   for (const candidate of [...result]) variants(candidate);
   return [...result].slice(0, 40);
+}
+
+/* Если подходят несколько лемм, побеждает более частотная (выше Zipf).
+   Отсутствие в словаре — не приговор: кандидат остаётся, но с весом -1,
+   чтобы валидная лемма с реальным Zipf всегда шла раньше. */
+export function chooseLemmaByZipf(candidates, zipfOf) {
+  const list = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
+  if (!list.length) return "";
+  if (typeof zipfOf !== "function") return list[0];
+  let best = list[0];
+  let bestScore = -2;
+  for (const candidate of list) {
+    const raw = Number(zipfOf(candidate));
+    const score = Number.isFinite(raw) ? raw : -1;
+    if (score > bestScore) { best = candidate; bestScore = score; }
+  }
+  return best;
+}
+
+const WORD_PATTERN = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
+const MAX_INPUT = 180;
+
+export function normalizeKey(value) {
+  const text = String(value ?? "").normalize("NFKC")
+    .toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'");
+  return (text.match(WORD_PATTERN) || []).join(" ");
+}
+
+const wordTokens = value => normalizeKey(value).split(" ").filter(Boolean);
+const withoutArticle = value => normalizeKey(value).replace(/^(?:a|an|the)\s+/, "");
+const getSenses = entry => Array.isArray(entry?.s)
+  ? entry.s.filter(pair => Array.isArray(pair) && typeof pair[1] === "string") : [];
+const firstTranslation = entry => cleanWikiGloss(getSenses(entry)[0]?.[1] || "");
+const recordEntry = record => record?.entry || null;
+
+export function lemmaCandidates(raw) {
+  return lemmaCandidatesFor(raw);
+}
+
+/* v5.82 (1.D.1): среди найденных кандидатов выбираем самую частотную лемму.
+   «stages» → «stage» (Zipf выше), а не «stag»; «does» → «do», а не «doe». */
+function zipfOfEntry(entry) {
+  const value = Number(entry?.z);
+  return Number.isFinite(value) && value > 0 ? value : -1;
 }
 
 function normalizedMap(object) {
@@ -454,13 +482,17 @@ export function createDictionary(app, { loadJSON = fetchJSON } = {}) {
       result.generalLemma = await lookupGeneral(result.generalLemmaWord);
     } else if (!mapped) {
       const candidates = lemmaCandidates(clean);
+      const found = [];
       for (const candidate of candidates) {
         const entry = await lookupGeneral(candidate);
-        if (entry) {
-          result.generalLemmaWord = candidate;
-          result.generalLemma = entry;
-          break;
-        }
+        if (entry) found.push({ candidate, entry });
+      }
+      if (found.length) {
+        const best = chooseLemmaByZipf(found.map(item => item.candidate), candidate =>
+          zipfOfEntry(found.find(item => item.candidate === candidate)?.entry));
+        const pick = found.find(item => item.candidate === best) || found[0];
+        result.generalLemmaWord = pick.candidate;
+        result.generalLemma = pick.entry;
       }
     }
     const contextual = result.idiomMatches[0] || result.contextMatch;
@@ -502,9 +534,15 @@ export function createDictionary(app, { loadJSON = fetchJSON } = {}) {
     let baseKey = mapped && mapped !== clean ? mapped : "";
     if (baseKey) result.baseCore = await attempt("base", () => layerEntry("en_core", baseKey, meta));
     if (!baseKey && !direct) {
+      const found = [];
       for (const k of lemmaCandidates(clean)) {
         const e = await attempt("base", () => layerEntry("en_core", k, meta));
-        if (e) { baseKey = k; result.baseCore = e; break; }
+        if (e) found.push({ lemma: k, entry: e });
+      }
+      if (found.length) {
+        baseKey = chooseLemmaByZipf(found.map(item => item.lemma), lemma =>
+          zipfOfEntry(found.find(item => item.lemma === lemma)?.entry));
+        result.baseCore = (found.find(item => item.lemma === baseKey) || found[0]).entry;
       }
     }
     result.generalLemmaWord = baseKey;
@@ -1766,11 +1804,3 @@ if (globalThis.window?.earApp) {
     catch (error) { (event.detail || window.earApp)?.notify(error.message); }
   }, { once: true });
 }
-
-
-
-
-
-
-
-

@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 import { normalizeTypography, normalizeModulePrefs, applyTypography, saveTypography, readPreference, TYPOGRAPHY_LS } from "./module_settings.js";
 /* v4.0 MONOLITH — лаунчер личного офлайн-комплекса.
    Инварианты:
@@ -4232,13 +4215,27 @@ export function installHub(app, options = {}) {
       refreshThemeDots();
     });
     const headActions = el("div", { class: "hub-head-actions" });
+    /* v5.82 (3): видимая иконка поиска заменена на «Атмосферу» — как в Ридере
+       и «Словах». Сам поиск живёт в диалоге и по Ctrl+K / Cmd+K, поэтому
+       кнопка больше не открывает поиск: она включает звуки природы. */
     const searchTrigger = el("button", {
-      type: "button", class: "hub-icon-btn hub-search-trigger", "data-testid": "hub-search-trigger",
-      "aria-label": "Поиск по Хабу", title: "Поиск по Хабу"
+      type: "button",
+      class: "hub-icon-btn hub-search-trigger hub-atmo-trigger hub-ambience-btn",
+      "data-testid": "hub-search-trigger",
+      "data-ambience-open": "",
+      "aria-label": "Звуки природы Atmosphere",
+      title: "Atmosphere — звуки природы"
     });
-    const searchTriggerIcon = createUiIcon("search", 18);
+    const searchTriggerIcon = createUiIcon("leaf_ambience", 18);
     if (searchTriggerIcon) searchTrigger.append(searchTriggerIcon);
-    searchTrigger.addEventListener("click", () => openHubSearch());
+    searchTrigger.addEventListener("click", () => {
+      const atmoBtn = document.querySelector("#ambience-open:not([data-testid=\"hub-search-trigger\"])");
+      if (atmoBtn && typeof atmoBtn.click === "function") { atmoBtn.click(); return; }
+      if (typeof globalThis.__monolithOpenAmbience === "function") { globalThis.__monolithOpenAmbience(); return; }
+      /* Мягкий фолбэк: панель ещё не смонтирована — сообщаем, а не путаем с поиском. */
+      try { app?.notify?.("Атмосфера откроется после загрузки звукового движка."); } catch { /* уведомление не критично */ }
+    });
+    ambienceBtn = searchTrigger;
     const quickTrigger = el("button", { type: "button", class: "hub-icon-btn hub-quick-trigger", "data-testid": "hub-quick-trigger", "aria-label": "Быстрая запись (удержание — голос)", title: "Быстрая запись · удержание — голос" });
     const quickTriggerIcon = createUiIcon("plus", 18);
     if (quickTriggerIcon) quickTrigger.append(quickTriggerIcon);
@@ -4269,9 +4266,6 @@ export function installHub(app, options = {}) {
         const chestIcon = createHubIcon("chest", 24);
         if (chestIcon) chestBtn.append(chestIcon);
         chestBtn.addEventListener("click", () => openChest());
-    ambienceBtn = el("button", { type: "button", class: "hub-icon-btn hub-ambience-btn", "data-ambience-open": "", "aria-label": "Звуки природы Atmosphere", title: "Atmosphere — звуки природы" });
-    const leaf = createUiIcon("leaf_ambience", 22);
-    if (leaf) ambienceBtn.append(leaf);
     const settingsBtn = el("button", { type: "button", class: "hub-icon-btn hub-settings-btn", "aria-label": "Настройки Хаба", title: "Настройки Хаба" });
     const gear = createUiIcon("settings", 22);
     if (gear) settingsBtn.append(gear);
@@ -4279,7 +4273,7 @@ export function installHub(app, options = {}) {
     gearDot.hidden = !app?.offline?.waiting;
     settingsBtn.append(gearDot);
     settingsBtn.addEventListener("click", openHubSettings);
-    headActions.append(searchTrigger, quickTrigger, syncBtn, chestBtn, ambienceBtn, modeBtn, settingsBtn);
+    headActions.append(searchTrigger, quickTrigger, syncBtn, chestBtn, modeBtn, settingsBtn);
     const titleEl = el("h1", { class: "hub-title" }, wordmark);
     titleRow.append(titleEl, headActions);
     header.append(titleRow, greetingRow);
@@ -4321,7 +4315,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.81" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.82" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5570,6 +5564,10 @@ export function installHub(app, options = {}) {
   const onEscape = event => {
     if (event.defaultPrevented) return;
     if (event.key !== "Escape") return;
+    /* v5.82 (POLISH-1): открытая Атмосфера — отдельный верхний слой. Её Escape
+       не должен доходить до Хаба и закрывать оверлей за листом. */
+    if (document.body.classList.contains("ambience-open") ||
+        document.querySelector('[data-testid="ambience-sheet"]:not([hidden]), .ambience-sheet:not([hidden]), [data-ambience-sheet]:not([hidden])')) return;
     /* Открытая модалка внутри модуля закрывается сама: не уводим пользователя из модуля. */
     if (document.querySelector("dialog[open]")) return;
     /* v5.59: быстрая запись — верхний слой Хаба. Escape гасит только её. */
@@ -6285,19 +6283,5 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 

@@ -1,5 +1,3 @@
-
-
 (function () {
 'use strict';
 /* v5.32: внутри Hub убираем дублирующий заголовок книги, чтобы не было
@@ -371,15 +369,43 @@ function renderWho() {
   who.title = p.name + ', ' + p.year;
 }
 function getTheme() { return lsGet(KEY.theme, 'auto'); }
+/* v5.82 (5.A): внутри MONOLITH книга наследует палитру Хаба (12 тем),
+   собственный переключатель День/Ночь больше не спорит с хостом. */
+function embedded() { try { return window.parent && window.parent !== window; } catch (e) { return false; } }
 function applyTheme(t) {
   var root = document.documentElement;
-  root.setAttribute('data-theme', t === 'light' || t === 'dark' ? t : 'auto');
-  var dark = t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.getElementById('meta-theme').setAttribute('content', dark ? '#0b0b0c' : '#f1ede4');
+  var theme = embedded() ? 'auto' : (t === 'light' || t === 'dark' ? t : 'auto');
+  root.setAttribute('data-theme', theme);
+  var dark = root.getAttribute('data-mode') === 'dark' ||
+    (!embedded() && t === 'dark') ||
+    (theme === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+  var meta = document.getElementById('meta-theme');
+  if (meta) meta.setAttribute('content', dark ? '#0b0b0c' : '#f1ede4');
   var btn = document.getElementById('theme-btn');
+  if (!btn) return;
   btn.replaceChildren(svg(t === 'light' ? ICONS.sun : t === 'dark' ? ICONS.moon : ICONS.auto));
   btn.setAttribute('aria-label', 'Тема: ' + themeName(t) + '. Нажмите, чтобы сменить');
 }
+
+/* Приём палитры из Хаба: тот же MATH_THEME_STYLE_ID, что и при прямой
+   инъекции, поэтому стиль не дублируется. */
+function applyHostTheme(data) {
+  if (!data || data.type !== 'hub:math-theme') return;
+  var css = typeof data.css === 'string' ? data.css : '';
+  if (!css || css.length > 60000) return;
+  var id = typeof data.styleId === 'string' && data.styleId ? data.styleId : 'hub-math-theme';
+  var node = document.getElementById(id);
+  if (!node) { node = document.createElement('style'); node.id = id; (document.head || document.documentElement).appendChild(node); }
+  node.textContent = css;
+  var root = document.documentElement;
+  root.setAttribute('data-theme', 'auto');
+  root.setAttribute('data-mode', data.mode === 'dark' ? 'dark' : 'light');
+  var meta = document.getElementById('meta-theme');
+  if (meta) meta.setAttribute('content', data.mode === 'dark' ? '#0b0b0c' : '#f1ede4');
+}
+if (typeof window !== 'undefined') window.addEventListener('message', function (event) {
+  try { applyHostTheme(event.data); } catch (e) {}
+});
 function themeName(t) { return t === 'light' ? 'Галерея' : t === 'dark' ? 'Ночной зал' : 'Авто'; }
 function cycleTheme() {
   var order = ['auto', 'light', 'dark'];
@@ -728,8 +754,10 @@ function viewProfile() {
     });
   }
   paintTheme();
-  root.append(list, h('hr', { class: 'rule' }), form, h('hr', { class: 'rule' }),
-    h('h2', { class: 'h2', text: 'Тема' }), theme, h('hr', { class: 'rule' }),
+  root.append(list, h('hr', { class: 'rule' }), form, h('hr', { class: 'rule' }));
+  /* Внутри Хаба тема принадлежит Хабу — дублирующий выбор скрыт. */
+  if (!embedded()) root.append(h('h2', { class: 'h2', text: 'Тема' }), theme, h('hr', { class: 'rule' }));
+  root.append(
     h('p', { class: 'about', text: 'Пароль к ответу: год рождения + номер задачи. Например, при годе 2002 для задачи № 1 пароль 2003. Данные профилей и статусы хранятся только на этом устройстве.' }));
   return root;
 }
@@ -813,7 +841,8 @@ function showError(msg) {
 function start() {
   loadProfiles();
   applyTheme(getTheme());
-  document.getElementById('theme-btn').addEventListener('click', cycleTheme);
+  var themeBtn = document.getElementById('theme-btn');
+  if (themeBtn) themeBtn.addEventListener('click', cycleTheme);
   initLightbox();
   renderTabbar('book'); renderWho();
   fetch(DATA_URL, { cache: 'no-cache' })
@@ -837,6 +866,3 @@ function start() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
-
-
-

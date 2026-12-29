@@ -143,6 +143,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.82
+
+Словарь 40k, tombstones синка, Atmosphere в шапке, темы Перельмана и мост Clayden
+
 ## MONOLITH v5.81 — Final Code-Freeze, проход 2
 
 - Расходы: ссылка на пространство пары (`wsId`, `wsCreatedAt`, `wsJoinedAt`, `hasExpenses`) синхронизируется через `hub_sync/expenses_subs.wsLink` и `hub_prefs.expensesLink`; правила — `mergeExpensesPrefs` в `sync_merge.js`. Пустой новый локальный код не перетирает облачный; явное присоединение по коду партнёра выигрывает.

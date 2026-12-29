@@ -1,5 +1,3 @@
-
-
 /* v4.0 MONOLITH: «∑ Живая математика».
    v5.67: модуль интерактивных книг — «Живая математика» (Перельман) и
    «Органическая химия» (Clayden): выбор книги, переключатель, офлайн и синхронизация.
@@ -13,6 +11,12 @@ import { ZipArchive } from "../zip.js";
 import { registerBackupProvider } from "../backup_registry.js";
 
 import { applyPulledSections, collectClaydenSection } from "../sync_merge.js";
+
+/* v5.82 (5.B): мост словаря Clayden. Сообщения проверяются по источнику
+   (только наш iframe) и по форме, ответы уходят обратно точечно. */
+import {
+  loadVocabStore, saveVocabStore, normalizeWordKey, addUnknownWord, contextSnippet, lexText
+} from "../srs.js";
 
 export const MATH_APP_PATH = "./apps/math/index.html";
 export const MATH_TOP_HEIGHT = 48;
@@ -542,6 +546,467 @@ export function buildMathThemeCss(vars = {}) {
   ].filter(Boolean).join("\n");
 }
 
+/* v5.82 (5.A): сообщение для iframe. CSS-инъекция работает только при
+   доступе к contentDocument (same-origin). postMessage — запасной мост:
+   книга сама вставит стиль по id MATH_THEME_STYLE_ID и переключит режим. */
+export const MATH_THEME_MESSAGE = "hub:math-theme";
+export function buildMathThemeMessage(vars = {}, mode = "light") {
+  const css = buildMathThemeCss(vars);
+  return {
+    type: MATH_THEME_MESSAGE,
+    styleId: MATH_THEME_STYLE_ID,
+    mode: mode === "dark" ? "dark" : "light",
+    css
+  };
+}
+
+/* v5.82 (5.B): чистые правила моста Clayden влиты сюда: отдельный файл
+   нарушил бы инвариант SHELL_PATHS (119 путей). */
+/* v5.82 (5.B): мост «Clayden → MONOLITH».
+
+   Книга живёт в iframe, словарь — в Хабе. Мост передаёт только то, что нужно
+   словарю: слово или короткую фразу (1–5 слов), предложение-контекст и
+   источник clayden. Никаких ключей, HTML и произвольных команд: каждое
+   сообщение валидируется по типу и форме.
+
+   Отдельные функции разбора нужны и тестам, и обеим сторонам моста — поэтому
+   модуль чистый, без DOM на уровне импорта. */
+
+
+
+export const CLAYDEN_WORD_MESSAGE = "hub:clayden-word";
+export const CLAYDEN_ADD_MESSAGE = "hub:clayden-add";
+export const CLAYDEN_TRANSLATE_MESSAGE = "hub:clayden-translate";
+export const CLAYDEN_TRANSLATE_RESULT = "hub:clayden-translation";
+export const CLAYDEN_AI_MESSAGE = "hub:clayden-ai";
+export const CLAYDEN_SOURCE = "clayden";
+export const CLAYDEN_MAX_PHRASE_WORDS = 5;
+
+const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
+
+/* Выделение может прийти с лишними пробелами, переносами и знаками по краям.
+   Берём только 1–5 слов, иначе это уже не словарная единица. */
+export function normalizeClaydenPhrase(value) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  const words = text.match(WORD_RE) || [];
+  if (!words.length || words.length > CLAYDEN_MAX_PHRASE_WORDS) return "";
+  const phrase = text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").trim();
+  return phrase.length <= 80 ? phrase : "";
+}
+
+/* Контекст — предложение, в котором слово реально стоит. Окно центрируется
+   вокруг слова, поэтому в подсказке не окажется фразы без цели. */
+export function claydenContextFor(text, word) {
+  const sentence = String(text ?? "").replace(/\s+/g, " ").trim();
+  const target = normalizeWordKey(word);
+  if (!sentence || !target) return "";
+  return contextSnippet(sentence, target, { radius: 110, max: 280 }) || sentence.slice(0, 280);
+}
+
+export function buildClaydenWordMessage({ word = "", phrase = "", context = "", rect = null } = {}) {
+  const surface = normalizeClaydenPhrase(phrase) || normalizeClaydenPhrase(word);
+  if (!surface) return null;
+  return {
+    type: CLAYDEN_WORD_MESSAGE,
+    source: CLAYDEN_SOURCE,
+    word: surface,
+    context: String(context ?? "").slice(0, 400),
+    ...(rect && typeof rect === "object"
+      ? { rect: { x: Number(rect.x) || 0, y: Number(rect.y) || 0, width: Number(rect.width) || 0, height: Number(rect.height) || 0 } }
+      : {})
+  };
+}
+
+/* Заявка «+ В словарь»: слово + контекст + источник. Проверяется на стороне
+   хоста ещё раз — iframe не доверенная граница. */
+export function parseClaydenAddMessage(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.type !== CLAYDEN_ADD_MESSAGE && raw.type !== CLAYDEN_WORD_MESSAGE) return null;
+  if (raw.add !== true && raw.type !== CLAYDEN_ADD_MESSAGE) return null;
+  const word = normalizeClaydenPhrase(raw.word || raw.phrase);
+  if (!word) return null;
+  return {
+    word,
+    context: String(raw.context ?? "").slice(0, 400),
+    source: CLAYDEN_SOURCE,
+    zipf: Number.isFinite(Number(raw.zipf)) ? Number(raw.zipf) : null
+  };
+}
+
+/* Чистое добавление в единый Unknown Backlog: encounterCount растёт, known
+   остаётся неприкосновенным. */
+export function applyClaydenVocabAdd(store, payload, { now = Date.now() } = {}) {
+  const parsed = parseClaydenAddMessage(payload && payload.type ? payload : { ...payload, type: CLAYDEN_ADD_MESSAGE });
+  if (!parsed) return { store, added: false, reason: "invalid" };
+  const result = addUnknownWord(store, {
+    word: parsed.word,
+    context: parsed.context,
+    source: CLAYDEN_SOURCE,
+    zipf: parsed.zipf,
+    now
+  });
+  if (result.reason === "known") return { store: result.store, added: false, reason: "known", word: result.word };
+  if (!result.created && result.reason !== "encounter") return { store: result.store, added: false, reason: result.reason, word: result.word };
+  return { store: result.store, added: true, reason: result.reason, word: result.word };
+}
+
+export function buildClaydenTranslateRequest({ id = "", text = "", mode = "offline" } = {}) {
+  const body = String(text ?? "").trim();
+  if (!body) return null;
+  return {
+    type: mode === "ai" ? CLAYDEN_AI_MESSAGE : CLAYDEN_TRANSLATE_MESSAGE,
+    requestId: String(id || "").slice(0, 64),
+    source: CLAYDEN_SOURCE,
+    text: body.slice(0, 300)
+  };
+}
+
+export function parseClaydenTranslation(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.type !== CLAYDEN_TRANSLATE_RESULT) return null;
+  const text = typeof raw.text === "string" ? raw.text.trim() : "";
+  if (!text || text.length > 600) return null;
+  return {
+    requestId: String(raw.requestId || ""),
+    text,
+    mode: raw.mode === "ai" ? "ai" : "offline",
+    pos: typeof raw.pos === "string" ? raw.pos.slice(0, 24) : ""
+  };
+}
+
+/* Установка слушателя на стороне iframe: только сообщения родителя,
+   только тот же origin, только известные типы. */
+export function installClaydenBridge({ win = globalThis, onWord = null, onTranslate = null } = {}) {
+  if (!win || typeof win.addEventListener !== "function") return () => {};
+  const handler = event => {
+    try {
+      if (!win.parent || win.parent === win) return;
+      if (event.source !== win.parent) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === CLAYDEN_TRANSLATE_RESULT && typeof onTranslate === "function") onTranslate(parseClaydenTranslation(data));
+      else if (data.type === CLAYDEN_WORD_MESSAGE && typeof onWord === "function") onWord(data);
+    } catch { /* повреждённое сообщение игнорируем */ }
+  };
+  win.addEventListener("message", handler);
+  return () => { try { win.removeEventListener("message", handler); } catch { /* уже снят */ } };
+}
+
+/* Валидация входящего слова на стороне хоста: тип, источник, длина, язык.
+   Возвращает нормализованный объект или null. */
+export function parseClaydenWordMessage(raw) {
+  if (!raw || typeof raw !== "object" || raw.type !== CLAYDEN_WORD_MESSAGE) return null;
+  if (raw.source && raw.source !== CLAYDEN_SOURCE) return null;
+  const word = normalizeClaydenPhrase(raw.word);
+  if (!word) return null;
+  if (!lexText(word)) return null;
+  return {
+    word,
+    context: String(raw.context ?? "").slice(0, 400),
+    source: CLAYDEN_SOURCE,
+    rect: raw.rect && typeof raw.rect === "object" ? raw.rect : null
+  };
+}
+
+/* v5.82 (5.B): хост-сторона моста Clayden.
+
+   iframe присылает слово/фразу и просит перевод или добавление в словарь.
+   Отвечаем только своему iframe (event.source), без динамического исполнения кода и без вставки HTML.
+   Перевод берём из уже обогащённых записей словаря, затем из глобального
+   офлайн-переводчика Хаба, если он смонтирован. */
+export function resolveClaydenTranslation(text, { storage = null, win = globalThis } = {}) {
+  const key = normalizeWordKey(text);
+  if (!key) return "";
+  try {
+    const hook = win && typeof win.hubTranslateWord === "function" ? win.hubTranslateWord : null;
+    if (hook) {
+      const value = hook(key);
+      if (value && typeof value === "string") return value.slice(0, 600);
+    }
+  } catch { /* переводчик недоступен — идём в словарь */ }
+  try {
+    const store = loadVocabStore(storage);
+    const record = store.known[key] || store.active[key] || store.unknown[key];
+    const ru = String(record?.ru || "").trim();
+    if (ru) return ru.slice(0, 600);
+  } catch { /* хранилище закрыто */ }
+  return "";
+}
+
+export function installClaydenHostBridge(frame, win = typeof window === "undefined" ? null : window) {
+  if (!frame || !win || typeof win.addEventListener !== "function") return () => {};
+  const send = payload => {
+    try { frame.contentWindow?.postMessage(payload, "*"); } catch { /* iframe уже закрыт */ }
+  };
+  const handler = event => {
+    try {
+      if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === CLAYDEN_ADD_MESSAGE) {
+        const payload = parseClaydenAddMessage(data);
+        if (!payload) return;
+        const before = loadVocabStore(win.localStorage);
+        const result = applyClaydenVocabAdd(before, payload);
+        saveVocabStore(result.store, win.localStorage);
+        try { win.dispatchEvent?.(new CustomEvent("hub:vocab-updated", { detail: { word: payload.word, source: "clayden" } })); } catch { /* нет CustomEvent */ }
+        send({ type: "hub:clayden-added", word: payload.word, added: result.added, reason: result.reason });
+        return;
+      }
+      if (data.type === CLAYDEN_WORD_MESSAGE) { parseClaydenWordMessage(data); return; }
+      if (data.type === CLAYDEN_TRANSLATE_MESSAGE || data.type === CLAYDEN_AI_MESSAGE) {
+        const text = String(data.text || "").slice(0, 300);
+        const requestId = String(data.requestId || "").slice(0, 64);
+        if (!text) return;
+        send({
+          type: CLAYDEN_TRANSLATE_RESULT,
+          requestId,
+          text: resolveClaydenTranslation(text, { storage: win.localStorage, win }),
+          mode: data.type === CLAYDEN_AI_MESSAGE ? "ai" : "offline"
+        });
+      }
+    } catch { /* повреждённое сообщение не роняет книгу */ }
+  };
+  win.addEventListener("message", handler);
+  return () => { try { win.removeEventListener("message", handler); } catch { /* уже снят */ } };
+}
+
+/* v5.82 (5.B): мост чтения Clayden живёт в Хабе, а не в самой книге.
+
+   public/apps/clayden/ не коммитится: устройство ставит книгу из zip в Cache
+   API, поэтому правки внутри её файлов потерялись бы при переустановке.
+   Вместо этого после загрузки iframe мы аккуратно размечаем слова в его
+   DOM (тот же origin), показываем карточку на токенах Хаба и общаемся с
+   родителем через postMessage. Никакой вставки разметки: только createElement и
+   textContent. */
+export const CLAYDEN_WORD_STYLE_ID = "hub-clayden-word-bridge";
+export const CLAYDEN_WORD_CSS = `
+.clayden-word{cursor:pointer;border-radius:3px;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent,#b8860b) 45%,transparent);text-decoration-thickness:1px;text-underline-offset:2px}
+.clayden-word:hover{background:color-mix(in srgb,var(--accent,#b8860b) 14%,transparent)}
+.clayden-word:focus-visible{outline:2px solid var(--accent,#b8860b);outline-offset:2px}
+.clayden-pop{position:fixed;z-index:60;width:min(300px,calc(100vw - 24px));padding:12px;border:1px solid var(--line,#d8d2c4);border-radius:12px;background:var(--plate,#fffdf7);color:var(--ink,#1b1b1b);box-shadow:0 12px 32px color-mix(in srgb,#000 22%,transparent);font-family:var(--font-text,Georgia,serif);font-size:15px;line-height:1.35}
+.clayden-pop[hidden]{display:none}
+.clayden-pop-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.clayden-pop-word{font-size:18px}
+.clayden-pop-ipa{color:var(--ink-soft,#5c5648);font-size:13px}
+.clayden-pop-close{margin-left:auto;min-width:32px;min-height:32px;border:1px solid var(--line,#d8d2c4);border-radius:8px;background:transparent;color:inherit;font-size:18px;cursor:pointer}
+.clayden-pop-gloss{margin:8px 0;min-height:1.4em}
+.clayden-pop-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.clayden-pop-actions .btn{min-height:44px;white-space:normal}
+.clayden-pop-status{display:block;margin-top:8px;color:var(--ink-soft,#5c5648);font-size:13px;min-height:1em}
+@media (max-width:420px){.clayden-pop-actions{grid-template-columns:1fr}}
+`;
+
+export function installClaydenReaderBridge(frame) {
+  let doc = null;
+  try { doc = frame?.contentDocument; } catch { doc = null; }
+  const win = doc?.defaultView || null;
+  if (!doc || !win || !doc.body || doc.getElementById(CLAYDEN_WORD_STYLE_ID)) return () => {};
+
+  const style = doc.createElement("style");
+  style.id = CLAYDEN_WORD_STYLE_ID;
+  style.textContent = CLAYDEN_WORD_CSS;
+  (doc.head || doc.documentElement).append(style);
+
+  const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
+  const MAX_PHRASE_WORDS = 5;
+  const make = (tag, props = {}, text = null) => {
+    const node = doc.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (value == null || value === false) continue;
+      if (key === "class") node.className = value;
+      else node.setAttribute(key, value === true ? "" : String(value));
+    }
+    if (text != null) node.textContent = String(text);
+    return node;
+  };
+  const wordsIn = value => String(value || "").match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || [];
+  const phrase = value => wordsIn(value).slice(0, MAX_PHRASE_WORDS + 1).join(" ");
+
+  const send = payload => {
+    try { win.parent?.postMessage(payload, "*"); } catch { /* родитель закрыт */ }
+  };
+
+  let pop = null;
+  let seq = 0;
+
+  const popover = () => {
+    if (pop) return pop;
+    const title = make("strong", { class: "clayden-pop-word" });
+    const ipa = make("span", { class: "clayden-pop-ipa" });
+    const gloss = make("p", { class: "clayden-pop-gloss" }, "Перевод…");
+    const status = make("span", { class: "clayden-pop-status", "aria-live": "polite" });
+    const speakBtn = make("button", { type: "button", class: "btn" }, "Произнести");
+    speakBtn.addEventListener("click", () => {
+      try {
+        if (!win.speechSynthesis || typeof win.SpeechSynthesisUtterance !== "function") return;
+        win.speechSynthesis.cancel();
+        const utter = new win.SpeechSynthesisUtterance(title.textContent);
+        utter.lang = "en-US"; utter.rate = 0.92;
+        win.speechSynthesis.speak(utter);
+      } catch { /* голос недоступен */ }
+    });
+    const aiBtn = make("button", { type: "button", class: "btn" }, "Точнее с ИИ");
+    const addBtn = make("button", { type: "button", class: "btn" }, "+ В словарь");
+    const closeBtn = make("button", { type: "button", class: "clayden-pop-close", "aria-label": "Закрыть" }, "×");
+    closeBtn.addEventListener("click", () => { pop.hidden = true; });
+
+    const request = ai => {
+      seq += 1;
+      pop.setAttribute("data-req", String(seq));
+      status.textContent = ai ? "Уточняем у ИИ…" : "";
+      send({ type: ai ? "hub:clayden-ai" : "hub:clayden-translate", requestId: String(seq), source: "clayden", text: title.textContent });
+    };
+    aiBtn.addEventListener("click", () => request(true));
+    addBtn.addEventListener("click", () => {
+      send({ type: "hub:clayden-add", add: true, source: "clayden", word: title.textContent, context: pop.getAttribute("data-context") || "" });
+      status.textContent = "Добавляем…";
+    });
+
+    pop = make("aside", { class: "clayden-pop", role: "dialog", "aria-label": "Слово из Clayden", hidden: true });
+    const head = make("div", { class: "clayden-pop-head" });
+    head.append(title, ipa, closeBtn);
+    const actions = make("div", { class: "clayden-pop-actions" });
+    actions.append(speakBtn, aiBtn, addBtn);
+    pop.append(head, gloss, actions, status);
+    doc.body.append(pop);
+    return pop;
+  };
+
+  const open = (word, context, rect) => {
+    const clean = phrase(word);
+    if (!clean || wordsIn(clean).length > MAX_PHRASE_WORDS) return;
+    const node = popover();
+    node.querySelector(".clayden-pop-word").textContent = clean;
+    node.querySelector(".clayden-pop-gloss").textContent = "Перевод…";
+    node.querySelector(".clayden-pop-status").textContent = "";
+    node.setAttribute("data-context", String(context || "").slice(0, 400));
+    node.hidden = false;
+    const width = 300, height = 190;
+    const x = Math.max(12, Math.min(rect?.left || 24, (win.innerWidth || 360) - width - 12));
+    const y = Math.max(12, Math.min(rect?.bottom ? rect.bottom + 8 : 80, (win.innerHeight || 640) - height - 12));
+    node.style.setProperty("left", x + "px");
+    node.style.setProperty("top", y + "px");
+    seq += 1;
+    node.setAttribute("data-req", String(seq));
+    send({ type: "hub:clayden-translate", requestId: String(seq), source: "clayden", text: clean });
+  };
+
+  const contextOf = node => {
+    const host = node?.closest?.("p, li, .callout, section") || node;
+    return String(host?.textContent || "").replace(/\s+/g, " ").trim().slice(0, 400);
+  };
+
+  /* Разметка слов идемпотентна: после первого прохода в текстовых узлах не
+     остаётся букв вне .clayden-word, поэтому наблюдатель не зацикливается. */
+  const segment = () => {
+    const roots = doc.querySelectorAll("#view p, #view li");
+    for (const root of roots) {
+      const context = String(root.textContent || "").slice(0, 400);
+      const walker = doc.createTreeWalker(root, 4, null);
+      const nodes = [];
+      let current = walker.nextNode();
+      while (current) {
+        const parent = current.parentElement;
+        const skip = !current.nodeValue || !/[\p{L}\p{N}]/u.test(current.nodeValue) ||
+          (parent && (parent.closest(".clayden-word, .clayden-pop") || parent.tagName === "SCRIPT" || parent.tagName === "STYLE"));
+        if (!skip) nodes.push({ node: current, context });
+        current = walker.nextNode();
+      }
+      for (const item of nodes) {
+        const source = item.node.nodeValue;
+        const frag = doc.createDocumentFragment();
+        let last = 0;
+        const re = new RegExp(WORD_RE.source, "gu");
+        let match = re.exec(source);
+        while (match) {
+          if (!match[0]) { re.lastIndex += 1; match = re.exec(source); continue; }
+          if (match.index > last) frag.append(source.slice(last, match.index));
+          const span = make("span", { class: "clayden-word", role: "button", tabindex: "0", "data-word": match[0], "data-context": item.context }, match[0]);
+          frag.append(span);
+          last = match.index + match[0].length;
+          match = re.exec(source);
+        }
+        if (last < source.length) frag.append(source.slice(last));
+        item.node.replaceWith(frag);
+      }
+    }
+  };
+
+  const onClick = event => {
+    const wordNode = event.target?.closest?.(".clayden-word");
+    if (!wordNode) return;
+    let selected = "";
+    try { selected = String(win.getSelection?.() || ""); } catch { selected = ""; }
+    if (wordsIn(selected).length > 1) return;
+    open(wordNode.getAttribute("data-word"), contextOf(wordNode), wordNode.getBoundingClientRect());
+  };
+  const onKey = event => {
+    if (event.key === "Escape") { if (pop) pop.hidden = true; return; }
+    const wordNode = event.target?.closest?.(".clayden-word");
+    if (!wordNode) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      open(wordNode.getAttribute("data-word"), contextOf(wordNode), wordNode.getBoundingClientRect());
+    }
+  };
+  const onSelect = event => {
+    let selected = "";
+    try { selected = String(win.getSelection?.() || ""); } catch { return; }
+    const words = wordsIn(selected);
+    if (!words.length || words.length > MAX_PHRASE_WORDS) return;
+    if (!event.target?.closest?.("#view p, #view li, .callout")) return;
+    let rect = null;
+    try { rect = win.getSelection().getRangeAt(0).getBoundingClientRect(); } catch { rect = null; }
+    open(words.join(" "), contextOf(event.target), rect);
+  };
+  const onMessage = event => {
+    try {
+      if (!win.parent || win.parent === win || event.source !== win.parent || !pop) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "hub:clayden-translation") {
+        if (String(data.requestId) !== pop.getAttribute("data-req")) return;
+        const text = typeof data.text === "string" ? data.text.trim() : "";
+        pop.querySelector(".clayden-pop-gloss").textContent = text || "Офлайн-перевода нет — уточните у ИИ.";
+        pop.querySelector(".clayden-pop-status").textContent = data.mode === "ai" ? "Ответ ИИ" : "";
+      } else if (data.type === "hub:clayden-added") {
+        pop.querySelector(".clayden-pop-status").textContent = data.added ? "Добавлено в словарь" : "Уже в словаре";
+      }
+    } catch { /* чужие сообщения игнорируем */ }
+  };
+
+  doc.addEventListener("click", onClick);
+  doc.addEventListener("keydown", onKey);
+  doc.addEventListener("mouseup", onSelect);
+  win.addEventListener("message", onMessage);
+
+  segment();
+  let observer = null;
+  let timer = 0;
+  if (typeof win.MutationObserver === "function") {
+    try {
+      observer = new win.MutationObserver(() => {
+        try { win.clearTimeout(timer); } catch { /* нет таймера */ }
+        timer = win.setTimeout(() => { try { segment(); } catch { /* разметка не критична */ } }, 90);
+      });
+      observer.observe(doc.body, { childList: true, subtree: true });
+    } catch { observer = null; }
+  }
+
+  return () => {
+    try { doc.removeEventListener("click", onClick); } catch { /* уже снят */ }
+    try { doc.removeEventListener("keydown", onKey); } catch { /* уже снят */ }
+    try { doc.removeEventListener("mouseup", onSelect); } catch { /* уже снят */ }
+    try { win.removeEventListener("message", onMessage); } catch { /* уже снят */ }
+    try { observer?.disconnect(); } catch { /* уже отключён */ }
+    try { win.clearTimeout(timer); } catch { /* нет таймера */ }
+    try { pop?.remove(); } catch { /* уже удалён */ }
+    try { style.remove(); } catch { /* уже удалён */ }
+  };
+}
+
 /* Прогресс «Живой математики» живёт в localStorage с префиксом perelman. */
 export function collectMathProgress(storage) {
   const out = {};
@@ -935,7 +1400,9 @@ export async function mount(container, ctx = {}) {
       const doc = frame.contentDocument;
       if (!doc || !doc.head) return false;
       const style = getComputedStyle(document.documentElement);
-      const css = buildMathThemeCss(collectThemeVars(style));
+      const vars = collectThemeVars(style);
+      const mode = document.documentElement.dataset.mode === "dark" ? "dark" : "light";
+      const css = buildMathThemeCss(vars);
       if (!css) return false;
       let node = doc.getElementById(MATH_THEME_STYLE_ID);
       if (!node) {
@@ -944,13 +1411,15 @@ export async function mount(container, ctx = {}) {
         doc.head.append(node);
       }
       node.textContent = css;
-      /* v5.3 (DEV-42) + v5.32: режим Хаба переносим, но data-theme книги
-         не перезаписываем — «Галерея» и «Ночной зал» остаются главными. */
+      /* v5.82 (5.A): палитра Хаба — единственный источник цвета. Режим
+         День/Ночь передаём атрибутом и сообщением; тему «auto» книга ставит
+         сама при встраивании и при получении hub:math-theme. */
       try {
-        const host = document.documentElement;
-        const mode = host.dataset.mode === "dark" ? "dark" : "light";
         if (doc.documentElement.dataset.mode !== mode) doc.documentElement.dataset.mode = mode;
       } catch { /* доступ к iframe может быть закрыт */ }
+      try {
+        frame.contentWindow?.postMessage(buildMathThemeMessage(vars, mode), "*");
+      } catch { /* postMessage недоступен — CSS уже применён напрямую */ }
       return true;
     } catch { return false; }
   };
@@ -1203,10 +1672,20 @@ export async function mount(container, ctx = {}) {
     frame.style.height = "calc(100vh - " + MATH_TOP_HEIGHT + "px)";
     frame.style.height = "calc(100svh - " + MATH_TOP_HEIGHT + "px)";
     frame.style.height = "calc(100dvh - " + MATH_TOP_HEIGHT + "px)";
+    let stopClayden = null;
+    let stopClaydenReader = null;
     frame.addEventListener("load", () => {
       paintThemeInto(frame);
       watchTheme(frame);
+      if (book.id === "clayden") {
+        try { stopClayden?.(); stopClaydenReader?.(); } catch { /* прошлый мост уже снят */ }
+        stopClayden = installClaydenHostBridge(frame);
+        stopClaydenReader = installClaydenReaderBridge(frame);
+      }
     });
+    if (mounted) mounted.stopClayden = () => {
+      try { stopClayden?.(); stopClaydenReader?.(); } catch { /* моста не было */ }
+    };
     stage.replaceChildren(frame);
     return frame;
   };

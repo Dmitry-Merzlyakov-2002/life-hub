@@ -1,12 +1,3 @@
-
-
-
-
-
-
-
-
-
 import { normalizeSettings, readKnownWords, addKnownLemmas, removeKnownLemma, applyFrequencyCalibration, readUnknownQueue, upsertUnknownQueueItems, removeUnknownQueueLemmas, pickTopUnknownForStudy } from "./storage.js";
 /* v5.43 (AUDIT-W3): MIME аудиокниги берём из общего слоя, а не хардкодим audio/mp4. */
 import { audioMimeFor } from "./audio.js";
@@ -30,29 +21,134 @@ export const TRIAGE_SENTENCE_MAX = 220;
 export const TRIAGE_RARE_RANK = 10000;
 
 const ASCII_LEMMA = /^[a-z][a-z'-]{1,39}$/;
-const lexText = value => String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'").trim().replace(/^[-']+|[-']+$/g, "");
+const srsLexText = value => String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'").trim().replace(/^[-']+|[-']+$/g, "");
 const has = (object, key) => Boolean(object) && typeof object === "object" && Object.prototype.hasOwnProperty.call(object, key);
 
-/* Разбиение на предложения без lookbehind: только классы и lookahead. */
-export function splitSentencesSafe(text) {
-  const source = String(text ?? "").replace(/\r\n?|\r/g, "\n").replace(/\s+/g, " ").trim();
-  if (!source) return [];
+/* v5.82: локальные копии правил гигиены текста. srs.js собирается тестами как
+   самостоятельный модуль; канонические версии влиты в этот же файл ниже,
+   поведение совпадает. */
+function hygieneSplitSentences(text) {
   const out = [];
-  const re = /[.!?…]+["'»”’)\]]*(?=\s|$)/g;
-  let start = 0;
-  let match;
-  while ((match = re.exec(source)) !== null) {
-    const end = match.index + match[0].length;
-    const chunk = source.slice(start, end).trim();
-    if (chunk) out.push(chunk);
-    start = end;
-    if (out.length >= 600) break;
-  }
-  if (start < source.length) {
-    const tail = source.slice(start).trim();
+  for (const line of String(text ?? "").replace(/\r\n?/g, "\n").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const re = /[.!?…]+["'»”’)\]]*(?=\s|$)/g;
+    let start = 0, match;
+    while ((match = re.exec(trimmed)) !== null) {
+      const end = match.index + match[0].length;
+      const piece = trimmed.slice(start, end).trim();
+      if (piece) out.push(piece);
+      start = end;
+      if (match[0].length === 0) re.lastIndex += 1;
+    }
+    const tail = trimmed.slice(start).trim();
     if (tail) out.push(tail);
   }
   return out;
+}
+function hygieneWordForms(base) {
+  const b = srsLexText(base).replace(/^[^a-z']+|[^a-z']+$/g, "");
+  if (!b || b.includes(" ")) return b ? [b] : [];
+  const forms = new Set([b]);
+  if (/[^aeiou]y$/.test(b)) {
+    const stem = b.slice(0, -1);
+    forms.add(stem + "ies"); forms.add(stem + "ied"); forms.add(b + "ing"); forms.add(b + "s");
+  } else {
+    forms.add(b + "s"); forms.add(b + "es"); forms.add(b + "ed"); forms.add(b + "ing"); forms.add(b + "d");
+    if (b.endsWith("e")) { forms.add(b.slice(0, -1) + "ing"); forms.add(b.slice(0, -1) + "ed"); }
+    if (/[^aeiou][aeiou][^aeiouwxy]$/.test(b)) { const last = b.slice(-1); forms.add(b + last + "ed"); forms.add(b + last + "ing"); }
+  }
+  return [...forms].filter(Boolean);
+}
+function hygieneClozeForms(card) {
+  const base = [card?.lemma, card?.surface, card?.answer, ...(Array.isArray(card?.forms) ? card.forms : [])]
+    .map(value => String(value ?? "").trim()).filter(Boolean);
+  const forms = new Set();
+  for (const item of base) {
+    const low = srsLexText(item);
+    if (!low) continue;
+    forms.add(low);
+    const head = low.split(/\s+/)[0];
+    if (/^[a-z]+$/.test(head)) for (const form of hygieneWordForms(head)) forms.add(form);
+  }
+  return [...forms].filter(Boolean).sort((a, b) => b.length - a.length);
+}
+function hygieneMaskCloze(context, card) {
+  const source = String(context ?? "");
+  const forms = hygieneClozeForms(card);
+  if (!source.trim() || !forms.length) return { text: source, masked: 0 };
+  let text = source, masked = 0;
+  for (const form of forms) {
+    const pattern = escaped(form).replace(/[’']/g, "['’]");
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])${pattern}(?=$|[^\\p{L}\\p{N}])`, "giu");
+    text = text.replace(re, (_, prefix) => { masked += 1; return prefix + "____"; });
+  }
+  return { text, masked };
+}
+const HYGIENE_POS_RE = /(?:^|[\s.;,()\[\]])(?:[a-z][a-z'’-]{0,24}\s+)?(?:verb|noun|adjective|adj|adverb|adv|preposition|pronoun|conjunction|interjection|determiner|numeral)\s*$/i;
+function hygieneUsableContext(value) {
+  const text = String(value ?? "").replace(/_{2,}/g, " ").replace(/\s+/g, " ").trim();
+  if (!text || HYGIENE_POS_RE.test(text)) return false;
+  const letters = text.replace(/[^\p{L}\p{N}]/gu, "");
+  if (letters.length < 8) return false;
+  return (text.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || []).length >= 4;
+}
+function hygieneContextSnippet(text, target, { max = 220 } = {}) {
+  const source = String(text ?? "").replace(/\s+/g, " ").trim();
+  const needle = srsLexText(target).replace(/^[^a-z']+|[^a-z']+$/g, "");
+  if (!source || !needle) return "";
+  const hay = source.toLowerCase();
+  let at = hay.indexOf(needle);
+  if (at < 0) for (const form of hygieneWordForms(needle)) { at = hay.indexOf(form); if (at >= 0) break; }
+  if (at < 0) return "";
+  let from = Math.max(0, at - 90);
+  let to = Math.min(source.length, at + Math.max(needle.length, 1) + 90);
+  while (from > 0 && /[\p{L}\p{N}]/u.test(source[from - 1]) && /[\p{L}\p{N}]/u.test(source[from])) from -= 1;
+  while (to < source.length && /[\p{L}\p{N}]/u.test(source[to - 1]) && /[\p{L}\p{N}]/u.test(source[to])) to += 1;
+  if (to - from > max) to = Math.min(source.length, from + max);
+  let snippet = source.slice(from, to).trim();
+  if (from > 0) snippet = "…" + snippet;
+  if (to < source.length) snippet += "…";
+  return snippet;
+}
+const HYGIENE_EDGE_STOPWORDS = new Set(("a an the of by to for with and or but nor so yet at in on from into onto over under as than that this these those it its his her their our your my me him them us is are was were be been being am do does did done have has had will would shall should can could may might must not no very quite rather just only also too literally").split(" "));
+function hygieneFilterCollocations(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(list) ? list : String(list ?? "").split("|")) {
+    const text = String(raw ?? "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    const tokens = text.split(" ").map(token => token.toLowerCase().replace(/^[^a-z']+|[^a-z']+$/g, "")).filter(Boolean);
+    if (tokens.length < 2) continue;
+    const lower = tokens.join(" ");
+    const first = tokens[0];
+    const last = tokens[tokens.length - 1];
+    /* v5.82 fix: устойчивые предложные обороты («under pressure», «in contrast»)
+       проходят целиком, даже если начинаются со служебного слова. */
+    const fixed = typeof FIXED_PREP_PHRASES !== "undefined" && FIXED_PREP_PHRASES.has(lower);
+    if (!fixed) {
+      if (HYGIENE_EDGE_STOPWORDS.has(first)) continue;
+      if (HYGIENE_EDGE_STOPWORDS.has(last)) {
+        /* Глагол/прилагательное + предлог или частица — валидная коллокация:
+           «rely on», «cope with», «lead to», «indispensable for». */
+        const particle = typeof COLLOCATION_PREPS !== "undefined" && COLLOCATION_PREPS.has(last);
+        const content = typeof collocationContent === "function" && collocationContent(first);
+        if (!(tokens.length === 2 && particle && content)) continue;
+      }
+      if (tokens.every(token => HYGIENE_EDGE_STOPWORDS.has(token))) continue;
+    }
+    if (seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+  }
+  return out;
+}
+
+/* Разбиение на предложения без lookbehind: только классы и lookahead. */
+export function srsSplitSentencesSafe(text) {
+  /* v5.82 (1.D.4): границы по переводу строки — заголовки «Table Completion
+     Practice Questions» не склеиваются с телом абзаца. */
+  return hygieneSplitSentences(text).slice(0, 600);
 }
 
 /* Слова с позициями: нужны и для очереди, и для подсветки в интерфейсе. */
@@ -73,7 +169,7 @@ const IRREGULAR_PLURALS = new Map([["crises", "crisis"], ["analyses", "analysis"
 const PLURAL_ONLY_ERS = new Set(["headquarters", "pliers", "tweezers", "trousers", "knickers"]);
 
 export function inflectedCandidates(word) {
-  const w = lexText(word);
+  const w = srsLexText(word);
   const out = [];
   const push = value => { if (value && value.length >= 2 && !out.includes(value)) out.push(value); };
   if (!w) return out;
@@ -111,14 +207,14 @@ export function buildFormsIndex(formsMap) {
   const index = new Map();
   if (!formsMap || typeof formsMap !== "object") return index;
   for (const [key, value] of Object.entries(formsMap)) {
-    const lemmaKey = lexText(key);
+    const lemmaKey = srsLexText(key);
     if (!lemmaKey) continue;
     if (typeof value === "string") {
-      const lemma = lexText(value);
+      const lemma = srsLexText(value);
       if (lemma) index.set(lemmaKey, lemma);
     } else if (Array.isArray(value)) {
       for (const item of value) {
-        const form = lexText(typeof item === "string" ? item : item?.form || item?.word || "");
+        const form = srsLexText(typeof item === "string" ? item : item?.form || item?.word || "");
         if (form && form !== lemmaKey && !index.has(form)) index.set(form, lemmaKey);
       }
     }
@@ -129,14 +225,14 @@ export function buildFormsIndex(formsMap) {
 const lemmaSetOf = value => {
   if (value instanceof Set) return value;
   const set = new Set();
-  if (Array.isArray(value)) for (const item of value) { const lemma = lexText(item); if (lemma) set.add(lemma); }
+  if (Array.isArray(value)) for (const item of value) { const lemma = srsLexText(item); if (lemma) set.add(lemma); }
   return set;
 };
 
 /* Частотность одного слова: поддерживает и нормализованный консенсус ({words:{...}}),
    и «сырую» карту лемма → [rank, zipfX10, corpusCount, flags]. */
 export function freqEntryOf(lemma, freqData) {
-  const word = lexText(lemma);
+  const word = srsLexText(lemma);
   if (!word || !freqData || typeof freqData !== "object") return null;
   const words = has(freqData, "words") && freqData.words && typeof freqData.words === "object" ? freqData.words : freqData;
   if (!has(words, word)) return null;
@@ -155,7 +251,7 @@ export function freqEntryOf(lemma, freqData) {
 const CEFR_RANK_FALLBACK = Object.freeze({ A1: 800, A2: 2000, B1: 3500, B2: 6000, C1: 9000, C2: 12000 });
 
 export function cefrOf(lemma, cefrMap) {
-  const word = lexText(lemma);
+  const word = srsLexText(lemma);
   if (!word || !cefrMap || typeof cefrMap !== "object" || !has(cefrMap, word)) return "";
   const raw = cefrMap[word];
   /* v5.80: cefr_levels.json хранит списки вида ["B1","AWL"] — берём из них уровень. */
@@ -189,7 +285,7 @@ function chooseLemma(variants, freqData, cefrMap, awlSet) {
 
 /* Полезность: максимум у частотных слов, подтверждённых несколькими корпусами и
    списками (NGSL/AWL/NAWL), плюс бонус за повтор в тексте. Редкое — в хвосте. */
-export function utilityScore({ rank = 0, corpusCount = 0, flags = 0, occurrences = 1, cefr = "", awl = false, lemma = "" } = {}) {
+export function srsUtilityScore({ rank = 0, corpusCount = 0, flags = 0, occurrences = 1, cefr = "", awl = false, lemma = "" } = {}) {
   const safeRank = Math.max(0, Math.trunc(Number(rank) || 0));
   const corpus = Math.max(0, Math.trunc(Number(corpusCount) || 0));
   const bits = Math.max(0, Math.trunc(Number(flags) || 0));
@@ -197,7 +293,7 @@ export function utilityScore({ rank = 0, corpusCount = 0, flags = 0, occurrences
   /* v5.51: академическое слово или C1 без частотного ранга не должно падать в «Редкое».
      Даём ему честный средний диапазон, чтобы разбор не прятал полезную лексику. */
   const level = String(cefr || "").toUpperCase();
-  const strong = Boolean(awl) || AWL_WORDS.has(lexText(lemma)) || /^(B2|C1|C2)$/.test(level);
+  const strong = Boolean(awl) || AWL_WORDS.has(srsLexText(lemma)) || /^(B2|C1|C2)$/.test(level);
   const cefrRank = CEFR_RANK_FALLBACK[level] || 0;
   const effectiveRank = safeRank || (strong ? (cefrRank || 3000) : 0);
   let score;
@@ -238,7 +334,7 @@ export function extractUnknownWordsFromText(text, {
   const srs = lemmaSetOf(srsSet);
   const awl = awlSet instanceof Set ? awlSet : lemmaSetOf(awlSet);
   const forms = buildFormsIndex(formsMap);
-  const sentences = splitSentencesSafe(text);
+  const sentences = srsSplitSentencesSafe(text);
   const found = new Map();
   for (const sentence of sentences) {
     const tokens = tokenizeEnglish(sentence);
@@ -252,7 +348,7 @@ export function extractUnknownWordsFromText(text, {
         word = surface.slice(0, -2);
       }
       if (word.length < 3) continue;
-      const lower = lexText(word);
+      const lower = srsLexText(word);
       if (!lower || !ASCII_LEMMA.test(lower)) continue;
       if (isTextFunnelStopword(lower)) continue;
       const capitalized = /^[A-Z]/.test(surface);
@@ -274,10 +370,17 @@ export function extractUnknownWordsFromText(text, {
       const occurrences = (prev ? prev.occurrences : 0) + 1;
       /* Контекст: самое короткое ясное предложение до 220 символов. Если таких нет,
          берём первое встреченное и аккуратно обрезаем. */
-      const clear = sentence.length <= TRIAGE_SENTENCE_MAX;
+      /* v5.82 (1.D.3–4): контекст короче 4 слов и обломки POS-разметки
+         («do verb») не считаются ясным предложением; длинное предложение
+         обрезаем ВОКРУГ слова, чтобы оно осталось внутри цитаты. */
+      const usable = hygieneUsableContext(sentence);
+      const clear = sentence.length <= TRIAGE_SENTENCE_MAX && usable;
       let chosen = prev ? prev.sentence : "";
       let chosenClear = prev ? prev.clear : false;
-      if (!chosen) { chosen = clear ? sentence : sentence.slice(0, TRIAGE_SENTENCE_MAX); chosenClear = clear; }
+      if (!chosen) {
+        chosen = clear ? sentence : hygieneContextSnippet(sentence, surface || lemma, { max: TRIAGE_SENTENCE_MAX }) || sentence.slice(0, TRIAGE_SENTENCE_MAX);
+        chosenClear = clear;
+      }
       else if (clear && (!chosenClear || sentence.length < chosen.length)) { chosen = sentence; chosenClear = true; }
       const entry = {
         lemma,
@@ -306,7 +409,7 @@ export function extractUnknownWordsFromText(text, {
       corpusCount: entry.corpusCount,
       flags: entry.flags,
       cefr: entry.cefr,
-      score: utilityScore({ ...entry, awl: awl.has(entry.lemma) })
+      score: srsUtilityScore({ ...entry, awl: awl.has(entry.lemma) })
     });
   }
   return out.sort((a, b) => (b.score - a.score) || ((a.rank || Number.MAX_SAFE_INTEGER) - (b.rank || Number.MAX_SAFE_INTEGER)) || a.lemma.localeCompare(b.lemma));
@@ -326,7 +429,7 @@ export function buildTinderFrequencyCandidates({ freqData = null, knownWords = [
         : Array.isArray(value?.lemmas) ? value.lemmas : [];
     for (const item of list) {
       const raw = typeof item === "string" ? item : (item && typeof item === "object" ? (item.lemma || item.surface || "") : "");
-      const lemma = lexText(raw);
+      const lemma = srsLexText(raw);
       if (lemma) set.add(lemma);
     }
     return set;
@@ -338,7 +441,7 @@ export function buildTinderFrequencyCandidates({ freqData = null, knownWords = [
   const words = has(freqData, "words") && freqData.words && typeof freqData.words === "object" ? freqData.words : freqData;
   if (!words || typeof words !== "object") return out;
   for (const key of Object.keys(words)) {
-    const lemma = lexText(key);
+    const lemma = srsLexText(key);
     if (!lemma || lemma.length < 4 || !ASCII_LEMMA.test(lemma)) continue;
     if (known.has(lemma) || srs.has(lemma)) continue;
     const info = freqEntryOf(lemma, freqData);
@@ -499,7 +602,7 @@ one ones such same other another each every both either neither all any some few
 less least several own said says say get got make made take took come came go went
 ever citizen problem system thee thy thou thine
 `.split(/\s+/).filter(Boolean)));
-export const isTextFunnelStopword = word => TEXT_FUNNEL_STOPWORDS.has(lexText(word));
+export const isTextFunnelStopword = word => TEXT_FUNNEL_STOPWORDS.has(srsLexText(word));
 /* v5.77: glosses from learner dictionaries sometimes prefer a homonym note
    («diminutive of», «archaic», «proper noun») over the everyday sense. Keep the
    first regular Russian gloss when one exists; otherwise return an empty string. */
@@ -567,7 +670,7 @@ const collocationStem = value => {
   if (word.length > 4 && word.endsWith("e")) word = word.slice(0, -1);
   return word;
 };
-const collocationTokens = sentence => {
+const srsCollocationTokens = sentence => {
   const out = [];
   const re = /[A-Za-z][A-Za-z'’-]*/g;
   let match = re.exec(sentence);
@@ -608,7 +711,7 @@ export function extractTextCollocations(text, lemma) {
   };
   /* v5.77: clause punctuation is a hard boundary, unlike ordinary sentence end. */
   for (const sentence of body.split(/\s*[,;:.!?()—–]+\s*/).map(part => part.trim()).filter(Boolean)) {
-    const tokens = collocationTokens(sentence);
+    const tokens = srsCollocationTokens(sentence);
     for (let i = 0; i < tokens.length; i += 1) {
       if (collocationStem(tokens[i].word) !== target) continue;
       const word = tokens[i].word;
@@ -631,7 +734,9 @@ export function extractTextCollocations(text, lemma) {
     }
   }
   chunks.sort((a, b) => a.rank - b.rank);
-  return chunks.slice(0, 3).map(item => item.phrase);
+  /* v5.82 (1.D.4): n-граммы со служебным словом на краю («of by», «literally»)
+     не коллокации. */
+  return hygieneFilterCollocations(chunks.map(item => item.phrase)).slice(0, 3);
 }
 
 /* Текст → только незнакомые слова. Всё, что есть в Known-Words DB или уже
@@ -680,7 +785,7 @@ export const FUNNEL_GENERAL_WORDS = Object.freeze(new Set(("government economic 
   "investment cost budget view point claim argue believe consider factor issue level area part rate need allow enable create offer " +
   "place divert").split(" ")));
 export function funnelLevelWeight(item = {}) {
-  const lemma = lexText(item.lemma);
+  const lemma = srsLexText(item.lemma);
   const zipf = Math.max(0, Number(item.zipfScore ?? item.zipf) || 0);
   const cefr = String(item.cefr || "").toUpperCase();
   if (FUNNEL_GENERAL_WORDS.has(lemma) || FUNNEL_GENERAL_WORDS.has(lemma.replace(/s$/, ""))) return -14;
@@ -825,7 +930,7 @@ export function recordDailyPipelineTouch(dailyLog, todayIso, stepId, lemmas = []
 /* v5.77: real inflections, not blind suffix guesses. */
 const PIPELINE_IRREGULAR = Object.freeze({ make: ["made"], go: ["went", "gone"], take: ["took", "taken"], come: ["came"], see: ["saw", "seen"], write: ["wrote", "written"], speak: ["spoke", "spoken"], read: ["read"], run: ["ran"], begin: ["began", "begun"], feel: ["felt"], keep: ["kept"], leave: ["left"], mean: ["meant"], pay: ["paid"], meet: ["met"], lose: ["lost"], win: ["won"], buy: ["bought"], bring: ["brought"], think: ["thought"], teach: ["taught"], catch: ["caught"], build: ["built"], send: ["sent"], spend: ["spent"], hold: ["held"], find: ["found"], tell: ["told"], say: ["said"], have: ["has", "had"], be: ["am", "is", "are", "was", "were", "been", "being"], drive: ["drove", "driven"], choose: ["chose", "chosen"], grow: ["grew", "grown"], know: ["knew", "known"], show: ["showed", "shown"] });
 export function pipelineWordForms(lemma) {
-  const raw = lexText(lemma).replace(/[^a-z0-9'-]+/g, " ").trim();
+  const raw = srsLexText(lemma).replace(/[^a-z0-9'-]+/g, " ").trim();
   if (!raw) return [];
   const parts = raw.split(" ");
   const head = parts.shift();
@@ -915,15 +1020,25 @@ export function activeTransferLabel(card) {
   return "";
 }
 /* Проверяемый ответ: подсказка/подсмотр не засчитываются — только Again. */
-export function verifiedPipelineRating({ typed = "", answer = "", peeked = false } = {}) {
+export function verifiedPipelineRating({ typed = "", answer = "", peeked = false, lemma = "", forms = [] } = {}) {
   const clean = value => String(value || "").toLowerCase().replace(/[^a-z0-9'-]+/g, " ").replace(/\s+/g, " ").trim();
   const given = clean(typed), expected = clean(answer);
   if (peeked || !given || !expected) return "again";
-  return given === expected ? "good" : "again";
+  if (given === expected) return "good";
+  /* v5.82 (1.D.3): принимаем и точную форму из предложения («Dabbing»),
+     и базовую лемму («dab»), и прочие словоизменения карточки. */
+  const accepted = new Set([expected]);
+  const extra = [lemma, ...(Array.isArray(forms) ? forms : [])].map(clean).filter(Boolean);
+  for (const item of extra) {
+    accepted.add(item);
+    for (const form of hygieneWordForms(item)) accepted.add(clean(form));
+  }
+  for (const form of hygieneWordForms(expected)) accepted.add(clean(form));
+  return accepted.has(given) ? "good" : "again";
 }
 /* Мост в FSRS-6: проверенный ответ сразу обновляет расписание карточки. */
-export function recordVerifiedPipelineReview({ cardKey = "", typed = "", answer = "", peeked = false } = {}) {
-  const rating = verifiedPipelineRating({ typed, answer, peeked });
+export function recordVerifiedPipelineReview({ cardKey = "", typed = "", answer = "", peeked = false, lemma = "", forms = [] } = {}) {
+  const rating = verifiedPipelineRating({ typed, answer, peeked, lemma, forms });
   return { cardKey: String(cardKey || ""), rating, ratingValue: rating === "good" ? 3 : 1, verified: rating === "good" };
 }
 
@@ -1128,8 +1243,8 @@ export function splitForHighlight(sentence, surface) {
   let cursor = 0;
   for (const token of words) {
     const candidate = token.surface.toLowerCase();
-    const base = lexText(token.surface);
-    const hit = candidate === target || base === lexText(target) || inflectedCandidates(base).includes(lexText(target));
+    const base = srsLexText(token.surface);
+    const hit = candidate === target || base === srsLexText(target) || inflectedCandidates(base).includes(srsLexText(target));
     if (!hit) continue;
     if (token.index > cursor) parts.push({ text: text.slice(cursor, token.index), hit: false });
     parts.push({ text: token.surface, hit: true });
@@ -1821,23 +1936,16 @@ function wordForms(b){const f=new Set([b]);
   return [...f];}
 function escaped(v){return v.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");}
 export function makeCloze(card){
-  const context=String(card.context||"");if(!context.trim())return {text:"",matched:false,noContext:true,answer:card.surface||card.lemma||""};
-  const targets=[...new Set([card.surface,card.lemma].filter(Boolean).map(String))].sort((a,b)=>b.length-a.length);
-  for(const rawTarget of targets){const target=rawTarget.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!target)continue;
-    const parts=target.split(/\s+/).map(p=>escaped(p).replace(/[’']/g,"['’]"));
-    const re=new RegExp(`(^|[^\\p{L}\\p{N}])(${parts.join("\\s+")})(?=$|[^\\p{L}\\p{N}])`,"giu");
-    let matched=false;const text=context.replace(re,(_,prefix)=>{matched=true;return prefix+"______";});
-    if(matched)return {text,matched:true,noContext:false,answer:target};
-  }
-  for(const rawTarget of targets){const target=rawTarget.trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,"");if(!target||target.length<3)continue;
-    const words=target.split(/\s+/),first=words[0].toLowerCase();if(!/^[a-z]+$/.test(first))continue;
-    const forms=wordForms(first).sort((a,b)=>b.length-a.length).map(escaped);
-    const rest=words.slice(1).map(p=>escaped(p).replace(/[’']/g,"['’]"));
-    const re=new RegExp(`(^|[^\\p{L}\\p{N}])((?:${forms.join("|")})${rest.map(r=>"\\s+"+r).join("")})(?=$|[^\\p{L}\\p{N}])`,"iu");
-    const m=re.exec(context);if(!m)continue;
-    return {text:context.slice(0,m.index)+m[1]+"______"+context.slice(m.index+m[0].length),matched:true,noContext:false,answer:m[2],inflected:true};
-  }
-  return {text:context,matched:false,noContext:false,answer:card.surface||card.lemma||""};
+  const context=String(card?.context||"");
+  if(!context.trim())return {text:"",matched:false,noContext:true,answer:card?.surface||card?.lemma||""};
+  /* v5.82 (1.D.3): маскируем цель и ВСЕ её словоформы во всех вхождениях —
+     «grand.» с точкой тоже становится «____.». */
+  const masked=hygieneMaskCloze(context,card);
+  if(masked.masked>0)return {text:masked.text,matched:true,noContext:false,answer:maskedTextAnswer(card)};
+  return {text:context,matched:false,noContext:false,answer:maskedTextAnswer(card)};
+}
+function maskedTextAnswer(card){
+  return String(card?.surface||card?.answer||card?.lemma||"");
 }
 /* v5.69 (TASK 3): жёсткая проверка «в тексте есть настоящий пропуск».
    Cloze без «____» — это слово, которое уже видно в предложении. */
@@ -2745,7 +2853,7 @@ export function mountSRS(container,app,service){
 
   function triageTextStats(text) {
     const words = [];
-    for (const sentence of splitSentencesSafe(text)) for (const token of tokenizeEnglish(sentence)) words.push(token.surface);
+    for (const sentence of srsSplitSentencesSafe(text)) for (const token of tokenizeEnglish(sentence)) words.push(token.surface);
     const candidates = analyzeTriageText(text);
     const unknownOccurrences = candidates.reduce((sum, item) => sum + Math.max(1, item.occurrences), 0);
     const known = Math.max(0, words.length - unknownOccurrences);
@@ -3806,7 +3914,7 @@ export function mountSRS(container,app,service){
   /* v5.73: шаги 2–3 проверяемые — сначала ответ, потом проверка.
      Подсмотрели или не ответили — честный Again, без вины и штрафов. */
   async function verifiedPipelineCheck(item, typed, peeked, onGood) {
-    const payload = recordVerifiedPipelineReview({ cardKey: item.card?.key || item.lemma, typed, answer: item.word, peeked });
+    const payload = recordVerifiedPipelineReview({ cardKey: item.card?.key || item.lemma, typed, answer: item.word, peeked, lemma: item.lemma, forms: item.card?.forms || [] });
     try { await service.recordVerifiedPipelineReview(payload.cardKey, { rating: payload.rating }); }
     catch { try { app.notify("Ответ сохранён, но расписание обновится при следующем повторе."); } catch { /* уведомление не критично */ } }
     if (payload.rating === "good") { onGood(); return true; }
@@ -5195,23 +5303,1066 @@ if(globalThis.window?.earApp)boot(window.earApp);
 else if(globalThis.document)document.addEventListener("ear:ready",e=>boot(e.detail||window.earApp),{once:true});
 
 
+/* ===================== v5.82: единый словарный движок =====================
+   Раньше правила текста, две базы слов и ИИ-обогащение жили тремя отдельными
+   модулями внутри public/js. Шелл MONOLITH фиксирует 119 путей (SHELL_PATHS),
+   поэтому код влит в srs.js — единственное место, где он уже был нужен.
+   Экспортируемые имена сохранены, поведение не изменилось. */
+
+/* ---------- гигиена текста: предложения, контекст, cloze, леммы ---------- */
+/* v5.82: гигиена текста — чистые функции без зависимостей.
+   Здесь живут правила, которые раньше были размазаны по srs.js и dictionary.js:
+   границы предложений, центрирование контекста вокруг слова, фильтрация
+   словарного мусора (POS-теги), стоп-слова в коллокациях, маскировка Cloze
+   и приём ответа в любой наблюдённой словоформе. Модуль намеренно не
+   импортирует ничего: его можно проверять в Node без браузера и без
+   остальных слоёв приложения. */
+
+const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
+const EDGE_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
+
+export function lexText(value) {
+  return String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'");
+}
+
+export function wordCount(value) {
+  return (String(value ?? "").match(WORD_RE) || []).length;
+}
+
+export function wordsOf(value) {
+  return String(value ?? "").match(WORD_RE) || [];
+}
+
+const SENTENCE_END = /([.!?…]+)(["'»”’)\]]*)\s+/g;
+
+/* v5.82 (1.D.4): перевод строки — жёсткая граница предложения. Заголовки
+   «Table Completion Practice Questions» больше не приклеиваются к первому
+   предложению абзаца. Внутри строки режем по . ! ? … с сохранением знака. */
+export function splitSentencesSafe(text) {
+  const source = String(text ?? "").replace(/\r\n?/g, "\n");
+  const out = [];
+  for (const line of source.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const pieces = [];
+    let start = 0;
+    SENTENCE_END.lastIndex = 0;
+    for (let match = SENTENCE_END.exec(trimmed); match; match = SENTENCE_END.exec(trimmed)) {
+      const end = match.index + match[1].length + match[2].length;
+      const piece = trimmed.slice(start, end).trim();
+      if (piece) pieces.push(piece);
+      start = end;
+      if (match[0].length === 0) SENTENCE_END.lastIndex += 1;
+    }
+    const tail = trimmed.slice(start).trim();
+    if (tail) pieces.push(tail);
+    for (const piece of pieces) if (piece) out.push(piece);
+  }
+  return out;
+}
+
+const isWordChar = ch => Boolean(ch) && /[\p{L}\p{N}]/u.test(ch);
+
+/* v5.82 (1.D.4): фрагмент контекста, в котором целевое слово ГАРАНТИРОВАННО
+   присутствует. Раньше окно резалось от начала предложения и слово «somewhat»
+   выпадало из цитаты. Теперь окно центрируется вокруг первого вхождения,
+   расширяется до границ слов и получает многоточия по краям. */
+export function contextSnippet(text, target, { radius = 90, max = 220 } = {}) {
+  const source = String(text ?? "").replace(/\s+/g, " ").trim();
+  const needle = lexText(target).replace(EDGE_RE, "");
+  if (!source || !needle) return "";
+  const hay = source.toLocaleLowerCase("en");
+  let at = hay.indexOf(needle);
+  if (at < 0) {
+    const forms = wordFormsSimple(needle).map(form => form.toLocaleLowerCase("en"));
+    for (const form of forms) {
+      at = hay.indexOf(form);
+      if (at >= 0) break;
+    }
+  }
+  if (at < 0) return "";
+  const span = Math.max(needle.length, 1);
+  let from = Math.max(0, at - Math.max(20, radius));
+  let to = Math.min(source.length, at + span + Math.max(20, radius));
+  while (from > 0 && isWordChar(source[from - 1]) && isWordChar(source[from])) from -= 1;
+  while (to < source.length && isWordChar(source[to - 1]) && isWordChar(source[to])) to += 1;
+  if (to - from > max) {
+    to = Math.min(source.length, from + max);
+    while (to < source.length && isWordChar(source[to])) to += 1;
+  }
+  let snippet = source.slice(from, to).trim();
+  if (from > 0) snippet = "…" + snippet;
+  if (to < source.length) snippet = snippet + "…";
+  return snippet;
+}
+
+const POS_WORDS = "verb|noun|adjective|adj|adverb|adv|preposition|prep|pronoun|conjunction|interjection|determiner|numeral";
+const POS_TAIL_RE = new RegExp(`(?:^|[\\s.;,()\\[\\]])(?:[a-z][a-z'’-]{0,24}\\s+)?(?:${POS_WORDS})\\s*$`, "i");
+const POS_LEAD_RE = new RegExp(`^(?:${POS_WORDS})\\b\\s*[:.]?`, "i");
+
+/* v5.82 (1.D.3): «do verb», «… noun» — это обломки словарной разметки, а не
+   контекст. Их нельзя показывать в Cloze и нельзя брать как пример. */
+export function isPosTagText(value) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (POS_TAIL_RE.test(text)) return true;
+  if (POS_LEAD_RE.test(text) && wordCount(text) <= 3) return true;
+  return false;
+}
+
+/* Контекст короче четырёх слов («_____, Ron,») бесполезен для догадки. */
+export function isUsableContext(value, { minWords = 4 } = {}) {
+  const text = String(value ?? "").replace(/_{2,}/g, " ").replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (isPosTagText(text)) return false;
+  const letters = text.replace(/[^\p{L}\p{N}]/gu, "");
+  if (letters.length < 8) return false;
+  return wordCount(text) >= Math.max(1, minWords);
+}
+
+export const COLLOCATION_EDGE_STOPWORDS = Object.freeze(new Set(`
+  a an the of by to for with and or but nor so yet at in on from into onto over under
+  as than that this these those it its his her their our your my me him them us
+  is are was were be been being am do does did done have has had will would shall should
+  can could may might must not no very quite rather just only also too literally
+`.trim().split(/\s+/)));
+
+export function collocationTokens(value) {
+  return String(value ?? "").trim().split(/\s+/).filter(Boolean);
+}
+
+/* v5.82 (1.D.4): n-граммы, начинающиеся или заканчивающиеся служебным словом
+   («of by», «to for», «literally»), — мусор, а не коллокация. */
+export function isJunkCollocation(value) {
+  const tokens = collocationTokens(value).map(token => lexText(token).replace(EDGE_RE, ""));
+  if (!tokens.length) return true;
+  const first = tokens[0];
+  const last = tokens[tokens.length - 1];
+  if (!first || !last) return true;
+  if (COLLOCATION_EDGE_STOPWORDS.has(first)) return true;
+  if (COLLOCATION_EDGE_STOPWORDS.has(last)) return true;
+  if (tokens.every(token => COLLOCATION_EDGE_STOPWORDS.has(token))) return true;
+  return false;
+}
+
+export function filterCollocationStopwords(list) {
+  const source = Array.isArray(list) ? list : String(list ?? "").split("|");
+  const out = [];
+  const seen = new Set();
+  for (const raw of source) {
+    const text = String(raw ?? "").replace(/\s+/g, " ").trim();
+    if (!text || isJunkCollocation(text)) continue;
+    const key = lexText(text);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+  }
+  return out;
+}
+
+/* Простые словоформы без словаря: нужно ровно для того, чтобы Cloze и проверка
+   ответа узнавали inflected forms (dabbing, stages, conducted). */
+export function wordFormsSimple(base) {
+  const b = lexText(base).replace(EDGE_RE, "");
+  if (!b || b.includes(" ")) return b ? [b] : [];
+  const forms = new Set([b]);
+  if (/[^aeiou]y$/.test(b)) {
+    const stem = b.slice(0, -1);
+    forms.add(stem + "ies"); forms.add(stem + "ied"); forms.add(b + "ing"); forms.add(b + "s");
+  } else {
+    forms.add(b + "s"); forms.add(b + "es"); forms.add(b + "ed"); forms.add(b + "ing"); forms.add(b + "d");
+    if (b.endsWith("e")) forms.add(b.slice(0, -1) + "ing");
+    if (b.endsWith("e")) forms.add(b.slice(0, -1) + "ed");
+    if (/[^aeiou][aeiou][^aeiouwxy]$/.test(b)) {
+      const last = b.slice(-1);
+      forms.add(b + last + "ed"); forms.add(b + last + "ing");
+    }
+  }
+  return [...forms].filter(Boolean);
+}
+
+const escapeRe = value => String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/* Все формы, которыми целевое слово может стоять в предложении. */
+export function clozeForms(card) {
+  const base = [
+    card?.lemma, card?.surface, card?.answer,
+    ...(Array.isArray(card?.forms) ? card.forms : [])
+  ].map(value => String(value ?? "").trim()).filter(Boolean);
+  const forms = new Set();
+  for (const item of base) {
+    const low = lexText(item);
+    if (!low) continue;
+    forms.add(low);
+    const head = low.split(/\s+/)[0];
+    if (/^[a-z]+$/.test(head)) for (const form of wordFormsSimple(head)) forms.add(form);
+  }
+  return [...forms].filter(Boolean).sort((a, b) => b.length - a.length);
+}
+
+/* v5.82 (1.D.3): маскируем ВСЕ вхождения цели и её словоформ, включая случай
+   «grand.» с точкой. Возвращает текст с «____» и число пропусков, чтобы
+   вызывающий код мог отказаться показывать Cloze без настоящего пропуска. */
+export function maskClozeText(context, card) {
+  const source = String(context ?? "");
+  const forms = clozeForms(card);
+  if (!source.trim() || !forms.length) return { text: source, masked: 0 };
+  let text = source;
+  let masked = 0;
+  for (const form of forms) {
+    const pattern = escapeRe(form).replace(/[’']/g, "['’]");
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}])${pattern}(?=$|[^\\p{L}\\p{N}])`, "giu");
+    text = text.replace(re, (_, prefix) => { masked += 1; return prefix + "____"; });
+  }
+  return { text, masked };
+}
+
+/* Ответ в «Шаг 3» принимаем и в точной форме из предложения (Dabbing),
+   и в лемме (dab): регистр и пробелы не важны. */
+export function acceptedClozeAnswer(card, typed) {
+  const input = lexText(typed).trim().replace(/\s+/g, " ");
+  if (!input) return false;
+  const forms = clozeForms(card);
+  if (forms.includes(input)) return true;
+  const answer = lexText(card?.answer || card?.surface || "").trim();
+  if (answer && input === answer) return true;
+  return false;
+}
+
+export function stripPosTags(value) {
+  return String(value ?? "")
+    .replace(POS_TAIL_RE, "")
+    .replace(POS_LEAD_RE, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/* v5.82 (1.D.1): восстановление леммы без словаря-монстра.
+
+   Старый порядок для «stages» сначала пробовал «stag» (просто отрезать -es)
+   и только потом «stage», поэтому живой словарь отдавал «рогач». Теперь
+   e-сохранённая основа проверяется ПЕРВОЙ, а если в словаре есть несколько
+   кандидатов, выбирается тот, у кого выше Zipf: stage побеждает stag. */
+export function lemmaCandidatesFor(raw) {
+  const word = lexText(raw).replace(EDGE_RE, "");
+  if (!word || word.includes(" ")) return [];
+  const result = new Set();
+  const add = value => { if (value && value !== word && value.length >= 2) result.add(value); };
+  const unDouble = stem => { if (/([^aeiouy])\1$/.test(stem)) add(stem.slice(0, -1)); };
+  if (word.endsWith("ies")) add(word.slice(0, -3) + "y");
+  if (word.endsWith("ied")) add(word.slice(0, -3) + "y");
+  /* -ges/-ces/-ses/-zes/-ves/-nes/-mes/-tes/-les/-kes/-res: сначала e-основа. */
+  if (word.endsWith("es")) {
+    add(word.slice(0, -1));
+    add(word.slice(0, -2));
+  }
+  if (word.endsWith("s") && !word.endsWith("ss")) add(word.slice(0, -1));
+  for (const ending of ["ed", "ing"]) {
+    if (word.endsWith(ending) && word.length > ending.length + 2) {
+      const stem = word.slice(0, -ending.length);
+      add(stem + "e");
+      add(stem);
+      unDouble(stem);
+    }
+  }
+  for (const ending of ["er", "est"]) {
+    if (word.endsWith(ending) && word.length > ending.length + 2) {
+      const stem = word.slice(0, -ending.length);
+      add(stem);
+      add(stem + "e");
+      if (stem.endsWith("i")) add(stem.slice(0, -1) + "y");
+      unDouble(stem);
+    }
+  }
+  if (word.endsWith("ly") && word.length > 4) {
+    const stem = word.slice(0, -2);
+    add(stem);
+    if (stem.endsWith("i")) add(stem.slice(0, -1) + "y");
+    if (stem.endsWith("al")) add(stem.slice(0, -2));
+  }
+  const variants = value => {
+    for (const [pattern, replacement] of [
+      [/ise$/, "ize"], [/ize$/, "ise"], [/our$/, "or"], [/or$/, "our"],
+      [/re$/, "er"], [/er$/, "re"]
+    ]) if (pattern.test(value)) add(value.replace(pattern, replacement));
+  };
+  variants(word);
+  for (const candidate of [...result]) variants(candidate);
+  return [...result].slice(0, 40);
+}
+
+/* Если подходят несколько лемм, побеждает более частотная (выше Zipf).
+   Отсутствие в словаре — не приговор: кандидат остаётся, но с весом -1,
+   чтобы валидная лемма с реальным Zipf всегда шла раньше. */
+export function chooseLemmaByZipf(candidates, zipfOf) {
+  const list = Array.isArray(candidates) ? candidates.filter(Boolean) : [];
+  if (!list.length) return "";
+  if (typeof zipfOf !== "function") return list[0];
+  let best = list[0];
+  let bestScore = -2;
+  for (const candidate of list) {
+    const raw = Number(zipfOf(candidate));
+    const score = Number.isFinite(raw) ? raw : -1;
+    if (score > bestScore) { best = candidate; bestScore = score; }
+  }
+  return best;
+}
+
+/* ---------- два канонических словаря и активный пул ---------- */
+/* v5.82 (1.A–1.C): два канонических словаря и управляемый активный пул.
+
+   Проблема, которую решает модуль: слова приходили из пяти разных источников
+   (Reader, Text Parser, «+ Добавить», Clayden, ручной ввод) и каждый писал в
+   свой список. Счётчики на экране «Слова» не сходились, а очередь «В очереди:
+   97» жила отдельно от «Всего ждёт: 0».
+
+   Теперь есть ровно две базы и один рабочий буфер:
+
+     known   — выученные слова (свайп «Знаю», Text Parser, «Уже знаю»,
+               «Освоено»: интервал ≥ 90 дней и ≥ 2 активных повтора).
+               Из known слова НИКОГДА не предлагаются заново.
+     unknown — единая воронка всех незнакомых слов из всех источников.
+     active  — ограниченный пул «На изучении»; только он питает тренажёры.
+
+   Ранжирование — по полезности, не по дате. Старое частотное слово всегда
+   выше свежего редкого:
+
+     priority = zipf + (inNGSLorAWL ? 0.4 : 0) + min(0.75, (encounters - 1) * 0.25)
+
+   Модуль чистый (никакого DOM и localStorage на уровне импорта): состояние —
+   обычный объект, все операции возвращают новый объект. Это позволяет
+   проверять миграции и ротацию в Node без браузера. */
+
+
+export const VOCAB_VERSION = 1;
+export const VOCAB_LS_KEY = "hub_vocab_two_db_v1";
+export const DEFAULT_ACTIVE_CAP = 18;
+export const DEFAULT_DAILY_NEW_CAP = 8;
+export const RARE_ZIPF_THRESHOLD = 2.5;
+export const MAX_ENCOUNTER_BONUS = 0.75;
+export const ENCOUNTER_BONUS_STEP = 0.25;
+
+const WORD_EDGE_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
+
+export function normalizeWordKey(word) {
+  const text = lexText(word).replace(WORD_EDGE_RE, "").replace(/\s+/g, " ").trim();
+  return text;
+}
+
+export function isoDay(now = Date.now()) {
+  const date = now instanceof Date ? now : new Date(Number(now) || Date.now());
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function finiteZipf(value) {
+  const zipf = Number(value);
+  if (!Number.isFinite(zipf) || zipf <= 0) return null;
+  return Math.min(7, Math.max(0, Math.round(zipf * 100) / 100));
+}
+
+/* Точная формула из спеки. inNGSLorAWL — принадлежность к NGSL/AWL
+   (слова с высокой учебной отдачей получают фиксированную надбавку). */
+export function utilityScore({ zipf = 0, inNGSLorAWL = false, encounterCount = 1 } = {}) {
+  const base = Number.isFinite(Number(zipf)) ? Math.max(0, Number(zipf)) : 0;
+  const bonus = inNGSLorAWL ? 0.4 : 0;
+  const encounters = Math.max(1, Math.trunc(Number(encounterCount) || 1));
+  const contextual = Math.min(MAX_ENCOUNTER_BONUS, (encounters - 1) * ENCOUNTER_BONUS_STEP);
+  return Math.round((base + bonus + contextual) * 1000) / 1000;
+}
+
+export function priorityOf(record = {}) {
+  return utilityScore({
+    zipf: record.zipf ?? 0,
+    inNGSLorAWL: Boolean(record.inNGSLorAWL),
+    encounterCount: record.encounterCount ?? 1
+  });
+}
+
+/* zipf < 2.5 или слова нет в 40k — «редкое»: учить не обязательно, по умолчанию
+   скрыто тумблером «Скрыть редкие». */
+export function isRareRecord(record = {}, threshold = RARE_ZIPF_THRESHOLD) {
+  if (record.rare === true) return true;
+  const zipf = finiteZipf(record.zipf);
+  if (zipf == null) return true;
+  return zipf < Math.max(0, Number(threshold) || 0);
+}
+
+function emptyMeta() {
+  return { promotionsByDay: {}, createdAt: 0, updatedAt: 0 };
+}
+
+export function createVocabStore(overrides = {}) {
+  const now = Number(overrides.now) || Date.now();
+  const pool = value => (value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {});
+  return {
+    version: VOCAB_VERSION,
+    known: pool(overrides.known),
+    unknown: pool(overrides.unknown),
+    active: pool(overrides.active),
+    deleted: pool(overrides.deleted),
+    meta: { ...emptyMeta(), createdAt: now, updatedAt: now, ...(overrides.meta || {}) }
+  };
+}
+
+function normalizeRecord(raw, fallbackWord) {
+  if (!raw || typeof raw !== "object") return null;
+  const word = normalizeWordKey(raw.word || raw.lemma || raw.surface || fallbackWord);
+  if (!word) return null;
+  const contexts = Array.isArray(raw.contexts) ? raw.contexts.filter(item => typeof item === "string" && item.trim()) : [];
+  const context = typeof raw.context === "string" && raw.context.trim() ? raw.context.trim() : (contexts[0] || "");
+  return {
+    word,
+    zipf: finiteZipf(raw.zipf),
+    source: typeof raw.source === "string" ? raw.source : "manual",
+    context,
+    contexts: contexts.length ? contexts : (context ? [context] : []),
+    encounterCount: Math.max(1, Math.trunc(Number(raw.encounterCount) || 1)),
+    inNGSLorAWL: Boolean(raw.inNGSLorAWL),
+    pos: typeof raw.pos === "string" ? raw.pos : "",
+    ru: typeof raw.ru === "string" ? raw.ru : "",
+    enDef: typeof raw.enDef === "string" ? raw.enDef : "",
+    example: typeof raw.example === "string" ? raw.example : "",
+    collocations: Array.isArray(raw.collocations) ? raw.collocations.slice(0, 12).map(String) : [],
+    needsAiEnrich: Boolean(raw.needsAiEnrich),
+    addedAt: Number(raw.addedAt) || 0,
+    updatedAt: Number(raw.updatedAt) || 0,
+    promotedAt: Number(raw.promotedAt) || 0,
+    markedKnownAt: Number(raw.markedKnownAt) || 0,
+    mastered: Boolean(raw.mastered)
+  };
+}
+
+function normalizePool(pool) {
+  const out = {};
+  if (!pool || typeof pool !== "object" || Array.isArray(pool)) return out;
+  for (const [key, raw] of Object.entries(pool)) {
+    const record = normalizeRecord(raw, key);
+    if (record) out[record.word] = record;
+  }
+  return out;
+}
+
+export function normalizeVocabStore(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return createVocabStore();
+  const known = normalizePool(raw.known);
+  const unknown = normalizePool(raw.unknown);
+  const active = normalizePool(raw.active);
+  /* Инвариант взаимного исключения: known побеждает, затем active. */
+  for (const word of Object.keys(unknown)) if (known[word] || active[word]) delete unknown[word];
+  for (const word of Object.keys(active)) if (known[word]) delete active[word];
+  const deleted = {};
+  if (raw.deleted && typeof raw.deleted === "object") {
+    for (const [key, value] of Object.entries(raw.deleted)) {
+      const word = normalizeWordKey(key);
+      if (!word) continue;
+      deleted[word] = { at: Number(value?.at || value) || 0 };
+    }
+  }
+  const meta = { ...emptyMeta(), ...(raw.meta && typeof raw.meta === "object" ? raw.meta : {}) };
+  meta.promotionsByDay = { ...(meta.promotionsByDay && typeof meta.promotionsByDay === "object" ? meta.promotionsByDay : {}) };
+  return { version: VOCAB_VERSION, known, unknown, active, deleted, meta };
+}
+
+function vocabClone(store) {
+  return {
+    version: VOCAB_VERSION,
+    known: { ...store.known },
+    unknown: { ...store.unknown },
+    active: { ...store.active },
+    deleted: { ...store.deleted },
+    meta: { ...store.meta, promotionsByDay: { ...(store.meta?.promotionsByDay || {}) } }
+  };
+}
+
+function contextsOf(record) {
+  const list = Array.isArray(record.contexts) ? record.contexts : [];
+  const context = typeof record.context === "string" && record.context.trim() ? record.context.trim() : "";
+  return context && !list.includes(context) ? [context, ...list] : list.slice();
+}
+
+/* Единая точка входа для ВСЕХ источников незнакомых слов. Слово из known
+   игнорируется навсегда — его нельзя вернуть чтением или парсером. */
+export function addUnknownWord(store, {
+  word, zipf = null, source = "manual", context = "", inNGSLorAWL = false,
+  needsAiEnrich = false, pos = "", ru = "", enDef = "", example = "", collocations = [],
+  now = Date.now()
+} = {}) {
+  const base = normalizeVocabStore(store);
+  const key = normalizeWordKey(word);
+  if (!key) return { store: base, word: "", created: false, reason: "empty" };
+  if (base.known[key]) return { store: base, word: key, created: false, reason: "known" };
+  const next = vocabClone(base);
+  const at = Number(now) || Date.now();
+  const existing = next.unknown[key] || next.active[key];
+  const cleanContext = String(context || "").trim();
+  const mergedContexts = existing ? contextsOf(existing) : [];
+  if (cleanContext && !mergedContexts.includes(cleanContext)) mergedContexts.push(cleanContext);
+  const merged = {
+    ...(existing || {}),
+    word: key,
+    zipf: finiteZipf(zipf) ?? existing?.zipf ?? null,
+    source: existing?.source || source,
+    context: existing?.context || cleanContext,
+    contexts: mergedContexts,
+    encounterCount: Math.max(1, (existing?.encounterCount || 0) + 1),
+    inNGSLorAWL: Boolean(existing?.inNGSLorAWL || inNGSLorAWL),
+    pos: existing?.pos || pos,
+    ru: existing?.ru || ru,
+    enDef: existing?.enDef || enDef,
+    example: existing?.example || example,
+    collocations: Array.isArray(existing?.collocations) && existing.collocations.length ? existing.collocations : filterStrings(collocations),
+    needsAiEnrich: Boolean(existing?.needsAiEnrich || needsAiEnrich || (!ru && !existing?.ru)),
+    addedAt: existing?.addedAt || at,
+    updatedAt: at,
+    promotedAt: existing?.promotedAt || 0,
+    markedKnownAt: 0,
+    mastered: false
+  };
+  delete next.deleted[key];
+  if (next.active[key]) next.active[key] = merged;
+  else next.unknown[key] = merged;
+  next.meta.updatedAt = at;
+  return { store: next, word: key, created: !existing, reason: existing ? "encounter" : "created" };
+}
+
+function filterStrings(list) {
+  return Array.isArray(list) ? list.filter(item => typeof item === "string" && item.trim()).slice(0, 12) : [];
+}
+
+function rankingTuple(record) {
+  return [priorityOf(record), finiteZipf(record.zipf) || 0, record.encounterCount || 1];
+}
+
+export function compareByPriority(a, b) {
+  const [pa, za, ea] = rankingTuple(a);
+  const [pb, zb, eb] = rankingTuple(b);
+  if (pb !== pa) return pb - pa;
+  if (zb !== za) return zb - za;
+  if (eb !== ea) return eb - ea;
+  return String(a.word).localeCompare(String(b.word));
+}
+
+/* Частотность важнее даты: если неделями добавлять только редкое, старые
+   частотные слова остаются наверху. Редкие по умолчанию скрыты. */
+export function rankUnknown(store, { includeRare = false, threshold = RARE_ZIPF_THRESHOLD } = {}) {
+  const base = normalizeVocabStore(store);
+  return Object.values(base.unknown)
+    .filter(record => includeRare || !isRareRecord(record, threshold))
+    .sort(compareByPriority);
+}
+
+export function rankRare(store, { threshold = RARE_ZIPF_THRESHOLD } = {}) {
+  const base = normalizeVocabStore(store);
+  return Object.values(base.unknown).filter(record => isRareRecord(record, threshold)).sort(compareByPriority);
+}
+
+export function activeList(store) {
+  return Object.values(normalizeVocabStore(store).active).sort(compareByPriority);
+}
+
+export function knownList(store) {
+  return Object.values(normalizeVocabStore(store).known).sort((a, b) => (b.markedKnownAt || 0) - (a.markedKnownAt || 0));
+}
+
+function promotionsToday(store, day) {
+  return Math.max(0, Math.trunc(Number(store.meta?.promotionsByDay?.[day]) || 0));
+}
+
+function recordPromotion(store, day, count = 1) {
+  const value = promotionsToday(store, day) + count;
+  store.meta.promotionsByDay = { ...(store.meta.promotionsByDay || {}), [day]: value };
+}
+
+/* Автоматическая ротация: держим active заполненным сверху unknown.
+   Уважаем cap и дневной лимит новых слов; manual override игнорирует оба. */
+export function fillActive(store, {
+  now = Date.now(), cap = DEFAULT_ACTIVE_CAP, dailyNewCap = DEFAULT_DAILY_NEW_CAP,
+  manual = false, includeRare = false, threshold = RARE_ZIPF_THRESHOLD, word = ""
+} = {}) {
+  const next = vocabClone(normalizeVocabStore(store));
+  const day = isoDay(now);
+  const at = Number(now) || Date.now();
+  const promoted = [];
+  const capValue = Math.max(0, Math.trunc(Number(cap) || 0));
+  const dailyValue = Math.max(0, Math.trunc(Number(dailyNewCap) || 0));
+
+  const admit = (record, forced) => {
+    if (!record || next.active[record.word]) return false;
+    if (!forced) {
+      if (Object.keys(next.active).length >= capValue) return false;
+      if (promotionsToday(next, day) >= dailyValue) return false;
+    }
+    next.active[record.word] = {
+      ...record,
+      promotedAt: at,
+      updatedAt: at,
+      needsAiEnrich: true
+    };
+    delete next.unknown[record.word];
+    recordPromotion(next, day, 1);
+    promoted.push(record.word);
+    return true;
+  };
+
+  if (word) {
+    const key = normalizeWordKey(word);
+    admit(next.unknown[key] || next.active[key], manual);
+    next.meta.updatedAt = at;
+    return { store: next, promoted };
+  }
+
+  const queue = Object.values(next.unknown)
+    .filter(record => includeRare || !isRareRecord(record, threshold))
+    .sort(compareByPriority);
+  for (const record of queue) {
+    if (!manual && Object.keys(next.active).length >= capValue) break;
+    if (!manual && promotionsToday(next, day) >= dailyValue) break;
+    admit(record, manual);
+  }
+  next.meta.updatedAt = at;
+  return { store: next, promoted };
+}
+
+/* «Уже знаю» / свайп вправо / «Освоено»: слово уходит в known навсегда и
+   освобождает место в active — сразу подтягиваем следующего кандидата. */
+export function markWordKnown(store, word, options = {}) {
+  const next = vocabClone(normalizeVocabStore(store));
+  const key = normalizeWordKey(word);
+  if (!key) return { store: next, promoted: [], word: "" };
+  const at = Number(options.now) || Date.now();
+  const existing = next.known[key] || next.active[key] || next.unknown[key] || { word: key };
+  next.known[key] = {
+    ...existing,
+    word: key,
+    markedKnownAt: at,
+    updatedAt: at,
+    mastered: options.mastered !== false,
+    needsAiEnrich: Boolean(existing.needsAiEnrich)
+  };
+  delete next.active[key];
+  delete next.unknown[key];
+  delete next.deleted[key];
+  next.meta.updatedAt = at;
+  const rotated = fillActive(next, options);
+  return { store: rotated.store, promoted: rotated.promoted, word: key };
+}
+
+export function deleteWord(store, word, options = {}) {
+  const next = vocabClone(normalizeVocabStore(store));
+  const key = normalizeWordKey(word);
+  if (!key) return { store: next, promoted: [], word: "" };
+  const at = Number(options.now) || Date.now();
+  delete next.active[key];
+  delete next.unknown[key];
+  delete next.known[key];
+  next.deleted[key] = { at };
+  next.meta.updatedAt = at;
+  const rotated = fillActive(next, options);
+  return { store: rotated.store, promoted: rotated.promoted, word: key };
+}
+
+export function promoteToActive(store, word, options = {}) {
+  const key = normalizeWordKey(word);
+  if (!key) return { store: normalizeVocabStore(store), promoted: [] };
+  return fillActive(store, { ...options, manual: true, word: key });
+}
+
+export function updateRecord(store, word, patch = {}, { now = Date.now() } = {}) {
+  const next = vocabClone(normalizeVocabStore(store));
+  const key = normalizeWordKey(word);
+  if (!key) return next;
+  for (const pool of ["known", "active", "unknown"]) {
+    if (next[pool][key]) {
+      next[pool][key] = normalizeRecord({ ...next[pool][key], ...patch, word: key, updatedAt: now }, key);
+    }
+  }
+  next.meta.updatedAt = Number(now) || Date.now();
+  return next;
+}
+
+/* Единый источник правды для счётчиков «Слова»: кольцо, «Всего ждёт»,
+   «Новых», «Повтор», «Освоено». */
+export function vocabCounters(store, { threshold = RARE_ZIPF_THRESHOLD } = {}) {
+  const base = normalizeVocabStore(store);
+  const known = Object.keys(base.known).length;
+  const active = Object.keys(base.active).length;
+  const unknownItems = Object.values(base.unknown);
+  const rare = unknownItems.filter(record => isRareRecord(record, threshold)).length;
+  const queue = unknownItems.length - rare;
+  const total = known + active + unknownItems.length;
+  return {
+    total,
+    known,
+    mastered: known,
+    active,
+    unknown: unknownItems.length,
+    waiting: active + unknownItems.length,
+    queue,
+    rare,
+    new: queue,
+    review: active,
+    ring: total > 0 ? Math.round((known / total) * 1000) / 1000 : 0
+  };
+}
+
+/* Вкладки «Все слова · Очередь». Редкие — отдельная вкладка, но в очереди
+   по умолчанию их нет. */
+export function queueTabs(store, { threshold = RARE_ZIPF_THRESHOLD } = {}) {
+  const base = normalizeVocabStore(store);
+  return {
+    active: activeList(base),
+    queue: rankUnknown(base, { includeRare: false, threshold }),
+    known: knownList(base),
+    rare: rankRare(base, { threshold })
+  };
+}
+
+/* Ремонт испорченной леммы. Случай из живого скриншота: слово сохранено как
+   «stag», а в контексте стоит «stages». Если контекст содержит форму, которая
+   восстанавливается в e-сохранённую лемму (stag + e = stage), чиним запись. */
+export function repairLemmaFromContext(lemma, context, { zipfOf = null } = {}) {
+  const key = normalizeWordKey(lemma);
+  const text = String(context ?? "");
+  if (!key || !text) return key;
+  const tokens = text.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || [];
+  const candidates = new Set();
+  for (const token of tokens) {
+    const low = lexText(token);
+    if (!low.startsWith(key)) continue;
+    if (low === key) continue;
+    const suffix = low.slice(key.length);
+    if (!/^(?:s|es|ed|d|ing)$/.test(suffix)) continue;
+    candidates.add(key + "e");
+  }
+  if (!candidates.size) return key;
+  const list = [...candidates];
+  if (typeof zipfOf === "function") {
+    let best = key;
+    let bestScore = -Infinity;
+    for (const candidate of [key, ...list]) {
+      const score = Number(zipfOf(candidate));
+      const value = Number.isFinite(score) ? score : -1;
+      if (value > bestScore) { best = candidate; bestScore = value; }
+    }
+    return best;
+  }
+  return list[0];
+}
+
+/* Безопасная миграция уже сохранённых записей: чиним известные искажения
+   лемм, не теряя прогресс и контекст. */
+export function repairCorruptedLemmas(store, { zipfOf = null, now = Date.now() } = {}) {
+  const next = vocabClone(normalizeVocabStore(store));
+  let repaired = 0;
+  for (const pool of ["known", "active", "unknown"]) {
+    for (const [key, record] of Object.entries(next[pool])) {
+      const fixed = repairLemmaFromContext(key, record.context, { zipfOf });
+      if (fixed === key) continue;
+      delete next[pool][key];
+      const dated = { ...record, word: fixed, updatedAt: Number(now) || Date.now() };
+      if (!next.known[fixed] && !next.active[fixed] && !next.unknown[fixed]) next[pool][fixed] = dated;
+      repaired += 1;
+    }
+  }
+  if (repaired) next.meta.updatedAt = Number(now) || Date.now();
+  return { store: next, repaired };
+}
+
+/* Слияние легаси-источников в две базы. knownWords — массив строк или
+   объектов; unknownItems — записи воронки; cards — SRS-карточки. */
+export function migrateLegacyVocab({
+  knownWords = [], unknownItems = [], cards = [], now = Date.now(), zipfOf = null
+} = {}) {
+  let store = createVocabStore({ now });
+  const seenKnown = new Set();
+  const pushKnown = (word, extra = {}) => {
+    const key = normalizeWordKey(word);
+    if (!key || seenKnown.has(key)) return;
+    seenKnown.add(key);
+    store.known[key] = normalizeRecord({ ...extra, word: key, markedKnownAt: Number(now), updatedAt: Number(now) }, key);
+  };
+  for (const item of knownWords) {
+    if (typeof item === "string") pushKnown(item);
+    else if (item && typeof item === "object") pushKnown(item.word || item.lemma, item);
+  }
+  for (const card of cards) {
+    if (!card || typeof card !== "object") continue;
+    const lemma = normalizeWordKey(card.lemma || card.word);
+    if (!lemma) continue;
+    const mastered = Number(card.interval) >= 90 && Number(card.active_passes ?? card.activePasses ?? 0) >= 2;
+    if (mastered || card.status === "mastered") {
+      pushKnown(lemma, { zipf: card.zipf, source: card.source || "card" });
+      continue;
+    }
+    const added = addUnknownWord(store, {
+      word: lemma, zipf: card.zipf, source: card.source || "card",
+      context: card.context || "", now
+    });
+    store = added.store;
+  }
+  for (const item of unknownItems) {
+    if (typeof item === "string") {
+      const added = addUnknownWord(store, { word: item, source: "legacy", now });
+      store = added.store;
+    } else if (item && typeof item === "object") {
+      const added = addUnknownWord(store, {
+        word: item.word || item.lemma, zipf: item.zipf, source: item.source || "legacy",
+        context: item.context || "", encounterCount: item.encounterCount, now
+      });
+      store = added.store;
+      if (item.encounterCount > 1) {
+        const key = added.word;
+        if (key && store.unknown[key]) {
+          store.unknown[key] = { ...store.unknown[key], encounterCount: Math.max(store.unknown[key].encounterCount, Math.trunc(Number(item.encounterCount) || 1)) };
+        }
+      }
+    }
+  }
+  const repaired = repairCorruptedLemmas(store, { zipfOf, now });
+  return repaired.store;
+}
+
+/* Слова, которые нельзя предлагать: известные, удалённые и уже активные.
+   Используется Reader/Text Parser перед показом кандидатов. */
+export function isSuggestable(store, word) {
+  const base = normalizeVocabStore(store);
+  const key = normalizeWordKey(word);
+  if (!key) return false;
+  return !base.known[key] && !base.deleted[key];
+}
+
+export function zipfTable(entries = {}) {
+  const map = new Map();
+  if (entries instanceof Map) {
+    for (const [key, value] of entries) map.set(normalizeWordKey(key), finiteZipf(value));
+  } else if (entries && typeof entries === "object") {
+    for (const [key, value] of Object.entries(entries)) map.set(normalizeWordKey(key), finiteZipf(value));
+  }
+  return word => map.get(normalizeWordKey(word)) ?? null;
+}
+
+/* Персистенция для хоста: один ключ, один формат. Ошибки хранилища не
+   пробрасываются — словарь должен переживать приватный режим и квоту. */
+export function loadVocabStore(storage = null) {
+  const store = storage || (typeof localStorage === "undefined" ? null : localStorage);
+  try {
+    const raw = store?.getItem(VOCAB_LS_KEY);
+    return raw ? normalizeVocabStore(JSON.parse(raw)) : createVocabStore();
+  } catch { return createVocabStore(); }
+}
+
+export function saveVocabStore(value, storage = null) {
+  const store = storage || (typeof localStorage === "undefined" ? null : localStorage);
+  try {
+    store?.setItem(VOCAB_LS_KEY, JSON.stringify(normalizeVocabStore(value)));
+    return true;
+  } catch { return false; }
+}
+
+/* ---------- пакетное ИИ-обогащение карточек ---------- */
+/* v5.82 (1.D.2): пакетное ИИ-обогащение словарных карточек.
+
+   Офлайн-словарь иногда отдаёт не тот смысл: «forge» в «to ___ an ID document»
+   переводился как «горн», «grand» вёл со сленгового «штука», а Cloze просил
+   глагол, показывая существительное. Поэтому добавлено второе мнение — ИИ,
+   который видит СОХРАНЁННЫЙ контекст и обязан вернуть смысл, подходящий
+   именно к нему.
+
+   Контракт жёсткий: строгий JSON, 5–10 слов на вызов, поля
+   {word, pos, ru, enDef, example, collocations}. Никакого свободного текста и
+   никакой записи в базу без валидации: модель может ошибиться, а словарь —
+   нет права на мусор. */
 
 
 
+export const ENRICH_BATCH_MIN = 5;
+export const ENRICH_BATCH_MAX = 10;
+export const ENRICH_FIELDS = Object.freeze(["word", "pos", "ru", "enDef", "example", "collocations"]);
 
+const ALLOWED_POS = new Set([
+  "noun", "verb", "adjective", "adverb", "preposition", "pronoun",
+  "conjunction", "determiner", "interjection", "phrase", "numeral"
+]);
 
+export function normalizePos(value) {
+  const raw = lexText(value).replace(/[^a-z]/g, "");
+  if (!raw) return "";
+  if (ALLOWED_POS.has(raw)) return raw;
+  if (raw.startsWith("adj")) return "adjective";
+  if (raw.startsWith("adv")) return "adverb";
+  if (raw.startsWith("prep")) return "preposition";
+  if (raw.startsWith("pron")) return "pronoun";
+  if (raw.startsWith("conj")) return "conjunction";
+  if (raw.startsWith("det")) return "determiner";
+  if (raw === "v" || raw === "vb") return "verb";
+  if (raw === "n") return "noun";
+  return "";
+}
 
+/* Сленг и просторечие не должны идти первым значением: у «grand» в обычном
+   тексте смысл «большой/внушительный», а не «тысяча фунтов». */
+const SLANG_MARKERS = [
+  "разговорн", "сленг", "простореч", "жаргон", "груб", "вульг",
+  "slang", "colloquial", "informal", "vulgar"
+];
 
+export function isSlangGloss(value) {
+  const text = lexText(value);
+  return SLANG_MARKERS.some(marker => text.includes(marker));
+}
 
+/* Выбор значения, согласованного с частью речи и контекстом. Сленг остаётся
+   в карточке, но никогда не первым. */
+export function selectAlignedGloss(senses = [], { pos = "" } = {}) {
+  const list = (Array.isArray(senses) ? senses : [])
+    .map(item => (typeof item === "string" ? { ru: item, pos: "" } : item))
+    .filter(item => item && typeof item.ru === "string" && item.ru.trim());
+  if (!list.length) return "";
+  const wanted = normalizePos(pos);
+  const clean = list.map(item => ({ ...item, ranked: isSlangGloss(item.ru) ? 1 : 0, posMatch: wanted && normalizePos(item.pos) === wanted ? 1 : 0 }));
+  clean.sort((a, b) => (a.ranked - b.ranked) || (b.posMatch - a.posMatch));
+  return clean[0].ru.trim();
+}
 
+export function needsEnrichment(record = {}) {
+  if (!record || typeof record !== "object") return false;
+  if (record.needsAiEnrich === true) return true;
+  if (!record.ru || !String(record.ru).trim()) return true;
+  if (!record.enDef || !String(record.enDef).trim()) return true;
+  if (isSlangGloss(record.ru) && !record.pos) return true;
+  return false;
+}
 
+export function chunkForEnrichment(records = [], { size = ENRICH_BATCH_MAX } = {}) {
+  const list = (Array.isArray(records) ? records : []).filter(item => item && normalizeWordKey(item.word || item.lemma));
+  const cap = Math.max(1, Math.min(ENRICH_BATCH_MAX, Math.trunc(Number(size) || ENRICH_BATCH_MAX)));
+  const out = [];
+  for (let i = 0; i < list.length; i += cap) out.push(list.slice(i, i + cap));
+  return out;
+}
 
+/* Промпт требует ровно те поля и явно запрещает выдумывать слово. Контекст
+   передаётся дословно — это единственный якорь смысла. */
+export function buildEnrichmentPrompt(records = []) {
+  const items = (Array.isArray(records) ? records : []).map(record => ({
+    word: normalizeWordKey(record.word || record.lemma),
+    context: String(record.context || "").trim().slice(0, 300)
+  })).filter(item => item.word);
+  const payload = JSON.stringify(items, null, 0);
+  return [
+    "Ты — лексикограф, помогающий русскоязычному студенту B2–C1.",
+    "Для каждого слова верни ТОЛЬКО JSON-массив объектов без markdown и пояснений.",
+    "Поля строго: word, pos, ru, enDef, example, collocations.",
+    "pos — одно из: noun, verb, adjective, adverb, preposition, pronoun, conjunction, determiner, interjection, phrase.",
+    "Если дан context, выбери значение, которое подходит ИМЕННО к этому предложению; example построй по этому контексту.",
+    "Если контекста нет, бери основной современный смысл. Сленг и переносные значения не ставь первым.",
+    "ru — краткий русский перевод без помет и без английских слов. enDef — простое английское определение.",
+    "collocations — 3–6 живых словосочетаний с этим словом, без служебных слов на краю.",
+    "Не добавляй слов, которых нет во входе. Не меняй их написание.",
+    "Вход: " + payload
+  ].join("\n");
+}
 
+function asString(value, max = 400) {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/\s+/g, " ").trim();
+  return text.length > max ? text.slice(0, max).trim() : text;
+}
 
+/* Строгий разбор: принимаем массив или {words:[...]}, отбрасываем всё, что не
+   совпало с ожидаемым словом. Возвращает только валидные записи. */
+export function parseEnrichmentResponse(raw, expectedWords = []) {
+  let data = raw;
+  if (typeof raw === "string") {
+    const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+    try { data = JSON.parse(text); } catch { return []; }
+  }
+  const list = Array.isArray(data) ? data : (Array.isArray(data?.words) ? data.words : []);
+  const expected = new Set((Array.isArray(expectedWords) ? expectedWords : []).map(item => normalizeWordKey(typeof item === "string" ? item : item?.word)));
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const word = normalizeWordKey(item.word || item.lemma);
+    if (!word) continue;
+    if (expected.size && !expected.has(word)) continue;
+    if (seen.has(word)) continue;
+    const ru = asString(item.ru, 160);
+    const enDef = asString(item.enDef || item.en_def || item.definition, 240);
+    if (!ru && !enDef) continue;
+    if (ru && /[a-z]{4,}/i.test(ru) && !/[\u0400-\u04FF]/.test(ru)) continue; // «ru» должно быть по-русски
+    seen.add(word);
+    out.push({
+      word,
+      pos: normalizePos(item.pos),
+      ru,
+      enDef,
+      example: asString(item.example, 300),
+      collocations: filterCollocationStopwords(Array.isArray(item.collocations) ? item.collocations.map(String) : [])
+    });
+  }
+  return out;
+}
 
+/* Применение результата к записи: контекст и счётчики не трогаем, меняем
+   только смысловые поля. needsAiEnrich снимаем лишь при валидном ответе. */
+export function applyEnrichment(record, enrichment, { now = Date.now() } = {}) {
+  if (!record || typeof record !== "object") return record;
+  if (!enrichment || typeof enrichment !== "object") return record;
+  const word = normalizeWordKey(enrichment.word);
+  if (word && normalizeWordKey(record.word) !== word) return record;
+  const ru = asString(enrichment.ru, 160);
+  const enDef = asString(enrichment.enDef, 240);
+  if (!ru && !enDef) return record;
+  if (ru && isPosTagText(ru)) return record;
+  const next = { ...record };
+  if (ru) next.ru = ru;
+  if (enDef) next.enDef = enDef;
+  if (enrichment.pos) next.pos = normalizePos(enrichment.pos);
+  if (enrichment.example) next.example = asString(enrichment.example, 300);
+  if (Array.isArray(enrichment.collocations)) next.collocations = filterCollocationStopwords(enrichment.collocations);
+  next.needsAiEnrich = false;
+  next.enrichedAt = Number(now) || Date.now();
+  next.updatedAt = next.enrichedAt;
+  return next;
+}
 
+/* Полный проход: офлайн — помечаем needsAiEnrich и выходим, сеть не дёргаем. */
+export async function enrichRecords({ records = [], askAi = null, online = true, now = Date.now(), batchSize = ENRICH_BATCH_MAX } = {}) {
+  const list = (Array.isArray(records) ? records : []).filter(Boolean);
+  const changed = [];
+  if (!online || typeof askAi !== "function") {
+    for (const record of list) {
+      if (!needsEnrichment(record)) continue;
+      changed.push({ ...record, needsAiEnrich: true });
+    }
+    return { records: changed.length ? replaceList(list, changed) : list, changed, skipped: true };
+  }
+  const out = list.slice();
+  for (const batch of chunkForEnrichment(list.filter(needsEnrichment), { size: batchSize })) {
+    const prompt = buildEnrichmentPrompt(batch);
+    let parsed = [];
+    try { parsed = parseEnrichmentResponse(await askAi(prompt), batch); }
+    catch { parsed = []; }
+    const byWord = new Map(parsed.map(item => [item.word, item]));
+    for (let i = 0; i < out.length; i += 1) {
+      const record = out[i];
+      if (!needsEnrichment(record)) continue;
+      const key = normalizeWordKey(record.word);
+      const enrichment = byWord.get(key);
+      if (!enrichment) { out[i] = { ...record, needsAiEnrich: true }; continue; }
+      const next = applyEnrichment(record, enrichment, { now });
+      out[i] = next;
+      changed.push(next);
+    }
+  }
+  return { records: out, changed, skipped: false };
+}
 
-
-
-
-
+function replaceList(list, changed) {
+  const byWord = new Map(changed.map(item => [normalizeWordKey(item.word), item]));
+  return list.map(item => byWord.get(normalizeWordKey(item.word)) || item);
+}

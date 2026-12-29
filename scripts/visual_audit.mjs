@@ -1,5 +1,3 @@
-
-
 ﻿import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -202,7 +200,13 @@ async function runDomAudit(page, vp, { activeLayer = "hub" } = {}) {
     const quickModal = (layer === "dialog" && quickClose && isActuallyVisible(quickClose))
       ? (quickClose.closest("[role='dialog'], .hub-quick-card, .hub-quick-sheet, .hub-quick-panel, .hub-quick-modal, .hub-quick-overlay") || quickClose.parentElement?.parentElement || null)
       : null;
-    const openDialog = [...document.querySelectorAll("dialog[open]")].pop() || quickModal || null;
+    /* v5.82 (POLISH-3): Атмосфера — кастомный role="dialog" без тега <dialog>.
+       Пока лист открыт, аудируем строго его, иначе фон Хаба даёт ложные OVERLAP. */
+    const ambienceSheet = layer === "dialog"
+      ? document.querySelector('[data-testid="ambience-sheet"], .ambience-sheet, [data-ambience-sheet]')
+      : null;
+    const ambienceModal = ambienceSheet && !ambienceSheet.hidden && isActuallyVisible(ambienceSheet) ? ambienceSheet : null;
+    const openDialog = ambienceModal || [...document.querySelectorAll("dialog[open]")].pop() || quickModal || null;
     let scope = openDialog || document.body;
     if (!openDialog && layer === "hub") {
       const hubRoot = document.querySelector(".hub-root");
@@ -562,20 +566,28 @@ async function main() {
         await ensureHubOpen("Weather Sheet");
       }
 
-      const searchBtn = page.locator('[data-testid="hub-search-trigger"]').first();
-      if (await searchBtn.isVisible().catch(() => false)) {
-        await searchBtn.click().catch(() => {});
-        await page.waitForTimeout(350);
-        const searchInput = page.locator('[data-testid="hub-search-input"]').first();
-        if (await searchInput.isVisible().catch(() => false)) {
-          await searchInput.fill("Belgrade").catch(() => {});
-          await page.waitForTimeout(350);
-        }
-        await recordScreen("03_search", "Overlay: Unified Search (Populated)", "dialog");
+      /* v5.82: кнопка шапки открывает Атмосферу, а Unified Search — только Ctrl+K. */
+      const ambienceBtn = page.locator('[data-ambience-open], [data-testid="hub-search-trigger"]').first();
+      if (await ambienceBtn.isVisible().catch(() => false)) {
+        await ambienceBtn.click().catch(() => {});
+        await page.waitForTimeout(450);
+        await recordScreen("03_ambience", "Overlay: Atmosphere Sheet", "dialog");
         await page.keyboard.press("Escape").catch(() => {});
         await page.waitForTimeout(250);
-        await ensureHubOpen("Unified Search");
+        await ensureHubOpen("Atmosphere Sheet");
       }
+
+      await page.keyboard.press("Control+k").catch(() => {});
+      await page.waitForTimeout(350);
+      const searchInput = page.locator('[data-testid="hub-search-input"]').first();
+      if (await searchInput.isVisible().catch(() => false)) {
+        await searchInput.fill("Belgrade").catch(() => {});
+        await page.waitForTimeout(350);
+      }
+      await recordScreen("03b_search", "Overlay: Unified Search (Populated)", "dialog");
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.waitForTimeout(250);
+      await ensureHubOpen("Unified Search");
 
       const quickBtn = page.locator('[data-testid="hub-quick-trigger"], [data-testid="hub-quick-open"], [data-testid*="quick"], .hub-quick-btn').first();
       if (await quickBtn.isVisible().catch(() => false)) {
@@ -776,6 +788,8 @@ main().catch(err => {
   console.error(err);
   process.exit(1);
 });
+
+
 
 
 

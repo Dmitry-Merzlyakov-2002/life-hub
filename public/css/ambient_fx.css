@@ -1,7 +1,3 @@
-
-
-
-
 /* v4.5 Life Hub: микшер «Atmosphere» и реактивное полотно эффектов. */
 
 .ambience-sheet {
@@ -870,6 +866,21 @@ body.ambience-open { overflow: hidden; }
   color: color-mix(in srgb, var(--muted) 80%, transparent);
 }
 .ambience-sheet .ambience-card-fav[aria-pressed="true"] { color: var(--accent); }
+/* v5.82 (POLISH-2): на тач-экранах хит-зона звезды не меньше 44x44,
+   сам глиф остаётся компактным и центрируется в правом верхнем углу. */
+@media (pointer: coarse), (max-width: 900px) {
+  .ambience-sheet .ambience-card-fav {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .ambience-sheet .ambience-channel-grid .ambience-card-fav svg { width: 14px; height: 14px; }
+}
 
 /* ===== v5.27: активный верхний режим, чистые медальоны, подпись категории и воздух у транспорта ===== */
 .ambience-top-tab.is-active {
@@ -1277,3 +1288,5 @@ body.ambience-open { overflow: hidden; }
 
 /* v5.52: минимальная тач-зона 44px. */
 .ambience-channel-grid .ambience-layer-slider, .ambience-custom-loop, .ambience-sleep-pill, .ambience-scene, .ambience-sheet .ambience-category-tabs .ambience-category-tab, .ambience-top-tab, .ambience-sleep .ambience-reset, .ambience-mix-chip, .ambience-card-slot, .ambience-mix-close, .ambience-sheet .ambience-card-fav, .focus-preset, .focus-stepper, .focus-toggle, .focus-autoplay-mix { min-height: 44px; }
+
+

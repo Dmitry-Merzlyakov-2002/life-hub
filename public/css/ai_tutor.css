@@ -360,3 +360,12 @@
 
 
 
+
+/* v5.81: grouped news settings sheet */
+.news-settings-sheet { padding: 18px; border-radius: 20px; max-width: 440px; width: calc(100vw - 24px); }
+.news-settings-body { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.news-settings-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.news-settings-group--danger { grid-template-columns: 1fr; }
+.news-settings-group--meta { grid-template-columns: 1fr; gap: 8px; padding-top: 4px; border-top: 1px solid var(--border, rgba(0,0,0,.1)); }
+.news-settings-sheet .news-secondary { width: 100%; min-height: 44px; justify-content: center; border-radius: 12px; }
+.news-settings-sheet .news-settings-info { border-radius: 12px; padding: 10px 12px; }

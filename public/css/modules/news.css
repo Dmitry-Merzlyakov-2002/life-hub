@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 /* v4.3 «🌍 Новости · 10 сфер» — спокойный дайджест и контекстный ИИ-чат. */
 
 .news-root {
@@ -1575,3 +1568,145 @@ html[data-news-toast="1"] .hub-toast {
 }
 
 @media (pointer: coarse) { .news-secondary { min-height: 44px; } }
+
+/* ===== v5.82 (4): «Настройки новостей» — спокойная иерархия карточек =====
+   Тот же ритм, что у «Настроек чтения»: шапка с одной кнопкой закрытия,
+   секции-карточки с одинаковым шагом, полноширинные цели 44 px и отдельная
+   зона опасного действия. Всё на токенах темы, поэтому работает во всех
+   12 режимах (6 палитр × День/Ночь). */
+
+.news-settings-sheet {
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(86vh, 760px);
+  padding: 0;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 20px;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+.news-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  background: var(--surface);
+}
+
+.news-settings-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.news-settings-close {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface-raised, var(--surface));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.news-settings-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  max-height: calc(min(86vh, 760px) - 70px);
+  -webkit-overflow-scrolling: touch;
+}
+
+.news-settings-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.news-settings-section-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
+.news-settings-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.news-settings-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface-raised, var(--surface-alt, var(--surface)));
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.16));
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.news-settings-btn:hover { border-color: var(--accent); }
+
+.news-settings-btn:focus-visible,
+.news-settings-close:focus-visible,
+.news-settings-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.news-settings-details {
+  border-top: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  padding-top: 10px;
+}
+
+.news-settings-summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.news-settings-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.news-settings-card--danger {
+  border-color: var(--danger, #a5453f);
+  background: var(--surface-alt, var(--surface));
+}
+
+.news-settings-danger {
+  color: var(--danger, #a5453f);
+  border-color: var(--danger, #a5453f);
+}
+
+@media (max-width: 380px) {
+  .news-settings-actions-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .news-settings-sheet { scroll-behavior: auto; }
+}

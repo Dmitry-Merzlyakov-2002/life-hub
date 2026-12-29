@@ -1,11 +1,3 @@
-
-
-
-
-
-
-
-
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v4.3 MONOLITH: модуль «🌍 Новости · 10 сфер».
    Спокойный дайджест: десять сфер, ручные заметки и разбор ответа ИИ.
@@ -3049,28 +3041,39 @@ export async function mount(container, ctx = {}) {
   }
 
   function openNewsSettings() {
-    const dialog = el("dialog", { class: "news-dialog news-settings-sheet", "aria-label": "Настройки новостей", "data-testid": "news-settings-sheet" });
-    const heading = el("div", { class: "sheet-heading" });
-    const close = el("button", { type: "button", text: "Закрыть" });
+    /* v5.82 (4): диалог приведён к иерархии «Настроек чтения» — шапка с
+       «Закрыть», карточки-секции с воздухом, полноширинные кнопки 44 px и
+       отдельная зона опасного действия. data-testid сохранены. */
+    const dialog = el("dialog", {
+      class: "news-dialog news-settings-sheet",
+      "aria-label": "Настройки новостей",
+      "data-testid": "news-settings-sheet"
+    });
+    const heading = el("div", { class: "news-settings-head" });
+    const close = el("button", { type: "button", class: "news-settings-close", text: "Закрыть", "aria-label": "Закрыть настройки новостей" });
     close.addEventListener("click", () => dialog.close());
-    heading.append(el("h2", { text: "Настройки новостей" }), close);
-    const actionsList = el("div", { class: "news-settings-actions" });
-    const translate = el("button", { type: "button", class: "news-secondary", text: "Перевести все", "data-testid": "news-settings-translate" });
+    heading.append(el("h2", { class: "news-settings-title", text: "Настройки новостей" }), close);
+
+    const body = el("div", { class: "news-settings-body" });
+
+    const translate = el("button", { type: "button", class: "news-settings-btn", text: "Перевести все", "data-testid": "news-settings-translate" });
     translate.addEventListener("click", () => { dialog.close(); translateCards(); });
-    const add = el("button", { type: "button", class: "news-secondary", text: "+ Своя заметка", "data-testid": "news-settings-add" });
+    const add = el("button", { type: "button", class: "news-settings-btn", text: "+ Своя заметка", "data-testid": "news-settings-add" });
     add.addEventListener("click", () => { dialog.close(); openItemDialog(); });
-    const clear = el("button", { type: "button", class: "news-secondary news-settings-clear", text: "Очистить сводку", "data-testid": "news-settings-clear" });
-    clear.addEventListener("click", () => { dialog.close(); clearEverything(); });
-    actionsList.append(translate, add, clear);
-    const info = el("details", { class: "news-matrix-info news-settings-info" });
+    const actionsCard = el("section", { class: "news-settings-card news-settings-card--actions" });
+    const actionsGrid = el("div", { class: "news-settings-actions-grid", role: "group", "aria-label": "Действия со сводкой" });
+    actionsGrid.append(translate, add);
+    actionsCard.append(actionsGrid);
+
+    const info = el("details", { class: "news-settings-details" });
     info.append(
-      el("summary", { class: "news-matrix-info-summary", text: "Откуда новости?" }),
+      el("summary", { class: "news-settings-summary", text: "Откуда новости?" }),
       el("p", {
-        class: "news-matrix-info-body",
+        class: "news-settings-note",
         text: "Единая матрица 3 × 7 собирает главные истории в 21 ячейке. Источники: Google News по гео и темам, GDELT 2.0 и курируемые Tier-1 RSS. Важность прозрачна: охват разных изданий, авторитет источника, свежесть и штраф за кликбейт."
       })
     );
-    const advanced = el("button", { type: "button", class: "news-secondary", text: "Worker URL и RSS", "data-testid": "news-settings-worker" });
+    const advanced = el("button", { type: "button", class: "news-settings-btn news-settings-worker", text: "Worker URL и RSS", "data-testid": "news-settings-worker" });
     advanced.addEventListener("click", () => {
       dialog.close();
       openModuleSettings("news", { root,
@@ -3079,7 +3082,20 @@ export async function mount(container, ctx = {}) {
         onClear: () => clearEverything()
       });
     });
-    dialog.append(heading, actionsList, info, advanced);
+    const sourcesCard = el("section", { class: "news-settings-card news-settings-card--sources" });
+    sourcesCard.append(el("h3", { class: "news-settings-section-title", text: "Источники и настройка" }), info, advanced);
+
+    const clear = el("button", { type: "button", class: "news-settings-btn news-settings-danger", text: "Очистить сводку", "data-testid": "news-settings-clear" });
+    clear.addEventListener("click", () => { dialog.close(); clearEverything(); });
+    const dangerCard = el("section", { class: "news-settings-card news-settings-card--danger" });
+    dangerCard.append(
+      el("h3", { class: "news-settings-section-title", text: "Очистить данные" }),
+      el("p", { class: "news-settings-note", text: "Удаляет собранные новости на этом устройстве. Настройки сфер и ключи не затрагиваются." }),
+      clear
+    );
+
+    body.append(actionsCard, sourcesCard, dangerCard);
+    dialog.append(heading, body);
     dialog.addEventListener("close", () => dialog.remove());
     document.body.append(dialog);
     dialog.showModal();
@@ -4436,12 +4452,3 @@ export function buildWikimediaFeaturedUrl(lang = "en", now = new Date()) {
 }
 
 export function isNewsJobRunning() { return newsJob.running === true; }
-
-
-
-
-
-
-
-
-

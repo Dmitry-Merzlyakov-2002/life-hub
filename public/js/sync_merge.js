@@ -1,8 +1,3 @@
-
-
-
-
-
 import { normalizeTypography, normalizeModulePrefs, applyTypography } from "./module_settings.js";
 /* v5.12 MONOLITH: чистое слияние и локальные аппликаторы облачных секций.
    Модуль не содержит разметки и не отправляет данные в сеть: облачный слой
@@ -1000,10 +995,17 @@ function mergeHabits(local, remote, now) {
   const l = plain(local) ? local : {};
   const r = plain(remote) ? remote : {};
   const asList = value => Array.isArray(value) ? value : plain(value) ? Object.values(value) : [];
+  /* v5.82 (2): постоянные надгробия + дедупликация легаси-копий. */
+  const mergedHabits = mergeWithTombstones({
+    localItems: asList(l.habits), remoteItems: asList(r.habits),
+    localTombstones: [...list(l.tombstones), ...list(l.deletedIds)], remoteTombstones: [...list(r.tombstones), ...list(r.deletedIds)],
+    section: "habits", now
+  });
   return {
     ...(timeOf(r) > timeOf(l) ? r : l),
-    habits: mergeById(asList(l.habits), asList(r.habits), { section: "habits", now }),
+    habits: dedupeHabits(mergedHabits.items),
     logs: mergeById(asList(l.logs), asList(r.logs), { section: "habits", now, keyOf: item => String(item?.id || `${item?.habitId || ""}_${item?.date || ""}`) }),
+    tombstones: mergedHabits.tombstones,
     updatedAt: Math.max(timeOf(l), timeOf(r), now)
   };
 }
@@ -1417,12 +1419,162 @@ function mergeClayden(local, remote, now) {
   };
 }
 
+/* ================= v5.82 (2): постоянные надгробия Задач и Привычек =================
+   Симптом: задача «Покупки» (18:30) и вторая привычка «Пропылесосить» с чужой
+   чётностью дня возвращались после каждой синхронизации, даже после удаления
+   из Корзины навсегда. Причина — у Задач и Привычек не было постоянного
+   надгробия: облако отдавало старую копию, а mergeById считал её «просто
+   записью» и возвращал в список.
+
+   Теперь удаление — это факт с id и временем. Надгробие живёт, пока живой
+   записи новее него не существует, и переживает любое слияние. */
+
+export const TASK_TOMBSTONES_LS = "hub_task_tombstones_v1";
+export const HABIT_TOMBSTONES_LS = "hub_habit_tombstones_v1";
+
+export function makeTombstone(id, now = Date.now()) {
+  const key = String(id ?? "").trim();
+  if (!key) return null;
+  return { id: key, deletedAt: Number(now) || Date.now() };
+}
+
+export function tombstoneIndex(value) {
+  const map = new Map();
+  for (const item of list(value)) {
+    /* Легаси-формат deletedIds: ["id"] — это удаление без даты, то есть
+       «больше никогда». Живая запись не может быть новее такого надгробия. */
+    if (typeof item === "string") {
+      const id = item.trim();
+      if (id) map.set(id, Number.MAX_SAFE_INTEGER);
+      continue;
+    }
+    if (!plain(item)) continue;
+    const id = String(item.id ?? item.key ?? "").trim();
+    const deletedAt = tonumber(item.deletedAt ?? item.deleted ?? item.at);
+    if (!id || deletedAt <= 0) continue;
+    map.set(id, Math.max(deletedAt, map.get(id) || 0));
+  }
+  return map;
+}
+
+export function isTombstonedId(id, tombstones, at = 0) {
+  const deletedAt = tombstoneIndex(tombstones).get(String(id ?? "")) || 0;
+  if (deletedAt <= 0) return false;
+  /* Живая запись, изменённая ПОСЛЕ удаления, — это осознанное восстановление. */
+  return !(Number(at) > deletedAt);
+}
+
+export function filterTombstoned(items, tombstones, { idOf = null } = {}) {
+  const index = tombstoneIndex(tombstones);
+  if (!index.size) return list(items).slice();
+  const keyOf = item => (idOf ? idOf(item) : String(item?.id ?? item?.habitId ?? ""));
+  return list(items).filter(item => {
+    if (!plain(item)) return false;
+    const deletedAt = index.get(keyOf(item)) || 0;
+    if (deletedAt <= 0) return true;
+    return timeOf(item) > deletedAt;
+  });
+}
+
+/* Слияние задач/привычек с постоянными надгробиями: надгробия объединяются,
+   мёртвые записи вычищаются, а надгробие без живой цели сохраняется. */
+export function mergeWithTombstones({
+  localItems = [], remoteItems = [], localTombstones = [], remoteTombstones = [],
+  section = "planner", now = Date.now(), idOf = null
+} = {}) {
+  /* Надгробия Задач/Привычек не стареют: mergeById вычищает записи старше
+     90 дней, а здесь удаление должно быть постоянным, иначе через квартал
+     облако снова воскресит «Покупки» и дубль «Пропылесосить». */
+  const tombstoneMap = new Map();
+  for (const source of [list(localTombstones), list(remoteTombstones)]) {
+    for (const tomb of source) {
+      if (typeof tomb === "string") { tombstoneMap.set(tomb, Number.MAX_SAFE_INTEGER); continue; }
+      if (!plain(tomb)) continue;
+      const id = String(tomb.id ?? tomb.key ?? "").trim();
+      if (!id) continue;
+      const at = tonumber(tomb.deletedAt ?? tomb.deleted ?? tomb.at);
+      tombstoneMap.set(id, Math.max(at > 0 ? at : Number.MAX_SAFE_INTEGER, tombstoneMap.get(id) || 0));
+    }
+  }
+  const tombstones = [...tombstoneMap.entries()]
+    .map(([id, deletedAt]) => ({ id, deletedAt }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const keyOf = item => (idOf ? idOf(item) : String(item?.id ?? item?.habitId ?? ""));
+  const items = filterTombstoned(
+    mergeById(localItems, remoteItems, { section, now, keyOf: item => keyOf(item) }),
+    tombstones,
+    { idOf: keyOf }
+  );
+  const liveIds = new Set(items.map(item => keyOf(item)));
+  const kept = list(tombstones).filter(tomb => {
+    const id = String(tomb?.id ?? "");
+    return id && !liveIds.has(id);
+  });
+  return { items, tombstones: kept };
+}
+
+/* «Экран дня за 60 секунд» показывает проекцию Планнера. Legacy-сид «Покупки»
+   жил только в проекции, поэтому тап по нему не находил живую задачу и падал
+   с «Не удалось отметить дело». Теперь проекция фильтруется по живым id. */
+export function reconcileDayScreenTasks({ plannerTasks = [], projections = [], tombstones = [], now = Date.now() } = {}) {
+  const alive = new Map();
+  for (const task of list(plannerTasks)) {
+    if (!plain(task)) continue;
+    const id = String(task.id ?? "");
+    if (!id) continue;
+    alive.set(id, task);
+  }
+  const out = [];
+  const seen = new Set();
+  for (const item of list(projections)) {
+    if (!plain(item)) continue;
+    const id = String(item.id ?? item.taskId ?? "");
+    if (!id || seen.has(id)) continue;
+    const live = alive.get(id);
+    if (!live) continue;
+    if (live.deleted === true || tonumber(live.deletedAt) > 0) continue;
+    if (isTombstonedId(id, tombstones, timeOf(live))) continue;
+    seen.add(id);
+    out.push({ ...live, ...item, id });
+  }
+  return out;
+}
+
+/* Две «Пропылесосить» — это дубль одной привычки: старая копия с неверной
+   чётностью дня. Оставляем самую свежую живую запись на нормализованное имя,
+   если у них совпадает расписание-вид; архив и удалённые не трогаем. */
+export function dedupeHabits(habits = []) {
+  const groups = new Map();
+  for (const habit of list(habits)) {
+    if (!plain(habit) || habit.deleted === true || tonumber(habit.deletedAt) > 0) continue;
+    const title = String(habit.title || habit.name || "").trim().toLocaleLowerCase("ru").replace(/\s+/g, " ");
+    if (!title) continue;
+    const prev = groups.get(title);
+    if (!prev || timeOf(habit) > timeOf(prev)) groups.set(title, habit);
+  }
+  const keep = new Set([...groups.values()].map(habit => String(habit.id ?? "")));
+  return list(habits).filter(habit => !plain(habit) || habit.deleted === true || tonumber(habit.deletedAt) > 0 || keep.has(String(habit.id ?? "")));
+}
+
 export function mergeSyncPayload(section, localPayload, remotePayload, now = Date.now()) {
   if (!section) return null;
   if (remotePayload == null) return pruneTombstones(localPayload || {}, now);
   if (localPayload == null) return pruneTombstones(remotePayload || {}, now);
   let merged;
-  if (section === "planner") merged = { ...localPayload, ...remotePayload, tasks: mergeById(localPayload.tasks, remotePayload.tasks, { section, now }), updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now) };
+  if (section === "planner") {
+    /* v5.82 (2): задачи сливаются вместе с постоянными надгробиями. */
+    const mergedTasks = mergeWithTombstones({
+      localItems: localPayload.tasks, remoteItems: remotePayload.tasks,
+      localTombstones: localPayload.tombstones, remoteTombstones: remotePayload.tombstones,
+      section, now
+    });
+    merged = {
+      ...localPayload, ...remotePayload,
+      tasks: mergedTasks.items,
+      tombstones: mergedTasks.tombstones,
+      updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
+    };
+  }
   else if (section === "notes") merged = mergeNotes(localPayload, remotePayload, now);
   else if (section === "roadmap") merged = mergeRoadmap(localPayload, remotePayload, now);
   else if (section === "habits") merged = mergeHabits(localPayload, remotePayload, now);
@@ -1949,12 +2101,3 @@ export function backupNudgeDue({ vaultHasData = false, secretHasData = false, la
   const last = Number(lastBackupAt) || 0;
   return !last || now - last >= 30 * 86400000;
 }
-
-
-
-
-
-
-
-
-

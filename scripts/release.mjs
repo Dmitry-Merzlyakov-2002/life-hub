@@ -9,6 +9,8 @@ const MAX_DOWNLOAD_AGE_MS = 12 * 60 * 60 * 1000;
 
 const FORBIDDEN_ZIP_ENTRIES = [
   /^public\/(?:data|audio|fonts|icons)\//i,
+  /^public\/apps\/clayden\//i,
+  /^public\/js\/vendor\//i,
   /(?:^|\/)daily_phrases\.js$/i
 ];
 
@@ -76,6 +78,10 @@ function inspectAndUnzip(zipInfo) {
     }
     if (FORBIDDEN_ZIP_ENTRIES.some(re => re.test(entry))) {
       fail(`Запрещённый файл в архиве: ${entry}`);
+    }
+    /* v5.82: новый public/*.js|css ломает замороженный SHELL_PATHS=119. */
+    if (/^public\/.+\.(?:js|css)$/i.test(entry) && !fs.existsSync(path.join(ROOT, entry))) {
+      fail(`Новый .js/.css внутри public/ нарушит SHELL_PATHS=119: ${entry}. Добавь файл в SHELL_PATHS или убери его из архива.`);
     }
   }
 
@@ -153,3 +159,5 @@ if (run("git", ["commit", "-m", commitMsg]).status !== 0) fail("git commit за�
 if (run("git", ["push"]).status !== 0) fail("git push завершился с ошибкой.");
 
 console.log("\n[OK] Релиз проверен, закоммичен и отправлен на GitHub!");
+
+

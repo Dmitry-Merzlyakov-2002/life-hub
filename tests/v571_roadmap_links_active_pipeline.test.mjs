@@ -278,22 +278,22 @@ test("v5.77 Cloze: значение видно, целевое слово скр
 });
 
 test("v5.77 ГИГИЕНА: версии 5.77, 119 путей оболочки и чистый код", () => {
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.81";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.81";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v581-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v581-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.81";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.81"'), "подпись версии в Хабе не 5.77");
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.82";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.82";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v582-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v582-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.82";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.82"'), "подпись версии в Хабе не 5.77");
   assert.ok(read("public/js/guide.js").includes("Что нового в v5.79"), "нет записи в справке");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.81"), "CURRENT_SPEC.md начинается не с v5.77");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v581-1"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.82"), "CURRENT_SPEC.md начинается не с v5.77");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v582-1"));
   assert.ok(spec.includes("tests/v571_roadmap_links_active_pipeline.test.mjs"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.81"), "в README нет v5.77");
+  assert.ok(read("README.md").includes("## MONOLITH v5.82"), "в README нет v5.77");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.81"), "CI не знает подпись версии");
-  assert.ok(pages.includes("ear-shell-v581-1"), "CI не знает версию оболочки");
-  assert.ok(pages.includes('APP_VERSION = "5.81"'), "CI не проверяет APP_VERSION");
+  assert.ok(pages.includes("MONOLITH v5.82"), "CI не знает подпись версии");
+  assert.ok(pages.includes("ear-shell-v582-1"), "CI не знает версию оболочки");
+  assert.ok(pages.includes('APP_VERSION = "5.82"'), "CI не проверяет APP_VERSION");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);

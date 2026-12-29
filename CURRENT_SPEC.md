@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.81
+# CURRENT_SPEC — earApp v5.82
+
+## v5.82 — Словарь 40k, tombstones синка, Atmosphere в шапке, темы Перельмана и мост Clayden
+
+- Версии: `APP_VERSION=APP_RELEASE=5.82`, `SHELL_CACHE=ear-shell-v582-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.81 — Final Code-Freeze: visual polish, floating spheres, expenses sync
 

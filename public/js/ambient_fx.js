@@ -1,6 +1,3 @@
-
-
-
 /* v4.5 MONOLITH: глобальный микшер «Atmosphere» + реактивные визуальные эффекты.
    Zero-XSS: только createElement / createElementNS / textContent, без небезопасной вставки HTML.
    Микшер доступен из Хаба, ридера EN/RU и Заметок: любой элемент с атрибутом
@@ -1641,6 +1638,31 @@ function closeSheet() {
   paintFx();
 }
 
+/* v5.82 (POLISH-1): Escape закрывает только верхний слой Атмосферы — сначала
+   всплывающий таймер/громкость или активный микс, затем сам лист. */
+function closeTopmostAmbienceLayer() {
+  if (!state.sheet || state.sheet.hidden) return false;
+  const ui = state.ui;
+  if (ui?.timerPop && !ui.timerPop.hidden) {
+    ui.timerPop.hidden = true;
+    ui.timerPop.setAttribute("aria-expanded", "false");
+    return true;
+  }
+  if (ui?.volumePop && !ui.volumePop.hidden) {
+    ui.volumePop.hidden = true;
+    ui.volumePop.setAttribute("aria-expanded", "false");
+    return true;
+  }
+  if (state.mixOpen) {
+    state.mixOpen = false;
+    if (ui?.mixChip) ui.mixChip.setAttribute("aria-expanded", "false");
+    paintNowPlaying();
+    return true;
+  }
+  closeSheet();
+  return true;
+}
+
 /* ---------- реактивное полотно ---------- */
 function cssVar(name, fallback) {
   try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch { return fallback; }
@@ -1803,8 +1825,14 @@ export function initAmbience({ win = globalThis, doc = globalThis.document, soun
     if (control && state.sheet?.contains(control)) state.focusAutoManual = true;
   }, true);
   doc.addEventListener("keydown", event => {
-    if (event.key === "Escape" && state.sheet && !state.sheet.hidden) closeSheet();
-  });
+    /* v5.82 (POLISH-1): capture + stopImmediatePropagation не дают Escape
+       добраться до глобального обработчика Хаба. */
+    if (event.key !== "Escape" || !state.sheet || state.sheet.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.stopImmediatePropagation();
+    closeTopmostAmbienceLayer();
+  }, true);
   doc.addEventListener("visibilitychange", () => {
     if (doc.hidden) return;
     recheckSleepTimer();
@@ -1875,6 +1903,8 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
   else queueMicrotask(boot);
 }
+
+
 
 
 
