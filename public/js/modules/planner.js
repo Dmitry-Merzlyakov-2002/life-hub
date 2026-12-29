@@ -2,6 +2,7 @@
 
 
 
+
 import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton, openModuleSettings } from "../module_settings.js";
 /* v5.0 MONOLITH — Планнер: премиальный ежедневный планировщик.
    Инварианты:
@@ -11,6 +12,11 @@ import { normalizeModulePrefs, readPreference, applyModulePrefs, settingsButton,
    - тема и режим приходят из общей системы тем (data-module="planner"). */
 
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
+/* v5.84: надгробия задач — удаление переживает облако, зеркало и перезапуск. */
+import {
+  readTaskTombstones, recordTaskTombstone, clearTaskTombstone, filterTombstoned,
+  mergeWithTombstones, writeTaskTombstones
+} from "../sync_merge.js";
 import { registerBackupProvider } from "../backup_registry.js";
 import { addTrashItem, removeTrashItem, readGentleEnglish } from "../storage.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
@@ -711,13 +717,50 @@ function idbRequest(db, mode, run) {
   });
 }
 
+/* v5.84: призрак не должен переживать чтение. Надгробный id физически
+   вычищается из IndexedDB, а зеркало перезаписывается только живыми делами —
+   даже пустым массивом, иначе «Покупки 18:30» возвращаются при первом открытии. */
+const taskIdOf = (item) => String(item?.id ?? "");
 export async function readPlannerTasks() {
+  const tombstones = readTaskTombstones();
+  const cleanMirror = (source) => {
+    const items = (Array.isArray(source) ? source : []).filter(Boolean);
+    const alive = filterTombstoned(items, tombstones, { idOf: taskIdOf });
+    if (alive.length !== items.length) mirrorWrite(alive);
+    return alive;
+  };
   const db = await openDb();
-  if (!db) return mirrorRead();
+  if (!db) return cleanMirror(mirrorRead());
   const rows = await idbRequest(db, "readonly", (store) => store.getAll());
-  if (!Array.isArray(rows)) return mirrorRead();
-  const tasks = dedupePlannerTasks(rows.map(normalizePlannerTask).filter(Boolean));
-  return tasks.length ? tasks : mirrorRead();
+  if (!Array.isArray(rows)) return cleanMirror(mirrorRead());
+  const live = dedupePlannerTasks(rows.map(normalizePlannerTask).filter(Boolean));
+  const alive = filterTombstoned(live, tombstones, { idOf: taskIdOf });
+  if (alive.length !== live.length) {
+    const aliveIds = new Set(alive.map(taskIdOf));
+    for (const item of live) {
+      if (aliveIds.has(taskIdOf(item))) continue;
+      await idbRequest(db, "readwrite", (store) => store.delete(item.id));
+    }
+    mirrorWrite(alive);
+  }
+  return alive.length ? alive : cleanMirror(mirrorRead());
+}
+
+/* v5.84: удаление записи из базы — надгробие заменяет мягкую пометку. */
+async function deletePlannerTaskRecord(id) {
+  const key = String(id || "");
+  if (!key) return false;
+  const db = await openDb();
+  if (!db) return false;
+  await idbRequest(db, "readwrite", (store) => store.delete(key));
+  return true;
+}
+
+/* v5.84: тап по призраку из старого зеркала или уведомления. */
+function plannerMirrorHasId(id) {
+  const key = String(id || "");
+  if (!key) return false;
+  return mirrorRead().some((item) => item && String(item.id || "") === key);
 }
 
 export async function writePlannerTask(task) {
@@ -734,7 +777,19 @@ export async function completeTaskById(id, { now = Date.now() } = {}) {
   const taskId = String(id || "");
   if (!taskId) return { ok: false, error: "дело не найдено" };
   const task = (await readPlannerTasks()).find(item => item && item.id === taskId);
-  if (!task || task.deleted) return { ok: false, error: "дело не найдено" };
+  if (!task || task.deleted) {
+    /* v5.84: призрак живёт только в старом зеркале или уведомлении. Тап по
+       нему больше не падает с «Не удалось отметить дело»: id становится
+       надгробием, зеркало чистится, облако получает сигнал. */
+    if (!task && plannerMirrorHasId(taskId)) {
+      recordTaskTombstone(taskId);
+      mirrorWrite(filterTombstoned(mirrorRead(), readTaskTombstones(), { idOf: taskIdOf }));
+      void deletePlannerTaskRecord(taskId);
+      try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
+      return { ok: true, ghostCleaned: true };
+    }
+    return { ok: false, error: "дело не найдено" };
+  }
   if (task.done) return { ok: true, already: true, task };
   await writePlannerTask({ ...task, done: true, doneAt: now, updatedAt: Math.max(now, Number(task.updatedAt || 0) + 1) });
   const saved = (await readPlannerTasks()).find(item => item && item.id === taskId);
@@ -771,6 +826,9 @@ export async function restorePlannerTaskFromTrash(payload) {
     createdAt: Number(payload.createdAt || 0) || now
   });
   if (!task) return null;
+  /* v5.84: возврат из Корзины — осознанное восстановление: надгробие снимается,
+     а updatedAt (выше) новее удаления, поэтому облако не убьёт дело. */
+  clearTaskTombstone(task.id);
   const written = await writePlannerTask(task);
   if (!written) return null;
   const all = await readPlannerTasks();
@@ -1828,14 +1886,24 @@ export async function mount(container, ctx = {}) {
       payload: task
     });
     const next = { ...task, deleted: true, deletedAt: now, updatedAt: now };
+    /* v5.84: удаление — это надгробие. Без него облако и зеркало возвращали
+       «Покупки 18:30» на следующем устройстве. */
+    recordTaskTombstone(task.id);
     tasks = [...tasks.filter((item) => item.id !== task.id), next];
     rerender();
-    void writePlannerTask(next);
+    void (async () => {
+      await deletePlannerTaskRecord(task.id);
+      /* Зеркало пересобирается из живых дел Планнера — даже пустым списком. */
+      const alive = tasks.filter((item) => item && item.deleted !== true);
+      mirrorWrite(filterTombstoned(alive, readTaskTombstones(), { idOf: taskIdOf }));
+    })();
     /* v5.42 (AUDIT-W2): удаление должно улетать в облако сразу. */
     try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
     /* v5.20: «Отменить дело» можно вернуть в течение 5 секунд. */
     if (undo) showUndoToast("Дело отменено · в корзине 7 дн.", () => {
       if (trashed?.trashId) removeTrashItem(trashed.trashId);
+      /* v5.84: осознанный возврат снимает надгробие, иначе дело умрёт при слиянии. */
+      clearTaskTombstone(task.id);
       return save({ ...task, deleted: false, deletedAt: 0 });
     }, "Вернуть");
   };
@@ -2376,18 +2444,37 @@ export async function mount(container, ctx = {}) {
 }
 
 export async function exportPlannerBackup() {
-  return { version: 1, exportedAt: Date.now(), tasks: await readPlannerTasks() };
+  /* v5.84: надгробия едут вместе с архивом — восстановление с флешки не
+     воскрешает удалённые дела. readPlannerTasks() уже отфильтрован. */
+  return {
+    version: 2,
+    exportedAt: Date.now(),
+    tasks: await readPlannerTasks(),
+    tombstones: readTaskTombstones()
+  };
 }
 
 export async function importPlannerBackup(payload) {
   const rows = Array.isArray(payload?.tasks) ? payload.tasks : Array.isArray(payload) ? payload : [];
+  /* v5.84: старый архив без tombstones читается как раньше, а свежие
+     надгробия устройства сильнее содержимого архива. */
+  const archiveTombstones = Array.isArray(payload?.tombstones) ? payload.tombstones : [];
+  const merged = mergeWithTombstones({
+    localItems: await readPlannerTasks(),
+    remoteItems: rows,
+    localTombstones: readTaskTombstones(),
+    remoteTombstones: archiveTombstones,
+    section: "planner",
+    now: Date.now()
+  });
   let imported = 0;
-  for (const row of rows) {
+  for (const row of merged.items) {
     const clean = normalizePlannerTask(row);
     if (!clean) continue;
     await writePlannerTask(clean);
     imported += 1;
   }
+  writeTaskTombstones(merged.tombstones);
   return { imported };
 }
 
@@ -2412,9 +2499,3 @@ export function unmount() {
   if (mounted) mounted.remove();
   mounted = null;
 }
-
-
-
-
-
-

@@ -18,7 +18,11 @@ import {
   readGentleEnglish, writeGentleEnglish, readKnownWords
 } from "./storage.js";
 import { createCloudSync, unifiedSyncStatus } from "./cloud_sync.js";
-import { collectLocalSection, mergeSyncPayload, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS } from "./sync_merge.js";
+import {
+  collectLocalSection, mergeSyncPayload, clearSyncedLocalData, backupNudgeDue, LAST_BACKUP_LS,
+  /* v5.84: «Экран дня» сверяется с живым Планнером и надгробиями. */
+  reconcileDayScreenTasks, readTaskTombstones, readHabitTombstones, filterTombstoned, recordTaskTombstone
+} from "./sync_merge.js";
 import { playback } from "./playback_controller.js";
 import { cleanWikiGloss } from "./dictionary.js";
 import {
@@ -1363,6 +1367,71 @@ function hubSearchTagLine(tags) {
   return list.length ? "· " + list.map(tag => "#" + tag).join(" ") : "";
 }
 
+/* v5.84: этот блок живёт и в изоляции (tests/v558 режет его и запускает без
+   импортов hub.js). Поэтому помощники надгробий и чистки глоссов вызываются
+   только если реально доступны, иначе работают локальные безопасные версии. */
+function hubSearchGloss(value) {
+  if (typeof cleanWikiGloss === "function") {
+    try { return cleanWikiGloss(value); } catch { /* локальная чистка ниже */ }
+  }
+  return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function hubSearchTimeOf(item) {
+  if (!item || typeof item !== "object") return 0;
+  for (const key of ["updatedAt", "deletedAt", "updated_at", "doneAt", "completedAt", "createdAt"]) {
+    const raw = item[key];
+    if (raw == null || raw === "") continue;
+    const num = typeof raw === "number" ? raw : Date.parse(String(raw));
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
+}
+
+function hubSearchReadTombstones(ls, key, reader) {
+  if (typeof reader === "function") {
+    try {
+      const list = reader(ls || null);
+      if (Array.isArray(list)) return list;
+    } catch { /* локальный разбор ниже */ }
+  }
+  try {
+    const raw = ls?.getItem?.(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.items)) return parsed.items;
+    return [];
+  } catch { return []; }
+}
+
+function hubSearchFilterTombstoned(items, tombstones) {
+  if (typeof filterTombstoned === "function") {
+    try { return filterTombstoned(items, tombstones); } catch { /* локальная фильтрация ниже */ }
+  }
+  const list = Array.isArray(items) ? items : [];
+  const index = new Map();
+  for (const stone of Array.isArray(tombstones) ? tombstones : []) {
+    if (typeof stone === "string") {
+      const id = stone.trim();
+      if (id) index.set(id, Number.MAX_SAFE_INTEGER);
+      continue;
+    }
+    if (!stone || typeof stone !== "object") continue;
+    const id = String(stone.id ?? stone.key ?? "").trim();
+    if (!id) continue;
+    const stamp = Number(stone.deletedAt ?? stone.deleted ?? stone.at) || 0;
+    if (!index.has(id) || index.get(id) < stamp) index.set(id, stamp);
+  }
+  if (!index.size) return list.slice();
+  return list.filter(item => {
+    if (!item || typeof item !== "object") return false;
+    const id = String(item.id ?? item.habitId ?? "").trim();
+    const deletedAt = index.get(id) || 0;
+    if (deletedAt <= 0) return true;
+    return hubSearchTimeOf(item) > deletedAt;
+  });
+}
+
 export async function collectHubSearchIndex({ env = globalThis, app: appRef = null } = {}) {
   const runtime = env || globalThis;
   const application = appRef || runtime?.earApp || null;
@@ -1393,8 +1462,18 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
   }
 
   const plannerTasks = await hubSearchIdbAll(runtime, "hub_planner_db", "tasks");
-  const plannerMirror = hubSearchJsonArray(runtime, "hub_planner_mirror_v1");
-  for (const task of [...plannerTasks, ...plannerMirror]) {
+  /* v5.84: призраки не находятся и поиском — ни в задачах, ни в привычках. */
+  const searchStorage = runtime?.localStorage || null;
+  const searchTaskTombstones = hubSearchReadTombstones(
+    searchStorage, "hub_task_tombstones_v1",
+    typeof readTaskTombstones === "function" ? readTaskTombstones : null
+  );
+  const searchHabitTombstones = hubSearchReadTombstones(
+    searchStorage, "hub_habit_tombstones_v1",
+    typeof readHabitTombstones === "function" ? readHabitTombstones : null
+  );
+  const plannerMirror = hubSearchFilterTombstoned(hubSearchJsonArray(runtime, "hub_planner_mirror_v1"), searchTaskTombstones);
+  for (const task of hubSearchFilterTombstoned([...plannerTasks, ...plannerMirror], searchTaskTombstones)) {
     if (!task || task.deleted === true || Number(task.deletedAt) > 0) continue;
     add({
       id: "planner:" + String(task.id || ""), category: "planner", title: task.title,
@@ -1403,7 +1482,10 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
     });
   }
 
-  const habitRows = await hubSearchIdbAll(runtime, "hub_habits_db", "habits");
+  const habitRows = hubSearchFilterTombstoned(
+    await hubSearchIdbAll(runtime, "hub_habits_db", "habits"),
+    searchHabitTombstones
+  );
   for (const habit of habitRows) {
     if (!habit || habit.deleted === true || Number(habit.deletedAt) > 0) continue;
     add({
@@ -1420,7 +1502,7 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
       if (!card || card.deleted === true) continue;
       add({
         id: "srs:" + String(card.key || card.lemma || ""), category: "srs", title: card.lemma,
-        body: [cleanWikiGloss(card.translation || ""), cleanWikiGloss(card.ru || ""), card.en_def, card.context, card.example].filter(Boolean).join(" "),
+        body: [(typeof cleanWikiGloss === "function" ? cleanWikiGloss(card.translation || "") : hubSearchGloss(card.translation || "")), hubSearchGloss(card.ru || ""), card.en_def, card.context, card.example].filter(Boolean).join(" "),
         updatedAt: epoch(card.updated_at || card.created_at), route: { moduleId: "srs" }
       });
     }
@@ -2668,8 +2750,21 @@ export function installHub(app, options = {}) {
     let tasks = [];
     try {
       const rows = await pulseReadStore("hub_planner_db", "tasks");
-      tasks = Array.isArray(rows) && rows.length ? rows : rhythmLocalList("hub_planner_mirror_v1");
+      /* v5.84: живой ответ Планнера — истина, ДАЖЕ пустой массив. Раньше пустой
+         ответ подменялся старым hub_planner_mirror_v1, и удалённые «Покупки
+         18:30» воскресали в «Экране дня за 60 с» — тап по ним падал. */
+      tasks = Array.isArray(rows) ? rows : rhythmLocalList("hub_planner_mirror_v1");
     } catch { tasks = rhythmLocalList("hub_planner_mirror_v1"); }
+    const taskTombstones = readTaskTombstones();
+    const liveTasks = filterTombstoned(tasks, taskTombstones);
+    const projectedTasks = filterTombstoned(rhythmLocalList("hub_planner_mirror_v1"), taskTombstones);
+    /* Проекция дня фильтруется по живым делам: призрак из зеркала не показывается. */
+    const reconciled = reconcileDayScreenTasks({
+      plannerTasks: liveTasks,
+      projections: projectedTasks.length ? projectedTasks : liveTasks,
+      tombstones: taskTombstones
+    });
+    tasks = reconciled.length || !liveTasks.length ? reconciled : liveTasks;
     let habitRows = rhythmLocalList("hub_habits_cache_habits");
     if (!habitRows.length) { try { habitRows = await pulseReadStore("hub_habits_db", "habits"); } catch { habitRows = []; } }
     let logRows = rhythmLocalList("hub_habits_cache_logs");
@@ -2679,7 +2774,9 @@ export function installHub(app, options = {}) {
       if (!record || record.deleted || !record.habitId || String(record.date || "") !== today) continue;
       counts[String(record.habitId)] = (counts[String(record.habitId)] || 0) + (Number(record.count) || 0);
     }
-    const habits = habitRows.filter(habit => habit && !habit.deleted && !habit.archived).map(habit => ({
+    /* v5.84: надгробные привычки не попадают ни в «Утро», ни в «Вечер». */
+    const habitTombstones = readHabitTombstones();
+    const habits = filterTombstoned(habitRows.filter(habit => habit && !habit.deleted && !habit.archived), habitTombstones).map(habit => ({
       id: String(habit.id || ""),
       name: String(habit.name || habit.title || ""),
       goal: Math.max(1, Number(habit.goal) || 1),
@@ -2699,13 +2796,31 @@ export function installHub(app, options = {}) {
       expiryRadar: hubReadHintList(HUB_EXPIRY_RADAR_HINT_LS)
     };
   }
+  /* v5.84: призрак из старого зеркала или уведомления — не ошибка, а уборка:
+     id становится надгробием, зеркало чистится, облако получает сигнал. */
+  function hubGhostTaskCleanup(taskId) {
+    const id = String(taskId || "");
+    if (!id) return false;
+    recordTaskTombstone(id);
+    const alive = filterTombstoned(rhythmLocalList("hub_planner_mirror_v1"), readTaskTombstones());
+    try { localStorage.setItem("hub_planner_mirror_v1", JSON.stringify(alive)); } catch { /* приватный режим */ }
+    try { globalThis.__monolithCloud?.requestSync?.("planner"); } catch { /* облако недоступно */ }
+    return true;
+  }
   async function rhythmSetTaskDone(taskId, done) {
     if (!taskId) return false;
     try {
       const mod = await import("./modules/planner.js");
       const rows = typeof mod.readPlannerTasks === "function" ? await mod.readPlannerTasks() : [];
       const current = rows.find(task => task && String(task.id) === String(taskId));
-      if (!current) return false;
+      if (!current) {
+        if (!done) return false;
+        if (typeof mod.completeTaskById === "function") {
+          const cleaned = await mod.completeTaskById(taskId);
+          if (cleaned && cleaned.ghostCleaned) return true;
+        }
+        return hubGhostTaskCleanup(taskId);
+      }
       await mod.writePlannerTask({ ...current, done: Boolean(done), completedAt: done ? Date.now() : 0, updatedAt: Date.now() });
       return true;
     } catch { return false; }
@@ -4340,7 +4455,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.83" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.84" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5524,6 +5639,13 @@ export function installHub(app, options = {}) {
       if (!dict || typeof dict.saveCard !== "function") throw new Error("словарь ещё загружается");
       return dict.saveCard(card);
     },
+    /* v5.84: «Быстрый захват» кладёт слово в единую очередь двух баз —
+       частотность решает, попадёт ли оно сразу в активное изучение. */
+    enqueueUnknownWord: async payload => {
+      const srs = app?.srs;
+      if (!srs || typeof srs.enqueueUnknownWord !== "function") return { ok: false, status: "unavailable" };
+      return srs.enqueueUnknownWord(payload);
+    },
     openTranslator: () => { void openModule("translator"); }
   });
 
@@ -6096,7 +6218,8 @@ export async function runReminderScan({ storage, now = Date.now(), permission = 
   let eveningDoneDate = "";
   try { eveningDoneDate = String(storage.getItem(HUB_EVENING_DONE_LS) || ""); } catch { /* нет хранилища */ }
   const due = collectDueReminders({
-    tasks: list("hub_planner_mirror_v1"),
+    /* v5.84: удалённое дело не должно будить уведомлением. */
+    tasks: filterTombstoned(list("hub_planner_mirror_v1"), readTaskTombstones(storage)),
     habits: list("hub_habits_cache_habits"),
     logs,
     english: reminderStoredJson(storage, HUB_ENGLISH_REMINDERS_LS, null),
@@ -6311,5 +6434,3 @@ export function buildTaskIcs(task, now = Date.now()) {
   ];
   return lines.join("\r\n") + "\r\n";
 }
-
-

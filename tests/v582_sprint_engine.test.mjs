@@ -1,4 +1,4 @@
-/* v5.83: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
+/* v5.84: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
    приоритета, ротацию, лемматизатор, cloze, надгробия и мост Clayden. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 /* Windows-safe: пути только через fileURLToPath(new URL(..., import.meta.url)). */
 const repoPath = rel => fileURLToPath(new URL("../" + rel, import.meta.url));
 
-/* v5.83: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
+/* v5.84: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
    SHELL_PATHS остался ровно 119 путей. Тесты исполняют тот же исходник, что и
    приложение: импорты отрезаем, потому что в сниппете нет части пакетов. */
 const coreSource = fs.readFileSync(repoPath("public/js/srs.js"), "utf8")
@@ -27,7 +27,8 @@ const {
 
 import {
   makeTombstone, mergeWithTombstones, reconcileDayScreenTasks, dedupeHabits,
-  filterTombstoned, tombstoneIndex
+  dedupeHabitsWithLosers, filterTombstoned, tombstoneIndex, mergeSyncPayload,
+  mergeTwoDbVocab
 } from "../public/js/sync_merge.js";
 
 import {
@@ -236,6 +237,113 @@ test("v5.82 привычки: дубль «Пропылесосить» схло
   assert.deepEqual(out.map(item => item.id).sort(), ["h2", "h3"]);
 });
 
+/* ============ v5.84: призраки не воскресают ============ */
+
+test("v5.84 привычки: дубль схлопывается по name (реальная схема habits.js)", () => {
+  const habits = [
+    { id: "h-old", name: "Пропылесосить", updatedAt: 5000, scheduleDays: [1] },
+    { id: "h-real", name: "  пропылесосить  ", updatedAt: 1000 }
+  ];
+  /* Реальные отметки сильнее свежести: настоящая привычка побеждает. */
+  const withLogs = dedupeHabitsWithLosers(habits, { logCounts: new Map([["h-real", 4]]) });
+  assert.deepEqual(withLogs.kept.map(habit => habit.id), ["h-real"]);
+  assert.deepEqual(withLogs.removedIds, ["h-old"]);
+  assert.deepEqual(dedupeHabits(habits, { logCounts: new Map([["h-real", 4]]) }), withLogs.kept);
+  /* Без отметок побеждает более свежая запись. */
+  assert.deepEqual(dedupeHabits(habits).map(habit => habit.id), ["h-old"]);
+});
+
+test("v5.84 привычки: дубль по title, архив и удалённые не схлопываются", () => {
+  const byTitle = dedupeHabitsWithLosers([
+    { id: "t1", title: "Пропылесосить", updatedAt: 10 },
+    { id: "t2", title: "ПРОПЫЛЕСОСИТЬ", updatedAt: 20 }
+  ]);
+  assert.deepEqual(byTitle.kept.map(habit => habit.id), ["t2"]);
+  assert.deepEqual(byTitle.removedIds, ["t1"]);
+  const withDead = dedupeHabits([
+    { id: "d1", name: "Пропылесосить", deleted: true, updatedAt: 99 },
+    { id: "d2", name: "Пропылесосить", updatedAt: 1 }
+  ]);
+  assert.deepEqual(withDead.map(habit => habit.id), ["d1", "d2"]);
+});
+
+test("v5.84 облако: удалённая «Покупки» не воскресает при слиянии", () => {
+  const merged = mergeSyncPayload("planner", {
+    tasks: [], tombstones: [makeTombstone("p1", 5000)], updatedAt: 5000
+  }, {
+    tasks: [
+      { id: "p1", title: "Покупки", time: "18:30", updatedAt: 100 },
+      { id: "p2", title: "Созвон", time: "09:00", updatedAt: 200 }
+    ],
+    tombstones: [], updatedAt: 200
+  }, 9000);
+  assert.deepEqual(merged.tasks.map(task => task.id), ["p2"]);
+  assert.deepEqual(merged.tombstones, [{ id: "p1", deletedAt: 5000 }]);
+});
+
+test("v5.84 облако: удалённая «Пропылесосить» и её дубль не воскресают", () => {
+  const merged = mergeSyncPayload("habits", {
+    habits: [], logs: [], tombstones: [{ id: "ghost", deletedAt: 5000 }], updatedAt: 5000
+  }, {
+    habits: [
+      { id: "ghost", name: "Пропылесосить", updatedAt: 100 },
+      { id: "real", name: "Пропылесосить", updatedAt: 900 }
+    ],
+    logs: [{ id: "real_2026-12-01", habitId: "real", date: "2026-12-01", count: 1, updatedAt: 800 }],
+    tombstones: [], updatedAt: 900
+  }, 9000);
+  assert.deepEqual(merged.habits.map(habit => habit.id), ["real"]);
+  assert.ok(merged.tombstones.some(tomb => tomb.id === "ghost"));
+  /* Схлопнутый дубль сам становится надгробием — иначе соседнее устройство
+     снова пришлёт старую копию. */
+  const dup = mergeSyncPayload("habits", { habits: [], logs: [], tombstones: [], updatedAt: 1 }, {
+    habits: [
+      { id: "dup-old", name: "Пропылесосить", updatedAt: 50 },
+      { id: "dup-new", name: "Пропылесосить", updatedAt: 900 }
+    ],
+    logs: [], tombstones: [], updatedAt: 900
+  }, 9000);
+  assert.deepEqual(dup.habits.map(habit => habit.id), ["dup-new"]);
+  assert.ok(dup.tombstones.some(tomb => tomb.id === "dup-old"));
+});
+
+test("v5.84 облако: SECTION_FIELDS.planner и habits пропускают tombstones", () => {
+  const cloud = fs.readFileSync(repoPath("public/js/cloud_sync.js"), "utf8");
+  assert.match(cloud, /planner:\s*\[[^\]]*"tombstones"/);
+  assert.match(cloud, /habits:\s*\[[^\]]*"tombstones"/);
+  /* Расходы-подписки не изменились, а общая семейная коллекция трат не тронута. */
+  assert.match(cloud, /expenses_subs:\s*\["subscriptions",\s*"tombstones",\s*"wsLink",\s*"updatedAt",\s*"deviceId"\]/);
+  assert.doesNotMatch(cloud, /^\s*expenses:\s*\[/m);
+  /* CI-маркер Firestore обязан остаться. */
+  assert.match(cloud, /enablePersistence/);
+  assert.match(cloud, /card\.key/);
+});
+
+test("v5.84 живое подключение: Планнер, Привычки и Хаб вызывают надгробия", () => {
+  const planner = fs.readFileSync(repoPath("public/js/modules/planner.js"), "utf8");
+  assert.match(planner, /recordTaskTombstone\(task\.id\)/);
+  assert.match(planner, /filterTombstoned\(/);
+  assert.match(planner, /readTaskTombstones\(/);
+  assert.match(planner, /clearTaskTombstone\(task\.id\)/);
+  assert.match(planner, /ghostCleaned: true/);
+  assert.doesNotMatch(planner, /void writePlannerTask\(next\)/);
+
+  const habits = fs.readFileSync(repoPath("public/js/modules/habits.js"), "utf8");
+  assert.match(habits, /recordHabitTombstone\(existing\.id\)/);
+  assert.match(habits, /filterTombstoned\(/);
+  assert.match(habits, /dedupeHabitsWithLosers\(/);
+  assert.match(habits, /clearHabitTombstone\(habit\.id\)/);
+  assert.match(habits, /isTombstonedId\(String\(raw\.id\), tombstones\)/);
+
+  const hub = fs.readFileSync(repoPath("public/js/hub.js"), "utf8");
+  assert.match(hub, /reconcileDayScreenTasks\(/);
+  assert.match(hub, /readTaskTombstones\(/);
+  assert.match(hub, /readHabitTombstones\(/);
+  /* Главная причина призраков: пустой живой Планнер больше НЕ подменяется зеркалом. */
+  assert.doesNotMatch(hub, /Array\.isArray\(rows\) && rows\.length \? rows : rhythmLocalList\("hub_planner_mirror_v1"\)/);
+  assert.match(hub, /Array\.isArray\(rows\) \? rows : rhythmLocalList\("hub_planner_mirror_v1"\)/);
+});
+
 test("v5.82 Clayden: мост живёт в math_embed, книга не патчится", () => {
   const embed = fs.readFileSync(repoPath("public/js/modules/math_embed.js"), "utf8");
   assert.match(embed, /CLAYDEN_WORD_STYLE_ID/);
@@ -289,11 +397,11 @@ test("v5.82 Zero-XSS и Safari: без innerHTML и lookbehind в новых м�
 test("v5.82 polish: Escape слоёв Атмосферы, архивные запреты и bump тестов", () => {
   const ambient = fs.readFileSync(repoPath("public/js/ambient_fx.js"), "utf8");
   const hub = fs.readFileSync(repoPath("public/js/hub.js"), "utf8");
-  /* v5.83 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
+  /* v5.84 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
   assert.match(ambient, /function closeTopmostAmbienceLayer\(\)/);
   assert.match(ambient, /event\.stopImmediatePropagation\(\)/);
   assert.match(ambient, /closeTopmostAmbienceLayer\(\);[\s\S]*?\}, true\);/);
-  /* v5.83 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
+  /* v5.84 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
   assert.match(hub, /const onEscape[\s\S]*?ambience-open[\s\S]*?querySelector/);
 
   const release = fs.readFileSync(repoPath("scripts/release.mjs"), "utf8");
@@ -325,4 +433,75 @@ test("v5.82 регрессия: лемматизация словаря не п�
   if (/\blexText\s*\(/.test(source)) {
     assert.match(source, /(?:const|function)\s+lexText\b|import\s*\{[^}]*\blexText\b[^}]*\}/, "lexText вызывается без определения");
   }
+});
+
+/* ================= v5.84: две базы слов ================= */
+
+test("v5.84 ДВЕ БАЗЫ: редкое слово дня 2 не вытесняет частотное дня 1", () => {
+  const day1 = Date.UTC(2026, 0, 5), day2 = day1 + 86400000;
+  let store = createVocabStore();
+  store = addUnknownWord(store, { word: "abandon", zipf: 4.5, source: "book", now: day1 }).store;
+  store = addUnknownWord(store, { word: "brief", zipf: 4.0, source: "book", now: day1 }).store;
+  store = addUnknownWord(store, { word: "abattoir", zipf: 1.9, source: "text", now: day2 }).store;
+  const filled = fillActive(store, { now: day2, cap: 1, dailyNewCap: 99 });
+  assert.deepEqual(byWord(activeList(filled.store)), ["abandon"], "в активное идёт самое частотное слово");
+  assert.ok(byWord(rankRare(filled.store)).includes("abattoir"), "редкое слово ждёт во вкладке «Редкие»");
+  assert.ok(!byWord(activeList(filled.store)).includes("abattoir"), "редкое не попадает в изучение");
+  /* «Знаю» освобождает слот — поднимается следующее по частотности. */
+  const known = markWordKnown(filled.store, "abandon", { now: day2, cap: 1, dailyNewCap: 99 });
+  assert.deepEqual(known.promoted, ["brief"], "после «Знаю» поднялось следующее частотное слово");
+  assert.deepEqual(byWord(activeList(known.store)), ["brief"]);
+  assert.ok(known.store.known.abandon, "слово ушло в базу «Знаю»");
+  assert.ok(!known.store.unknown.abandon, "из очереди слово убрано");
+});
+
+test("v5.84 ОБЛАКО: mergeTwoDbVocab объединяет known, уважает deleted и берёт богаче данные", () => {
+  const now = Date.UTC(2026, 0, 10);
+  const local = {
+    known: { alpha: { word: "alpha", markedKnownAt: now - 1000 } },
+    unknown: { gamma: { word: "gamma", encounterCount: 3, zipf: 3.2, ru: "гамма", collocations: ["gamma ray"] } },
+    active: {}, deleted: {}, meta: { updatedAt: now }
+  };
+  const remote = {
+    known: { beta: { word: "beta", markedKnownAt: now - 900 } },
+    unknown: {
+      gamma: { word: "gamma", encounterCount: 5, zipf: 3.4, ru: "гамма-излучение с длинным пояснением", collocations: ["gamma ray", "gamma knife"] },
+      delta: { word: "delta", encounterCount: 1, zipf: 4.1 }
+    },
+    active: {}, deleted: { omega: { at: now - 500 } }, meta: { updatedAt: now }
+  };
+  const merged = mergeTwoDbVocab(local, remote, now);
+  assert.deepEqual(Object.keys(merged.known).sort(), ["alpha", "beta"], "known объединяется по union");
+  assert.equal(merged.unknown.gamma.encounterCount, 5, "берём максимум встреч");
+  assert.equal(merged.unknown.gamma.zipf, 3.4, "берём валидный Zipf выше");
+  assert.match(merged.unknown.gamma.ru, /длинным/, "богатый перевод побеждает");
+  assert.equal(merged.unknown.gamma.collocations.length, 2, "коллокации не теряются");
+  assert.ok(merged.deleted.omega, "надгробная отметка сохраняется");
+  assert.ok(!merged.unknown.omega && !merged.known.omega, "удалённое слово не воскресает");
+  const stale = mergeTwoDbVocab(
+    { known: { omega: { word: "omega", markedKnownAt: now - 100 } } },
+    { deleted: { omega: { at: now - 50 } } },
+    now
+  );
+  assert.ok(!stale.known.omega, "свежая надгробная отметка сильнее старого «Знаю»");
+  const pruned = mergeTwoDbVocab({}, { deleted: { old: { at: now - 100 * 86400000 } } }, now);
+  assert.deepEqual(Object.keys(pruned.deleted), [], "надгробия старше 90 дней вычищаются");
+});
+
+test("v5.84 ПРОВОДКА: две базы подключены к живым путям, облаку и бэкапу", () => {
+  const srsSource = fs.readFileSync(repoPath("public/js/srs.js"), "utf8");
+  for (const marker of [
+    "enqueueUnknownWord", "markVocabKnown", "deleteVocabWord", "runVocabRotation",
+    "migrateLegacyVocab", "repairCorruptedLemmas", "enrichRecords", "queueTabs",
+    "vocabCounters", "vocab-two-db-panel"
+  ]) assert.ok(srsSource.includes(marker), `srs.js не содержит ${marker}`);
+  for (const file of ["dictionary.js", "reading.js", "modules/translator.js", "quick_capture.js"]) {
+    assert.ok(fs.readFileSync(repoPath("public/js/" + file), "utf8").includes("enqueueUnknownWord"), `${file} не пишет в единую очередь`);
+  }
+  assert.ok(fs.readFileSync(repoPath("public/js/modules/math_embed.js"), "utf8").includes("\"hub:vocab-changed\""), "Clayden не будит ротацию");
+  for (const file of ["cloud_sync.js", "sync_merge.js", "backup_usb.js"]) {
+    const source = fs.readFileSync(repoPath("public/js/" + file), "utf8");
+    assert.ok(source.includes("twoDb") || source.includes("hub_vocab_two_db_v1"), `${file} не синхронизирует две базы`);
+  }
+  assert.ok(fs.readFileSync(repoPath("tests/v551_audit_wave1.test.mjs"), "utf8").includes("1300 * 1024"), "v551 не готов к 40k лемм");
 });

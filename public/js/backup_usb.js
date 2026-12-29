@@ -1,20 +1,3 @@
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js";
 /* v4.0 MONOLITH: ежемесячный бэкап на флешку.
    Чистое ядро: shouldRemindUsbBackup() и createZipBlob() без DOM и без внешних библиотек.
@@ -22,7 +5,7 @@ import { normalizeTypography, normalizeModulePrefs } from "./module_settings.js"
    добавляют свои файлы в тот же .zip без правок этого модуля. */
 
 import { registerBackupProvider, getBackupProviders, listBackupProviders, getBackupProvider } from "./backup_registry.js";
-import { LAST_BACKUP_LS, readLearningRegistry, mergeLearningRegistry, writeLearningRegistry, readLearningExtras, writeLearningExtras } from "./sync_merge.js";
+import { LAST_BACKUP_LS, readLearningRegistry, mergeLearningRegistry, writeLearningRegistry, readLearningExtras, writeLearningExtras, mergeTwoDbVocab, VOCAB_TWO_DB_LS } from "./sync_merge.js";
 /* v5.6: реестр секций нужен Хабу через этот модуль — реэкспорт без второго импорта. */
 export { getBackupProviders };
 import { localDayKey } from "./time.js";
@@ -32,7 +15,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.83";
+export const APP_VERSION = "5.84";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -342,7 +325,9 @@ export function exportVocabTriageBackup() {
     version: 5.61,
     exportedAt: new Date().toISOString(),
     known: readKnownWords(),
-    queue: readUnknownQueue()
+    queue: readUnknownQueue(),
+    /* v5.84: две базы слов (known / unknown → active) едут в том же файле. */
+    twoDb: readJsonLS(VOCAB_TWO_DB_LS, null)
   };
 }
 
@@ -372,6 +357,13 @@ export function importVocabTriageBackup(payload = {}) {
     .map(item => ({ ...item, lemma: cleanLemma(item.lemma) }))
     .filter(item => item.lemma && !knownSet.has(item.lemma));
   upsertUnknownQueueItems(fresh);
+  /* v5.84: две базы сливаются без потерь и без воскрешения удалённых слов.
+     Старые ZIP без twoDb импортируются как раньше. */
+  const incomingTwoDb = payload?.twoDb && typeof payload.twoDb === "object" ? payload.twoDb : null;
+  if (incomingTwoDb) {
+    try { writeJsonLS(VOCAB_TWO_DB_LS, mergeTwoDbVocab(readJsonLS(VOCAB_TWO_DB_LS, null), incomingTwoDb, Date.now())); }
+    catch (error) { console.warn("backup two db:", error); }
+  }
   return { known: known.lemmas.length, queued: readUnknownQueue().items.length };
 }
 
@@ -750,30 +742,3 @@ export function checkBackupCompat(manifest) {
   }
   return { ok: true, level: "ok", message: "" };
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

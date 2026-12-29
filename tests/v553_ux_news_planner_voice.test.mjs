@@ -128,7 +128,7 @@ test("v5.53 PLANNER: двухстрочный перенос, pan-y и высо�
   assert.ok(js.includes('class: "planner-rollover-main"'));
   assert.ok(js.includes('class: "planner-rollover-actions"'));
   assert.ok(js.includes("Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10"));
-  /* v5.83: высоту поля задаёт раскладка свободного дрейфа — все сферы обязаны помещаться внутри. */
+  /* v5.84: высоту поля задаёт раскладка свободного дрейфа — все сферы обязаны помещаться внутри. */
   const { plannerFloatLayout } = await import("../public/js/modules/planner.js");
   const layout = plannerFloatLayout(Array(12).fill(56), { width: 340, minHeight: 360 });
   assert.ok(layout.height >= 360);
@@ -209,10 +209,10 @@ test("v5.53 CI: 12 палитр WCAG AA, 119 путей и Zero-XSS", () => {
 
 test("v5.53 DOCS: версия, README fences и CURRENT_SPEC на байте 0", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.83");
+  assert.equal(version, "5.84");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v583-1");
+  assert.equal(shell, "ear-shell-v584-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));

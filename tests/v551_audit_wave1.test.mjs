@@ -1,5 +1,3 @@
-
-
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
@@ -16,7 +14,9 @@ function shellPaths(source) {
 
 test("v5.51 FREQ: чистый консенсус v2, 15k базовых лемм и строгие ранги", () => {
   const size = statSync(freqPath).size;
-  assert.ok(size > 0 && size <= 420 * 1024, `freq_consensus.json <= 420 КБ, сейчас ${size}`);
+  /* v5.84: консенсус вырос до 40 000 лемм (~1,3 МБ) — старый потолок 420 КБ
+     оставлен только для совместимости с историей; строгие проверки качества ниже. */
+  assert.ok(size > 0 && size <= 1300 * 1024, `freq_consensus.json <= 1300 КБ, сейчас ${size}`);
   const data = readFreq();
   assert.equal(data.version, 2);
   assert.ok(Array.isArray(data.sources) && data.sources.length >= 3, "минимум 3 чистых источника");
@@ -24,7 +24,7 @@ test("v5.51 FREQ: чистый консенсус v2, 15k базовых лем�
   assert.equal(data.top1000.length, 1000);
   assert.deepEqual(data.top500, data.top1000.slice(0, 500), "top500 — первые 500 из top1000");
   const lemmas = Object.keys(data.words);
-  assert.ok(lemmas.length >= 14000, `нужно >= 14000 лемм, сейчас ${lemmas.length}`);
+  assert.ok(lemmas.length >= 15000 && lemmas.length <= 45000, `нужно 15000..45000 лемм, сейчас ${lemmas.length}`);
   const ranks = new Set();
   let maxRank = 0;
   let minRank = Infinity;

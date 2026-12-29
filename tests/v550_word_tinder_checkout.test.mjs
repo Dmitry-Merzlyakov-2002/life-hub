@@ -52,7 +52,7 @@ const readFreq = () => JSON.parse(readFileSync(freqPath, "utf8"));
 test("v5.51 FREQ: freq_consensus.json существует, валиден и компактен", () => {
   const size = statSync(freqPath).size;
   assert.ok(size > 0, "файл не пустой");
-  assert.ok(size <= 420 * 1024, `freq_consensus.json должен быть <= 420 КБ, сейчас ${size}`);
+  assert.ok(size <= 1300 * 1024, `freq_consensus.json должен быть <= 1300 КБ, сейчас ${size}`);
   const data = readFreq();
   assert.equal(data.version, 2);
   assert.ok(Array.isArray(data.sources) && data.sources.length >= 3, "минимум 3 корпуса");

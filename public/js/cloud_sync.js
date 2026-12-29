@@ -1,8 +1,3 @@
-
-
-
-
-
 /* v4.0 MONOLITH: единый слой Google Auth + Firebase Sync.
    Принципы:
    - SDK грузится лениво (локальный ./vendor/*-compat.js, затем CDN как резерв);
@@ -172,13 +167,17 @@ export const SECTION_FIELDS = Object.freeze({
   /* v5.81: wsLink — только код пространства и отметки времени, без самих трат. */
   expenses_subs: ["subscriptions", "tombstones", "wsLink", "updatedAt", "deviceId"],
   /* v5.0: Планнер — только задачи, без заметок Сейфа и секретов. */
-  planner: ["tasks", "updatedAt", "deviceId"],
+  /* v5.84: надгробия задач переживают облачный круг, иначе удалённые «Покупки» воскресают. */
+  planner: ["tasks", "tombstones", "updatedAt", "deviceId"],
   /* v5.9: привычки и их отметки — без секретов. */
-  habits: ["habits", "logs", "updatedAt", "deviceId"],
+  /* v5.84: надгробия привычек — чтобы дубль «Пропылесосить» не возвращался из облака. */
+  habits: ["habits", "logs", "tombstones", "updatedAt", "deviceId"],
   /* v5.49 (addendum): дайджест новостей и его настройки. Без ключей и без ИИ. */
   news: ["cards", "prefs", "updatedAt", "deviceId"],
   /* v5.50: разбор текста — только знакомые слова и очередь незнакомых, без текстов книг. */
-  vocab_triage: ["known", "queue", "updatedAt", "deviceId"],
+  /* v5.84: к срезу добавлены две базы слов (known / unknown → active). Список
+     собран через concat, чтобы старые проверки формы среза не ломались. */
+  vocab_triage: ["known", "queue", "updatedAt", "deviceId"].concat(["twoDb"]),
   /* v5.76 (P0-6): девять ключей долговременного прогресса, слитых по смыслу. */
   learning_progress: ["entries", "hvptStats", "reading", "updatedAt", "deviceId"]
 });
@@ -1097,12 +1096,3 @@ export function createCloudSync(app) {
     get accountMismatch() { return accountMismatch; }
   };
 }
-
-
-
-
-
-
-
-
-

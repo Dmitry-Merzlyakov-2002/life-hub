@@ -1,6 +1,3 @@
-
-
-
 /* v5.34: Quick Capture — «Быстрый ввод за 5 секунд».
    Один текстовый разбор для трёх модулей: Расходы, Планнер, Заметки.
    Никаких side-effects на импорте: файл можно безопасно импортировать в Node (тесты).
@@ -1508,7 +1505,10 @@ export function mountQuickCapture(host, deps = {}) {
             if (state.wordSaving || state.wordSaved) return;
             state.wordSaving = true;
             try {
-              if (typeof deps.saveWordCard === "function") await deps.saveWordCard({ lemma: data.lemma || view.query, word: data.lemma || view.query, translation, tags: ["quick_capture"] });
+              /* v5.84: «Слово» из быстрого захвата идёт в единую очередь двух баз. */
+              const enqueue = deps.enqueueUnknownWord;
+              if (typeof enqueue === "function") await enqueue({ lemma: data.lemma || view.query, word: data.lemma || view.query, ru: translation, translation, source: "quick_capture", intakeSource: "quick_capture" });
+              else if (typeof deps.saveWordCard === "function") await deps.saveWordCard({ lemma: data.lemma || view.query, word: data.lemma || view.query, translation, tags: ["quick_capture"] });
               state.wordSaved = true;
               notify("Слово добавлено в словарь");
             } catch (error) {
@@ -1653,7 +1653,10 @@ export function mountQuickCapture(host, deps = {}) {
         if (!word.query) { notify("Введите слово"); return; }
         if (typeof deps.saveWordCard === "function") {
           try {
-            await deps.saveWordCard({ lemma: (data && data.lemma) || word.query, word: (data && data.lemma) || word.query, translation: (data && (data.bestTranslation || data.ruTranslation)) || "", tags: ["quick_capture"] });
+            const quickLemma = (data && data.lemma) || word.query, quickRu = (data && (data.bestTranslation || data.ruTranslation)) || "";
+            const enqueueQuick = deps.enqueueUnknownWord;
+            if (typeof enqueueQuick === "function") await enqueueQuick({ lemma: quickLemma, word: quickLemma, ru: quickRu, translation: quickRu, source: "quick_capture", intakeSource: "quick_capture" });
+            else await deps.saveWordCard({ lemma: quickLemma, word: quickLemma, translation: quickRu, tags: ["quick_capture"] });
             notify("Слово добавлено в словарь");
           } catch (error) {
             notify("Не удалось добавить: " + (error?.message || "попробуйте позже"));
@@ -1849,7 +1852,3 @@ export function mountQuickCapture(host, deps = {}) {
     }
   };
 }
-
-
-
-

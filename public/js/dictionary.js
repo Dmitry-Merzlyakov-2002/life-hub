@@ -14,6 +14,40 @@ const EDGE_RE = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
    поиск редких слов падал с ReferenceError. */
 const lexText = value => String(value ?? "").normalize("NFKC").toLocaleLowerCase("en").replace(/[’‘ʼ]/g, "'");
 
+/* ================= v5.84: единая воронка слов =================
+   «В словарь» больше не кладёт слово сразу в активное изучение: слово уходит в
+   общую очередь двух баз, а карточку SRS получает по частотности. */
+export async function dictRouteVocabIntake(app, card = {}, extra = {}) {
+  const enqueue = app?.srs?.enqueueUnknownWord;
+  if (typeof enqueue !== "function") return { ok: false, status: "unavailable" };
+  const payload = {
+    lemma: card.lemma,
+    word: card.lemma,
+    surface: card.surface || card.lemma,
+    context: extra.context || card.context || card.example || "",
+    source: extra.source || "book",
+    intakeSource: extra.intakeSource || "book",
+    ru: card.translation || card.ru || "",
+    enDef: card.en_def || card.en || "",
+    pos: card.pos || "",
+    collocations: Array.isArray(card.collocations) ? card.collocations : [],
+    zipf: card.zipf
+  };
+  try { return (await enqueue.call(app.srs, payload)) || { ok: false, status: "empty" }; }
+  catch (error) { console.warn("dict vocab intake:", card.lemma, error); return { ok: false, status: "error" }; }
+}
+
+/* Спокойные русские тосты: пользователь видит, куда именно попало слово. */
+export function vocabIntakeToast(word, status) {
+  const label = String(word || "").trim();
+  if (!label) return "";
+  if (status === "active" || status === "promoted") return "«" + label + "» → в активное изучение";
+  if (status === "queued") return "«" + label + "» → в общую очередь (по частотности)";
+  if (status === "rare") return "«" + label + "» → в очередь редких (Zipf < 2.5)";
+  if (status === "already_known") return "«" + label + "» уже в базе «Знаю»";
+  return "";
+}
+
 export function lemmaCandidatesFor(raw) {
   const word = lexText(raw).replace(EDGE_RE, "");
   if (!word || word.includes(" ")) return [];
@@ -1394,7 +1428,9 @@ export function installDictionary(app) {
           if (!c2) { const v = s.visual || {}; if (v.colorHex) data.colorHex = v.colorHex; if (v.imageUrl && !v.hidden) data.imageUrl = v.imageUrl; }
           await api.saveCard(data);
           exists = true;
-          app.notify("Добавлено в словарь (повтор через 1 ч)");
+          /* v5.84: слово проходит через две базы — тост говорит, куда оно попало. */
+          const routed = await dictRouteVocabIntake(app, data, { source: "book", intakeSource: "book" });
+          app.notify(vocabIntakeToast(data.lemma, routed?.status) || "Добавлено в словарь (повтор через 1 ч)");
         }
       } catch (error) { app.notify("Не удалось изменить словарь: " + error.message); }
       finally { busy = false; button.disabled = false; render(); }
@@ -1484,7 +1520,12 @@ export function installDictionary(app) {
         size: 104,
         zoomable: true,
         onAddWord: async word => {
-          try { await api.saveCard({ lemma: word, tags: ["IELTS C1"] }); app.notify("«" + word + "» добавлено в словарь"); }
+          try {
+            await api.saveCard({ lemma: word, tags: ["IELTS C1"] });
+            /* v5.84: IELTS C1-слово тоже идёт в единую очередь двух баз. */
+            const routed = await dictRouteVocabIntake(app, { lemma: word, tags: ["IELTS C1"] }, { source: "book", intakeSource: "book" });
+            app.notify(vocabIntakeToast(word, routed?.status) || ("«" + word + "» добавлено в словарь"));
+          }
           catch (error) { app.notify("Не удалось добавить слово: " + error.message); }
         }
       });

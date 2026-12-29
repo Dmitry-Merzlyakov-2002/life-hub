@@ -76,9 +76,13 @@ export const SAFE_LOCAL_KEYS = Object.freeze([
   "hub_ru_bookmarks_v1", "hub_ru_quotes_v1",
   /* v5.41: данные, которые раньше оставались после полной очистки локального кэша. */
   "hub_trash_bin_v1", "hub_notes_tombstones_v1", "hub_expenses_subs_tombstones_v1",
+  /* v5.84: надгробия Планнера и Привычек — удаление переживает «Выйти и очистить». */
+  "hub_task_tombstones_v1", "hub_habit_tombstones_v1",
   /* v5.50: личная база знакомых слов и очередь незнакомых синхронизируются, значит
      очищаются вместе с остальными синхронизируемыми ключами. */
   "hub_known_words_v1", "hub_unknown_queue_v1",
+  /* v5.84: две базы слов (known / unknown → active) очищаются вместе с аккаунтом. */
+  "hub_vocab_two_db_v1",
   "hub_expenses_prefs_v1", "hub_expenses_queue_v1", "hub_expenses_zombies_v1",
   "hub_expenses_left_ws_v1", "hub_expenses_left_uid_v1", "hub_notes_v1",
   "hub_news_digest_v1", "hub_inspiration_v1", "ear_progress_sync_snap_v1",
@@ -991,6 +995,31 @@ function mergeHubPrefs(local, remote) {
   return out;
 }
 
+const habitLogCountsOf = logs => {
+  const counts = new Map();
+  for (const log of list(logs)) {
+    const id = String(log?.habitId ?? log?.habit_id ?? "");
+    if (!id) continue;
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return counts;
+};
+const mergeTombstoneLists = (tombstones, extraIds, now) => {
+  const stamp = Number(now) || Date.now();
+  const map = new Map();
+  for (const tomb of list(tombstones)) {
+    const id = String(tomb?.id ?? tomb ?? "").trim();
+    if (!id) continue;
+    const at = tonumber(tomb?.deletedAt) || stamp;
+    map.set(id, Math.max(at, map.get(id) || 0));
+  }
+  for (const id of list(extraIds)) {
+    const key = String(id ?? "").trim();
+    if (key) map.set(key, Math.max(stamp, map.get(key) || 0));
+  }
+  return [...map.entries()].map(([id, deletedAt]) => ({ id, deletedAt })).sort((a, b) => a.id.localeCompare(b.id));
+};
+
 function mergeHabits(local, remote, now) {
   const l = plain(local) ? local : {};
   const r = plain(remote) ? remote : {};
@@ -1001,11 +1030,16 @@ function mergeHabits(local, remote, now) {
     localTombstones: [...list(l.tombstones), ...list(l.deletedIds)], remoteTombstones: [...list(r.tombstones), ...list(r.deletedIds)],
     section: "habits", now
   });
+  const logs = mergeById(asList(l.logs), asList(r.logs), { section: "habits", now, keyOf: item => String(item?.id || `${item?.habitId || ""}_${item?.date || ""}`) });
+  /* v5.84: дубль «Пропылесосить» схлопывается и в облаке: побеждает запись с
+     реальными отметками, а id проигравшей сразу становится надгробием, иначе
+     следующее устройство снова прислало бы старую копию. */
+  const deduped = dedupeHabitsWithLosers(mergedHabits.items, { logCounts: habitLogCountsOf(logs) });
   return {
     ...(timeOf(r) > timeOf(l) ? r : l),
-    habits: dedupeHabits(mergedHabits.items),
-    logs: mergeById(asList(l.logs), asList(r.logs), { section: "habits", now, keyOf: item => String(item?.id || `${item?.habitId || ""}_${item?.date || ""}`) }),
-    tombstones: mergedHabits.tombstones,
+    habits: deduped.kept,
+    logs,
+    tombstones: mergeTombstoneLists(mergedHabits.tombstones, deduped.removedIds, now),
     updatedAt: Math.max(timeOf(l), timeOf(r), now)
   };
 }
@@ -1240,13 +1274,134 @@ export function mergeVocabQueueItems(localItems, remoteItems, knownLemmas = []) 
   return [...map.values()].slice(0, VOCAB_QUEUE_MAX);
 }
 
+/* ================= v5.84: две базы слов (known / unknown → active) =================
+   Слияние без воскрешения: known объединяется по union, если надгробная отметка
+   не новее; deleted хранит самый поздний deletedAt и чистится через 90 дней;
+   unknown и active сливаются по слову — максимум встреч, валидный Zipf, самый
+   богатый перевод. Всё, что попало в known или удалено, из очереди исчезает. */
+export const VOCAB_TWO_DB_LS = "hub_vocab_two_db_v1";
+
+const twoDbWordOf = value => vocabLemma(value);
+
+function twoDbRecord(raw, fallback) {
+  if (!plain(raw)) return null;
+  const word = twoDbWordOf(raw.word || raw.lemma || fallback);
+  if (!word) return null;
+  const contexts = Array.isArray(raw.contexts) ? raw.contexts.filter(item => typeof item === "string" && item.trim()).slice(0, 8) : [];
+  const collocations = Array.isArray(raw.collocations) ? raw.collocations.filter(item => typeof item === "string" && item.trim()).slice(0, 12) : [];
+  return {
+    ...raw,
+    word,
+    zipf: Number(raw.zipf) > 0 ? Number(raw.zipf) : 0,
+    encounterCount: Math.max(1, Math.trunc(Number(raw.encounterCount) || 1)),
+    inNGSLorAWL: Boolean(raw.inNGSLorAWL),
+    ru: typeof raw.ru === "string" ? raw.ru.trim() : "",
+    enDef: typeof raw.enDef === "string" ? raw.enDef.trim() : "",
+    example: typeof raw.example === "string" ? raw.example.trim() : "",
+    context: typeof raw.context === "string" ? raw.context.trim() : "",
+    contexts,
+    collocations,
+    addedAt: Math.max(0, Number(raw.addedAt) || 0),
+    updatedAt: Math.max(0, Number(raw.updatedAt) || 0)
+  };
+}
+
+function twoDbPool(pool) {
+  const out = {};
+  if (!plain(pool)) return out;
+  for (const [key, raw] of Object.entries(pool)) {
+    const record = twoDbRecord(raw, key);
+    if (record) out[record.word] = record;
+  }
+  return out;
+}
+
+/* Два экземпляра одного слова: побеждает более частотный и более обжитый. */
+function mergeTwoDbRecord(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  const richer = (x, y) => (String(y || "").length > String(x || "").length ? y : x);
+  return {
+    ...a,
+    ...b,
+    word: a.word,
+    zipf: Math.max(Number(a.zipf) || 0, Number(b.zipf) || 0),
+    encounterCount: Math.max(Number(a.encounterCount) || 1, Number(b.encounterCount) || 1),
+    inNGSLorAWL: Boolean(a.inNGSLorAWL || b.inNGSLorAWL),
+    ru: richer(a.ru, b.ru),
+    enDef: richer(a.enDef, b.enDef),
+    example: richer(a.example, b.example),
+    context: richer(a.context, b.context),
+    contexts: [...new Set([...(a.contexts || []), ...(b.contexts || [])])].slice(0, 8),
+    collocations: (b.collocations || []).length >= (a.collocations || []).length ? (b.collocations || []) : (a.collocations || []),
+    source: a.source || b.source,
+    addedAt: Math.min(Number(a.addedAt) || 0, Number(b.addedAt) || 0) || Math.max(Number(a.addedAt) || 0, Number(b.addedAt) || 0),
+    updatedAt: Math.max(Number(a.updatedAt) || 0, Number(b.updatedAt) || 0)
+  };
+}
+
+export function mergeTwoDbVocab(localStore, remoteStore, now = Date.now()) {
+  const at = Number(now) || Date.now();
+  const cutoff = at - TOMBSTONE_TTL_MS;
+  const local = plain(localStore) ? localStore : {};
+  const remote = plain(remoteStore) ? remoteStore : {};
+  const deleted = {};
+  for (const source of [local.deleted, remote.deleted]) {
+    if (!plain(source)) continue;
+    for (const [key, mark] of Object.entries(source)) {
+      const word = twoDbWordOf(mark?.word || key);
+      const stamp = Math.max(0, Number(mark?.deletedAt ?? mark?.at) || 0);
+      if (!word || !stamp || stamp < cutoff) continue;
+      if (!deleted[word] || deleted[word].deletedAt < stamp) deleted[word] = { ...mark, word, deletedAt: stamp };
+    }
+  }
+  const known = {};
+  for (const source of [twoDbPool(local.known), twoDbPool(remote.known)]) {
+    for (const [word, record] of Object.entries(source)) {
+      const tomb = deleted[word]?.deletedAt || 0;
+      const mark = Math.max(Number(record.markedKnownAt) || 0, Number(record.updatedAt) || 0);
+      if (tomb && tomb >= mark) continue;
+      known[word] = mergeTwoDbRecord(known[word], record);
+    }
+  }
+  const active = {};
+  for (const source of [twoDbPool(local.active), twoDbPool(remote.active)]) {
+    for (const [word, record] of Object.entries(source)) {
+      if (deleted[word] || known[word]) continue;
+      active[word] = mergeTwoDbRecord(active[word], record);
+    }
+  }
+  const unknown = {};
+  for (const source of [twoDbPool(local.unknown), twoDbPool(remote.unknown)]) {
+    for (const [word, record] of Object.entries(source)) {
+      if (deleted[word] || known[word] || active[word]) continue;
+      unknown[word] = mergeTwoDbRecord(unknown[word], record);
+    }
+  }
+  const meta = plain(local.meta) || plain(remote.meta)
+    ? {
+        ...(plain(remote.meta) ? remote.meta : {}),
+        ...(plain(local.meta) ? local.meta : {}),
+        createdAt: Math.min(Number(local.meta?.createdAt) || at, Number(remote.meta?.createdAt) || at),
+        updatedAt: Math.max(Number(local.meta?.updatedAt) || 0, Number(remote.meta?.updatedAt) || 0, at)
+      }
+    : { createdAt: at, updatedAt: at };
+  return {
+    version: Math.max(1, Math.trunc(Number(local.version) || Number(remote.version) || 1)),
+    known, unknown, active, deleted, meta
+  };
+}
+
 export function mergeVocabTriage(localPayload, remotePayload, now = Date.now()) {
   const localKnown = vocabKnownOf(localPayload);
   const remoteKnown = vocabKnownOf(remotePayload);
   const merged = new Set([...localKnown.lemmas, ...remoteKnown.lemmas]);
   const lemmas = [...merged];
   const queue = mergeVocabQueueItems(vocabQueueOf(localPayload).items, vocabQueueOf(remotePayload).items, lemmas);
-  return {
+  /* v5.84: две базы слов едут в том же срезе vocab_triage. */
+  const localTwoDb = plain(localPayload) ? localPayload.twoDb : null;
+  const remoteTwoDb = plain(remotePayload) ? remotePayload.twoDb : null;
+  const result = {
     known: {
       lemmas,
       calibratedCount: Math.max(localKnown.calibratedCount, remoteKnown.calibratedCount),
@@ -1255,6 +1410,8 @@ export function mergeVocabTriage(localPayload, remotePayload, now = Date.now()) 
     queue: { items: queue },
     updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
   };
+  if (plain(localTwoDb) || plain(remoteTwoDb)) result.twoDb = mergeTwoDbVocab(localTwoDb, remoteTwoDb, now);
+  return result;
 }
 
 /* Детерминированное слияние секции: локальное и облачное объединяются по id/updatedAt,
@@ -1438,6 +1595,60 @@ export function makeTombstone(id, now = Date.now()) {
   return { id: key, deletedAt: Number(now) || Date.now() };
 }
 
+/* v5.84: реальные хранилища надгробий Задач и Привычек. Константы
+   TASK_TOMBSTONES_LS / HABIT_TOMBSTONES_LS существовали с v5.82, но в них
+   никто не писал — поэтому облако воскрешало удалённые «Покупки» и дубль
+   «Пропылесосить». Удаление теперь это факт, записанный в localStorage.
+   Каждый помощник безопасен без storage (приватный режим, SSR, тесты). */
+const readTombstoneList = (key, storage = null, now = Date.now()) => {
+  const store = storage || safeStorage(globalThis);
+  const stamp = Number(now) || Date.now();
+  return list(pruneTombstones(readLS(store, key, []), stamp))
+    .filter(item => typeof item === "string" || plain(item));
+};
+const writeTombstoneList = (key, value = [], storage = null, now = Date.now()) => {
+  const store = storage || safeStorage(globalThis);
+  const stamp = Number(now) || Date.now();
+  return writeLS(store, key, list(pruneTombstones(list(value), stamp)));
+};
+const normalizeTombstoneList = (value, stamp) => list(value).map(item => {
+  if (typeof item === "string") return { id: item.trim(), deletedAt: stamp };
+  if (!plain(item)) return null;
+  const id = String(item.id ?? item.key ?? "").trim();
+  if (!id) return null;
+  return { id, deletedAt: tonumber(item.deletedAt ?? item.deleted ?? item.at) || stamp };
+}).filter(Boolean);
+const recordTombstoneIn = (key, id, storage = null, now = Date.now()) => {
+  const stamp = Number(now) || Date.now();
+  const clean = String(id ?? "").trim();
+  const existing = normalizeTombstoneList(readTombstoneList(key, storage, stamp), stamp);
+  if (!clean) return existing;
+  const next = existing.filter(item => item.id !== clean);
+  next.push({ id: clean, deletedAt: stamp });
+  next.sort((a, b) => a.id.localeCompare(b.id));
+  writeTombstoneList(key, next, storage, stamp);
+  return next;
+};
+const clearTombstoneIn = (key, id, storage = null, now = Date.now()) => {
+  const stamp = Number(now) || Date.now();
+  const clean = String(id ?? "").trim();
+  const existing = readTombstoneList(key, storage, stamp);
+  if (!clean) return existing;
+  const next = existing.filter(item => (typeof item === "string" ? item.trim() : String(item?.id ?? "")) !== clean);
+  if (next.length !== existing.length) writeTombstoneList(key, next, storage, stamp);
+  return next;
+};
+
+export const readTaskTombstones = (storage = null, now = Date.now()) => readTombstoneList(TASK_TOMBSTONES_LS, storage, now);
+export const writeTaskTombstones = (value = [], storage = null, now = Date.now()) => writeTombstoneList(TASK_TOMBSTONES_LS, value, storage, now);
+export const recordTaskTombstone = (id, storage = null, now = Date.now()) => recordTombstoneIn(TASK_TOMBSTONES_LS, id, storage, now);
+export const clearTaskTombstone = (id, storage = null, now = Date.now()) => clearTombstoneIn(TASK_TOMBSTONES_LS, id, storage, now);
+
+export const readHabitTombstones = (storage = null, now = Date.now()) => readTombstoneList(HABIT_TOMBSTONES_LS, storage, now);
+export const writeHabitTombstones = (value = [], storage = null, now = Date.now()) => writeTombstoneList(HABIT_TOMBSTONES_LS, value, storage, now);
+export const recordHabitTombstone = (id, storage = null, now = Date.now()) => recordTombstoneIn(HABIT_TOMBSTONES_LS, id, storage, now);
+export const clearHabitTombstone = (id, storage = null, now = Date.now()) => clearTombstoneIn(HABIT_TOMBSTONES_LS, id, storage, now);
+
 export function tombstoneIndex(value) {
   const map = new Map();
   for (const item of list(value)) {
@@ -1541,19 +1752,63 @@ export function reconcileDayScreenTasks({ plannerTasks = [], projections = [], t
 }
 
 /* Две «Пропылесосить» — это дубль одной привычки: старая копия с неверной
-   чётностью дня. Оставляем самую свежую живую запись на нормализованное имя,
-   если у них совпадает расписание-вид; архив и удалённые не трогаем. */
-export function dedupeHabits(habits = []) {
-  const groups = new Map();
-  for (const habit of list(habits)) {
-    if (!plain(habit) || habit.deleted === true || tonumber(habit.deletedAt) > 0) continue;
-    const title = String(habit.title || habit.name || "").trim().toLocaleLowerCase("ru").replace(/\s+/g, " ");
-    if (!title) continue;
-    const prev = groups.get(title);
-    if (!prev || timeOf(habit) > timeOf(prev)) groups.set(title, habit);
+   чётностью дня. v5.84: имя берём из name (так пишет habits.js) ИЛИ title (так
+   пишут старые записи и тесты), нормализуем регистр и пробелы. Архив и
+   удалённые не трогаем; среди живых побеждает та, у кого больше реальных
+   отметок, затем свежее updatedAt, затем createdAt. */
+const habitLabelOf = habit => String(habit?.name ?? habit?.title ?? "")
+  .trim().toLocaleLowerCase("ru").replace(/\s+/g, " ");
+const habitIsArchived = habit => !plain(habit)
+  || habit.deleted === true || habit.archived === true
+  || tonumber(habit.deletedAt) > 0 || tonumber(habit.archivedAt) > 0;
+const habitLogCount = (habit, logCounts) => {
+  if (!logCounts || !habit) return 0;
+  const id = String(habit.id ?? "");
+  if (!id) return 0;
+  let raw = 0;
+  try {
+    raw = typeof logCounts.get === "function" ? logCounts.get(id) : logCounts[id];
+  } catch { raw = 0; }
+  const n = Number(Array.isArray(raw) ? raw.length : plain(raw) ? Object.keys(raw).length : raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+const habitBeats = (candidate, current, logCounts) => {
+  const left = [habitLogCount(candidate, logCounts), tonumber(candidate?.updatedAt) || timeOf(candidate), tonumber(candidate?.createdAt)];
+  const right = [habitLogCount(current, logCounts), tonumber(current?.updatedAt) || timeOf(current), tonumber(current?.createdAt)];
+  for (let index = 0; index < left.length; index += 1) {
+    if ((left[index] || 0) !== (right[index] || 0)) return (left[index] || 0) > (right[index] || 0);
   }
-  const keep = new Set([...groups.values()].map(habit => String(habit.id ?? "")));
-  return list(habits).filter(habit => !plain(habit) || habit.deleted === true || tonumber(habit.deletedAt) > 0 || keep.has(String(habit.id ?? "")));
+  return false;
+};
+
+export function dedupeHabitsWithLosers(habits = [], { logCounts = null } = {}) {
+  const source = list(habits);
+  const winners = new Map();
+  for (const habit of source) {
+    if (habitIsArchived(habit)) continue;
+    const id = String(habit.id ?? "");
+    if (!id) continue;
+    const label = habitLabelOf(habit);
+    if (!label) continue;
+    const prev = winners.get(label);
+    if (!prev || habitBeats(habit, prev, logCounts)) winners.set(label, habit);
+  }
+  const keepIds = new Set([...winners.values()].map(habit => String(habit.id ?? "")));
+  const kept = [];
+  const removedIds = [];
+  const seenLosers = new Set();
+  for (const habit of source) {
+    if (habitIsArchived(habit)) { kept.push(habit); continue; }
+    const id = String(habit.id ?? "");
+    if (!id || keepIds.has(id)) { kept.push(habit); continue; }
+    if (!seenLosers.has(id)) { seenLosers.add(id); removedIds.push(id); }
+  }
+  return { kept, removedIds };
+}
+
+/* Совместимость: прежняя сигнатура возвращает массив, а не объект. */
+export function dedupeHabits(habits = [], { logCounts = null } = {}) {
+  return dedupeHabitsWithLosers(habits, { logCounts }).kept;
 }
 
 export function mergeSyncPayload(section, localPayload, remotePayload, now = Date.now()) {
@@ -1745,13 +2000,24 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
     const mark = value => { if (!value) ok = false; };
     try {
       if (section === "planner") {
+        const tasks = list(merged.tasks);
+        const tombstones = list(merged.tombstones);
+        /* v5.84: надгробные id физически вычищаются из IndexedDB, а зеркало
+           перезаписывается ТОЛЬКО живыми задачами — даже пустым массивом,
+           чтобы призрак «Покупки 18:30» исчез сразу. */
+        const deadIds = new Set(tombstones.map(tomb => String(tomb?.id ?? "")).filter(Boolean));
+        const liveIds = new Set(tasks.map(task => String(task?.id ?? "")));
         const db = await openLocalDb(IDB_DB.planner);
         if (db) {
           const rows = await idbAll(db, "tasks");
-          mark(await idbApply(db, "tasks", list(merged.tasks), rows.filter(row => !list(merged.tasks).some(next => next?.id === row?.id)).map(row => row.id)));
+          const removes = rows
+            .filter(row => !liveIds.has(String(row?.id ?? "")) || deadIds.has(String(row?.id ?? "")))
+            .map(row => row.id);
+          mark(await idbApply(db, "tasks", tasks, removes));
           db.close();
         } else soft = true;
-        mark(writeLS(store, "hub_planner_mirror_v1", list(merged.tasks)));
+        mark(writeLS(store, TASK_TOMBSTONES_LS, tombstones));
+        mark(writeLS(store, "hub_planner_mirror_v1", tasks));
       } else if (section === "notes") {
         const live = list(merged.notes).filter(note => note && note.folder !== "secret");
         const db = await openLocalDb(IDB_DB.notes);
@@ -1772,13 +2038,22 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
       } else if (section === "learning_progress") {
         mark(applyLearningProgress(merged, { storage: store }));
       } else if (section === "habits") {
+        const habits = list(merged.habits);
+        const tombstones = list(merged.tombstones);
+        /* v5.84: надгробная привычка удаляется из IndexedDB немедленно —
+           старый дубль «Пропылесосить» больше не живёт рядом с настоящей. */
+        const liveIds = new Set(habits.map(habit => String(habit?.id ?? "")));
+        const deadIds = tombstones
+          .map(tomb => String(tomb?.id ?? ""))
+          .filter(id => id && !liveIds.has(id));
         const db = await openLocalDb(IDB_DB.habits);
         if (db) {
-          const habitsOk = await idbApply(db, "habits", list(merged.habits), []);
+          const habitsOk = await idbApply(db, "habits", habits, deadIds);
           const logsOk = await idbApply(db, "logs", list(merged.logs), []);
           mark(habitsOk && logsOk);
           db.close();
         } else soft = true;
+        mark(writeLS(store, HABIT_TOMBSTONES_LS, tombstones));
       } else if (section === "expenses_subs") {
         const subs = list(merged.subscriptions);
         const db = await openLocalDb(IDB_DB.expenses);
@@ -1834,6 +2109,8 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
         const queue = vocabQueueOf(merged);
         mark(writeLS(store, VOCAB_KNOWN_LS, { lemmas: known.lemmas, calibratedCount: known.calibratedCount, updatedAt: known.updatedAt || now }));
         mark(writeLS(store, VOCAB_QUEUE_LS, { items: mergeVocabQueueItems(queue.items, [], known.lemmas), updatedAt: now }));
+        /* v5.84: объединённые две базы сохраняются локально без воскрешения удалённых. */
+        if (plain(merged.twoDb)) mark(writeLS(store, VOCAB_TWO_DB_LS, merged.twoDb));
       } else if (section === "hub_prefs") {
         for (const [field,key] of [["typography","hub_typography_v1"],["newsPrefs","hub_news_prefs_v1"],["plannerPrefs","hub_planner_prefs_v1"],["notesPrefs","hub_notes_prefs_v1"]]) {
           if (merged[field] !== undefined) { mark(writeLS(store,key,merged[field])); if(field === "typography") applyTypography(merged[field]); }
@@ -1893,8 +2170,12 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     let rows = [];
     if (db) { rows = await idbAll(db, "tasks"); db.close(); }
     if (!rows.length) rows = readLS(store, "hub_planner_mirror_v1", []);
-    const tasks = list(rows).filter(Boolean);
-    return tasks.length ? { tasks } : null;
+    /* v5.84: в облако уходят только живые задачи + сами надгробия, иначе
+       удалённые «Покупки» воскресают на каждом устройстве. */
+    const tombstones = readTaskTombstones(store);
+    const tasks = filterTombstoned(list(rows).filter(Boolean), tombstones);
+    if (!tasks.length && !tombstones.length) return null;
+    return { tasks, tombstones };
   }
   if (section === "notes") {
     const spec = IDB_DB.notes, db = await openLocalDb(spec);
@@ -1911,11 +2192,24 @@ export async function collectLocalSection(section, { storage = null } = {}) {
   }
   if (section === "habits") {
     const spec = IDB_DB.habits, db = await openLocalDb(spec);
-    if (!db) return null;
-    const habits = await idbAll(db, "habits");
+    if (!db) {
+      const orphanTombstones = readHabitTombstones(store);
+      return orphanTombstones.length ? { habits: [], logs: [], tombstones: orphanTombstones } : null;
+    }
+    const rawHabits = await idbAll(db, "habits");
     const logs = await idbAll(db, "logs");
     db.close();
-    return habits.length || logs.length ? { habits, logs } : null;
+    /* v5.84: сначала убираем надгробные привычки, затем схлопываем дубли
+       («Пропылесосить»): id проигравшей сразу становится надгробием, чтобы
+       чистка случилась и в облаке. */
+    const tombstones = readHabitTombstones(store);
+    const alive = filterTombstoned(list(rawHabits).filter(Boolean), tombstones);
+    const deduped = dedupeHabitsWithLosers(alive, { logCounts: habitLogCountsOf(logs) });
+    for (const id of deduped.removedIds) recordHabitTombstone(id, store);
+    const mergedTombstones = deduped.removedIds.length ? readHabitTombstones(store) : tombstones;
+    const habits = deduped.kept;
+    if (!habits.length && !list(logs).length && !mergedTombstones.length) return null;
+    return { habits, logs, tombstones: mergedTombstones };
   }
   if (section === "expenses_subs") {
     const spec = IDB_DB.expenses, db = await openLocalDb(spec);
@@ -1990,12 +2284,16 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     /* v5.50: только леммы и очередь — сам текст пользователя в облако не уходит. */
     const known = vocabKnownOf({ known: readLS(store, VOCAB_KNOWN_LS, null) });
     const queue = vocabQueueOf({ queue: readLS(store, VOCAB_QUEUE_LS, null) });
-    if (!known.lemmas.length && !queue.items.length) return null;
-    return {
+    const twoDb = readLS(store, VOCAB_TWO_DB_LS, null);
+    if (!known.lemmas.length && !queue.items.length && !plain(twoDb)) return null;
+    const payload = {
       known: { lemmas: known.lemmas, calibratedCount: known.calibratedCount, updatedAt: known.updatedAt || Date.now() },
       queue: { items: mergeVocabQueueItems(queue.items, [], known.lemmas) },
       updatedAt: Math.max(known.updatedAt, queue.updatedAt) || Date.now()
     };
+    /* v5.84: две базы слов — частотная очередь, редкие и «Знаю» — едут вместе. */
+    if (plain(twoDb)) payload.twoDb = twoDb;
+    return payload;
   }
   if (section === "hub_prefs") {
     const payload = {

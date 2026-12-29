@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.83
+# CURRENT_SPEC — earApp v5.84
+
+## v5.84 — Две базы слов (40k частотность, авто-ротация актива) и постоянные tombstones для Планнера и Привычек
+
+- Версии: `APP_VERSION=APP_RELEASE=5.84`, `SHELL_CACHE=ear-shell-v584-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.83 — Визуальная полировка 12 палитр, 6 иконок шапки Хаба, центр модалок, Roadmap/IELTS/Произношение и фикс словаря
 

@@ -1,5 +1,3 @@
-
-
 /* v4.2 MONOLITH: модуль «🔤 Переводчик EN ⇄ RU».
    Два слоя: мгновенный 100% офлайн (локальное ядро + словарь приложения) и
    онлайн-усиление через BYOK-слот ИИ для фраз и ненайденных слов.
@@ -421,7 +419,18 @@ export async function mount(container, ctx = {}) {
     const dict = ctx.app?.dictionary;
     if (!lemma || !dict || typeof dict.saveCard !== "function") { notify("Словарь пока недоступен."); return; }
     try {
-      await dict.saveCard({ lemma, word: lemma, translation: String(ru || "").trim(), context: String(context || "").trim().slice(0, 240), source: "translator" });
+      const card = { lemma, word: lemma, translation: String(ru || "").trim(), context: String(context || "").trim().slice(0, 240), source: "translator" };
+      /* v5.84: перевод идёт в общую очередь двух баз, а не сразу в активное изучение. */
+      const enqueue = ctx.app?.srs?.enqueueUnknownWord;
+      if (typeof enqueue === "function") {
+        const routed = await enqueue.call(ctx.app.srs, {
+          lemma, word: lemma, surface: lemma,
+          ru: card.translation, context: card.context, source: "translator"
+        });
+        notify(routed?.status === "already_known" ? "«" + lemma + "» уже в базе «Знаю»" : "Слово «" + lemma + "» добавлено в словарь.");
+        return;
+      }
+      await dict.saveCard(card);
       notify("Слово «" + lemma + "» добавлено в словарь.");
     } catch { notify("Не удалось сохранить слово."); }
   }
@@ -822,12 +831,3 @@ export function unmount() {
   mounted.root.remove();
   mounted = null;
 }
-
-
-
-
-
-
-
-
-

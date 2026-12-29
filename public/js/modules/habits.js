@@ -1,4 +1,5 @@
 
+
 /* v4.1 MONOLITH: модуль «✅ Привычки» — личный трекер в духе минимализма HabitKit.
    Принципы:
    - офлайн-first: изолированная IndexedDB `hub_habits_db`, облако только дополняет
@@ -11,6 +12,12 @@
 
 import { registerBackupProvider } from "../backup_registry.js";
 import { createUiIcon } from "../ui_icons.js";
+/* v5.84: надгробия привычек и схлопывание дублей — «Пропылесосить» больше не
+   возвращается из облака, а старая копия удаляется навсегда. */
+import {
+  readHabitTombstones, recordHabitTombstone, clearHabitTombstone,
+  filterTombstoned, dedupeHabitsWithLosers, isTombstonedId, tombstoneIndex, writeHabitTombstones
+} from "../sync_merge.js";
 import { addTrashItem } from "../storage.js";
 import {
   HABIT_ICON_CATEGORIES, HABIT_ICONS_DATA, HABIT_ICON_IDS, HABIT_ICON_PATHS,
@@ -892,12 +899,16 @@ export async function exportHabitsBackup() {
     schema_version: "1.0",
     exported_at: new Date().toISOString(),
     habits: [],
-    logs: []
+    logs: [],
+    /* v5.84: надгробия уезжают в архив — удалённое не вернётся с флешки. */
+    tombstones: []
   };
   try {
     const db = await openDb();
     const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
-    payload.habits = habits.map(normalizeHabit).filter(Boolean);
+    const tombstones = readHabitTombstones();
+    payload.tombstones = tombstones;
+    payload.habits = filterTombstoned(habits.map(normalizeHabit).filter(Boolean), tombstones);
     payload.logs = logs
       .filter(record => record && typeof record.id === "string" && parseISO(String(record.date || "")))
       .map(record => ({ id: String(record.id), habitId: String(record.habitId || ""), date: String(record.date), count: Math.max(0, Math.round(Number(record.count) || 0)), updatedAt: Number(record.updatedAt || 0) || 0 }))
@@ -909,7 +920,19 @@ export async function exportHabitsBackup() {
 export async function importHabitsBackup(payload) {
   const data = payload && typeof payload === "object" ? payload : null;
   if (!data || data.type !== HABITS_BACKUP_TYPE) return { habits: 0, logs: 0, skipped: true };
-  const habits = (Array.isArray(data.habits) ? data.habits : []).map(normalizeHabit).filter(Boolean);
+  /* v5.84: старый архив без tombstones читается как раньше, а надгробия
+     устройства и архива объединяются — удалённая привычка не воскресает. */
+  const archiveTombstones = Array.isArray(data.tombstones) ? data.tombstones : [];
+  const tombstoneBag = [...readHabitTombstones(), ...archiveTombstones];
+  const habits = filterTombstoned(
+    (Array.isArray(data.habits) ? data.habits : []).map(normalizeHabit).filter(Boolean),
+    tombstoneBag
+  );
+  if (archiveTombstones.length) {
+    const union = [...tombstoneIndex(tombstoneBag).entries()]
+      .map(([id, deletedAt]) => ({ id, deletedAt }));
+    writeHabitTombstones(union);
+  }
   const logs = (Array.isArray(data.logs) ? data.logs : [])
     .filter(record => record && typeof record === "object" && typeof record.habitId === "string" && parseISO(String(record.date || "")))
     /* v5.42: импорт пишет те же id «habit_date», что и flattenHabitLogs.
@@ -1063,8 +1086,12 @@ export function isPlannerDeletedHabit(raw) {
 }
 export function restorePlannerDeletedHabits(list) {
   const restoredIds = [];
+  /* v5.84: удалённую пользователем привычку легаси-миграция не воскрешает —
+     надгробие сильнее любого старого флага Планнера. */
+  const tombstones = readHabitTombstones();
   const habits = (Array.isArray(list) ? list : []).map(raw => {
     if (!isPlannerDeletedHabit(raw) || !raw?.id) return raw;
+    if (isTombstonedId(String(raw.id), tombstones)) return raw;
     restoredIds.push(String(raw.id));
     return {
       ...raw,
@@ -1246,6 +1273,19 @@ export function plannerLinkedHabits(habits, logsMap, dateISO, floors = null, opt
   });
 }
 
+/* v5.84: сколько РЕАЛЬНЫХ отметок у привычки. По этому счёту дубль
+   «Пропылесосить» с настоящими галочками побеждает старую копию с пустым
+   журналом и неверной чётностью дня. */
+function habitRealLogCounts(logs) {
+  const counts = new Map();
+  for (const raw of Array.isArray(logs) ? logs : []) {
+    const record = normalizeHabitLogRecord(raw);
+    if (!record || record.deleted || !(record.count > 0)) continue;
+    counts.set(record.habitId, (counts.get(record.habitId) || 0) + 1);
+  }
+  return counts;
+}
+
 /* Живое чтение привычек и отметок для одной даты Планнера. */
 export async function readPlannerLinkedHabits(dateISO = habitDateISO()) {
   try {
@@ -1259,7 +1299,12 @@ export async function readPlannerLinkedHabits(dateISO = habitDateISO()) {
       if (!raw || typeof raw !== "object" || !raw.id) continue;
       floors[String(raw.id)] = habitStartDateIso(raw);
     }
-    return plannerLinkedHabits(habits.map(normalizeHabit).filter(Boolean), map, dateISO, floors, {
+    /* v5.84: призраки и дубли не доходят до проекции Планнера. */
+    const alive = dedupeHabitsWithLosers(
+      filterTombstoned(habits.map(normalizeHabit).filter(Boolean), readHabitTombstones()),
+      { logCounts: habitRealLogCounts(logs) }
+    ).kept;
+    return plannerLinkedHabits(alive, map, dateISO, floors, {
       carryOverToday: String(dateISO || "") === habitDateISO()
     });
   } catch { return []; }
@@ -1345,7 +1390,12 @@ export async function collectHabitsCloudPayload() {
     const db = await openDb();
     const [habits, logs] = await Promise.all([idbAll(db, "habits"), idbAll(db, "logs")]);
     const habitMap = {};
-    for (const habit of habits.map(normalizeHabit).filter(Boolean)) habitMap[habit.id] = habit;
+    /* v5.84: в облако не уезжают ни надгробные, ни дублирующиеся привычки. */
+    const alive = dedupeHabitsWithLosers(
+      filterTombstoned(habits.map(normalizeHabit).filter(Boolean), readHabitTombstones()),
+      { logCounts: habitRealLogCounts(logs) }
+    ).kept;
+    for (const habit of alive) habitMap[habit.id] = habit;
     const logMap = {};
     for (const record of logs.map(normalizeHabitLogRecord).filter(Boolean)) logMap[record.id] = record;
     return { habits: habitMap, logs: logMap };
@@ -1529,6 +1579,8 @@ export async function restoreHabitFromTrash(payload) {
     createdAt: Number(source.createdAt || 0) || now
   });
   if (!habit) return null;
+  /* v5.84: возврат из Корзины снимает надгробие, иначе облако убьёт привычку. */
+  clearHabitTombstone(habit.id);
   const logs = (Array.isArray(payload?.logs) ? payload.logs : [])
     .map(normalizeHabitLogRecord)
     .filter(record => record && record.habitId === habit.id && !record.deleted && record.count > 0)
@@ -1772,7 +1824,28 @@ export async function mount(container, ctx = {}) {
 
   async function loadAll() {
     const [habits, logs] = await Promise.all([store.all("habits"), store.all("logs")]);
-    state.habits = habits.map(normalizeHabit).filter(Boolean);
+    const tombstones = readHabitTombstones();
+    const normalized = habits.map(normalizeHabit).filter(Boolean);
+    const alive = filterTombstoned(normalized, tombstones);
+    /* v5.84: надгробные привычки вычищаются из базы, иначе они всплывают снова. */
+    if (alive.length !== normalized.length) {
+      const aliveIds = new Set(alive.map(habit => String(habit.id || "")));
+      for (const habit of normalized) {
+        if (aliveIds.has(String(habit.id || ""))) continue;
+        await store.remove("habits", habit.id);
+      }
+    }
+    /* v5.84: дубль «Пропылесосить» схлопывается при каждом открытии модуля:
+       побеждает привычка с реальными отметками, проигравшая уходит в надгробия. */
+    const deduped = dedupeHabitsWithLosers(alive, { logCounts: habitRealLogCounts(logs) });
+    if (deduped.removedIds.length) {
+      for (const id of deduped.removedIds) {
+        recordHabitTombstone(id);
+        await store.remove("habits", id);
+      }
+      scheduleCloudSync();
+    }
+    state.habits = deduped.kept;
     const cleaned = cleanFutureHabitLogs(logs, todayISO(), Date.now());
     if (cleaned.changed) {
       for (const record of cleaned.tombstones) await store.put("logs", record);
@@ -2402,6 +2475,9 @@ export async function mount(container, ctx = {}) {
             meta: habitScheduleLabel(snapshot),
             payload: { habit: snapshot, logs }
           }) : null;
+          /* v5.84: удаление — это надгробие. Без него облако возвращало
+             старый дубль «Пропылесосить» на следующем устройстве. */
+          recordHabitTombstone(existing.id);
           await saveHabit({ ...draft, icon, deleted: true, deletedAt: Date.now() });
           dialog.close();
           notify(trashed ? "Привычка удалена · в корзине 7 дн." : "Привычка удалена.");
@@ -3091,5 +3167,3 @@ function applySafeStyle(node, value) {
     setSafeStyleProp(node, part.slice(0, idx), part.slice(idx + 1));
   }
 }
-
-

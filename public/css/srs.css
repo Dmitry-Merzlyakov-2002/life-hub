@@ -1,10 +1,3 @@
-
-
-
-
-
-
-
 /* Block 8: theme-native surfaces; no dictionary/card data in generated CSS. */
 .srs-root { color:var(--text); font:16px/1.6 var(--font-ui); padding:0; --srs-new:var(--speaker-ibrahim); --srs-learn:var(--danger); --srs-review:var(--speaker-chris); }
 .srs-root *, .offline-panel * { box-sizing:border-box; }
@@ -1177,3 +1170,29 @@
 .srs-chunk-optin { display:flex; align-items:center; gap:8px; min-height:44px; margin:8px 0; color:var(--muted); font:600 13.5px/1.35 var(--font-ui); cursor:pointer; }
 .srs-chunk-optin input { flex:0 0 auto; width:24px; height:24px; accent-color:var(--accent); }
 .srs-root .srs-spelling-input { min-height:52px; height:auto; padding-block:14px; line-height:1.45; overflow:visible; }
+
+/* v5.84: «Базы слов · Очередь по частотности» — четыре вкладки двух баз.
+   Порядок строк задаёт частотность, а не дата добавления. */
+.srs-vocab-panel { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface); color: var(--text); }
+.srs-vocab-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.srs-vocab-title { margin: 0; font: 700 15px/1.3 var(--font-ui); color: var(--text); }
+.srs-vocab-enrich { margin-left: auto; min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--accent-fill, var(--accent)); background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font: 700 13.5px/1.2 var(--font-ui); cursor: pointer; }
+.srs-vocab-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.srs-vocab-tab { flex: 0 0 auto; min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text); font: 600 13.5px/1.2 var(--font-ui); cursor: pointer; }
+.srs-vocab-tab.is-active { border-color: var(--accent-fill, var(--accent)); background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.srs-vocab-rows { display: grid; gap: 8px; }
+.srs-vocab-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.srs-vocab-row-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.srs-vocab-row-top strong { font: 700 15px/1.25 var(--font-ui); color: var(--text); }
+.srs-vocab-meta { display: flex; gap: 6px; flex-wrap: wrap; }
+.srs-vocab-pill { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: 600 11.5px/1.5 var(--font-ui); }
+.srs-vocab-pill-core { border-color: var(--accent-fill, var(--accent)); }
+.srs-vocab-pill-rare { border-style: dashed; }
+.srs-vocab-pill-count { font-variant-numeric: tabular-nums; }
+.srs-vocab-gloss { margin: 0; font: 500 13.5px/1.35 var(--font-ui); color: var(--text); }
+.srs-vocab-context { display: block; overflow: hidden; font: 400 12.5px/1.4 var(--font-ui); color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.srs-vocab-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.srs-vocab-act { min-height: 44px; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text); font: 600 13.5px/1.2 var(--font-ui); cursor: pointer; }
+.srs-vocab-act-know { border-color: var(--accent-fill, var(--accent)); background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.srs-vocab-act-delete { border-color: var(--border); color: var(--text); }
+@media (max-width: 520px) { .srs-vocab-act { flex: 1 1 44%; } }

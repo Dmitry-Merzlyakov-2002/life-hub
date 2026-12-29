@@ -223,8 +223,8 @@ test("v5.77 UI: экраны и маркеры Speaking 4/3/2, Listening Decodin
 
 test("v5.77 CI: 119 SHELL_PATHS, Zero-XSS и комментарии, 0 lookbehind, CSS, версия 5.77", () => {
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes('APP_VERSION = "5.83"'), "CI не проверяет APP_VERSION 5.79");
-  assert.ok(pages.includes("MONOLITH v5.83"), "CI не проверяет MONOLITH v5.83");
+  assert.ok(pages.includes('APP_VERSION = "5.84"'), "CI не проверяет APP_VERSION 5.79");
+  assert.ok(pages.includes("MONOLITH v5.84"), "CI не проверяет MONOLITH v5.84");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);
@@ -270,13 +270,13 @@ test("v5.77 CI: 119 SHELL_PATHS, Zero-XSS и комментарии, 0 lookbehin
     assert.ok(!/var\(--accent\)\s*12%/.test(block.body), "запрещённый микс accent 12% в hub.css");
   }
   assert.ok(!/var\(--accent\)\s*12%/.test(hubCss), "в hub.css остался var(--accent) 12%");
-  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.83"'), true);
-  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v583-1"'), true);
-  assert.equal(read("public/sw.js").includes('SHELL_CACHE = "ear-shell-v583-1"'), true);
-  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.83"'), true);
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.83"'));
-  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.83"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.83"));
+  assert.equal(read("public/js/profile.js").includes('APP_VERSION = "5.84"'), true);
+  assert.equal(read("public/js/offline.js").includes('SHELL_CACHE = "ear-shell-v584-1"'), true);
+  assert.equal(read("public/sw.js").includes('SHELL_CACHE = "ear-shell-v584-1"'), true);
+  assert.equal(read("public/js/backup_usb.js").includes('APP_VERSION = "5.84"'), true);
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.84"'));
+  assert.ok(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.84"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.84"));
   assert.equal((read("README.md").match(/^```/gm) || []).length % 2, 0, "непарные fences в README");
   assert.ok(read("public/js/guide.js").includes("v5.79"));
   assert.equal((read("public/js/guide.js").match(/^  \{ id: "/gm) || []).length, 5, "в guide.js не 5 вкладок");

@@ -580,9 +580,9 @@ test("v5.80 CI: оболочка — 119 одинаковых путей, librar
   assert.deepEqual(shellPaths("public/js/offline.js"), sw);
   assert.equal(sw.at(-1), "./data/library.json");
   for (const [rel, needle] of [
-    ["public/sw.js", "ear-shell-v583-1"], ["public/js/offline.js", "ear-shell-v583-1"], ["public/js/offline.js", 'APP_RELEASE = "5.83"'],
-    ["public/js/profile.js", 'APP_VERSION = "5.83"'], ["public/js/backup_usb.js", 'APP_VERSION = "5.83"'], ["public/js/hub.js", "MONOLITH v5.83"],
-    ["public/js/guide.js", "v5.80"], ["README.md", "v5.80"], ["CURRENT_SPEC.md", "earApp v5.83"], [".github/workflows/pages.yml", "ear-shell-v583-1"]
+    ["public/sw.js", "ear-shell-v584-1"], ["public/js/offline.js", "ear-shell-v584-1"], ["public/js/offline.js", 'APP_RELEASE = "5.84"'],
+    ["public/js/profile.js", 'APP_VERSION = "5.84"'], ["public/js/backup_usb.js", 'APP_VERSION = "5.84"'], ["public/js/hub.js", "MONOLITH v5.84"],
+    ["public/js/guide.js", "v5.80"], ["README.md", "v5.80"], ["CURRENT_SPEC.md", "earApp v5.84"], [".github/workflows/pages.yml", "ear-shell-v584-1"]
   ]) assert.ok(read(rel).includes(needle), rel + " → " + needle);
 });
 

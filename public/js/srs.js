@@ -7,6 +7,10 @@ import { cleanWikiGloss } from "./dictionary.js";
 /* v5.80: старые карточки в IndexedDB могут хранить вики-разметку [[…]] —
    чистим на выводе и при проверке ответа, не переписывая сами записи. */
 import { attachSrsPackExtras, createDualVisualNode, loadFreqConsensus, loadPackJson, PACK_FILES, resolveDualCodingVisual } from "./packs.js";
+/* v5.84: частотность для двух баз берём через пространство имён: тесты
+   подменяют packs.js урезанной заглушкой, поэтому новые имена нельзя
+   импортировать напрямую — только вызывать, если они реально есть. */
+import * as packsApi from "./packs.js";
 export const AWL_WORDS = new Set("analyse approach area assess assume authority available benefit concept consist constitute context contract create data define derive distribute economy environment establish estimate evident export factor finance formula function identify income indicate individual interpret involve issue labour legal legislate major method occur percent period policy principle proceed process require research respond role section sector significant similar source specific structure theory vary achieve acquire administrate affect appropriate aspect assist category chapter commission community complex compute conclude conduct consequent construct consume credit culture design distinct element equate evaluate feature final focus impact injure institute invest item journal maintain normal obtain participate perceive positive potential previous primary purchase range region regulate relevant reside resource restrict secure seek select site strategy survey text tradition transfer alternative circumstance comment compensate component consent considerable constant constrain contribute convene coordinate core corporate correspond criteria deduce demonstrate document dominate emphasis ensure exclude framework fund illustrate immigrate imply initial instance interact justify layer link locate maximise minor negate outcome partner philosophy physical proportion publish react register rely remove scheme sequence sex shift specify sufficient task technical technique technology valid volume access adequate annual apparent approximate attitude attribute civil code commit communicate concentrate confer contrast cycle debate despite dimension domestic emerge error ethnic goal grant hence hypothesis implement implicate impose integrate internal investigate job label mechanism obvious occupy option output overall parallel parameter phase predict principal prior professional project promote regime resolve retain series statistic status stress subsequent sum summary undertake academy adjust alter amend aware capacity challenge clause compound conflict consult contact decline discrete draft enable energy enforce entity equivalent evolve expand expose external facilitate fundamental generate generation image liberal licence logic margin medical mental modify monitor network notion objective orient perspective precise prime psychology pursue ratio reject revenue stable style substitute sustain symbol target transit trend version welfare whereas abstract accurate acknowledge aggregate allocate assign attach author bond brief capable cite cooperate discriminate display diverse domain edit enhance estate exceed expert explicit federal fee flexible furthermore gender ignorant incentive incidence incorporate index inhibit initiate input instruct intelligent interval lecture migrate minimum ministry motive neutral nevertheless overseas precede presume rational recover reveal scope subsidy tape trace transform transport underlie utilise adapt adult advocate aid channel chemical classic comprehensive comprise confirm contrary convert couple decade definite deny differentiate dispose dynamic eliminate empirical equip extract file finite foundation globe grade guarantee hierarchy identical ideology infer innovate insert intervene isolate media mode paradigm phenomenon priority prohibit publication quote release reverse simulate sole somewhat submit successor survive thesis topic transmit ultimate unique visible voluntary abandon accompany accumulate ambiguous append appreciate arbitrary automate bias chart clarify commodity complement conform contemporary contradict crucial currency denote detect deviate displace drama eventual exhibit exploit fluctuate guideline highlight implicit induce inevitable infrastructure inspect intense manipulate minimise nuclear offset paragraph plus practitioner predominant prospect radical random reinforce restore revise schedule tense terminate theme thereby uniform vehicle via virtual visual widespread accommodate analogy anticipate assure attain behalf bulk cease coherent coincide commence compatible concurrent confine controversy converse device devote diminish distort duration erode ethic format found inherent insight integral intermediate manual mature mediate medium military minimal mutual norm overlap passive portion preliminary protocol qualitative refine relax restrain revolution rigid route scenario sphere subordinate supplement suspend team temporary trigger unify violate vision adjacent albeit assemble collapse colleague compile conceive convince depress encounter enormous forthcoming incline integrity intrinsic invoke levy likewise nonetheless notwithstanding odd ongoing panel persist pose reluctance so-called straightforward undergo whereby".split(" "));
 export const AWL_SIZE = AWL_WORDS.size;
 export function isAcademicWord(lemma){return AWL_WORDS.has(keyText(lemma));}
@@ -1156,6 +1160,42 @@ export function maskCollocationTarget(collocation, lemma) {
 
 /* v5.73 (TASK 3): чанк-карточка из верхней коллокации текста.
    Лицо — русский смысл + контекст с пропуском, ответ — целый чанк. */
+/* ================= v5.84: единая воронка слов =================
+   Любая карточка, собранная в воронке текста или Word Tinder, проходит через
+   две базы: сначала unknown, в active — только по частотности. Полная карточка
+   пишется лишь для слов, попавших в активное изучение. */
+export async function routeVocabIntake(app, record, options = {}) {
+  const payload = {
+    word: record?.lemma,
+    lemma: record?.lemma,
+    surface: record?.surface || record?.lemma,
+    context: record?.context || record?.example || "",
+    source: options.source || record?.source || "text",
+    intakeSource: options.intakeSource || record?.intakeSource || "",
+    ru: record?.ru || record?.translation || "",
+    enDef: record?.en_def || record?.en || "",
+    pos: record?.pos || "",
+    collocations: Array.isArray(record?.collocations) ? record.collocations : [],
+    zipf: record?.zipf
+  };
+  const service = options.service || app?.srs || null;
+  const enqueue = service?.enqueueUnknownWord;
+  if (typeof enqueue === "function") {
+    try {
+      const result = await enqueue.call(service, payload);
+      if (result?.status === "active" && typeof app?.dictionary?.saveCard === "function") {
+        try { await app.dictionary.saveCard(record); } catch (error) { console.warn("vocab card enrich:", payload.word, error); }
+      }
+      return result || { ok: true, status: "queued" };
+    } catch (error) { console.warn("vocab intake:", payload.word, error); }
+  }
+  if (typeof app?.dictionary?.saveCard === "function") {
+    await app.dictionary.saveCard(record);
+    return { ok: true, status: "card" };
+  }
+  return { ok: false, status: "skipped" };
+}
+
 export function buildChunkCardPayload({ lemma = "", collocation = "", translation = "", context = "", todayIso = "" } = {}) {
   const chunk = String(collocation || "").replace(/\s+/g, " ").trim();
   const head = String(lemma || "").trim();
@@ -2617,8 +2657,265 @@ export function createSRSService(app){
   const serialize=fn=>{const task=writes.catch(()=>{}).then(fn);writes=task;return task;};
   const saveState=async(card,opts)=>{await writeRecords(app.storage,{srs_cards:[card],settings:[{key:"srs",value:opts}]});options=opts;};
   let handsFree=null;
+  /* ================= v5.84: две базы (known / unknown) =================
+     Единая воронка слов: книга, словарь, переводчик, Clayden и быстрый захват
+     кладут слово в unknown. В active оно поднимается ТОЛЬКО по частотности
+     (utilityScore), поэтому неделя редких слов не вытесняет частотные. */
+  let vocab = null;
+  let vocabBooted = false;
+  const vocabStorage = () => (typeof localStorage === "undefined" ? null : localStorage);
+  const vocabFreqMeta = (lemma, data = null) => {
+    const key = normalizeWordKey(lemma);
+    if (!key) return { zipf: null, inNGSLorAWL: false };
+    let entry = null;
+    try {
+      if (typeof packsApi.freqConsensusEntry === "function") {
+        const peeked = data ?? (typeof packsApi.peekFreqConsensus === "function" ? packsApi.peekFreqConsensus() : null);
+        entry = packsApi.freqConsensusEntry(key, peeked);
+      }
+    } catch { entry = null; }
+    if (!entry && data && typeof data === "object" && data.words && typeof data.words === "object") {
+      const tuple = Object.prototype.hasOwnProperty.call(data.words, key) ? data.words[key] : null;
+      if (Array.isArray(tuple) && tuple.length >= 4) {
+        entry = { zipf: (Number(tuple[1]) || 0) / 10, flags: Math.trunc(Number(tuple[3]) || 0) };
+      }
+    }
+    const rawZipf = entry ? Number(entry.zipf) : NaN;
+    const flagged = Boolean(entry && (Number(entry.flags) & 3) !== 0);
+    return {
+      zipf: Number.isFinite(rawZipf) && rawZipf > 0 ? rawZipf : null,
+      inNGSLorAWL: flagged || isAcademicWord(key)
+    };
+  };
+  const vocabBoot = () => {
+    if (vocabBooted) return vocab || (vocab = loadVocabStore(vocabStorage()));
+    vocabBooted = true;
+    let store = loadVocabStore(vocabStorage());
+    const empty = !Object.keys(store.known).length && !Object.keys(store.unknown).length && !Object.keys(store.active).length;
+    if (empty) {
+      /* Идемпотентная миграция: известные слова, очередь и живые карточки
+         переезжают в две базы без потерь. */
+      try {
+        const known = readKnownWords();
+        const queue = readUnknownQueue();
+        const knownList = Array.isArray(known?.lemmas) ? known.lemmas : [...(known?.lemmas || [])];
+        const queueList = Array.isArray(queue?.items) ? queue.items : (Array.isArray(queue) ? queue : []);
+        store = migrateLegacyVocab({
+          knownWords: knownList,
+          unknownItems: queueList,
+          cards: Array.isArray(cards) ? cards : [],
+          zipfOf: lemma => vocabFreqMeta(lemma).zipf
+        });
+      } catch (error) { console.warn("vocab migrate:", error); }
+    }
+    try { store = repairCorruptedLemmas(store, { zipfOf: lemma => vocabFreqMeta(lemma).zipf }).store; }
+    catch (error) { console.warn("vocab repair:", error); }
+    vocab = store;
+    saveVocabStore(vocab, vocabStorage());
+    return vocab;
+  };
+  const vocabCommit = () => {
+    saveVocabStore(vocab, vocabStorage());
+    try { globalThis.__monolithCloud?.requestSync?.("vocab_triage"); } catch { /* облако недоступно */ }
+    return vocab;
+  };
+  const vocabNotifyActivity = () => {
+    try {
+      if (typeof document !== "undefined" && typeof CustomEvent === "function") {
+        document.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "vocab_triage" } }));
+      }
+    } catch { /* шина недоступна */ }
+  };
+  /* Промотированное слово сразу получает карточку SRS: SRS, Daily Pipeline,
+     Active Recall и IELTS Lab всегда тренируют текущий частотный срез. */
+  const vocabSyncCards = async promoted => {
+    const words = Array.isArray(promoted) ? promoted : [];
+    const touched = [];
+    if (!words.length || typeof app.dictionary?.saveCard !== "function") return touched;
+    for (const word of words) {
+      const record = (vocab?.active || {})[word];
+      if (!record) continue;
+      try {
+        await app.dictionary.saveCard({
+          lemma: record.word, zipf: record.zipf, context: record.context || "",
+          translation: record.ru || "", en_def: record.enDef || "", en_example: record.example || "",
+          pos: record.pos || "", collocations: record.collocations || [],
+          source: record.source || "vocab", intakeSource: record.intakeSource || "",
+          directSrs: true, tags: ["Словарь частотности"]
+        });
+        touched.push(record.word);
+      } catch (error) { console.warn("vocab card:", record.word, error); }
+    }
+    return touched;
+  };
+  const vocabEnqueue = async (payload = {}) => {
+    await ready;
+    const store = vocabBoot();
+    const word = normalizeWordKey(payload.lemma || payload.word || payload.surface || "");
+    if (!word) return { ok: false, status: "empty", promoted: [], counters: vocabCounters(store) };
+    if (store.known[word]) return { ok: true, status: "already_known", promoted: [], counters: vocabCounters(store) };
+    let meta = vocabFreqMeta(word);
+    if (meta.zipf == null) {
+      try { meta = vocabFreqMeta(word, await loadFreqConsensus()); } catch { /* остаёмся на словаре */ }
+    }
+    const fallbackZipf = Number(payload.zipf);
+    const zipf = meta.zipf ?? (Number.isFinite(fallbackZipf) && fallbackZipf > 0 ? fallbackZipf : null);
+    const added = addUnknownWord(store, {
+      word,
+      zipf,
+      source: String(payload.source || payload.intakeSource || "manual"),
+      context: String(payload.context || ""),
+      inNGSLorAWL: Boolean(meta.inNGSLorAWL || payload.inNGSLorAWL),
+      pos: String(payload.pos || ""),
+      ru: String(payload.ru || ""),
+      enDef: String(payload.enDef || ""),
+      example: String(payload.example || ""),
+      collocations: Array.isArray(payload.collocations) ? payload.collocations : [],
+      intakeSource: String(payload.intakeSource || ""),
+      now: Date.now()
+    });
+    const filled = fillActive(added.store, { cap: DEFAULT_ACTIVE_CAP, dailyNewCap: DEFAULT_DAILY_NEW_CAP });
+    vocab = filled.store;
+    vocabCommit();
+    await vocabSyncCards(filled.promoted);
+    vocabNotifyActivity();
+    const status = vocab.active[word] ? "active" : (isRareRecord(vocab.unknown[word] || {}) ? "rare" : "queued");
+    return { ok: true, status, promoted: filled.promoted, counters: vocabCounters(vocab) };
+  };
+  const vocabCardKeyOf = word => {
+    try {
+      if (typeof app.dictionary?.getCardKey === "function") return app.dictionary.getCardKey(word);
+    } catch { /* ключ соберём сами */ }
+    return "card:" + normalizeWordKey(word);
+  };
+  const vocabMarkKnown = async word => {
+    await ready;
+    vocabBoot();
+    const key = normalizeWordKey(word);
+    if (!key) return { ok: false, promoted: [] };
+    const result = markWordKnown(vocab, key);
+    vocab = result.store;
+    /* Легаси-база известных остаётся синхронной — её читают Reader и поиск. */
+    try { addKnownLemmas([key]); } catch (error) { console.warn("vocab known sync:", error); }
+    try {
+      const cardKey = vocabCardKeyOf(key);
+      const raw = await app.storage.get("srs_cards", cardKey);
+      if (raw && raw.status !== "known") await app.storage.put("srs_cards", { ...raw, status: "known", updated_at: Date.now() });
+    } catch (error) { console.warn("vocab known card:", error); }
+    vocabCommit();
+    await vocabSyncCards(result.promoted);
+    vocabNotifyActivity();
+    return { ok: true, promoted: result.promoted, counters: vocabCounters(vocab) };
+  };
+  const vocabDelete = async word => {
+    await ready;
+    vocabBoot();
+    const key = normalizeWordKey(word);
+    if (!key) return { ok: false, promoted: [] };
+    const result = deleteWord(vocab, key);
+    vocab = result.store;
+    try {
+      const cardKey = vocabCardKeyOf(key);
+      const raw = await app.storage.get("srs_cards", cardKey);
+      if (raw && typeof app.dictionary?.removeCard === "function") await app.dictionary.removeCard(cardKey);
+    } catch (error) { console.warn("vocab delete card:", error); }
+    vocabCommit();
+    await vocabSyncCards(result.promoted);
+    vocabNotifyActivity();
+    return { ok: true, promoted: result.promoted, counters: vocabCounters(vocab) };
+  };
+  /* Ротация после Clayden, облака или ручного «Знаю»: держим active полным,
+     а карточки — в соответствии с активным срезом. */
+  const vocabRotate = async () => {
+    await ready;
+    vocabBoot();
+    const filled = fillActive(vocab, { cap: DEFAULT_ACTIVE_CAP, dailyNewCap: DEFAULT_DAILY_NEW_CAP });
+    vocab = filled.store;
+    const missing = [];
+    for (const record of activeList(vocab)) {
+      try {
+        const raw = await app.storage.get("srs_cards", vocabCardKeyOf(record.word));
+        if (!raw) missing.push(record.word);
+      } catch { missing.push(record.word); }
+    }
+    vocabCommit();
+    const created = await vocabSyncCards([...new Set([...filled.promoted, ...missing])]);
+    if (created.length) vocabNotifyActivity();
+    return { ok: true, promoted: filled.promoted, created, counters: vocabCounters(vocab) };
+  };
+  const vocabEnrich = async ({ signal = null, onStatus = null } = {}) => {
+    await ready;
+    vocabBoot();
+    const records = activeList(vocab);
+    if (!records.length) return { ok: true, changed: 0, total: 0 };
+    const online = globalThis.navigator?.onLine !== false;
+    const ai = app.aiTutor;
+    const askAi = ai && typeof ai.callJson === "function"
+      ? async prompt => {
+          const res = await ai.callJson({ user: String(prompt), profile: "fast", maxTokens: 1800, temperature: 0, thinkingBudget: 0, signal });
+          return res && typeof res === "object" && "data" in res ? res.data : res;
+        }
+      : null;
+    let changed = 0;
+    for (const batch of chunkForEnrichment(records, { size: 6 })) {
+      const result = await enrichRecords({ records: batch, askAi, online, batchSize: 6 });
+      const fresh = (result.changed || []).filter(item => item && item.word);
+      if (!fresh.length) continue;
+      for (const item of fresh) {
+        const key = normalizeWordKey(item.word);
+        if (!key || !vocab.active[key]) continue;
+        vocab.active[key] = { ...vocab.active[key], ...item, word: key };
+        changed += 1;
+      }
+      vocabCommit();
+      await vocabSyncCards(fresh.map(item => normalizeWordKey(item.word)));
+      try { if (typeof onStatus === "function") onStatus({ done: changed, total: records.length }); } catch { /* прогресс не критичен */ }
+    }
+    if (changed) vocabNotifyActivity();
+    return { ok: true, changed, total: records.length };
+  };
+  /* «Вернуть» из базы «Знаю»: слово снова становится кандидатом на изучение. */
+  const vocabRestore = async word => {
+    await ready;
+    vocabBoot();
+    const key = normalizeWordKey(word);
+    if (!key) return { ok: false, promoted: [] };
+    const record = vocab.known[key] || vocab.active[key] || vocab.unknown[key] || { word: key };
+    delete vocab.known[key];
+    delete vocab.deleted[key];
+    vocab.unknown[key] = {
+      ...record,
+      word: key,
+      mastered: false,
+      source: record.source || "restore",
+      encounterCount: Math.max(1, int(record.encounterCount) + 1),
+      updatedAt: Date.now()
+    };
+    vocab.meta.updatedAt = Date.now();
+    const filled = fillActive(vocab, { cap: DEFAULT_ACTIVE_CAP, dailyNewCap: DEFAULT_DAILY_NEW_CAP });
+    vocab = filled.store;
+    try { removeKnownLemma(key); } catch (error) { console.warn("vocab restore known:", error); }
+    vocabCommit();
+    await vocabSyncCards(filled.promoted);
+    vocabNotifyActivity();
+    return { ok: true, promoted: filled.promoted, counters: vocabCounters(vocab) };
+  };
+  const vocabSnapshot = () => {
+    const store = vocabBoot();
+    return { store, tabs: queueTabs(store), counters: vocabCounters(store) };
+  };
+
   const api={ready,get cards(){return cards;},get options(){return clone(options);},
     subscribe(cb){listeners.add(cb);return()=>listeners.delete(cb);},
+    /* v5.84: единая точка пополнения словаря — слово всегда попадает в unknown,
+       а в active его поднимает только частотность. */
+    enqueueUnknownWord(payload){return vocabEnqueue(payload);},
+    markVocabKnown(word){return vocabMarkKnown(word);},
+    deleteVocabWord(word){return vocabDelete(word);},
+    runVocabRotation(){return vocabRotate();},
+    enrichActiveVocab(options){return vocabEnrich(options||{});},
+    getVocabSnapshot(){return vocabSnapshot();},
+    restoreVocabWord(word){return vocabRestore(word);},
     async refresh(){await ready;const r=++revision,all=await app.storage.all("srs_cards");if(r===revision){cards=all.map(c=>migrateCard(c));publish();}return cards;},
     getDueCount(deck="Все",now=Date.now()){return buildQueue(cards,options,deck,now).length;},
     getDeckStats(now=Date.now()){return deckStatistics(cards,options,now);},
@@ -2640,7 +2937,10 @@ export function createSRSService(app){
         }
         const opts=normalizeSRSSettings(patch);await saveState(next,opts);lastUndo={raw:clone(raw),options:oldOptions,after:clone(next)};saved=next;
       });
-      await api.refresh();emit("ear:srschange",{action:"rate",key,card:saved});return saved;
+      await api.refresh();emit("ear:srschange",{action:"rate",key,card:saved});
+      /* «Знаю» освобождает слот — сразу подтягиваем следующее частотное слово. */
+      if(ratingName(rating)==="known"){try{await vocabMarkKnown(saved?.lemma||String(key).replace(/^card:/,"").split("::")[0]);}catch(error){console.warn("vocab rate known:",error);}}
+      return saved;
     },
     /* v5.78 (P0-5): вывод в актив фиксируется на самой карточке (даты + active_passes). */
     async recordPipelineOutput(lemmas=[]){
@@ -2722,6 +3022,12 @@ export function createSRSService(app){
     stopAudio(){api.stopStudyAudio?.();handsFree?.stop();app.dictionary.cancelSpeech?.();},
     destroy(){api.stopAudio();handsFree?.destroy();listeners.clear();}
   };
+  /* v5.84: бут-миграция и починка лемм не блокируют интерфейс. */
+  ready.then(()=>{try{vocabBoot();}catch(error){console.warn("vocab boot:",error);}}).catch(()=>{});
+  /* Слово из Clayden уже легло в базу — немедленно ротируем частотный срез. */
+  if(typeof window!=="undefined"&&typeof window.addEventListener==="function"){
+    try{window.addEventListener("hub:vocab-changed",()=>{void vocabRotate().catch(()=>{});});}catch{/* шина недоступна */}
+  }
   return api;
 }
 
@@ -3208,6 +3514,8 @@ export function mountSRS(container,app,service){
         if (kind === "know") {
           addKnownLemmas([item.lemma]);
           removeUnknownQueueLemmas([item.lemma]);
+          /* v5.84: «Знаю» фиксируется и в двух базах — слот сразу освобождается. */
+          try { void service?.markVocabKnown?.(item.lemma); } catch (error) { console.warn("vocab know:", error); }
           state.knownN += 1;
           state.history.push({ kind, lemma: item.lemma });
         } else if (kind === "unknown") {
@@ -3331,7 +3639,12 @@ export function mountSRS(container,app,service){
               status: "active",
               zipf: item.zipf || null
             };
-            try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch (error) { console.warn("srs save card:", item.lemma, error); /* остальные не страдают */ }
+            /* v5.84: слово идёт в две базы, частотность решает судьбу карточки. */
+            try {
+              const routed = await routeVocabIntake(app, record, { service, intakeSource: state.intakeSource });
+              if (routed?.ok) added.push(item.lemma);
+              else { await app.dictionary.saveCard(record); added.push(item.lemma); }
+            } catch (error) { console.warn("srs save card:", item.lemma, error); /* остальные не страдают */ }
           /* v5.73: из верхней коллокации — чанк-карточка (смысл + контекст с пропуском). */
           if (state.chunkOptIn) {
             const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
@@ -3654,6 +3967,8 @@ export function mountSRS(container,app,service){
         if (kind === "know") {
           addKnownLemmas([item.lemma]);
           removeUnknownQueueLemmas([item.lemma]);
+          /* v5.84: «Знаю» фиксируется и в двух базах — слот сразу освобождается. */
+          try { void service?.markVocabKnown?.(item.lemma); } catch (error) { console.warn("vocab know:", error); }
           state.knownN += 1;
         } else {
           upsertUnknownQueueItems([{
@@ -3766,7 +4081,8 @@ export function mountSRS(container,app,service){
             status: "active",
             zipf: item.zipf || null
           };
-          try { await app.dictionary.saveCard(record); added.push(item.lemma); } catch (error) { console.warn("srs save card:", item.lemma, error); /* остальные не страдают */ }
+          /* v5.84: Word Tinder — та же единая воронка двух баз. */
+          try { const routed = await routeVocabIntake(app, record, { service, intakeSource: state.intakeSource }); if (routed?.ok) added.push(item.lemma); } catch (error) { console.warn("srs save card:", item.lemma, error); /* остальные не страдают */ }
           /* v5.77: chunk cards are strictly opt-in and unchecked by default. */
           if (state.chunkOptIn) {
             const chunkCard = buildChunkCardPayload({ lemma: item.lemma, collocation: (record.collocations || [])[0] || "", translation: ru, context: record.context || record.example || "", todayIso: dayKey() });
@@ -4115,6 +4431,80 @@ export function mountSRS(container,app,service){
     openPipelineOutput();
   };
 
+  /* ================= v5.84: «Базы слов · Очередь по частотности» =================
+     Четыре вкладки — активное изучение, общая очередь, редкие и «Знаю». Порядок
+     строк задаёт частотность, а не дата добавления. */
+  let vocabTab = "active";
+  function vocabPanelSection() {
+    const section = node("section", undefined, "srs-vocab-panel");
+    section.setAttribute("data-testid", "vocab-two-db-panel");
+    let snapshot = null;
+    try { snapshot = service.getVocabSnapshot?.() || null; } catch (error) { console.warn("vocab panel:", error); }
+    if (!snapshot?.counters) return section;
+    const tabs = snapshot.tabs || {}, counters = snapshot.counters;
+    const head = node("div", undefined, "srs-vocab-head");
+    head.append(node("h3", "Базы слов · Очередь по частотности", "srs-vocab-title"));
+    let pending = 0;
+    for (const record of Array.isArray(tabs.active) ? tabs.active : []) if (needsEnrichment(record)) pending += 1;
+    if (pending > 0 && app.aiTutor?.options?.enabled && app.aiTutor?.hasKeys?.()) {
+      const enrich = button("✦ Обогатить активные (ИИ)", () => {
+        enrich.disabled = true;
+        void service.enrichActiveVocab?.().catch(error => app.notify("Не удалось обогатить: " + error.message)).finally(() => { if (alive) renderHome(); });
+      }, "srs-vocab-enrich");
+      enrich.setAttribute("data-testid", "vocab-enrich-active");
+      head.append(enrich);
+    }
+    section.append(head);
+    const bar = node("div", undefined, "srs-vocab-tabs");
+    bar.setAttribute("role", "tablist");
+    const TABS = [
+      ["active", "На изучении", int(counters.active), "vocab-tab-active"],
+      ["queue", "Очередь", int(counters.queue), "vocab-tab-queue"],
+      ["rare", "Редкие", int(counters.rare), "vocab-tab-rare"],
+      ["known", "Знаю", int(counters.known), "vocab-tab-known"]
+    ];
+    for (const [id, label, count, testid] of TABS) {
+      const tab = button(`${label} · ${count}`, () => { vocabTab = id; renderHome(); }, "srs-vocab-tab");
+      tab.setAttribute("data-testid", testid);
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(vocabTab === id));
+      if (vocabTab === id) tab.classList.add("is-active");
+      bar.append(tab);
+    }
+    section.append(bar);
+    const list = node("div", undefined, "srs-vocab-rows");
+    const records = Array.isArray(tabs[vocabTab]) ? tabs[vocabTab] : [];
+    if (!records.length) list.append(node("p", "Здесь пока пусто", "srs-muted"));
+    for (const record of records.slice(0, 60)) {
+      const row = node("article", undefined, "srs-vocab-row");
+      const top = node("div", undefined, "srs-vocab-row-top");
+      top.append(node("strong", String(record.word || "")));
+      const meta = node("div", undefined, "srs-vocab-meta");
+      const zipf = Number(record.zipf);
+      if (Number.isFinite(zipf) && zipf > 0) meta.append(node("span", "Zipf " + zipf.toFixed(1), "srs-vocab-pill"));
+      if (record.inNGSLorAWL) meta.append(node("span", "NGSL/AWL", "srs-vocab-pill srs-vocab-pill-core"));
+      if (vocabTab === "rare" || isRareRecord(record)) meta.append(node("span", "Rare", "srs-vocab-pill srs-vocab-pill-rare"));
+      if (int(record.encounterCount) > 1) meta.append(node("span", "×" + int(record.encounterCount), "srs-vocab-pill srs-vocab-pill-count"));
+      top.append(meta);
+      row.append(top);
+      const gloss = cleanGloss(record.ru || "");
+      if (gloss) row.append(node("p", gloss, "srs-vocab-gloss"));
+      const context = String(record.context || record.example || "").replace(/\s+/g, " ").trim();
+      if (context) row.append(node("small", context.slice(0, 120), "srs-vocab-context"));
+      const actions = node("div", undefined, "srs-vocab-actions");
+      const run = action => { void Promise.resolve().then(action).catch(error => app.notify(error.message)).finally(() => { if (alive) renderHome(); }); };
+      if (vocabTab === "known") {
+        actions.append(button("Вернуть", () => run(() => service.restoreVocabWord?.(record.word)), "srs-vocab-act"));
+      } else {
+        actions.append(button("Знаю", () => run(() => service.markVocabKnown?.(record.word)), "srs-vocab-act srs-vocab-act-know"));
+        actions.append(button("Удалить", () => run(() => service.deleteVocabWord?.(record.word)), "srs-vocab-act srs-vocab-act-delete"));
+      }
+      row.append(actions);
+      list.append(row);
+    }
+    section.append(list);
+    return section;
+  }
   function renderHome(){
     if(!alive)return;updateBadge();if(activeView!=="home"||study.open||hfDialog.open||ewaDialog.open)return;
     const o=service.options,now=Date.now(),date=dayKey(),done=o.history[date]||0,all=service.getDeckStats(now),todayAll=all[0];
@@ -4168,7 +4558,7 @@ export function mountSRS(container,app,service){
     const wordTinder=button("",()=>{void openWordTinder();},"srs-word-tinder");
     wordTinder.setAttribute("data-testid","srs-word-tinder-open");
     wordTinder.append(node("strong","Свайп слов · Знаю / Учить"),node("small",`База известных: ${knownCount} слов · листайте вправо/влево`));
-    home.replaceChildren(hero,wordTinder,...extras,seg,counts,modes,bar);
+    home.replaceChildren(hero,wordTinder,vocabPanelSection(),...extras,seg,counts,modes,bar);
     if(plan.state==="done"&&done>0)void mountHabitBridgeSlot(home);
   }
   /* v4.0 Stage 1: «✍️ Своё предложение» — свой текст, разбор от ИИ по 4 критериям. */
@@ -5053,7 +5443,7 @@ export function mountSRS(container,app,service){
         if(c.book_id)controls.append(button("К месту в книге",async()=>{stopAll();await jumpToCard(app,c);}));
         if(c.status==="known")controls.append(button("Вернуть в изучение",async()=>{await app.dictionary.saveCard({...c,status:"active",due_at:Date.now()});await service.refresh();render();}));
         else controls.append(button("Уже знаю",async()=>{await service.rate(c.key,"known");render();}));
-        controls.append(button("Удалить",async()=>{if(window.confirm("Удалить карточку «"+c.lemma+"»?")){await app.dictionary.removeCard(c.key);await service.refresh();render();}}));box.append(controls);frag.append(box);
+        controls.append(button("Удалить",async()=>{if(window.confirm("Удалить карточку «"+c.lemma+"»?")){await service.deleteVocabWord?.(c.lemma);await app.dictionary.removeCard(c.key);await service.refresh();render();}}));box.append(controls);frag.append(box);
       }
       if(list.length>limit)frag.append(button("Показать ещё 50",()=>{limit+=50;render();}));rows.replaceChildren(frag);
     };
@@ -5726,6 +6116,9 @@ function normalizeRecord(raw, fallbackWord) {
     enDef: typeof raw.enDef === "string" ? raw.enDef : "",
     example: typeof raw.example === "string" ? raw.example : "",
     collocations: Array.isArray(raw.collocations) ? raw.collocations.slice(0, 12).map(String) : [],
+    /* v5.84: источник пополнения переживает и хранение, и ротацию — иначе
+       дневные квоты «текст / книга» ломаются на промотированных словах. */
+    intakeSource: typeof raw.intakeSource === "string" ? raw.intakeSource : "",
     needsAiEnrich: Boolean(raw.needsAiEnrich),
     addedAt: Number(raw.addedAt) || 0,
     updatedAt: Number(raw.updatedAt) || 0,
@@ -5788,6 +6181,7 @@ function contextsOf(record) {
 export function addUnknownWord(store, {
   word, zipf = null, source = "manual", context = "", inNGSLorAWL = false,
   needsAiEnrich = false, pos = "", ru = "", enDef = "", example = "", collocations = [],
+  intakeSource = "",
   now = Date.now()
 } = {}) {
   const base = normalizeVocabStore(store);
@@ -5814,6 +6208,7 @@ export function addUnknownWord(store, {
     enDef: existing?.enDef || enDef,
     example: existing?.example || example,
     collocations: Array.isArray(existing?.collocations) && existing.collocations.length ? existing.collocations : filterStrings(collocations),
+    intakeSource: existing?.intakeSource || String(intakeSource || ""),
     needsAiEnrich: Boolean(existing?.needsAiEnrich || needsAiEnrich || (!ru && !existing?.ru)),
     addedAt: existing?.addedAt || at,
     updatedAt: at,

@@ -751,6 +751,8 @@ export function installClaydenHostBridge(frame, win = typeof window === "undefin
         const result = applyClaydenVocabAdd(before, payload);
         saveVocabStore(result.store, win.localStorage);
         try { win.dispatchEvent?.(new CustomEvent("hub:vocab-updated", { detail: { word: payload.word, source: "clayden" } })); } catch { /* нет CustomEvent */ }
+        /* v5.84: мост Clayden будит частотную ротацию — слово уже попало в две базы. */
+        try { win.dispatchEvent?.(new CustomEvent("hub:vocab-changed", { detail: { source: "clayden", word: payload.word } })); } catch { /* нет CustomEvent */ }
         send({ type: "hub:clayden-added", word: payload.word, added: result.added, reason: result.reason });
         return;
       }

@@ -1,4 +1,3 @@
-
 /* Release v1.1A — reading modes (listen / sync / read), virtual pages, layout measuring.
    Works only through the public window.earApp API; pure helpers are exported for tests. */
 import { icon } from "./icons.js";
@@ -205,7 +204,23 @@ export async function quickSaveWord(app, { ci, wi }) {
   const result = await dict.lookupWord(clean, { bookId: book.book_id, chunk, wordIndex: wi, includeRu: false, includeExt: false });
   const lemma = result?.lemma || result?.cleanWord || clean;
   if (await dict.hasCard(dict.getCardKey(lemma))) { app.notify?.("★ Уже в словаре: " + lemma); return { status: "exists", lemma }; }
-  await dict.saveCard(buildQuickCard({ bookId: book.book_id, chapterId: chapter.chapter_id, chunk, word: replacement ? replacement.from : word, result, replacement, lemma }));
+  const card = buildQuickCard({ bookId: book.book_id, chapterId: chapter.chapter_id, chunk, word: replacement ? replacement.from : word, result, replacement, lemma });
+  /* v5.84: слово из Ридера идёт в единую очередь двух баз — карточка SRS
+     появляется только при промоции по частотности. */
+  const enqueue = app?.srs?.enqueueUnknownWord;
+  if (typeof enqueue === "function") {
+    const routed = await enqueue.call(app.srs, {
+      lemma, word: lemma, surface: replacement ? replacement.from : word,
+      context: String(chunk.text || "").slice(0, 240),
+      source: "book", intakeSource: "book",
+      ru: card.translation || "", enDef: card.en_def || "", pos: card.pos || "",
+      collocations: Array.isArray(card.collocations) ? card.collocations : [], zipf: card.zipf
+    });
+    if (routed?.status === "active") { try { await dict.saveCard(card); } catch { /* карточку уже мог создать движок */ } }
+    app.notify?.(routed?.status === "already_known" ? "★ Уже в базе «Знаю»: " + lemma : "★ Сохранено: " + lemma);
+    return { status: routed?.status === "already_known" ? "exists" : "saved", lemma };
+  }
+  await dict.saveCard(card);
   app.notify?.("★ Сохранено: " + lemma);
   return { status: "saved", lemma };
 }
@@ -861,6 +876,3 @@ export function installReading(app) {
 function boot(app) { try { installReading(app); } catch (error) { app.notify?.("Режимы чтения: " + error.message); } }
 if (globalThis.window?.earApp) boot(window.earApp);
 else if (globalThis.document) document.addEventListener("ear:ready", event => boot(event.detail || window.earApp), { once: true });
-
-
-
