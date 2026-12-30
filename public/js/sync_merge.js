@@ -794,6 +794,17 @@ export function mergeSrsCard(local, remote) {
   }
   const activeUseDates = uniqueDates(l.activeUseDates, r.activeUseDates);
   if (activeUseDates.length) out.activeUseDates = activeUseDates;
+  /* v5.85: «в очередь» / «вернуть» — явное решение с отметкой status_at; старая
+     копия с другого устройства не должна его отменять. */
+  if (Number(l.status_at) > 0 || Number(r.status_at) > 0) {
+    const decided = card => Math.max(Number(card.status_at) || 0, Number(card.last_review_at) || 0);
+    const winner = decided(r) > decided(l) ? r : l;
+    if (winner.status !== undefined) out.status = winner.status;
+    out.status_at = Math.max(Number(l.status_at) || 0, Number(r.status_at) || 0);
+    if (Number(winner.status_at) > Math.max(Number(l.last_review_at) || 0, Number(r.last_review_at) || 0)) {
+      for (const field of ["due", "due_at"]) if (winner[field] !== undefined) out[field] = winner[field];
+    }
+  }
   out.last_review_at = Math.max(0, Number(l.last_review_at) || 0, Number(r.last_review_at) || 0);
   out.updated_at = Math.max(0, Number(l.updated_at) || 0, Number(r.updated_at) || 0);
   out.key = srsCardKey(l) || srsCardKey(r) || out.key;
@@ -999,7 +1010,8 @@ const habitLogCountsOf = logs => {
   const counts = new Map();
   for (const log of list(logs)) {
     const id = String(log?.habitId ?? log?.habit_id ?? "");
-    if (!id) continue;
+    if (!id || log.deleted === true || tonumber(log.deletedAt) > 0) continue;
+    if (log.count !== undefined && !(Number(log.count) > 0)) continue;
     counts.set(id, (counts.get(id) || 0) + 1);
   }
   return counts;
@@ -1336,9 +1348,13 @@ function mergeTwoDbRecord(a, b) {
     collocations: (b.collocations || []).length >= (a.collocations || []).length ? (b.collocations || []) : (a.collocations || []),
     source: a.source || b.source,
     addedAt: Math.min(Number(a.addedAt) || 0, Number(b.addedAt) || 0) || Math.max(Number(a.addedAt) || 0, Number(b.addedAt) || 0),
-    updatedAt: Math.max(Number(a.updatedAt) || 0, Number(b.updatedAt) || 0)
+    updatedAt: Math.max(Number(a.updatedAt) || 0, Number(b.updatedAt) || 0),
+    tags: [...new Set([...(Array.isArray(a.tags) ? a.tags : []), ...(Array.isArray(b.tags) ? b.tags : [])])],
+    ...twoDbStamps(a, b)
   };
 }
+const TWO_DB_STAMPS = ["promotedAt", "demotedAt", "restoredAt", "markedKnownAt"];
+const twoDbStamps = (a, b) => Object.fromEntries(TWO_DB_STAMPS.map(field => [field, Math.max(Number(a[field]) || 0, Number(b[field]) || 0)]));
 
 export function mergeTwoDbVocab(localStore, remoteStore, now = Date.now()) {
   const at = Number(now) || Date.now();
@@ -1355,9 +1371,21 @@ export function mergeTwoDbVocab(localStore, remoteStore, now = Date.now()) {
       if (!deleted[word] || deleted[word].deletedAt < stamp) deleted[word] = { ...mark, word, deletedAt: stamp };
     }
   }
+  /* v5.85: «вернули из Знаю» и «вернули в очередь» — более поздние решения. */
+  const latest = (names, field) => {
+    const out = new Map();
+    for (const side of [local, remote]) for (const name of names) {
+      for (const [word, record] of Object.entries(twoDbPool(side[name]))) out.set(word, Math.max(out.get(word) || 0, Number(record[field]) || 0));
+    }
+    return out;
+  };
+  const restored = latest(["active", "unknown"], "restoredAt");
+  const demoted = latest(["unknown"], "demotedAt"), promoted = latest(["active"], "promotedAt");
+  const isDemoted = word => (demoted.get(word) || 0) > (promoted.get(word) || 0);
   const known = {};
   for (const source of [twoDbPool(local.known), twoDbPool(remote.known)]) {
     for (const [word, record] of Object.entries(source)) {
+      if ((restored.get(word) || 0) >= (Number(record.markedKnownAt) || Number(record.updatedAt) || 0) && restored.get(word) > 0) continue;
       const tomb = deleted[word]?.deletedAt || 0;
       const mark = Math.max(Number(record.markedKnownAt) || 0, Number(record.updatedAt) || 0);
       if (tomb && tomb >= mark) continue;
@@ -1367,7 +1395,7 @@ export function mergeTwoDbVocab(localStore, remoteStore, now = Date.now()) {
   const active = {};
   for (const source of [twoDbPool(local.active), twoDbPool(remote.active)]) {
     for (const [word, record] of Object.entries(source)) {
-      if (deleted[word] || known[word]) continue;
+      if (deleted[word] || known[word] || isDemoted(word)) continue;
       active[word] = mergeTwoDbRecord(active[word], record);
     }
   }
@@ -1376,6 +1404,12 @@ export function mergeTwoDbVocab(localStore, remoteStore, now = Date.now()) {
     for (const [word, record] of Object.entries(source)) {
       if (deleted[word] || known[word] || active[word]) continue;
       unknown[word] = mergeTwoDbRecord(unknown[word], record);
+    }
+  }
+  /* Данные из устаревшей «активной» копии пересобранного слова не теряем. */
+  for (const source of [twoDbPool(local.active), twoDbPool(remote.active)]) {
+    for (const [word, record] of Object.entries(source)) {
+      if (unknown[word] && isDemoted(word)) unknown[word] = mergeTwoDbRecord(unknown[word], record);
     }
   }
   const meta = plain(local.meta) || plain(remote.meta)
@@ -1801,6 +1835,9 @@ export function dedupeHabitsWithLosers(habits = [], { logCounts = null } = {}) {
     if (habitIsArchived(habit)) { kept.push(habit); continue; }
     const id = String(habit.id ?? "");
     if (!id || keepIds.has(id)) { kept.push(habit); continue; }
+    /* v5.85 (P0-2): привычку с настоящими отметками не удаляем — «Зарядка»
+       утром и вечером с одним названием остаётся двумя привычками. */
+    if (habitLogCount(habit, logCounts) > 0) { kept.push(habit); continue; }
     if (!seenLosers.has(id)) { seenLosers.add(id); removedIds.push(id); }
   }
   return { kept, removedIds };
@@ -2348,6 +2385,38 @@ export async function collectLocalSection(section, { storage = null } = {}) {
   return null;
 }
 
+/* v5.85 (P0-4): кэши модулей и производные копии данных аккаунта. */
+const ACCOUNT_CACHE_RE = /^hub_[a-z0-9_]+_cache_/i;
+const ACCOUNT_DERIVED_KEYS = Object.freeze([
+  "hub_translator_history_v1", "ear_quick_ru_v1", "ear_exp_join_snapshot_v1", "hub_due_bills_hint_v1", "hub_expenses_prefill_v1"
+]);
+/* deleteDatabase ждёт закрытия всех соединений, поэтому сначала очищаем
+   хранилища: записи пропадают сразу, даже если модуль держит базу открытой. */
+function emptyDatabase(name) {
+  return new Promise(resolve => {
+    let timer = null;
+    const done = () => { if (timer) clearTimeout(timer); resolve(true); };
+    try {
+      if (typeof indexedDB.open !== "function") { done(); return; }
+      timer = setTimeout(done, 1500);
+      const request = indexedDB.open(name);
+      /* Базы не было — не создаём пустую. */
+      request.onupgradeneeded = () => { try { request.transaction.abort(); } catch { /* уже отменено */ } };
+      request.onerror = request.onblocked = done;
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const stores = [...db.objectStoreNames];
+          if (!stores.length) { db.close(); done(); return; }
+          const tx = db.transaction(stores, "readwrite");
+          for (const store of stores) tx.objectStore(store).clear();
+          tx.oncomplete = tx.onerror = tx.onabort = () => { db.close(); done(); };
+        } catch { db.close(); done(); }
+      };
+    } catch { done(); }
+  });
+}
+
 /* Сброс только синхронизируемых локальных данных. Сейф, секретные заметки,
    фото карт, AI-ключи, книги и аудио не входят в этот список по умолчанию. */
 export async function clearSyncedLocalData({ includePrivate = false, storage = null } = {}) {
@@ -2357,6 +2426,7 @@ export async function clearSyncedLocalData({ includePrivate = false, storage = n
     try { store?.removeItem?.(key); } catch { /* приватный режим */ }
   }
   try { store?.removeItem?.("hub_cloud_queue_v1"); } catch { /* очередь уже пуста */ }
+  for (const key of ACCOUNT_DERIVED_KEYS) { try { store?.removeItem?.(key); } catch { /* защищено */ } }
   if (includePrivate) for (const key of PRIVATE_LOCAL_KEYS) { try { store?.removeItem?.(key); } catch { /* защищено */ } }
   /* v5.49: локальное состояние E2E обнуляется вместе с приватными ключами —
      новый аккаунт не должен унаследовать ни флаг «ждёт сети», ни отметку
@@ -2372,7 +2442,7 @@ export async function clearSyncedLocalData({ includePrivate = false, storage = n
     const doomed = [];
     for (let i = 0; i < Number(store?.length || 0); i += 1) {
       const key = String(store?.key?.(i) || "");
-      if (key.startsWith("perelman.") || key.startsWith("clayden.")) doomed.push(key);
+      if (key.startsWith("perelman.") || key.startsWith("clayden.") || ACCOUNT_CACHE_RE.test(key)) doomed.push(key);
     }
     for (const key of doomed) store?.removeItem?.(key);
   } catch { /* хранилище недоступно */ }
@@ -2381,6 +2451,7 @@ export async function clearSyncedLocalData({ includePrivate = false, storage = n
   if (includePrivate) databases.push("hub_vault_db", "hub_cards_db", "ear_ai_cache_db", "hub_ru_reader_db", "hub_pron_audio_v1");
   if (typeof indexedDB !== "undefined" && typeof indexedDB.deleteDatabase === "function") {
     for (const name of databases) {
+      await emptyDatabase(name);
       await new Promise(resolve => {
         try {
           const request = indexedDB.deleteDatabase(name);

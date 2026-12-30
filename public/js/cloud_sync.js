@@ -528,6 +528,13 @@ export function createCloudSync(app) {
       applied: Array.isArray(payload?.applied) ? payload.applied : [],
       expensesLinks: [pulled.expenses_subs?.wsLink, pulled.hub_prefs?.expensesLink].filter(Boolean)
     });
+    /* v5.85 (P0-1): движок «Слов» перечитывает базы после облачного слияния. */
+    try {
+      const applied = Array.isArray(payload?.applied) ? payload.applied : [];
+      if (applied.some(name => name === "vocab_triage" || name === "srs_summary") && typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") {
+        globalThis.dispatchEvent(new CustomEvent("hub:sync-applied", { detail: { applied } }));
+      }
+    } catch { /* событие не критично */ }
     /* v5.49 (addendum): облачный дайджест лёг в локальное хранилище —
        открытый модуль Новостей перерисует ленту без повторной траты токенов. */
     try {

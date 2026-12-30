@@ -31,6 +31,7 @@ export async function dictRouteVocabIntake(app, card = {}, extra = {}) {
     enDef: card.en_def || card.en || "",
     pos: card.pos || "",
     collocations: Array.isArray(card.collocations) ? card.collocations : [],
+    tags: Array.isArray(card.tags) ? card.tags : [],
     zipf: card.zipf
   };
   try { return (await enqueue.call(app.srs, payload)) || { ok: false, status: "empty" }; }
@@ -347,14 +348,55 @@ function englishSummary(core, ext) {
     enDef: (senses[0]?.[1] || "").slice(0, 240),
     enExample: String(["sm", "wn", "wk"].flatMap(f => rows(e, f)).find(x => Array.isArray(x[2]) && x[2].length)?.[2]?.[0] || "").slice(0, 240) };
 }
-function translationOf(core, ext) {
-  for (const f of ["wd", "w1", "ml"]) {
-    for (const x of rows(f === "ml" && ext?.ml ? ext : core, f).concat(f === "ml" ? [] : rows(ext, f))) {
-      if (!x[0] && /^\d+\.?$/.test(x[1].trim())) continue;
-      if (x[1].trim()) return dedupeStress(x[1]);
-    }
-  }
+/* v5.85 (P1-06): узкая помета (микроскоп, авиация, «short for…», латиница в
+   переводе) не должна выходить первой, когда есть общее значение. */
+const NARROW_NOTE_RE = /\b(?:microscope|aviation|aircraft|airplane|aeroplane|airport|nautical|ship|sailing|vessel|archaic|obsolete|dated|heraldry|electronics?|electronic circuit|computing|programming|software|typography|printing|billiards|cricket|baseball|golf|chess|bridge|poker|mining|geology|falconry|fencing|slang|vulgar|dialect|regional|rare|short for|abbreviation|surname|given name|god|goddess|mythology|grammar|grammatical|linguistics|military|biology|botany|zoology|anatomy|architecture|geometry|mathematics|polynomial|taxonomical|heraldic)\b/i;
+const NARROW_GLOSS_RE = /[A-Za-z]{3,}|(?:^|[\s(;,])(?:мор|ав|авиа|уст|устар|арх|ист|тех|воен|юр|мед|жарг|груб|геральд|полигр|спец)\./i;
+const plainRu = value => String(value ?? "").normalize("NFD").replace(/\u0301/g, "").normalize("NFC").toLocaleLowerCase("ru").replace(/ё/g, "е").trim();
+const posKey = value => {
+  const text = String(value ?? "").toLowerCase();
+  if (/^(?:n|noun|сущ)/.test(text)) return "n";
+  if (/^(?:v|verb|гл)/.test(text)) return "v";
+  if (/^(?:adv|нар)/.test(text)) return "adv";
+  if (/^(?:a|adj|прил)/.test(text)) return "adj";
   return "";
+};
+const usableRow = row => row[1].trim() && !(!row[0] && /^\d+\.?$/.test(row[1].trim()));
+const glossTerms = text => cleanWikiGloss(text).split(/[;,]/).map(plainRu).filter(Boolean);
+function bestGeneralRow(wd, general, muller) {
+  if (!wd.length) return null;
+  /* Словарь Мюллера идёт от общих значений к частным: первые два смысла весомее. */
+  const senses = muller.flatMap(row => cleanWikiGloss(row[1]).replace(/\([^)]*\)/g, " ").split(/\d+>/).map(part => part.split("—")[0]).filter(part => part.trim()));
+  const head = new Set(senses.slice(0, 2).flatMap(glossTerms)), tail = new Set(senses.slice(2).flatMap(glossTerms));
+  const counts = new Map();
+  for (const row of [...wd, ...general]) for (const term of new Set(glossTerms(row[1]))) counts.set(term, (counts.get(term) || 0) + 1);
+  const scoreOf = row => {
+    const term = glossTerms(row[1])[0] || "";
+    return (counts.get(term) || 0) + (head.has(term) ? 2 : tail.has(term) ? 1 : 0);
+  };
+  /* Порядок словаря сохраняем; первую строку вытесняет только явно более общее
+     значение. Если её слово больше нигде не встречается, хватает любого перевеса. */
+  const first = scoreOf(wd[0]);
+  let best = wd[0], bestScore = first <= 1 ? first : first + 2;
+  for (const row of wd.slice(1)) {
+    const score = scoreOf(row);
+    if (score > bestScore) { best = row; bestScore = score; }
+  }
+  return best;
+}
+export function translationOf(core, ext, pos = "") {
+  const collect = field => [...rows(core, field), ...rows(ext, field)].filter(usableRow);
+  const wanted = posKey(pos);
+  const aligned = list => {
+    const same = wanted ? list.filter(row => posKey(row[0]) === wanted) : [];
+    return same.length ? same : list;
+  };
+  const wd = collect("wd");
+  const clean = aligned(wd.filter(row => !NARROW_GLOSS_RE.test(cleanWikiGloss(row[1])) && !NARROW_NOTE_RE.test(String(row[2] || ""))));
+  const w1 = collect("w1");
+  const muller = aligned((ext?.ml ? rows(ext, "ml") : rows(core, "ml")).filter(usableRow));
+  const pick = bestGeneralRow(clean, w1, muller) || aligned(w1)[0] || muller[0] || wd[0];
+  return pick ? dedupeStress(pick[1]) : "";
 }
 function legacyEN(e, ru) { return e ? { i: e.i || "", s: ru?.s || [] } : ru || null; }
 export function findGeneralPhrases(index, chunk, wordIndex, forms = new Map()) {
@@ -420,7 +462,7 @@ export function createDictionary(app, { loadJSON = fetchJSON } = {}) {
     const meta = await metadata();
     return meta ? layerEntry("en_ext", key, meta) : null;
   }
-  async function loadRussian(lemma, {includeExt = false} = {}) {
+  async function loadRussian(lemma, {includeExt = false, pos = ""} = {}) {
     const key = normalizeKey(lemma), meta = await metadata();
     if (!meta) {
       const v1 = await generalEntryV1(key);
@@ -428,8 +470,12 @@ export function createDictionary(app, { loadJSON = fetchJSON } = {}) {
     }
     const core = await layerEntry("ru_core", key, meta);
     let ext = null;
-    if (includeExt && online() && (!core || core.x === 1)) ext = await layerEntry("ru_ext", key, meta);
-    return {lemma: key, ruCore: core, ruExt: ext, bestTranslation: translationOf(core, ext)};
+    if (includeExt && online() && (!core || core.x === 1)) {
+      /* v5.85 (P2-20): недоступный расширенный шард не отменяет базовый перевод. */
+      try { ext = await layerEntry("ru_ext", key, meta); }
+      catch (error) { console.warn("dictionary ru_ext:", key, error.message); }
+    }
+    return {lemma: key, ruCore: core, ruExt: ext, bestTranslation: translationOf(core, ext, pos)};
   }
   async function extendedForms(meta) {
     const maps = await Promise.all((meta.ext_files || []).filter(p => /^forms_ext[^/]*\.json$/.test(p)).map(async p =>
@@ -632,7 +678,7 @@ export function createDictionary(app, { loadJSON = fetchJSON } = {}) {
     try {
       enriched = await lookupWord(lemma, {bookId: cardData.book_id, includeRu: true, includeExt: false});
       if (!enriched.bestTranslation && globalThis.navigator?.onLine !== false) {
-        const ru = await loadRussian(lemma, {includeExt:true}); enriched.bestTranslation = ru.bestTranslation;
+        const ru = await loadRussian(lemma, {includeExt:true, pos: cardData.pos}); enriched.bestTranslation = ru.bestTranslation;
       }
     } catch { /* Saving context remains possible without network. */ }
     cardData = {...cardData,
@@ -1378,12 +1424,13 @@ export function installDictionary(app) {
     const key = api.getCardKey(data.lemma);
     const rare = !c2 && classifyWordValue({ zipf: data.zipf, awl: false, threshold: rareThreshold() }).kind === "rare";
     let exists = false;
+    let queued = false;
     let busy = false;
     let moreEl = null;
     const render = () => {
       if (moreEl) moreEl.hidden = !exists;
       const target = Number(app.srs?.options?.dailyNewWordTarget) || 10, n = countAddedToday(app.srs?.cards);
-      button.textContent = exists ? "★ В словаре (убрать)" : (c2 ? "★ В словарь (C2)" : "★ В словарь (SRS)") + " · " + n + "/" + target;
+      button.textContent = exists ? "★ В словаре (убрать)" : queued ? "✓ В очереди по частотности" : (c2 ? "★ В словарь (C2)" : "★ В словарь (SRS)") + " · " + n + "/" + target;
       button.classList.toggle("dict-save-secondary", rare && !exists);
       button.setAttribute("aria-pressed", String(exists));
     };
@@ -1426,11 +1473,12 @@ export function installDictionary(app) {
           app.notify("Слово убрано из словаря.");
         } else {
           if (!c2) { const v = s.visual || {}; if (v.colorHex) data.colorHex = v.colorHex; if (v.imageUrl && !v.hidden) data.imageUrl = v.imageUrl; }
-          await api.saveCard(data);
-          exists = true;
-          /* v5.84: слово проходит через две базы — тост говорит, куда оно попало. */
+          /* v5.85 (P1-03): карточку SRS получает только слово, прошедшее в актив;
+             редкие и отложенные остаются в очереди без карточки. */
           const routed = await dictRouteVocabIntake(app, data, { source: "book", intakeSource: "book" });
-          app.notify(vocabIntakeToast(data.lemma, routed?.status) || "Добавлено в словарь (повтор через 1 ч)");
+          if (!routed.ok || routed.status === "active") { await api.saveCard(data); exists = true; }
+          else { exists = await api.hasCard(key); queued = routed.status === "queued" || routed.status === "rare"; }
+          app.notify(vocabIntakeToast(data.lemma, routed.status) || "Добавлено в словарь (повтор через 1 ч)");
         }
       } catch (error) { app.notify("Не удалось изменить словарь: " + error.message); }
       finally { busy = false; button.disabled = false; render(); }
@@ -1521,9 +1569,9 @@ export function installDictionary(app) {
         zoomable: true,
         onAddWord: async word => {
           try {
-            await api.saveCard({ lemma: word, tags: ["IELTS C1"] });
-            /* v5.84: IELTS C1-слово тоже идёт в единую очередь двух баз. */
-            const routed = await dictRouteVocabIntake(app, { lemma: word, tags: ["IELTS C1"] }, { source: "book", intakeSource: "book" });
+            const record = { lemma: word, tags: ["IELTS C1"] };
+            const routed = await dictRouteVocabIntake(app, record, { source: "book", intakeSource: "book" });
+            if (!routed.ok || routed.status === "active") await api.saveCard(record);
             app.notify(vocabIntakeToast(word, routed?.status) || ("«" + word + "» добавлено в словарь"));
           }
           catch (error) { app.notify("Не удалось добавить слово: " + error.message); }

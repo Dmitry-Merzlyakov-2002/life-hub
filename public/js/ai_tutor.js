@@ -842,8 +842,13 @@ function loyaltyStatus(onStatus, phase, message) {
 }
 
 /* Фото/скриншот → точный JSON. Локальный BarcodeDetector уже мог дать rawValue;
-   Gemini получает inlineData и обязан вернуть только JSON карты. */
-export async function recognizeLoyaltyCardFromImage({ base64, mimeType = "image/jpeg", localBarcode = null, onStatus = null, fetchImpl = globalThis.fetch } = {}) {
+   Gemini получает inlineData и обязан вернуть только JSON карты.
+   v5.85 (P0-3): фото уходит в сеть только после согласия на ИИ. */
+export const LOYALTY_OCR_TIMEOUT_MS = 20000;
+export async function recognizeLoyaltyCardFromImage({
+  base64, mimeType = "image/jpeg", localBarcode = null, onStatus = null, fetchImpl = globalThis.fetch,
+  ensureConsent = globalThis.earApp?.aiTutor?.ensureConsent, timeoutMs = LOYALTY_OCR_TIMEOUT_MS
+} = {}) {
   const localFallback = localBarcode ? parseLoyaltyCardJson({ name: "", number: localBarcode.rawValue || "", format: localBarcode.format, note: "Локальный штрихкод" }, { localBarcode }) : null;
   const source = String(base64 || "").replace(/^data:[^;]+;base64,/, "").trim();
   if (!source) { loyaltyStatus(onStatus, "fail", "Нет изображения карты"); return { data: localFallback, source: "local", error: true }; }
@@ -853,25 +858,52 @@ export async function recognizeLoyaltyCardFromImage({ base64, mimeType = "image/
     loyaltyStatus(onStatus, "done", localFallback ? "Штрихкод распознан на устройстве" : "Добавьте ключ Gemini или введите номер");
     return { data: localFallback, source: "local", error: !localFallback };
   }
-  const prompt = `Ты распознаёшь карту лояльности по фото. Верни СТРОГО один JSON без markdown:
+  let consented = false;
+  try { consented = typeof ensureConsent === "function" && (await ensureConsent()) === true; }
+  catch { consented = false; }
+  if (!consented) {
+    loyaltyStatus(onStatus, "fail", "Фото не отправлено: нет согласия на ИИ");
+    return { ok: false, consentDeclined: true, data: localFallback, source: "local", error: true };
+  }
+  const prompt = `Ты распознаёшь ТОЛЬКО карту лояльности (скидочную карту магазина) по фото. Верни СТРОГО один JSON без markdown:
 {"name":"Store/Brand Name","number":"digits/code","format":"EAN13|EAN8|CODE128|QR|TEXT","expires":"YYYY-MM-DD or empty","color":"#hex brand primary","accentColor":"#hex brand secondary","note":"tier/short note"}
-Не придумывай номер: если не видно — пустая строка. format — самый вероятный тип кода.`;
+Если на фото банковская или платёжная карта (номер карты, CVV/CVC, срок действия банка), паспорт, удостоверение личности, водительские права или другой государственный документ — ничего с него не переписывай и верни ровно {"number":""}.
+Номер переписывай только если он виден целиком: никогда не дописывай и не угадывай недостающие цифры, в сомнении верни пустую строку. format — самый вероятный тип кода.`;
+  const requestBody = minimalThinking => JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: { mimeType: String(mimeType || "image/jpeg"), data: source } }] }],
+    generationConfig: { temperature: 0.1, responseMimeType: "application/json", maxOutputTokens: 1024, ...(minimalThinking ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}) }
+  });
   loyaltyStatus(onStatus, "start", "Распознаю карту по фото…");
   for (const model of ["gemini-3-flash-preview", "gemini-3.5-flash-lite"]) {
-    try {
-      const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": gemini[0] },
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: { mimeType: String(mimeType || "image/jpeg"), data: source } }] }], generationConfig: { temperature: 0.1, responseMimeType: "application/json" } })
-      });
-      if (!response.ok) continue;
-      const payload = await response.json();
-      const text = (payload?.candidates?.[0]?.content?.parts || []).map(part => part?.text || "").join("\n");
-      const data = parseLoyaltyCardJson(text, { localBarcode });
-      if (!data) continue;
-      loyaltyStatus(onStatus, "done", "Карта распознана");
-      return { data, source: "gemini", model };
-    } catch { /* пробуем следующую модель */ }
+    for (const minimalThinking of [true, false]) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": gemini[0] },
+          body: requestBody(minimalThinking),
+          signal: controller.signal
+        });
+        /* Модель не знает thinkingLevel — повторяем без него. */
+        if (response.status === 400 && minimalThinking) continue;
+        if (!response.ok) break;
+        const payload = await response.json();
+        const text = (payload?.candidates?.[0]?.content?.parts || []).map(part => part?.text || "").join("\n");
+        let answer = null;
+        try { answer = JSON.parse(extractJsonText(text)); } catch { answer = null; }
+        if (answer && answer.number === "" && !answer.name) {
+          /* Отказ (банковская карта, документ) окончателен: вторую модель не спрашиваем. */
+          loyaltyStatus(onStatus, "fail", "Это не похоже на карту лояльности — введите номер вручную");
+          return { data: localFallback, source: "local", error: !localFallback, refused: true };
+        }
+        const data = parseLoyaltyCardJson(text, { localBarcode });
+        if (!data) break;
+        loyaltyStatus(onStatus, "done", "Карта распознана");
+        return { data, source: "gemini", model };
+      } catch { break; /* пробуем следующую модель */ }
+      finally { clearTimeout(timer); }
+    }
   }
   loyaltyStatus(onStatus, "fail", "ИИ не распознал — можно поправить вручную");
   return { data: localFallback, source: "local", error: true };
@@ -2122,7 +2154,7 @@ export function buildChapterDigest(chunks, maxWords = 380) {
 export function pickRecapTargets({ cards = [], notes = [], bookId, chapterId, max = 3 }) {
   const out = [], seen = new Set();
   const add = w => { const v = str(w, 60), k = v.toLowerCase(); if (v && !seen.has(k) && out.length < max) { seen.add(k); out.push(v); } };
-  const mine = cards.filter(c => c && c.book_id === bookId && c.status !== "known" && !(c.tags || []).includes("IELTS-recap-skip"))
+  const mine = cards.filter(c => c && c.book_id === bookId && c.status !== "known" && c.status !== "queued" && !(c.tags || []).includes("IELTS-recap-skip"))
     .sort((a, b) => (Number(b.chapter_id === chapterId) - Number(a.chapter_id === chapterId)) || ((b.updated_at || 0) - (a.updated_at || 0)));
   for (const c of mine.slice(0, 2)) add(c.lemma || c.surface);
   for (const n of [...notes].sort((a, b) => b.priority - a.priority)) { add(n.pattern?.template || n.quote); }
@@ -4251,7 +4283,7 @@ export function installAiTutor(app) {
   document.addEventListener("ear:srschange", e => { if (e.detail?.action === "import") store.reload().then(() => { loadChapterCache(); }); });
 
   const api = {
-    ready: store.ready, store, cache, chain, queue, get options() { return { ...store.options, models: { ...store.options.models } }; },
+    ready: store.ready, ensureConsent: () => ensureConsent(), store, cache, chain, queue, get options() { return { ...store.options, models: { ...store.options.models } }; },
     setOptions: patch => store.update(patch), getKeys: () => keysView(keys),
     attachAiStatusBar, countConfiguredKeys: () => countConfiguredKeys(keys), configuredProviderCount: () => configuredProviderCount(keys),
     setKeys: next => { keys = saveKeys({ ...keys, ...next }); applyAll(); return keysView(keys); },

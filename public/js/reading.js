@@ -216,9 +216,11 @@ export async function quickSaveWord(app, { ci, wi }) {
       ru: card.translation || "", enDef: card.en_def || "", pos: card.pos || "",
       collocations: Array.isArray(card.collocations) ? card.collocations : [], zipf: card.zipf
     });
-    if (routed?.status === "active") { try { await dict.saveCard(card); } catch { /* карточку уже мог создать движок */ } }
-    app.notify?.(routed?.status === "already_known" ? "★ Уже в базе «Знаю»: " + lemma : "★ Сохранено: " + lemma);
-    return { status: routed?.status === "already_known" ? "exists" : "saved", lemma };
+    if (routed?.ok !== false) {
+      if (routed?.status === "active") { try { await dict.saveCard(card); } catch { /* карточку уже мог создать движок */ } }
+      app.notify?.(routed?.status === "already_known" ? "★ Уже в базе «Знаю»: " + lemma : "★ Сохранено: " + lemma);
+      return { status: routed?.status === "already_known" ? "exists" : "saved", lemma };
+    }
   }
   await dict.saveCard(card);
   app.notify?.("★ Сохранено: " + lemma);

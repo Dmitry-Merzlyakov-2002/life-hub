@@ -5,6 +5,27 @@
 
 import { PACK_FILES, loadPackJson, loadPackAudioUrl, normalizePart2Bank, part2Categories, pickPart2Topics, randomPart2Topic, filterMarkers, markerFunctions, formulasFor, FORMULA_SECTIONS, collocationsFor, tatoebaFor, checkSpellingAnswer, listeningClips, listeningAudioPath, checkSelfCorrectionAnswer, registerUpgradePool, upgradePosLabel, buildUpgradeRound, checkUpgradeAnswer } from "./packs.js";
 
+/* v5.85 (P2-09): слова из IELTS Lab идут в единую очередь двух баз; карточку SRS
+   получает только слово в активе. Без движка очереди сохраняем карточку напрямую. */
+async function keepWord(app, record) {
+  const enqueue = app?.srs?.enqueueUnknownWord;
+  if (typeof enqueue === "function") {
+    const routed = await enqueue.call(app.srs, {
+      lemma: record.lemma, word: record.lemma, surface: record.surface || record.lemma,
+      context: record.context || "", ru: record.translation || "", tags: record.tags || [],
+      source: "ielts", intakeSource: "ielts"
+    });
+    if (routed && routed.ok !== false) {
+      if (routed.status === "active") await app.dictionary?.saveCard?.(record);
+      return routed.status || "queued";
+    }
+  }
+  if (!app?.dictionary?.saveCard) return "";
+  return (await app.dictionary.saveCard(record)) === false ? "" : "card";
+}
+const KEPT_LABELS = { active: "в изучении", queued: "в очереди по частотности", rare: "в редких", already_known: "уже в «Знаю»", card: "в SRS" };
+const keptText = status => KEPT_LABELS[status] || "сохранено";
+
 /* v5.80: единая качественная планка английских проверок (копия одинакова во всех модулях,
    проверяется тестом): только критерии, без чисел и оценок. */
 const BAND8_RUBRIC = [
@@ -668,7 +689,7 @@ export function selectTargets(pool, type, limit = 8, { drills = [], now = Date.n
   const fresh = new Set(drills.filter(d => d?.verified === true && d.type === type && now - (d.created_at || 0) < ttl).map(d => d.key));
   const entries = [];
   for (const c of Array.isArray(pool) ? pool : []) {
-    if (!c || c.status === "known" || !c.key || !c.lemma) continue;
+    if (!c || c.status === "known" || c.status === "queued" || !c.key || !c.lemma) continue;
     if (type === "collocation_cloze" && TEMPLATE_LEMMA_RE.test(String(c.lemma))) continue;
     if (type === "register_upgrade" || type === "speaking_prompt") {
       const reg = cardRegister(c);
@@ -1082,7 +1103,7 @@ export function detectUsedWords(text, lemmas) { const out = {}; for (const l of 
 export function pickSpeakingTargets(pool, n = 3, { now = Date.now(), rng = Math.random } = {}) {
   const rows = [];
   for (const c of Array.isArray(pool) ? pool : []) {
-    if (!c?.key || !c.lemma || c.status === "known" || /\s/.test(c.lemma) || !(c.translation || c.en_def)) continue;
+    if (!c?.key || !c.lemma || c.status === "known" || c.status === "queued" || /\s/.test(c.lemma) || !(c.translation || c.en_def)) continue;
     const zipf = Number.isFinite(c.zipf) ? c.zipf : null, learned = c.fsrs_state && c.fsrs_state !== "new";
     const mature = (Number(c.repetitions) >= 2 || Number(c.stability) >= 5) && zipf !== null && zipf >= 2.0 && zipf <= 4.6;
     const bucket = learned && Number(c.due_at) <= now ? 0 : mature ? 1 : 2;
@@ -1955,7 +1976,11 @@ export function installIelts(app) {
         li.append(document.createTextNode("«" + fix.wrong + "» → "), h("strong", "", fix.right), document.createTextNode(fix.why_ru ? " — " + fix.why_ru : ""));
         const star = btn("★ В Слова (SRS)", "ielts-chip", async () => {
           star.disabled = true;
-          try { await app.dictionary?.saveCard?.({ lemma: fix.right, translation: fix.why_ru || fix.right, context: natural || submitted, tags: ["Корректор"] }); app.notify("Слово сохранено в SRS."); }
+          try {
+            const status = await keepWord(app, { lemma: fix.right, translation: fix.why_ru || fix.right, context: natural || submitted, tags: ["Корректор"] });
+            if (!status) throw new Error("словарь ещё загружается");
+            app.notify("«" + fix.right + "»: " + keptText(status) + ".");
+          }
           catch (error) { app.notify("Не удалось сохранить: " + (error?.message || error)); star.disabled = false; }
         });
         li.append(star);
@@ -1972,7 +1997,11 @@ export function installIelts(app) {
       for (const item of candidates) {
         const chip = btn("★ " + item.phrase, "ielts-chip", async () => {
           chip.disabled = true;
-          try { await app.dictionary?.saveCard?.({ lemma: item.phrase, translation: item.meaning_ru, context: natural || submitted, tags: ["Корректор"] }); app.notify("Фраза сохранена в SRS."); }
+          try {
+            const status = await keepWord(app, { lemma: item.phrase, translation: item.meaning_ru, context: natural || submitted, tags: ["Корректор"] });
+            if (!status) throw new Error("словарь ещё загружается");
+            app.notify("«" + item.phrase + "»: " + keptText(status) + ".");
+          }
           catch (error) { app.notify("Не удалось сохранить: " + (error?.message || error)); chip.disabled = false; }
         });
         row.append(chip);
@@ -2358,11 +2387,15 @@ export function installIelts(app) {
   };
   const showPack = (node) => { dlg.replaceChildren(header(""), node); dlg.querySelector(".ielts-body")?.scrollTo?.(0, 0); };
   async function toSrs(word, context = "") {
-    if (!app.dictionary?.saveCard) { app.notify("Колода ещё загружается."); return false; }
-    try { await app.dictionary.saveCard({ lemma: word, translation: "", tags: ["IELTS C1"], context }); app.notify("«" + word + "» добавлено в SRS"); return true; }
+    if (!app.srs?.enqueueUnknownWord && !app.dictionary?.saveCard) { app.notify("Колода ещё загружается."); return false; }
+    try {
+      const status = await keepWord(app, { lemma: word, translation: "", tags: ["IELTS C1"], context });
+      if (!status) { app.notify("Колода ещё загружается."); return false; }
+      app.notify("«" + word + "»: " + keptText(status)); return true;
+    }
     catch (e) { app.notify("Не удалось добавить: " + (e?.message || e)); return false; }
   }
-  const srsBtn = (word, context) => { const b = btn("+ В SRS", "ielts-secondary", async () => { b.disabled = true; const ok = await toSrs(word, context); b.disabled = ok; if (ok) b.textContent = "В SRS"; }); return b; };
+  const srsBtn = (word, context) => { const b = btn("+ В SRS", "ielts-secondary", async () => { b.disabled = true; const ok = await toSrs(word, context); b.disabled = ok; if (ok) b.textContent = "✓ Сохранено"; }); return b; };
   const chipRow = (items, current, onPick, label) => {
     const row = h("div", "ielts-row ielts-chips"); row.setAttribute("role", "group"); row.setAttribute("aria-label", label);
     for (const [id, title] of items) { const c = btn(title, "ielts-chip", () => onPick(id)); c.setAttribute("aria-pressed", String(current === id)); row.append(c); }
@@ -2925,14 +2958,15 @@ export function installIelts(app) {
         const phrases = collocations.value.split(/[,\n]+/).map(item => item.trim()).filter(Boolean).slice(0, 2);
         if (!phrases.length) { saveNote.textContent = "Впишите 1–2 коллокации."; return; }
         let saved = 0, failure = "";
+        const placed = [];
         for (const phrase of phrases) {
           try {
-            const result = await app.dictionary?.saveCard?.({ lemma: phrase.toLowerCase(), surface: phrase, translation: "", status: "active", tags: ["Writing", "Collocation"], addedDate: new Date().toISOString().slice(0, 10) });
-            if (result !== false) saved += 1;
+            const status = await keepWord(app, { lemma: phrase.toLowerCase(), surface: phrase, translation: "", status: "active", tags: ["Writing", "Collocation"], addedDate: new Date().toISOString().slice(0, 10) });
+            if (status) { saved += 1; placed.push(phrase + " — " + keptText(status)); }
           } catch (error) { failure = String(error?.message || error || ""); console.warn("writing srs save failed", error); }
         }
         writingLoop.savedCollocations = phrases;
-        saveNote.textContent = saved ? `В SRS добавлено: ${saved}.` : failure ? `Не удалось добавить: ${failure}` : "Не удалось добавить — словарь ещё загружается.";
+        saveNote.textContent = saved ? `Сохранено: ${placed.join("; ")}.` : failure ? `Не удалось добавить: ${failure}` : "Не удалось добавить — словарь ещё загружается.";
       });
       save.setAttribute("data-testid", "writing-save-collocations");
       wrap.append(collocations, h("div", "ielts-row", save), saveNote);

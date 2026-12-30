@@ -15,7 +15,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.84";
+export const APP_VERSION = "5.85";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -364,6 +364,10 @@ export function importVocabTriageBackup(payload = {}) {
     try { writeJsonLS(VOCAB_TWO_DB_LS, mergeTwoDbVocab(readJsonLS(VOCAB_TWO_DB_LS, null), incomingTwoDb, Date.now())); }
     catch (error) { console.warn("backup two db:", error); }
   }
+  /* v5.85 (P0-1): открытый движок «Слов» не должен перезаписать восстановленное. */
+  try {
+    if (typeof CustomEvent !== "undefined" && typeof globalThis.dispatchEvent === "function") globalThis.dispatchEvent(new CustomEvent("hub:backup-restored", { detail: { section: "vocab" } }));
+  } catch { /* событие не критично */ }
   return { known: known.lemmas.length, queued: readUnknownQueue().items.length };
 }
 

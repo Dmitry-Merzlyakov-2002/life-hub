@@ -1929,7 +1929,7 @@ async function start() {
     const [cards, progress, srsRecord] = await Promise.all([
       storage.all("srs_cards"), storage.all("progress"), storage.get("settings", "srs")
     ]);
-    const active = cards.filter(card => card.status !== "known");
+    const active = cards.filter(card => card.status !== "known" && card.status !== "queued");
     const mastered = cards.filter(card => card.status === "known" || card.fsrs_state === "mastered").length;
     const chapters = progress.reduce((sum, item) => sum + Math.max(0, Number(item.chapter_index) || 0), 0);
     const streak = streakFromHistory(srsRecord?.value?.history || {});

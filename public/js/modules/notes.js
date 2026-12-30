@@ -1005,7 +1005,13 @@ export async function mount(container, ctx = {}) {
       searchTimer = setTimeout(refreshListOnly, SEARCH_DEBOUNCE_MS);
     });
     const addBtn = el("button", { type: "button", class: "notes-primary", text: "+ Заметка", "data-testid": "notes-add" });
-    addBtn.addEventListener("click", () => openEditor(null));
+    /* v5.85 (P1-16): в Секретной папке «+ Заметка» создаёт только зашифрованную
+       заметку; если папка уже закрылась — сначала спрашиваем пароль. */
+    addBtn.addEventListener("click", () => {
+      if (state.folder !== "secret") { openEditor(null); return; }
+      if (state.secretUnlocked) openEditor(null, true);
+      else openSecretDialog();
+    });
     toolbar.append(search, addBtn);
 
     const chips = el("div", { class: "notes-tags", role: "group", "aria-label": "Теги" });
@@ -1464,6 +1470,10 @@ export async function mount(container, ctx = {}) {
     }
     if (!existing) folderSelect.value = state.folder === "all" ? "main" : normalizeFolderId(state.folder);
     let secretToggle = null;
+    if (secret && !existing) {
+      const lockedBox = el("input", { type: "checkbox", "data-testid": "notes-secret-mode", checked: true, disabled: true });
+      secretToggle = el("label", { class: "notes-secret-mode" }, lockedBox, el("span", { text: "Секретная папка 🔒" }));
+    }
     if (!secret && !existing && state.secretUnlocked) {
       const secretBox = el("input", { type: "checkbox", "data-testid": "notes-secret-mode" });
       secretBox.addEventListener("change", () => {

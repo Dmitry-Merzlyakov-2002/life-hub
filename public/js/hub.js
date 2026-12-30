@@ -1496,10 +1496,12 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
     });
   }
 
+  const indexedWords = new Set();
   try {
     const cards = application?.storage?.all ? await application.storage.all("srs_cards") : [];
     for (const card of Array.isArray(cards) ? cards : []) {
       if (!card || card.deleted === true) continue;
+      indexedWords.add(String(card.lemma || "").toLocaleLowerCase("en"));
       add({
         id: "srs:" + String(card.key || card.lemma || ""), category: "srs", title: card.lemma,
         body: [(typeof cleanWikiGloss === "function" ? cleanWikiGloss(card.translation || "") : hubSearchGloss(card.translation || "")), hubSearchGloss(card.ru || ""), card.en_def, card.context, card.example].filter(Boolean).join(" "),
@@ -1509,11 +1511,27 @@ export async function collectHubSearchIndex({ env = globalThis, app: appRef = nu
   } catch { /* SRS может быть ещё не смонтирован */ }
   for (const item of hubSearchJsonArray(runtime, "hub_unknown_queue_v1")) {
     if (!item || item.deleted === true) continue;
+    indexedWords.add(String(item.lemma || item.word || "").toLocaleLowerCase("en"));
     add({
       id: "srsq:" + String(item.lemma || item.word || ""), category: "srs", title: item.lemma || item.word,
       body: [item.sentence, item.translation].filter(Boolean).join(" "),
       updatedAt: epoch(item.addedAt || item.updatedAt), route: { moduleId: "srs" }
     });
+  }
+
+  /* v5.85: слова из двух баз (актив и очередь) тоже находятся поиском. */
+  let vocabStore = null;
+  try { vocabStore = JSON.parse(runtime?.localStorage?.getItem?.("hub_vocab_two_db_v1") || "null"); } catch { vocabStore = null; }
+  for (const base of [vocabStore?.active, vocabStore?.unknown]) {
+    for (const [word, record] of Object.entries(base && typeof base === "object" ? base : {})) {
+      if (indexedWords.has(word)) continue;
+      indexedWords.add(word);
+      add({
+        id: "srsq:" + word, category: "srs", title: record?.word || word,
+        body: [record?.ru, record?.enDef, record?.context].filter(Boolean).join(" "),
+        updatedAt: epoch(record?.updatedAt || record?.addedAt), route: { moduleId: "srs" }
+      });
+    }
   }
 
   for (const card of hubSearchJsonArray(runtime, "hub_vault_cards_v1")) {
@@ -1976,9 +1994,16 @@ export function installHub(app, options = {}) {
     const addBtn = el("button", { type: "button", class: "hub-chest-btn", "data-testid": "hub-chest-add-word", text: "+ В слова" });
     addBtn.addEventListener("click", async () => {
       const dict = app?.dictionary;
-      if (!dict?.saveCard) { notify("Словарь пока недоступен."); return; }
+      const enqueue = app?.srs?.enqueueUnknownWord;
+      if (!enqueue && !dict?.saveCard) { notify("Словарь пока недоступен."); return; }
       try {
-        await dict.saveCard({ lemma: phrase.phrase, tags: ["C1", "Фраза дня"], translation: phrase.translation, context: phrase.example, example: phrase.example });
+        const record = { lemma: phrase.phrase, tags: ["C1", "Фраза дня"], translation: phrase.translation, context: phrase.example, example: phrase.example };
+        /* v5.85 (P2-09): фраза идёт в очередь двух баз; карточка — только если она в активе. */
+        const routed = enqueue ? await enqueue.call(app.srs, { lemma: record.lemma, word: record.lemma, surface: record.lemma, context: record.context, ru: record.translation, tags: record.tags, source: "phrase", intakeSource: "phrase" }) : null;
+        if (!routed || routed.ok === false || routed.status === "active") {
+          if (!dict?.saveCard) throw new Error("dictionary unavailable");
+          await dict.saveCard(record);
+        }
         addBtn.textContent = "✓ В словах";
         addBtn.classList.add("is-saved");
         notify("«" + phrase.phrase + "» добавлено в слова");
@@ -3525,7 +3550,7 @@ export function installHub(app, options = {}) {
         const panel = el("section", { class: "hub-studio-panel", "data-testid": "english-studio-srs" });
         const cards = Array.isArray(app?.srs?.cards) ? app.srs.cards : [];
         const now = Date.now();
-        const due = cards.filter(card => card?.status !== "known" && Number(card?.due_at) <= now).length;
+        const due = cards.filter(card => card?.status !== "known" && card?.status !== "queued" && Number(card?.due_at) <= now).length;
         panel.append(
           el("strong", { class: "hub-studio-metric", text: `Слова: ${cards.length} · к повторению: ${due}` }),
           el("p", { class: "hub-muted", text: "Колоды, повторы и свайп слов живут в одном месте — «Слова»." }),
@@ -3615,12 +3640,18 @@ export function installHub(app, options = {}) {
     if (meta) meta.setAttribute("content", themeMetaColor(look.theme, look.mode));
   }
   function setThemeEverywhere(themeId) {
-    const targets = ["hub", ...MODULE_IDS];
-    let next = state.themes;
-    for (const id of targets) next = setModuleTheme(next, id, themeId);
-    state.themes = next;
-    persistThemes();
-    applyCurrent();
+    /* v5.85 (P1-13): applyCurrent шлёт settingschange, и без защиты тема
+       применялась повторно изнутри самой себя. */
+    if (state.applyingTheme) return state.themes;
+    state.applyingTheme = true;
+    try {
+      const targets = ["hub", ...MODULE_IDS];
+      let next = state.themes;
+      for (const id of targets) next = setModuleTheme(next, id, themeId);
+      state.themes = next;
+      persistThemes();
+      applyCurrent();
+    } finally { state.applyingTheme = false; }
     return state.themes;
   }
   function setModeEverywhere(mode) {
@@ -4455,7 +4486,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.84" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.85" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5736,8 +5767,9 @@ export function installHub(app, options = {}) {
     if (picked && THEME_IDS.includes(picked)) {
       state.readerTheme = picked;
       /* v5.2: выбор темы в Профиле при единой теме меняет тему всех модулей (после первого события). */
-      if (lastSettingsTheme && picked !== lastSettingsTheme && unifiedOn() && !state.moduleId) setThemeEverywhere(picked);
+      const previous = lastSettingsTheme;
       lastSettingsTheme = picked;
+      if (previous && picked !== previous && unifiedOn() && !state.moduleId) setThemeEverywhere(picked);
     }
     if (!state.open && !state.moduleId) applyReaderAppearance();
   };

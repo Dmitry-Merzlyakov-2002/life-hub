@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.84
+# CURRENT_SPEC — earApp v5.85
+
+## v5.85 — Защита данных P0, две базы слов с пересборкой по частотности, фикс Cloze и секретных заметок
+
+- Версии: `APP_VERSION=APP_RELEASE=5.85`, `SHELL_CACHE=ear-shell-v585-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.84 — Две базы слов (40k частотность, авто-ротация актива) и постоянные tombstones для Планнера и Привычек
 

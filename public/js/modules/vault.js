@@ -2617,11 +2617,16 @@ export async function mount(container, ctx = {}) {
           base64, mimeType: file.type || "image/jpeg", localBarcode,
           onStatus: event => setStatus(String(event?.message || (event?.phase === "run" ? "Распознаю…" : "")))
         });
-        if (result?.data) {
+        if (result?.consentDeclined) {
+          if (result.data) applyRecognition(result.data, localBarcode);
+          setStatus(localBarcode ? "Штрихкод распознан на устройстве. Фото не отправлено: нет согласия на ИИ." : "Фото не отправлено: нет согласия на ИИ. Введите номер вручную.");
+        } else if (result?.data) {
           applyRecognition(result.data, localBarcode);
           setStatus(localBarcode ? "Штрихкод и поля карты готовы" : (result.source === "local" ? "Штрихкод распознан на устройстве" : "Поля заполнены — проверьте номер"));
         } else if (localBarcode) {
           setStatus("Штрихкод распознан — остальные поля заполните вручную.");
+        } else if (result?.refused) {
+          setStatus("Это не похоже на карту лояльности. Банковские карты и документы не распознаются.");
         } else {
           setStatus("Не распознал. Введите номер вручную — фото сохранится.");
         }

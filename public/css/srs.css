@@ -1196,3 +1196,31 @@
 .srs-vocab-act-know { border-color: var(--accent-fill, var(--accent)); background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
 .srs-vocab-act-delete { border-color: var(--border); color: var(--text); }
 @media (max-width: 520px) { .srs-vocab-act { flex: 1 1 44%; } }
+
+/* v5.85 (P1-15): вкладки баз слов начинаются слева — центрирование из layout.css
+   прятало первую вкладку за левым краем на телефоне. */
+.srs-root .srs-vocab-tabs { justify-content: flex-start; }
+.srs-root button.srs-vocab-act-know { border-color: var(--accent-fill, var(--accent)); background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.srs-root button.srs-vocab-act-delete { flex: 0 0 auto; border-color: transparent; background: transparent; color: var(--muted); }
+.srs-root button.srs-vocab-rebuild { min-height: 44px; font-size: 13.5px; }
+@media (min-width: 720px) { .srs-root .srs-vocab-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+/* v5.85: на узком телефоне предложение, подсказка и поле ввода помещаются в карточку. */
+@media (max-width: 520px) {
+  .srs-root .srs-cloze { font-size: 19px; line-height: 1.5; }
+  .srs-root .srs-context { font-size: 17px; line-height: 1.55; }
+  .srs-root .srs-study-dialog[open] { gap: 6px; }
+  .srs-root .srs-study-dialog .srs-study-card { padding: 12px 12px max(12px, env(safe-area-inset-bottom, 0px)); }
+  .srs-root .srs-study-dialog .srs-study-card :is(p, h2, h3) { margin-bottom: 4px; }
+  .srs-root .srs-study-dialog .srs-study-card .srs-front .srs-field { margin-block: 4px 0; }
+  .srs-root .srs-study-dialog .srs-cloze-cue { padding: 7px 10px; }
+  .srs-root .srs-study-dialog .srs-grade { min-height: 52px; }
+  .srs-root .srs-study-dialog .srs-grades { gap: 6px; padding-top: 0; }
+  .srs-root .srs-study-dialog .srs-grades .srs-show { min-height: 46px; }
+  /* Режим и «Авто-усложнение» в одну строку — карточке остаётся больше высоты. */
+  .srs-root .srs-study-dialog .srs-mode-row { flex-wrap: nowrap; gap: 6px; }
+  .srs-root .srs-study-dialog .srs-mode-row .srs-mode-bottom { flex: 1 1 0; min-width: 0; margin-block: 0; }
+  .srs-root .srs-study-dialog .srs-auto-toggle { flex: 0 0 auto; font-size: 13px; line-height: 1.25; padding-inline: 8px; white-space: nowrap; }
+  .srs-root .srs-study-dialog .srs-cloze-cue { font-size: 14px; line-height: 1.35; }
+  /* Очень длинное предложение чуть мельче, чтобы подсказка и поле ввода не уезжали вниз. */
+  .srs-root .srs-study-dialog .srs-cloze.srs-cloze-long { font-size: 17px; line-height: 1.45; }
+}

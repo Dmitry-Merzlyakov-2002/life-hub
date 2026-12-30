@@ -1,4 +1,4 @@
-/* v5.84: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
+/* v5.85: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
    приоритета, ротацию, лемматизатор, cloze, надгробия и мост Clayden. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 /* Windows-safe: пути только через fileURLToPath(new URL(..., import.meta.url)). */
 const repoPath = rel => fileURLToPath(new URL("../" + rel, import.meta.url));
 
-/* v5.84: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
+/* v5.85: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
    SHELL_PATHS остался ровно 119 путей. Тесты исполняют тот же исходник, что и
    приложение: импорты отрезаем, потому что в сниппете нет части пакетов. */
 const coreSource = fs.readFileSync(repoPath("public/js/srs.js"), "utf8")
@@ -237,7 +237,7 @@ test("v5.82 привычки: дубль «Пропылесосить» схло
   assert.deepEqual(out.map(item => item.id).sort(), ["h2", "h3"]);
 });
 
-/* ============ v5.84: призраки не воскресают ============ */
+/* ============ v5.85: призраки не воскресают ============ */
 
 test("v5.84 привычки: дубль схлопывается по name (реальная схема habits.js)", () => {
   const habits = [
@@ -397,11 +397,11 @@ test("v5.82 Zero-XSS и Safari: без innerHTML и lookbehind в новых м�
 test("v5.82 polish: Escape слоёв Атмосферы, архивные запреты и bump тестов", () => {
   const ambient = fs.readFileSync(repoPath("public/js/ambient_fx.js"), "utf8");
   const hub = fs.readFileSync(repoPath("public/js/hub.js"), "utf8");
-  /* v5.84 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
+  /* v5.85 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
   assert.match(ambient, /function closeTopmostAmbienceLayer\(\)/);
   assert.match(ambient, /event\.stopImmediatePropagation\(\)/);
   assert.match(ambient, /closeTopmostAmbienceLayer\(\);[\s\S]*?\}, true\);/);
-  /* v5.84 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
+  /* v5.85 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
   assert.match(hub, /const onEscape[\s\S]*?ambience-open[\s\S]*?querySelector/);
 
   const release = fs.readFileSync(repoPath("scripts/release.mjs"), "utf8");
@@ -435,7 +435,7 @@ test("v5.82 регрессия: лемматизация словаря не п�
   }
 });
 
-/* ================= v5.84: две базы слов ================= */
+/* ================= v5.85: две базы слов ================= */
 
 test("v5.84 ДВЕ БАЗЫ: редкое слово дня 2 не вытесняет частотное дня 1", () => {
   const day1 = Date.UTC(2026, 0, 5), day2 = day1 + 86400000;
@@ -504,4 +504,272 @@ test("v5.84 ПРОВОДКА: две базы подключены к живым
     assert.ok(source.includes("twoDb") || source.includes("hub_vocab_two_db_v1"), `${file} не синхронизирует две базы`);
   }
   assert.ok(fs.readFileSync(repoPath("tests/v551_audit_wave1.test.mjs"), "utf8").includes("1300 * 1024"), "v551 не готов к 40k лемм");
+});
+
+/* ===================== Sprint v5.85: регрессии ===================== */
+
+const loadApp = rel => import(new URL("../" + rel, import.meta.url).href);
+/* srs.js и ai_tutor.js целиком грузятся только из полного репозитория. */
+const NEEDS_REPO = ["public/js/playback_controller.js", "public/js/inspector.js"].every(rel => fs.existsSync(repoPath(rel)))
+  ? false : "нет части модулей: нужен полный репозиторий";
+
+function memoryLs(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    get length() { return map.size; },
+    key: index => [...map.keys()][index] ?? null,
+    getItem: key => (map.has(String(key)) ? map.get(String(key)) : null),
+    setItem: (key, value) => { map.set(String(key), String(value)); },
+    removeItem: key => { map.delete(String(key)); }
+  };
+}
+async function withGlobals(values, fn) {
+  const previous = new Map(Object.keys(values).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(values)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  try { return await fn(); } finally {
+    for (const [key, descriptor] of previous) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+}
+
+/* Частотный словарь теста: [ранг, zipf*10, встречаемость, флаги]. */
+const LOW_WORDS = Array.from({ length: 18 }, (_, i) => "lowword" + String.fromCharCode(97 + i));
+const FREQ = { version: 1, words: {
+  ...Object.fromEntries(LOW_WORDS.map((word, i) => [word, [500 + i, 31, 5, 0]])),
+  stage: [10, 54, 9, 0], approach: [11, 50, 9, 0], scrutiny: [900, 39, 4, 0], forge: [901, 37, 4, 0]
+} };
+const fetchFreq = async () => ({ ok: true, status: 200, json: async () => FREQ });
+const VOCAB_KEY = "hub_vocab_two_db_v1";
+
+function serviceHarness(cards = []) {
+  const rows = new Map(cards.map(card => [card.key, structuredClone(card)]));
+  const notes = [];
+  const app = {
+    notify: text => notes.push(String(text)),
+    storage: {
+      get: async (name, key) => (name === "settings" ? null : structuredClone(rows.get(key) ?? null)),
+      all: async name => (name === "srs_cards" ? [...rows.values()].map(row => structuredClone(row)) : []),
+      put: async (name, value) => { if (name === "srs_cards") rows.set(value.key, structuredClone(value)); }
+    },
+    dictionary: {
+      getCardKey: word => "card:" + word,
+      saveCard: async card => {
+        const key = "card:" + card.lemma;
+        rows.set(key, { due_at: Date.now(), ...(rows.get(key) || {}), ...structuredClone(card), key });
+      },
+      removeCard: async key => { rows.delete(key); }
+    }
+  };
+  return { app, rows, notes };
+}
+const vocabJson = ({ known = {}, unknown = {}, active = {} } = {}) =>
+  JSON.stringify({ ...core.createVocabStore(), known, unknown, active });
+const word = (name, zipf, extra = {}) => ({ word: name, zipf, encounterCount: 1, addedAt: 1, updatedAt: 1, ...extra });
+
+async function withService({ ls = memoryLs(), cards = [] }, fn) {
+  return withGlobals({ localStorage: ls, fetch: fetchFreq }, async () => {
+    const srs = await loadApp("public/js/srs.js");
+    const harness = serviceHarness(cards);
+    const service = srs.createSRSService(harness.app);
+    await service.ready;
+    await service.runVocabRotation();
+    return fn({ ...harness, service, srs, ls, read: () => JSON.parse(ls.getItem(VOCAB_KEY)) });
+  });
+}
+
+test("v5.85 P0-1: внешняя запись в базу слов переживает следующую операцию SRS", { skip: NEEDS_REPO }, async () => {
+  await withService({}, async ({ service, ls, read }) => {
+    /* «Другая вкладка» дописывает слово уже после загрузки сервиса. */
+    const external = JSON.parse(ls.getItem(VOCAB_KEY) || vocabJson());
+    external.unknown.scrutiny = word("scrutiny", 3.9);
+    ls.setItem(VOCAB_KEY, JSON.stringify(external));
+    await service.enqueueUnknownWord({ lemma: "forge", source: "test" });
+    const after = read();
+    for (const name of ["scrutiny", "forge"]) assert.ok(after.unknown[name] || after.active[name], name);
+  });
+});
+
+test("v5.85 P2-16: переполненная память сообщает пользователю", { skip: NEEDS_REPO }, async () => {
+  const ls = memoryLs();
+  await withService({ ls }, async ({ service, notes }) => {
+    const save = ls.setItem;
+    ls.setItem = () => { throw new Error("QuotaExceededError"); };
+    const result = await service.enqueueUnknownWord({ lemma: "forge" });
+    ls.setItem = save;
+    assert.equal(result.ok, false);
+    assert.ok(notes.some(text => text.startsWith("Память устройства заполнена")));
+  });
+});
+
+test("v5.85 P1-01: старая очередь вливается в непустые базы и актив заполняется", { skip: NEEDS_REPO }, async () => {
+  const ls = memoryLs({
+    [VOCAB_KEY]: vocabJson({ unknown: { scrutiny: word("scrutiny", 3.9) } }),
+    hub_unknown_queue_v1: JSON.stringify({ items: [{ lemma: "stage", surface: "stage", sentence: "On this stage.", occurrences: 1 }] })
+  });
+  await withService({ ls }, async ({ read }) => {
+    const store = read();
+    assert.ok(store.active.stage, "слово из старой очереди поднялось в актив");
+    assert.ok(store.active.scrutiny);
+    const queue = JSON.parse(ls.getItem("hub_unknown_queue_v1") || "{}");
+    assert.equal((queue.items || []).length, 0);
+  });
+});
+
+test("v5.85 P1-04: «Знаю» и «Удалить» дают одну замену сверх дневной нормы", () => {
+  const now = Date.now();
+  let store = createVocabStore();
+  for (let i = 0; i < 12; i += 1) store = addUnknownWord(store, { word: "word" + i, zipf: 6 - i * 0.1, now }).store;
+  store = fillActive(store, { cap: DEFAULT_ACTIVE_CAP, dailyNewCap: 8, now }).store;
+  assert.deepEqual(Object.values(store.meta.promotionsByDay), [8]);
+  const known = markWordKnown(store, "word0", { now });
+  assert.deepEqual(known.promoted, ["word8"]);
+  const removed = deleteWord(known.store, "word1", { now });
+  assert.deepEqual(removed.promoted, ["word9"]);
+  assert.equal(Object.keys(removed.store.active).length, 8);
+  /* Удаление слова из очереди замену не выдаёт: место не освобождалось. */
+  assert.deepEqual(deleteWord(removed.store, "word11", { now }).promoted, []);
+});
+
+test("v5.85: «Пересобрать актив» меняет редкие слова на частотные и паркует карточки", { skip: NEEDS_REPO }, async () => {
+  const active = Object.fromEntries(LOW_WORDS.map(name => [name, word(name, 3.1, { context: "ctx " + name })]));
+  const ls = memoryLs({ [VOCAB_KEY]: vocabJson({ active, unknown: { stage: word("stage", 5.4), approach: word("approach", 5.0) } }) });
+  const cards = LOW_WORDS.map(name => ({ key: "card:" + name, lemma: name, status: "active", due_at: 1 }));
+  await withService({ ls, cards }, async ({ service, rows, read }) => {
+    assert.equal(read().active.stage, undefined, "до пересборки частотные слова ждут в очереди");
+    const result = await service.rebuildActiveByFrequency();
+    assert.equal(result.ok, true);
+    const store = read();
+    assert.ok(store.active.stage && store.active.approach);
+    assert.equal(Object.keys(store.active).length, DEFAULT_ACTIVE_CAP);
+    const demoted = LOW_WORDS.filter(name => store.unknown[name]);
+    assert.equal(demoted.length, 2);
+    for (const name of demoted) {
+      assert.equal(store.unknown[name].context, "ctx " + name);
+      assert.equal(rows.get("card:" + name).status, "queued");
+      assert.equal(rows.get("card:" + name).due_at, 1, "расписание отложенной карточки сохранено");
+    }
+    assert.equal(rows.get("card:stage").status, "active");
+    assert.equal(service.cards.some(card => card.status === "queued"), false);
+  });
+});
+
+test("v5.85 P1-02: «Вернуть» снова ставит известную карточку в повторения", { skip: NEEDS_REPO }, async () => {
+  const ls = memoryLs({ [VOCAB_KEY]: vocabJson({ known: { forge: word("forge", 3.7, { markedKnownAt: 5 }) } }) });
+  const cards = [{ key: "card:forge", lemma: "forge", status: "known", due_at: Date.now() + 9e9, updated_at: 5 }];
+  await withService({ ls, cards }, async ({ service, rows, read }) => {
+    await service.restoreVocabWord("forge");
+    const store = read();
+    assert.equal(store.known.forge, undefined);
+    assert.ok(store.active.forge);
+    assert.equal(rows.get("card:forge").status, "active");
+    assert.ok(rows.get("card:forge").due_at <= Date.now());
+  });
+});
+
+test("v5.85 облако: старая копия не отменяет пересборку и «Вернуть»", () => {
+  const merged = mergeTwoDbVocab(
+    { known: {}, unknown: { slow: word("slow", 3.1, { demotedAt: 200 }) }, active: { back: word("back", 4, { restoredAt: 300 }) }, deleted: {} },
+    { known: { back: word("back", 4, { markedKnownAt: 100 }) }, unknown: {}, active: { slow: word("slow", 3.1, { promotedAt: 100, ru: "медленный" }) }, deleted: {} }
+  );
+  assert.equal(merged.active.slow, undefined);
+  assert.equal(merged.unknown.slow.ru, "медленный");
+  assert.equal(merged.known.back, undefined);
+  assert.ok(merged.active.back);
+});
+
+test("v5.85 P0-2: призрак схлопывается, две «Зарядки» с отметками остаются", () => {
+  const habit = (id, name) => ({ id, name, createdAt: 1, updatedAt: 1 });
+  const habits = [habit("ghost", "Пропылесосить"), habit("real", "Пропылесосить"), habit("am", "Зарядка"), habit("pm", "Зарядка")];
+  const result = dedupeHabitsWithLosers(habits, { logCounts: new Map([["real", 3], ["am", 7], ["pm", 7]]) });
+  assert.deepEqual(result.removedIds, ["ghost"]);
+  assert.deepEqual(result.kept.map(item => item.id).sort(), ["am", "pm", "real"]);
+  const log = (habitId, day) => ({ id: habitId + "_" + day, habitId, date: day, count: 1, updatedAt: 1 });
+  const side = { habits, logs: [log("real", "2026-12-01"), log("am", "2026-12-01"), log("pm", "2026-12-01")] };
+  const cloud = mergeSyncPayload("habits", side, side);
+  assert.deepEqual(cloud.habits.map(item => item.id).sort(), ["am", "pm", "real"]);
+  assert.deepEqual(cloud.tombstones.map(item => item.id), ["ghost"]);
+});
+
+test("v5.85 P0-3: без согласия фото карты не уходит в сеть", { skip: NEEDS_REPO }, async () => {
+  const ls = memoryLs({ ear_ai_keys_v1: JSON.stringify({ geminiKey: "test-key" }) });
+  await withGlobals({ localStorage: ls }, async () => {
+    const { recognizeLoyaltyCardFromImage } = await loadApp("public/js/ai_tutor.js");
+    const calls = [];
+    const fetchImpl = async (url, options) => {
+      calls.push(options);
+      return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '{"name":"Shop","number":"4006381333931","format":"EAN13"}' }] } }] }) };
+    };
+    for (const ensureConsent of [async () => false, undefined]) {
+      const denied = await recognizeLoyaltyCardFromImage({ base64: "aGVsbG8=", fetchImpl, ensureConsent });
+      assert.equal(denied.ok, false);
+      assert.equal(denied.consentDeclined, true);
+    }
+    assert.equal(calls.length, 0);
+    const allowed = await recognizeLoyaltyCardFromImage({ base64: "aGVsbG8=", fetchImpl, ensureConsent: async () => true });
+    assert.equal(allowed.source, "gemini");
+    assert.equal(calls.length, 1);
+    const sent = JSON.parse(calls[0].body);
+    assert.equal(sent.generationConfig.maxOutputTokens, 1024);
+    assert.ok(calls[0].signal instanceof AbortSignal);
+  });
+});
+
+test("v5.85 P0-4: «Выйти и очистить» не оставляет кэши прошлого аккаунта", async () => {
+  const { clearSyncedLocalData } = await loadApp("public/js/sync_merge.js");
+  const keys = ["hub_habits_cache_habits", "hub_expenses_cache_queue", "hub_expenses_cache_expenses", "hub_planner_mirror_v1", "hub_vocab_two_db_v1"];
+  const ls = memoryLs(Object.fromEntries(keys.map(key => [key, "чужие данные"])));
+  ls.setItem("ear_theme_v1", "keep");
+  await clearSyncedLocalData({ includePrivate: true, storage: ls });
+  for (const key of keys) assert.equal(ls.getItem(key), null, key);
+  assert.equal(ls.getItem("ear_theme_v1"), "keep");
+});
+
+test("v5.85 P1-05: cloze скрывает и принимает неправильные и фразовые формы", () => {
+  for (const [lemma, form, sentence] of [
+    ["criterion", "criteria", "The criteria were strict."],
+    ["index", "indices", "Both indices fell today."],
+    ["undergo", "underwent", "She underwent surgery."],
+    ["hack out", "hacked out", "They hacked out a deal."]
+  ]) {
+    const card = { lemma, word: lemma, context: sentence };
+    const masked = maskClozeText(sentence, card);
+    assert.equal(masked.masked, 1, lemma);
+    assert.ok(!masked.text.includes(form), lemma);
+    assert.equal(acceptedClozeAnswer(card, form), true, lemma);
+  }
+});
+
+test("v5.85 P1-06: общий перевод впереди узкоспециального", async () => {
+  const { translationOf } = await loadApp("public/js/dictionary.js");
+  const stage = { wd: [["n", "предме́тный сто́лик", "place on a microscope"], ["n", "ста́дия", "phase"]] };
+  assert.match(translationOf(stage, null, "noun").normalize("NFD").replace(/\u0301/g, ""), /стадия/);
+  const approach = { wd: [["n", "захо́д на поса́дку", "way an aircraft comes in to land at an airport"], ["n", "подхо́д", "manner of solving a problem"]] };
+  assert.doesNotMatch(translationOf(approach, null, "noun"), /поса/);
+});
+
+test("v5.85 P2-20: ошибка расширенного шарда не стирает базовый перевод", async () => {
+  const { createDictionary } = await loadApp("public/js/dictionary.js");
+  let extAsked = 0;
+  const loadJSON = async path => {
+    if (path.endsWith("dict_meta.json")) return { schema_version: "2.0", shards: { ru_core: [["000.json", "a", "z"]], ru_ext: [["000.json", "a", "z"]] } };
+    if (path.includes("ru_core")) return { stage: { x: 1, wd: [["n", "стадия", "phase"]] } };
+    extAsked += 1;
+    throw new Error("404");
+  };
+  const result = await createDictionary({}, { loadJSON }).loadRussian("stage", { includeExt: true });
+  assert.equal(extAsked, 1);
+  assert.equal(result.bestTranslation, "стадия");
+});
+
+test("v5.85 UI: тема без рекурсии, секретная «+ Заметка», вкладки и кнопки", () => {
+  const read = rel => fs.readFileSync(repoPath(rel), "utf8");
+  /* Свои сообщения: иначе при падении в отчёт попадает весь файл. */
+  const has = (rel, pattern) => assert.ok(pattern.test(read(rel)), rel + " " + pattern);
+  has("public/js/hub.js", /lastSettingsTheme = picked;\s*if \([^\n]*\) setThemeEverywhere\(picked\);/);
+  has("public/js/hub.js", /state\.applyingTheme/);
+  has("public/js/modules/notes.js", /if \(state\.secretUnlocked\) openEditor\(null, true\);/);
+  has("public/css/srs.css", /\.srs-root \.srs-vocab-tabs \{ justify-content: flex-start; \}/);
+  has("public/css/srs.css", /\.srs-root button\.srs-vocab-act-know \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
 });

@@ -749,11 +749,13 @@ export function installClaydenHostBridge(frame, win = typeof window === "undefin
         if (!payload) return;
         const before = loadVocabStore(win.localStorage);
         const result = applyClaydenVocabAdd(before, payload);
-        saveVocabStore(result.store, win.localStorage);
+        /* v5.85 (P2-16): переполненное хранилище не должно выглядеть как успех. */
+        const stored = saveVocabStore(result.store, win.localStorage) !== false;
+        if (!stored) { try { win.earApp?.notify?.("Память устройства заполнена — освободите место или сделайте бэкап"); } catch { /* уведомление не критично */ } }
         try { win.dispatchEvent?.(new CustomEvent("hub:vocab-updated", { detail: { word: payload.word, source: "clayden" } })); } catch { /* нет CustomEvent */ }
         /* v5.84: мост Clayden будит частотную ротацию — слово уже попало в две базы. */
         try { win.dispatchEvent?.(new CustomEvent("hub:vocab-changed", { detail: { source: "clayden", word: payload.word } })); } catch { /* нет CustomEvent */ }
-        send({ type: "hub:clayden-added", word: payload.word, added: result.added, reason: result.reason });
+        send({ type: "hub:clayden-added", word: payload.word, added: stored && result.added, reason: stored ? result.reason : "quota" });
         return;
       }
       if (data.type === CLAYDEN_WORD_MESSAGE) { parseClaydenWordMessage(data); return; }

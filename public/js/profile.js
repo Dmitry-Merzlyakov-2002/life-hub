@@ -22,7 +22,7 @@ import { SoundEngine, normalizeSound, DEFAULT_SOUND, WEATHERS } from "./sound.js
 import { icon } from "./icons.js";
 import { readStorageStatus } from "./storage.js";
 
-export const APP_VERSION = "5.84";
+export const APP_VERSION = "5.85";
 export const APP_AUTHOR = "Дмитрий Мерзляков";
 export const APP_AUTHOR_CREDIT = "Дмитрием Мерзляковым";
 export const APP_COPYRIGHT = "© 2026 Дмитрий Мерзляков. Все права защищены.";
@@ -761,7 +761,7 @@ export class ProfileController {
     const profile = this.store.snapshot(), cards = this.app.srs?.cards || [], metrics = this.metrics || buildMetrics({ cards, bookmarks: [], profile, streak: this.streak });
     const week = [...Array(7)].reduce((sum, _, i) => sum + (profile.listenByDay[dayKey(shiftDay(this.now(), -i))] || 0), 0);
     return { profile, metrics, rank: rankFor(metrics.mastered), streak: this.streak, week, rhythm: naturalRhythm(profile.listenByPeriod, cards),
-      active: cards.filter(c => c.status !== "known").length, total: cards.length, almost: almostOpen(metrics, profile.unlockedRelics) };
+      active: cards.filter(c => c.status !== "known" && c.status !== "queued").length, total: cards.length, almost: almostOpen(metrics, profile.unlockedRelics) };
   }
   requestRender() { if (this.renderTimer) return; this.renderTimer = setTimeout(() => { this.renderTimer = null; const screen = this.doc?.getElementById?.("app")?.dataset?.screen || this.view; if (screen === "profile" || this.forceRender) this.render(); }, 120); this.renderTimer?.unref?.(); }
 }
