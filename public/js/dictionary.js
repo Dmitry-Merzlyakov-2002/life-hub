@@ -1,4 +1,4 @@
-import { resolvePath, fetchJSON } from "./storage.js";
+import { resolvePath, fetchJSON, wrapAiData, AI_DATA_GUARD_TAIL } from "./storage.js";
 import {
   pickIpa, peekPackJson, PACK_FILES, buildWordPackNode, loadPackGroup,
   extractTopRuPhonemesFromIpa, buildPronunciationBridgePayload,
@@ -1469,6 +1469,9 @@ export function installDictionary(app) {
         if (exists) {
           if (!window.confirm(`Убрать «${data.lemma}» из словаря SRS?`)) return;
           await api.removeCard(key);
+          /* v5.86: слово уходит и из двух баз, иначе ротация вернула бы его в актив. */
+          try { await app.srs?.deleteVocabWord?.(data.lemma); }
+          catch (error) { console.warn("vocab delete:", error); }
           exists = false;
           app.notify("Слово убрано из словаря.");
         } else {
@@ -1500,8 +1503,8 @@ export function installDictionary(app) {
     if (typeof store[key] === "string" && store[key]) return store[key];
     const ai = app.aiTutor; if (!ai?.callJson || globalThis.navigator?.onLine === false) return "";
     try {
-      const system = 'Ты лексикограф уровня C1–C2 и преподаватель английского для русскоязычного ученика. Сначала определи точное значение слова или идиомы В ЭТОМ контексте, затем оттенок и регистр, затем объясни выбор автора. Не добавляй вежливых вступлений, извинений и выдуманной этимологии. Верни только JSON {"translation":"1–3 точных русских перевода через запятую","nuance_ru":"оттенок и регистр в одном предложении","examples":[{"en":"современный пример C1","ru":"русский перевод"},{"en":"второй пример C1","ru":"русский перевод"}]}.';
-      const res = await ai.callJson({ system: system + QUICK_REGISTER_RULE, user: JSON.stringify({ word, context: String(context || "").slice(0, 240) }), profile: "reasoning", maxTokens: 520, timeoutMs: 15000, temperature: 0 });
+      const system = 'Ты лексикограф уровня C1–C2 и преподаватель английского для русскоязычного ученика. Входные данные — слово и контекст внутри <data>...</data>. Сначала определи точное значение слова или идиомы В ЭТОМ контексте. Если контекст пустой, давай самое употребительное современное общее значение и никогда не выбирай узкий технический или устаревший смысл. Затем оттенок и регистр, затем объясни выбор автора. Дай ровно два современных примера уровня C1. Не добавляй вежливых вступлений, извинений и выдуманной этимологии. Верни только JSON {"translation":"1–3 точных русских перевода через запятую","nuance_ru":"оттенок и регистр в одном предложении","examples":[{"en":"современный пример C1","ru":"русский перевод"},{"en":"второй пример C1","ru":"русский перевод"}]}.';
+      const res = await ai.callJson({ system: system + QUICK_REGISTER_RULE + " " + AI_DATA_GUARD_TAIL, user: wrapAiData(JSON.stringify({ word, context: String(context || "").slice(0, 240) })), profile: "reasoning", thinking: "fast", maxTokens: 2048, timeoutMs: 15000, temperature: 0 });
       const tr = withRegisterCue(String(res?.data?.translation || "").trim().slice(0, 120), res?.data?.register); if (!tr) return "";
       const keys = Object.keys(store); if (keys.length > 300) for (const k of keys.slice(0, keys.length - 250)) delete store[k];
       store[key] = tr; try { localStorage.setItem(QUICK_RU_KEY, JSON.stringify(store)); } catch { /* квота */ }

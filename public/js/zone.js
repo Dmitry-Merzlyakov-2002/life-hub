@@ -69,7 +69,7 @@ export function memoryHorizon(cards = [], now = Date.now()) {
     { key: "far", label: "дальше", count: 0 }
   ];
   for (const card of Array.isArray(cards) ? cards : []) {
-    if (!card || card.status === "known" || !Number.isFinite(Number(card.due_at))) continue;
+    if (!card || card.status === "known" || card.status === "queued" || !Number.isFinite(Number(card.due_at))) continue;
     const days = Math.max(0, (Number(card.due_at) - Number(now)) / DAY);
     if (days <= 7) buckets[0].count++;
     else if (days <= 30) buckets[1].count++;
@@ -82,9 +82,9 @@ export function memoryHorizon(cards = [], now = Date.now()) {
 
 export function growthStats(cards = []) {
   const list = Array.isArray(cards) ? cards : [];
-  const out = { total: list.length, fresh: 0, learning: 0, review: 0, mastered: 0, mature: 0, activePass2: 0 };
+  const out = { total: list.filter(card => card?.status !== "queued").length, fresh: 0, learning: 0, review: 0, mastered: 0, mature: 0, activePass2: 0 };
   for (const card of list) {
-    if (!card) continue;
+    if (!card || card.status === "queued") continue;
     if (card.fsrs_state === "new" || !card.fsrs_state) out.fresh++;
     else if (card.fsrs_state === "learning" || card.fsrs_state === "relearning") out.learning++;
     else if (card.fsrs_state === "mastered") out.mastered++;
@@ -295,7 +295,7 @@ function svgEl(tag, attrs = {}) {
 async function zonePlan(app) {
   const cards = Array.isArray(app.srs?.cards) ? app.srs.cards : [];
   const now = Date.now();
-  const dueCount = cards.filter(c => c.status !== "known" && c.fsrs_state !== "new" && Number(c.due_at) <= now).length;
+  const dueCount = cards.filter(c => c.status !== "known" && c.status !== "queued" && c.fsrs_state !== "new" && Number(c.due_at) <= now).length;
   let walkCount = 0;
   try { walkCount = Number(await app.learning?.walkQueueCount?.()) || 0; } catch { walkCount = 0; }
   return pickExpeditionPlan({ walkCount, dueCount, audioAvailable: Boolean(app.reader?.book || app.audio?.loaded), speakingAvailable: Boolean(app.srs?.getIeltsPool?.()?.length) });

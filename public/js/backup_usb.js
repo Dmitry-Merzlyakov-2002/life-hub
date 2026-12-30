@@ -15,7 +15,7 @@ import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, u
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.85";
+export const APP_VERSION = "5.86";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 

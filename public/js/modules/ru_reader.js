@@ -5,6 +5,7 @@
    не трогает DOM. Разметка — только createElement/textContent. */
 
 import { registerBackupProvider } from "../backup_registry.js";
+import { wrapAiData, AI_DATA_GUARD_TAIL } from "../storage.js";
 import { playback } from "../playback_controller.js";
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { contentFingerprint } from "../sync_merge.js";
@@ -164,18 +165,19 @@ export function buildRuFunFactsPrompt(genre, bookTitle, chapterTitle, excerpt) {
   } else if (id === "history") {
     task = [
       "Жанр: история и биография. Дай хронологию ключевых дат, справки по реальным историческим лицам и географии.",
-      "Отделяй документально подтверждённое от версий и гипотез, называй источник, если он есть."
+      "Отделяй документально подтверждённое от версий и гипотез; называй источник только тогда, когда он назван во фрагменте."
     ].join(" ");
   } else {
     task = [
-      "Жанр: научпоп. Глубоко раскрой тезисы фрагмента, проверь факты и добавь, что показали исследования после выхода книги.",
-      "Если тезис устарел — честно скажи об этом и объясни, что изменилось."
+      "Жанр: научпоп. Объясни простым русским языком 3–5 ключевых тезисов фрагмента и привяжи каждый к конкретной детали из него.",
+      "У тебя нет доступа к поиску: категорически запрещено придумывать исследования, авторов, годы и цифры, которых нет во фрагменте.",
+      "Если утверждение могло устареть, пометь его словами «стоит проверить» и не выдумывай, что именно изменилось."
     ].join(" ");
   }
   return {
     genre: id,
-    system: base.concat(task).join(" "),
-    user: ["Книга: " + book, "Глава: " + chapter, "Фрагмент: " + fragment].join("\n")
+    system: base.concat(task, AI_DATA_GUARD_TAIL).join(" "),
+    user: ["Книга: " + book, "Глава: " + chapter, "Фрагмент:", wrapAiData(fragment)].join("\n")
   };
 }
 
@@ -2584,7 +2586,7 @@ export async function mount(container, ctx = {}) {
       const ai = ctx.app?.aiTutor;
       if (!ai || typeof ai.callJson !== "function") throw new Error("ИИ-слой ещё не загружен.");
       const strict = prompt.user + "\n\nВерни СТРОГО JSON вида {\"facts\":[{\"title\":\"...\",\"body\":\"...\"}]} без markdown и пояснений.";
-      const { data } = await ai.callJson({ system: prompt.system, user: strict, maxTokens: 900, profile, signal: controller.signal, timeoutMs: 30000 });
+      const { data } = await ai.callJson({ system: prompt.system, user: strict, maxTokens: 1600, thinking: "fast", profile, signal: controller.signal, timeoutMs: 30000 });
       const list = parseFactsPayload(data);
       const body = list.length
         ? list.slice(0, 6).map(item => `• ${String(item?.title || "Факт").slice(0, 120)} — ${String(item?.body || "").slice(0, 400)}`).join("\n")

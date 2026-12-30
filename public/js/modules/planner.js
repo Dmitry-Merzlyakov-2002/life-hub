@@ -18,7 +18,7 @@ import {
   mergeWithTombstones, writeTaskTombstones
 } from "../sync_merge.js";
 import { registerBackupProvider } from "../backup_registry.js";
-import { addTrashItem, removeTrashItem, readGentleEnglish } from "../storage.js";
+import { addTrashItem, removeTrashItem, readGentleEnglish, wrapAiData, AI_DATA_GUARD_TAIL } from "../storage.js";
 /* v5.10 (ECO-01): привычки читаются живыми — в hub_planner_db ничего не копируется. */
 import {
   readPlannerLinkedHabits,
@@ -2221,14 +2221,16 @@ export async function mount(container, ctx = {}) {
           const ai = ctx.app?.aiTutor;
           if (ai && typeof ai.callText === "function") {
             const res = await ai.callText({
-              system: "Translate the user's Russian task into a short natural English task title. Return only the translation, no quotes.",
-              user: source,
+              system: "Translate the Russian task inside <data>...</data> into a concise imperative English task title. Keep names, numbers, dates and times unchanged. Return only the title, no quotes. " + AI_DATA_GUARD_TAIL,
+              user: wrapAiData(source),
               plain: true,
               profile: "fast",
-              maxTokens: 120,
+              thinking: "fast",
+              temperature: 0,
+              maxTokens: 512,
               timeoutMs: 25000
             });
-            english = String(typeof res === "string" ? res : (res?.text || "")).trim().split("\n")[0];
+            english = String(typeof res === "string" ? res : (res?.text || "")).replace(/<\/?data>/gi, "").trim().split("\n")[0];
           } else if (!/\s/.test(source)) {
             const hit = await ctx.app?.dictionary?.lookupWord?.(source, { includeRu: false, includeExt: false });
             const lemma = String(hit?.lemma || hit?.word || "").trim();

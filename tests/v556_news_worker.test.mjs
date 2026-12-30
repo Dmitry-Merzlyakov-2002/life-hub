@@ -300,10 +300,10 @@ test("v5.56 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.56 VERSION: shell, docs, CI, guide и backup синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.85");
+  assert.equal(version, "5.86");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v585-1");
+  assert.equal(shell, "ear-shell-v586-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -365,3 +365,98 @@ test("v5.56 GUIDE: ровно пять вкладок и legacy-маркеры �
 
 
 
+
+/* ================= v5.86: безопасность воркера и классификатор ================= */
+const loadWorker = () => import("../workers/monolith-news-worker.js");
+const APP_ORIGIN = "https://dmitry-merzlyakov-2002.github.io";
+const call = async (worker, path, { origin, method = "GET", body, ip, env = {} } = {}) => {
+  const headers = {};
+  if (origin) headers.origin = origin;
+  if (ip) headers["cf-connecting-ip"] = ip;
+  return worker.default.fetch(new Request("https://worker.example" + path, { method, headers, body }), env, { waitUntil() {} });
+};
+/* Сеть в тестах запрещена: любой исходящий запрос записывается. */
+async function withFetchStub(handler, run) {
+  const original = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => { seen.push(String(url)); return handler(String(url), init); };
+  try { await run(seen); } finally { globalThis.fetch = original; }
+}
+
+test("v5.86 CORS: только приложение и localhost, без звёздочки", async () => {
+  const worker = await loadWorker();
+  for (const origin of [APP_ORIGIN, "http://127.0.0.1:8000", "http://localhost"]) {
+    const response = await call(worker, "/health", { origin });
+    assert.equal(response.status, 200, origin);
+    assert.equal(response.headers.get("access-control-allow-origin"), origin);
+    assert.equal(response.headers.get("vary"), "Origin");
+    assert.equal((await response.json()).version, "5.86");
+  }
+  for (const origin of ["https://evil.example", "null", "https://dmitry-merzlyakov-2002.github.io.evil.example", "http://localhost.evil.example"]) {
+    for (const method of ["GET", "OPTIONS"]) {
+      const response = await call(worker, "/health", { origin, method });
+      assert.equal(response.status, 403, `${method} ${origin}`);
+      assert.equal(response.headers.get("access-control-allow-origin"), null);
+    }
+  }
+  const preflight = await call(worker, "/feed", { origin: APP_ORIGIN, method: "OPTIONS" });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), APP_ORIGIN);
+});
+
+test("v5.86 FEED: чужие адреса и SSRF-цели получают 403 без запроса в сеть", async () => {
+  const worker = await loadWorker();
+  await withFetchStub(() => new Response("<rss></rss>"), async seen => {
+    for (const url of ["https://evil.example/rss", "http://127.0.0.1/admin", "https://localhost/x", "https://169.254.169.254/latest", "https://n1info.rs.evil.example/feed/", "https://user:pw@n1info.rs/feed/", "https://n1info.rs:8443/feed/", "ftp://n1info.rs/feed/"]) {
+      const response = await call(worker, "/feed", { method: "POST", origin: APP_ORIGIN, body: JSON.stringify({ urls: ["https://n1info.rs/feed/", url] }) });
+      assert.equal(response.status, 403, url);
+      assert.equal((await response.json()).ok, false);
+    }
+    assert.equal(seen.length, 0);
+  });
+});
+
+test("v5.86 FEED: все ленты приложения и воркера разрешены, чужой редирект обрывается", async () => {
+  const worker = await loadWorker();
+  const all = [...Object.values(NEWS_WORKER_RSS_FEEDS).flat(), ...worker.NEWS_CURATED_FEEDS.map(feed => feed.url)];
+  assert.deepEqual(all.filter(url => !worker.isAllowedFeedUrl(url)), []);
+  assert.equal(worker.isAllowedFeedUrl("https://my.blog.example/rss"), false);
+  assert.equal(worker.isAllowedFeedUrl("https://my.blog.example/rss", { EXTRA_FEED_HOSTS: "my.blog.example" }), true);
+  await withFetchStub(() => new Response("", { status: 302, headers: { location: "https://evil.example/rss" } }), async seen => {
+    const response = await call(worker, "/feed", { method: "POST", origin: APP_ORIGIN, body: JSON.stringify({ urls: ["https://n1info.rs/feed/"] }) });
+    assert.equal(response.status, 200);
+    assert.deepEqual(seen, ["https://n1info.rs/feed/"]);
+  });
+});
+
+test("v5.86 RATE: 60 запросов в минуту на IP, затем 429 с Retry-After", async () => {
+  const worker = await loadWorker();
+  const ip = "203.0.113.77";
+  for (let i = 0; i < 60; i += 1) assert.equal((await call(worker, "/health", { origin: APP_ORIGIN, ip })).status, 200);
+  const blocked = await call(worker, "/health", { origin: APP_ORIGIN, ip });
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
+  assert.equal(blocked.headers.get("access-control-allow-origin"), APP_ORIGIN);
+  const store = new Map();
+  for (let i = 0; i < 60; i += 1) worker.checkNewsRateLimit("a", 1000, store);
+  assert.equal(worker.checkNewsRateLimit("a", 1000, store).ok, false);
+  assert.equal(worker.checkNewsRateLimit("a", 61001, store).ok, true);
+});
+
+test("v5.86 TOPIC: классификатор воркера и приложения без ложных совпадений", async () => {
+  const worker = await loadWorker();
+  const { matchesTopicRelevance } = await import("../public/js/modules/news.js");
+  assert.notEqual(worker.inferNewsTopic("Philanthropic foundation grants"), "ai");
+  assert.notEqual(worker.inferNewsTopic("Computer virus hits banks"), "biotech");
+  assert.ok(["tech", "economy"].includes(worker.inferNewsTopic("Computer virus hits banks")));
+  assert.equal(worker.inferNewsTopic("Zarade u Srbiji rastu"), "economy");
+  assert.equal(worker.inferNewsTopic("Antibiotic resistance grows"), "biotech");
+  assert.equal(worker.inferNewsTopic("Роман года получил премию"), "culture");
+  const fits = (title, topic) => matchesTopicRelevance({ title }, topic);
+  assert.equal(fits("Philanthropic foundation grants", "ai"), false);
+  assert.equal(fits("Computer virus hits banks", "biotech"), false);
+  assert.equal(fits("Computer virus hits banks", "tech"), true);
+  assert.equal(fits("Zarade u Srbiji rastu", "economy"), true);
+  assert.equal(fits("Antibiotic resistance grows", "biotech"), true);
+  assert.equal(fits("Роман года получил премию", "culture"), true);
+});

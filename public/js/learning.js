@@ -156,7 +156,8 @@ function createMatcher(patterns, forms=new Map()) {
 
 export function findSrsOccurrences(chapter,cards,forms=new Map()) {
   const patterns=[];
-  for(const card of cards)for(const phrase of new Set([card.lemma,card.surface].filter(Boolean)))patterns.push({phrase,card});
+  /* v5.86: отложенные (queued) карточки не участвуют в повторении — так же, как в srs.js. */
+  for(const card of cards)if(card.status!=="queued")for(const phrase of new Set([card.lemma,card.surface].filter(Boolean)))patterns.push({phrase,card});
   const matcher=createMatcher(patterns,forms), hits=new Map(), archiveHits=new Map(), matchedCards=new Map(), locations=new Map();
   (chapter?.chunks||[]).forEach((chunk,ci)=>{
     for(const match of matcher(chunkTokens(chunk))){
@@ -202,7 +203,7 @@ export function collectChapterVocabulary(chapter,context,cards,forms=new Map(),o
   });
   const matched=occurrences||findSrsOccurrences(chapter,cards,forms);
   for(const card of matched.matchedCards.values()){
-    if(card.status==="known")continue;
+    if(card.status==="known"||card.status==="queued")continue;
     const key=normalizeKey(card.lemma);
     const {ci=0,wi=0}=matched.locations.get(card.key)||{};
     const old=units.get(key);
@@ -616,7 +617,7 @@ export async function installLearning(app){
   function ritual(chapter,occurrences){
     const footer=el("section",undefined,"learning-injected learning-ritual");footer.append(el("h3","Закрепление (30 сек)"));
     const now=Date.now();const chapterKeys=new Set(occurrences.matchedCards.keys());
-    const selected=state.cards.filter(card=>card.status!=="known"&&!state.ritualDone.has(card.key)&&(chapterKeys.has(card.key)||card.due_at<=now||now-(card.updated_at||0)<=30*DAY))
+    const selected=state.cards.filter(card=>card.status!=="known"&&card.status!=="queued"&&!state.ritualDone.has(card.key)&&(chapterKeys.has(card.key)||card.due_at<=now||now-(card.updated_at||0)<=30*DAY))
       .sort((a,b)=>Number(chapterKeys.has(b.key))-Number(chapterKeys.has(a.key))||Number(b.due_at<=now)-Number(a.due_at<=now)||(b.updated_at||0)-(a.updated_at||0)).slice(0,5);
     const slot=el("div");footer.append(slot);
     const renderMini=()=>{

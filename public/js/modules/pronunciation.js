@@ -590,13 +590,15 @@ export function buildPronunciationPrompt(referenceText, accent = "rp", options =
       "Ты строгий, но доброжелательный тренер произношения для русскоязычного ученика.",
       "Целевой акцент: " + target + "; родной язык ученика: " + native + ".",
       "Слушай реальное аудио и сравнивай с эталонным текстом. Отвечай строго JSON без markdown.",
-      "Схема: {\"overall_clarity\": число 1..100, \"word_scores\": [{\"word\": string, \"status\": \"good|attention|error\",",
+      "Схема: {\"summary_ru\": string, \"word_scores\": [{\"word\": string, \"status\": \"good|attention|error\",",
       "\"heard_as\": string, \"phoneme_ipa\": string, \"tip_ru\": string}], \"rhythm_intonation_ru\": string,",
       "\"word_stress\": [{\"word\": string, \"expected\": string, \"heard\": string, \"tip_ru\": string}],",
       "\"nuclear_stress_ru\": string, \"fluency_pauses_ru\": string, \"drill_words\": [string]}.",
       "word_stress: только слова, где ударение реально прозвучало не там; expected и heard — по слогам, ударный заглавными (reCORD / REcord). Если ошибок нет — пустой массив.",
       "nuclear_stress_ru: какое слово во фразе получило главное логическое ударение и какое должно было. fluency_pauses_ru: где паузы, запинки или повторы разрывают смысловую группу.",
-      "overall_clarity — ориентир, а не экзаменационная оценка: так и объясняй в rhythm_intonation_ru.",
+      "summary_ru: начни с ОДНОЙ самой важной правки и как её сделать; не более двух предложений.",
+      "Никаких числовых оценок, баллов и процентов разборчивости.",
+      "Если запись тихая, зашумлённая или не совпадает с эталонным текстом, верни word_scores, word_stress и drill_words пустыми массивами и честно объясни это в summary_ru. Ничего не выдумывай.",
       "Проверяй русскую ловушку оглушения: звонкие /b, d, g, v, z/ на конце не должны терять голос (bag/back, bed/bet).",
       "Проверяй длину гласных перед звонкими: в beat гласный обрывается, в bead тянется заметно дольше.",
       "Проверяй придыхание /p, t, k/ в начале ударного слога: pin, top, cat требуют короткого выдоха.",
@@ -647,6 +649,7 @@ export function parsePronunciationFeedback(raw) {
   /* v4.4 (P0-4): если модель не дала overall_clarity — честно null, а не подставные 70. */
   return {
     clarity: clampNumber(data.overall_clarity, 1, 100, null),
+    summary: cleanText(data.summary_ru, 600),
     words,
     rhythm: cleanText(data.rhythm_intonation_ru || data.rhythm_intonation, 600),
     wordStress: (Array.isArray(data.word_stress) ? data.word_stress : [])
@@ -1996,9 +1999,10 @@ export async function mount(container, ctx = {}) {
         timeoutMs: 45000
       });
       const parsed = parsePronunciationFeedback(data);
-      if (!parsed || !parsed.words.length) throw new Error("модель вернула ответ без разбора слов");
+      if (!parsed || (!parsed.words.length && !parsed.summary)) throw new Error("модель вернула ответ без разбора слов");
       renderFeedback(parsed, host);
-      if (Number.isFinite(parsed.clarity)) saveProgress(parsed);
+      /* v5.86: пустой разбор (тихая или чужая запись) в прогресс не идёт. */
+      if (parsed.words.length) saveProgress();
     } catch (error) {
       /* v5.69 (TASK 1): двойная точка «45 с..» больше не появляется — хвостовая
          точка сообщения снимается перед собственной точкой предложения. */
@@ -2008,11 +2012,11 @@ export async function mount(container, ctx = {}) {
     }
   }
 
-  function saveProgress(feedback) {
+  function saveProgress() {
     const progress = readJson(PRON_PROGRESS_LS, {});
     const data = progress && typeof progress === "object" ? progress : {};
     const sessions = Array.isArray(data.sessions) ? data.sessions : [];
-    sessions.unshift({ at: Date.now(), clarity: feedback.clarity });
+    sessions.unshift({ at: Date.now() });
     writeJson(PRON_PROGRESS_LS, { ...data, sessions: sessions.slice(0, 50) });
   }
 
@@ -2086,19 +2090,14 @@ export async function mount(container, ctx = {}) {
     const target = host.querySelector(".pron-feedback-host") || host;
     target.replaceChildren();
     const card = el("section", { class: "pron-result", "data-testid": "pron-result" });
-    const score = el("div", { class: "pron-score" });
+    /* v5.86: без числовых оценок — только главная правка словами. */
     if (feedback.demo) {
-      /* v5.43 (AUDIT-W3): у демо нет числовой оценки — только спокойная подпись. */
+      const score = el("div", { class: "pron-score" });
       score.append(el("span", { class: "pron-score-label", "data-testid": "pron-demo-score", text: "Пример разбора · без числовой оценки" }));
-    } else if (Number.isFinite(feedback.clarity)) {
-      score.append(
-        el("span", { class: "pron-score-value", text: String(feedback.clarity) }),
-        el("span", { class: "pron-score-label", text: "разборчивость / 100 · ориентир" })
-      );
-    } else {
-      score.append(el("span", { class: "pron-score-label", "data-testid": "pron-no-score", text: "Модель не дала общую оценку разборчивости — смотрите разбор слов ниже." }));
+      card.append(score);
+    } else if (feedback.summary) {
+      card.append(el("p", { class: "pron-rhythm", "data-testid": "pron-summary", text: "Главное сейчас · " + feedback.summary }));
     }
-    card.append(score);
     card.append(contourSvg(feedback));
 
     if (feedback.words.length) {

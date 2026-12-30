@@ -535,7 +535,8 @@ test("v5.80 T4: помета регистра и поля ударения/па�
   assert.equal(dictionary.withRegisterCue("дом", ""), "дом");
   const voice = await load("public/js/modules/pronunciation.js");
   const prompt = JSON.stringify(voice.buildPronunciationPrompt("I record it", "rp"));
-  for (const field of ["word_stress", "nuclear_stress_ru", "fluency_pauses_ru", "word_scores", "overall_clarity"]) assert.ok(prompt.includes(field), field);
+  for (const field of ["word_stress", "nuclear_stress_ru", "fluency_pauses_ru", "word_scores", "summary_ru"]) assert.ok(prompt.includes(field), field);
+  assert.equal(prompt.includes("overall_clarity"), false, "v5.86: числовой оценки в схеме больше нет");
   const parsed = voice.parsePronunciationFeedback({ overall_clarity: 70, word_scores: [], word_stress: [{ word: "record", expected: "reCORD", heard: "REcord", tip_ru: "Ударение на второй слог." }], nuclear_stress_ru: "Ядро на it.", fluency_pauses_ru: "Пауза после I." });
   assert.equal(parsed.wordStress[0].word, "record");
   assert.equal(parsed.nuclearStress, "Ядро на it.");
@@ -580,9 +581,9 @@ test("v5.80 CI: оболочка — 119 одинаковых путей, librar
   assert.deepEqual(shellPaths("public/js/offline.js"), sw);
   assert.equal(sw.at(-1), "./data/library.json");
   for (const [rel, needle] of [
-    ["public/sw.js", "ear-shell-v585-1"], ["public/js/offline.js", "ear-shell-v585-1"], ["public/js/offline.js", 'APP_RELEASE = "5.85"'],
-    ["public/js/profile.js", 'APP_VERSION = "5.85"'], ["public/js/backup_usb.js", 'APP_VERSION = "5.85"'], ["public/js/hub.js", "MONOLITH v5.85"],
-    ["public/js/guide.js", "v5.80"], ["README.md", "v5.80"], ["CURRENT_SPEC.md", "earApp v5.85"], [".github/workflows/pages.yml", "ear-shell-v585-1"]
+    ["public/sw.js", "ear-shell-v586-1"], ["public/js/offline.js", "ear-shell-v586-1"], ["public/js/offline.js", 'APP_RELEASE = "5.86"'],
+    ["public/js/profile.js", 'APP_VERSION = "5.86"'], ["public/js/backup_usb.js", 'APP_VERSION = "5.86"'], ["public/js/hub.js", "MONOLITH v5.86"],
+    ["public/js/guide.js", "v5.80"], ["README.md", "v5.80"], ["CURRENT_SPEC.md", "earApp v5.86"], [".github/workflows/pages.yml", "ear-shell-v586-1"]
   ]) assert.ok(read(rel).includes(needle), rel + " → " + needle);
 });
 

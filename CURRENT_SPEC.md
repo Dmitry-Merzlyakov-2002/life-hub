@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.85
+# CURRENT_SPEC — earApp v5.86
+
+## v5.86 — ИИ-движок (thinkingLevel, выбор моделей, дедлайн), веб-поиск в чате новостей, промпты и защита News Worker
+
+- Версии: `APP_VERSION=APP_RELEASE=5.86`, `SHELL_CACHE=ear-shell-v586-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.85 — Защита данных P0, две базы слов с пересборкой по частотности, фикс Cloze и секретных заметок
 

@@ -7,7 +7,7 @@
    Работает только через публичный window.earApp. Весь текст ИИ вставляется через createElement/textContent. */
 
 import { openInspector } from "./inspector.js";
-import { resolvePath, fetchJSON, recordDiagEvent } from "./storage.js";
+import { resolvePath, fetchJSON, recordDiagEvent, stripExamScores, AI_DATA_GUARD_TAIL, wrapAiData } from "./storage.js";
 import { findPhraseAudioSlice, pcm16ToWav } from "./audio.js";
 import { playback } from "./playback_controller.js";
 
@@ -112,10 +112,10 @@ export const MODEL_PRESETS = Object.freeze({
 /* v1.7: сохранённые модели, снятые с обслуживания или не работавшие, мягко заменяются при загрузке настроек.
    v5.3 (DEV-32): gemini-3.5-flash → стабильный 3.8-flash; «lite» остаётся lite-веткой. */
 export const LEGACY_MODEL_FIXES = Object.freeze({
-  geminiMain: { "gemini-2.5-flash": "gemini-4-hydrogen", "gemini-2.5-pro": "gemini-3-flash-preview", "gemini-4-argon": "gemini-4-carbon", "gemini-3.7-flash": "gemini-3-flash-preview", "gemini-3.5-flash": "gemini-3-flash-preview", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.1-pro-preview-customtools": "gemini-3.1-pro-preview" },
+  geminiMain: { "gemini-2.5-flash": "gemini-4-hydrogen", "gemini-2.5-pro": "gemini-3-flash-preview", "gemini-4-argon": "gemini-4-carbon", "gemini-3.7-flash": "gemini-3-flash-preview", "gemini-3.5-flash": "gemini-3-flash-preview", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.1-pro-preview-customtools": "gemini-3.1-pro-preview", "gemini-2.0-flash": "gemini-3-flash-preview", "gemini-2.0-flash-lite": "gemini-3.5-flash-lite" },
   geminiLite: { "gemini-2.5-flash-lite": "gemini-3.5-flash-lite", "gemini-2.5-flash": "gemini-3.5-flash-lite", "gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite", "gemini-3.5-flash": "gemini-3-flash-preview", "gemini-4-argon": "gemini-4-carbon" },
-  groqMain: { "llama-3.3-70b-versatile": "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b": "openai/gpt-oss-120b" },
-  openrouterMain: { "z-ai/glm-latest:free": "openrouter/free", "~z-ai/glm-latest:free": "openrouter/free", "recursive/flint-latest:free": "openrouter/free", "~recursive/flint-latest:free": "openrouter/free" }
+  groqMain: { "llama-3.3-70b-versatile": "openai/gpt-oss-120b", "openai/gpt-oss-safeguard-20b": "openai/gpt-oss-120b", "qwen/qwen3-32b": "openai/gpt-oss-120b", "qwen/qwen3.6-27b": "qwen/qwen3.8-27b", "llama-3.1-8b-instant": "openai/gpt-oss-20b" },
+  openrouterMain: { "z-ai/glm-latest:free": "openrouter/free", "~z-ai/glm-latest:free": "openrouter/free", "recursive/flint-latest:free": "openrouter/free", "~recursive/flint-latest:free": "openrouter/free", "deepseek/deepseek-r1:free": "openrouter/free", "qwen/qwen3-235b-a22b:free": "openrouter/free", "meta-llama/llama-3.3-70b-instruct:free": "openrouter/free", "google/gemma-3-27b-it:free": "openrouter/free" }
 });
 export const DEFAULT_AI = Object.freeze({
   enabled: true, consentAccepted: false, consentState: "unset", level: "B2", minPriority: 7, nightHide: false, explainLang: "ru",
@@ -131,7 +131,8 @@ export const REQUEST_TIMEOUT_MS = 32000;
 export const HOLD_MAX_MS = 120000;
 export const PING_TIMEOUT_MS = 30000;
 export const PING_TIMEOUT_GEMINI_MS = 48000;
-export const PING_MAX_OUTPUT_TOKENS = 256;
+/* v5.86: у thinking-моделей 256 токенов могли целиком уйти в рассуждения. */
+export const PING_MAX_OUTPUT_TOKENS = 512;
 export const MAIN_ANALYSIS_TIMEOUT_MS = 70000;
 /* v2.6: профиль deep — скрытые токены рассуждений не должны обрезать JSON, поэтому таймаут и лимиты токенов больше. */
 export const DEEP_ANALYSIS_TIMEOUT_MS = 105000;
@@ -145,6 +146,43 @@ export function effectiveThinking(profile = "fast", userMode = "balanced") {
   return profile === "deep" ? "deep" : "balanced";
 }
 export const THINKING_FALLBACK_BUDGET = 128;
+/* v5.86: «размышление» настраивается строго по семейству модели.
+   Gemini 3.x / 4 принимают thinkingLevel, Gemini 2.5 — thinkingBudget.
+   Оба поля вместе не отправляются никогда. */
+export function geminiThinkingFamily(model = "") {
+  const id = String(model || "").trim().toLowerCase().replace(/^models\//, "");
+  if (/^gemini-(?:[34](?!\d)|helium|flash-latest|flash-lite-latest|pro-latest)/.test(id)) return "level";
+  if (/^gemini-2\.5/.test(id)) return "budget";
+  return "";
+}
+/* По таблице ai.google.dev: Gemini 4, 3.7/3.8 Flash и Pro не знают «minimal» — для них минимум «low». */
+export function minimalThinkingLevel(model = "") {
+  const id = String(model || "").trim().toLowerCase().replace(/^models\//, "");
+  return /^gemini-(?:4(?!\d)|3\.[78](?!\d)|3\.1-pro|3-pro|flash-latest|pro-latest)/.test(id) ? "low" : "minimal";
+}
+export function normalizeThinkingMode(value) {
+  const mode = String(value ?? "").trim().toLowerCase();
+  if (["off", "none", "min", "minimal", "fast"].includes(mode)) return "fast";
+  if (mode === "balanced" || mode === "medium") return "balanced";
+  if (mode === "deep" || mode === "high") return "deep";
+  return mode === "auto" ? "auto" : "";
+}
+export const SHORT_TASK_MAX_TOKENS = 1536;
+/* Явный thinking и явный профиль главнее; короткий интерактивный ответ без профиля идёт без рассуждений. */
+export function resolveThinkingMode({ thinking, profile, maxOutputTokens, userMode = "balanced" } = {}) {
+  const explicit = normalizeThinkingMode(thinking);
+  if (explicit) return explicit;
+  if (profile === "fast") return "fast";
+  if (profile === "deep") return effectiveThinking("deep", userMode);
+  const cap = Number(maxOutputTokens) || 0;
+  if (profile !== "balanced" && cap > 0 && cap <= SHORT_TASK_MAX_TOKENS) return "fast";
+  return effectiveThinking("balanced", userMode);
+}
+/* v5.86: общий потолок всей цепочки ключей и моделей, чтобы сбои не тянулись минутами. */
+export const CHAIN_DEADLINE_FAST_MS = 45000;
+export const CHAIN_DEADLINE_DEEP_MS = 120000;
+/* v5.86: фильтр оценок и <data>-обёртка живут в storage.js — им пользуются все модули. */
+export { stripExamScores, AI_DATA_GUARD_TAIL, wrapAiData };
 /* v5.69 (TASK 1): разбор произношения — это звук, а не рассуждение.
    Порядок моделей фиксирован: сначала быстрый Flash, затем его лёгкая версия,
    и только потом остальные Gemini-модели ключа. Одна попытка не дольше 15 с,
@@ -152,8 +190,9 @@ export const THINKING_FALLBACK_BUDGET = 128;
 export const AUDIO_MODEL_PREFERENCE = Object.freeze([
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
-  "gemini-2.0-flash",
-  "gemini-2.0-flash-lite"
+  /* v5.86: 2.0-модели выключены — вместо них действующие аудио-модели. */
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash-lite"
 ]);
 export const AUDIO_ATTEMPT_TIMEOUT_MS = 15000;
 export const AUDIO_MAX_ATTEMPTS = 3;
@@ -1051,17 +1090,17 @@ export function buildLinks(keys, models) {
 export const AI_TIER_MODELS = Object.freeze({
   1: Object.freeze({
     gemini: Object.freeze(["gemini-3-flash-preview", "gemini-3.5-flash-lite"]),
-    groq: Object.freeze(["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "qwen/qwen3.6-27b"]),
+    groq: Object.freeze(["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]),
     cohere: Object.freeze(["command-a-plus-05-2026", "command-a-reasoning-08-2025", "command-a-03-2025"]),
-    openrouter: Object.freeze(["openrouter/free", "deepseek/deepseek-r1:free", "qwen/qwen3-235b-a22b:free"]),
+    openrouter: Object.freeze(["openrouter/free"]),
     huggingface: Object.freeze(["Qwen/Qwen3-32B", "meta-llama/Llama-3.3-70B-Instruct", "Qwen/Qwen2.5-72B-Instruct", "openai/gpt-oss-120b"]),
     custom: Object.freeze([])
   }),
   2: Object.freeze({
     gemini: Object.freeze(["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash-lite", "gemma-3-27b-it"]),
-    groq: Object.freeze(["qwen/qwen3-32b", "openai/gpt-oss-20b"]),
+    groq: Object.freeze(["openai/gpt-oss-20b"]),
     cohere: Object.freeze(["command-r-plus-08-2024", "command-r-08-2024"]),
-    openrouter: Object.freeze(["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free"]),
+    openrouter: Object.freeze([]),
     huggingface: Object.freeze(["Qwen/Qwen2.5-72B-Instruct", "meta-llama/Llama-3.3-70B-Instruct"]),
     custom: Object.freeze([])
   }),
@@ -1090,7 +1129,7 @@ export const NEWS_JSON_TIER1 = Object.freeze({
   gemini: Object.freeze(["gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]),
   groq: Object.freeze(["openai/gpt-oss-120b"]),
   cohere: Object.freeze(["command-a-plus-05-2026", "command-a-03-2025"]),
-  openrouter: Object.freeze(["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"])
+  openrouter: Object.freeze(["openrouter/free"])
 });
 export const NEWS_JSON_TIER2 = Object.freeze([
   Object.freeze({ provider: "gemini", model: "gemini-3.5-flash-lite" }),
@@ -1098,7 +1137,6 @@ export const NEWS_JSON_TIER2 = Object.freeze([
   Object.freeze({ provider: "cohere", model: "command-r-plus-08-2024" }),
   Object.freeze({ provider: "cohere", model: "command-r-08-2024" }),
   Object.freeze({ provider: "groq", model: "qwen/qwen3.8-27b" }),
-  Object.freeze({ provider: "groq", model: "qwen/qwen3-32b" }),
   Object.freeze({ provider: "groq", model: "openai/gpt-oss-20b" })
 ]);
 /* v5.33: быстрый профиль новостей — сначала Groq GPT-OSS 120B, затем Gemini 3.x
@@ -1219,7 +1257,14 @@ export function buildNewsTranslateLinks(keys) {
   for (const row of NEWS_TRANSLATE_MODELS) pushNewsLinks(links, buckets, 1, row.provider, row.model, { allowTranslateModel: true });
   return links;
 }
-export function buildTieredLinks(keys, { profile = "reasoning", customModel = "" } = {}) {
+/* v5.86 (P1-11): модель, выбранная в настройках, всегда первая у своего провайдера;
+   модели уровней остаются резервом за ней. */
+export function userModelsFor(provider, userModels = null, deep = false) {
+  const slots = provider === "gemini" ? (deep ? ["geminiDeep", "geminiMain", "geminiLite"] : ["geminiMain", "geminiLite"])
+    : provider === "groq" ? ["groqMain"] : provider === "openrouter" ? ["openrouterMain"] : [];
+  return [...new Set(slots.map(slot => String(userModels?.[slot] || "").trim()).filter(isTextModelId))];
+}
+export function buildTieredLinks(keys, { profile = "reasoning", customModel = "", userModels = null, deep = false } = {}) {
   const view = keysView(keys), e = expandKeys(view), links = [];
   const order = AI_TIER_PROVIDER_ORDER[profile] || AI_TIER_PROVIDER_ORDER.reasoning;
   const customReady = customAiReady(view);
@@ -1227,7 +1272,9 @@ export function buildTieredLinks(keys, { profile = "reasoning", customModel = ""
     for (const provider of order) {
       const list = provider === "custom" ? (tier === 1 && customReady ? [view.customApiKey] : []) : (e[provider] || []);
       if (!list.length) continue;
-      const models = provider === "custom" ? [String(customModel || view.customModel || "").trim()].filter(Boolean) : tierModelsFor(profile, tier, provider);
+      const chosen = userModelsFor(provider, userModels, deep);
+      const tiered = provider === "custom" ? [] : tierModelsFor(profile, tier, provider).filter(model => !chosen.includes(model));
+      const models = provider === "custom" ? [String(customModel || view.customModel || "").trim()].filter(Boolean) : tier === 1 ? [...chosen, ...tiered] : tiered;
       for (const model of models) {
         for (let index = 0; index < list.length; index++) {
           const key = list[index], hash = keyHash(key);
@@ -1408,12 +1455,20 @@ export function rawApiError(status, bodyText) {
 
 /* v1.8: thinkingConfig. override: "min" (бюджет 128) или "none" (без поля) — запоминается на сессию после HTTP 400 про thinking. */
 export const isNoThinkingModel = model => /lite|gemma/i.test(String(model || ""));
-export function resolveThinkingConfig(mode = "balanced", override = null, model = "") {
+export function resolveThinkingConfig(mode = "balanced", override = null, model = "", { noMinimal = false } = {}) {
   if (override === "none") return null;
-  if (override === "min") return { thinkingBudget: THINKING_FALLBACK_BUDGET };
+  mode = normalizeThinkingMode(mode) || mode;
+  const family = geminiThinkingFamily(model);
+  if (family === "level") {
+    const floor = noMinimal ? "low" : minimalThinkingLevel(model);
+    if (override === "min" || mode === "fast") return { thinkingLevel: floor };
+    if (mode === "balanced") return { thinkingLevel: "medium" };
+    return mode === "deep" ? { thinkingLevel: "high" } : null;
+  }
+  if (override === "min") return /gemma/i.test(String(model || "")) ? null : { thinkingBudget: family === "budget" ? THINKING_BUDGETS.fast : THINKING_FALLBACK_BUDGET };
   /* v5.53: fast — это явный zero-thinking, даже для lite-моделей. */
   if (mode === "fast") return { thinkingBudget: THINKING_BUDGETS.fast };
-  if (isNoThinkingModel(model)) return null;
+  if (family !== "budget" && isNoThinkingModel(model)) return null;
   if (mode === "balanced") return { thinkingBudget: THINKING_BUDGETS.balanced };
   if (mode === "deep") return { thinkingBudget: THINKING_BUDGETS.deep };
   return null;
@@ -1423,14 +1478,16 @@ export const isThinkingError = text => /thinking(?:config|budget)?/i.test(String
 
 /* v5.16: payload для Gemini с google_search. responseMimeType здесь запрещён:
    grounding и строгий JSON-режим несовместимы, иначе API отвечает 400 INVALID_ARGUMENT. */
-export function buildGroundedGeminiPayload({ system = "", user = "", search = true, maxTokens = 1200, temperature = 0.3 } = {}) {
+export function buildGroundedGeminiPayload({ system = "", user = "", search = true, maxTokens = 1200, temperature = 0.3, model = "" } = {}) {
   return {
     systemInstruction: { parts: [{ text: String(system || "") }] },
     contents: [{ role: "user", parts: [{ text: String(user || "") }] }],
     ...(search ? { tools: [{ google_search: {} }] } : {}),
     generationConfig: {
       temperature: Number.isFinite(temperature) ? Math.min(2, Math.max(0, temperature)) : 0.3,
-      maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200))
+      maxOutputTokens: Math.max(128, Math.floor(Number(maxTokens) || 1200)),
+      /* v5.86: поиск — интерактивный ответ, скрытые рассуждения не должны съедать его. */
+      ...(geminiThinkingFamily(model) === "level" ? { thinkingConfig: { thinkingLevel: minimalThinkingLevel(model) } } : {})
     }
   };
 }
@@ -1441,7 +1498,7 @@ export function buildRequest(link, system, user, opts = {}) {
   if (link.provider === "gemini") {
     const temperature = Number.isFinite(opts.temperature) ? Math.min(2, Math.max(0, opts.temperature)) : DEFAULT_TEMPERATURE;
     const generationConfig = { ...(opts.plain ? {} : { responseMimeType: "application/json" }), temperature };
-    const thinking = resolveThinkingConfig(opts.thinking, opts.thinkingOverride, link.model);
+    const thinking = resolveThinkingConfig(opts.thinking, opts.thinkingOverride, link.model, { noMinimal: opts.noMinimal === true });
     if (thinking) generationConfig.thinkingConfig = thinking;
     if (Number.isFinite(opts.maxOutputTokens) && opts.maxOutputTokens > 0) generationConfig.maxOutputTokens = Math.floor(opts.maxOutputTokens);
     return {
@@ -1529,7 +1586,7 @@ export class ProviderChain {
     const loaded = loadCooldowns(globalThis.localStorage, this.now());
     this.cooldown = loaded.out; this.cooldownKinds = loaded.kinds; this.rr = new Map();
     this.mainTimeoutMs = mainTimeoutMs; this.deepTimeoutMs = deepTimeoutMs; this.getThinking = getThinking; this.onAttempt = onAttempt;
-    this.thinkingOverride = new Map(); this.noThinkingModels = new Set(); this.current = null;
+    this.thinkingOverride = new Map(); this.noThinkingModels = new Set(); this.noMinimalModels = new Set(); this.current = null;
     this.authSkips = new Map(); this.modelSkips = new Map(); this.providerSkips = new Map(); this.paymentSkips = new Map();
     this.lastOk = null; this.lastError = null;
   }
@@ -1569,8 +1626,10 @@ export class ProviderChain {
 
   async callLink(link, system, user, signal, opts = {}) {
     const deepProfile = opts.profile === "deep";
-    const timeoutMs = opts.timeoutMs ?? (link.id === "geminiDeep" ? this.deepTimeoutMs : link.id === "gemini" ? (deepProfile ? this.deepTimeoutMs : this.mainTimeoutMs) : this.timeoutMs);
-    const mode = opts.thinking ?? effectiveThinking(opts.profile || "fast", this.getThinking());
+    const ownTimeout = opts.timeoutMs ?? (link.id === "geminiDeep" ? this.deepTimeoutMs : link.id === "gemini" ? (deepProfile ? this.deepTimeoutMs : this.mainTimeoutMs) : this.timeoutMs);
+    /* v5.86: попытка не может пережить общий лимит цепочки. */
+    const timeoutMs = Number.isFinite(opts.deadlineAt) ? Math.max(1, Math.min(ownTimeout, opts.deadlineAt - this.now())) : ownTimeout;
+    const mode = resolveThinkingMode({ thinking: opts.thinking, profile: opts.profile, maxOutputTokens: opts.maxOutputTokens, userMode: this.getThinking() });
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
@@ -1581,7 +1640,8 @@ export class ProviderChain {
       let probing = false, truncRetried = false, emptyRetried = false;
       let maxOutput = opts.maxOutputTokens;
       for (let attempt = 0; ; attempt++) {
-        const { url, init } = buildRequest(link, system, user, { thinking: mode, thinkingOverride: override, maxOutputTokens: maxOutput, temperature: opts.temperature, plain: opts.plain });
+        const noMinimal = this.noMinimalModels.has(link.model);
+        const { url, init } = buildRequest(link, system, user, { thinking: mode, thinkingOverride: override, noMinimal, maxOutputTokens: maxOutput, temperature: opts.temperature, plain: opts.plain });
         const response = await this.fetchImpl(url, { ...init, signal: controller.signal });
         /* Модель запоминается как «без thinking» только после того, как повтор без thinkingConfig не вернул HTTP 400. */
         if (probing) {
@@ -1590,16 +1650,27 @@ export class ProviderChain {
         }
         if (response.ok) {
           const data = await response.json();
-          /* v2.8.1: обрезка по MAX_TOKENS при включённом thinking — один повтор на той же модели с меньшим бюджетом. */
-          if (!truncRetried && isMaxTokens(link, data) && (resolveThinkingConfig(mode, override, link.model)?.thinkingBudget || 0) > 0) {
-            truncRetried = true; override = override === "min" ? "none" : "min"; continue;
+          /* v2.8.1: обрезка по MAX_TOKENS — один повтор на той же модели с минимальным thinking.
+             v5.86: thinkingConfig не выбрасывается (иначе Gemini 3/4 думают на «high»), а потолок растёт. */
+          if (!truncRetried && isMaxTokens(link, data)) {
+            const config = resolveThinkingConfig(mode, override, link.model, { noMinimal });
+            const thinkingOn = (config?.thinkingBudget || 0) > 0 || ["low", "medium", "high"].includes(config?.thinkingLevel);
+            const family = geminiThinkingFamily(link.model);
+            const cramped = Boolean(family) && Number(maxOutput) > 0 && Number(maxOutput) < 2048;
+            if (thinkingOn || cramped) {
+              truncRetried = true;
+              if (override !== "none") override = "min";
+              if (family && !opts.plain) maxOutput = Math.max(2048, Math.floor(Number(maxOutput) || 0));
+              else if (cramped) maxOutput = 2048;
+              continue;
+            }
           }
           /* v5.60: thinking-модель потратила весь бюджет на рассуждения и не
-             оставила видимого текста. Один честный повтор: без thinking и с
-             расширенным потолком, чтобы ответ гарантированно поместился. */
+             оставила видимого текста. Один честный повтор: минимальный thinking
+             и расширенный потолок, чтобы ответ гарантированно поместился. */
           if (!emptyRetried && link.provider === "gemini" && !hasVisibleGeminiText(data)) {
             emptyRetried = true;
-            override = "none";
+            if (override !== "none") override = "min";
             maxOutput = Math.max(2048, Math.floor(Number(opts.maxOutputTokens) || 0));
             continue;
           }
@@ -1613,8 +1684,9 @@ export class ProviderChain {
         const raw = rawApiError(response.status, detail);
         const authKey = response.status === 400 && link.provider === "gemini" && isAuthKeyError(detail + " " + raw);
         /* v5.6 (P0-05): повтор без thinkingConfig только если 400 действительно про thinking. */
-        if (response.status === 400 && link.provider === "gemini" && !authKey && attempt < 2 && isThinkingError(detail + " " + raw)) {
-          const had = resolveThinkingConfig(mode, override, link.model);
+        if (response.status === 400 && link.provider === "gemini" && !authKey && attempt < 3 && isThinkingError(detail + " " + raw)) {
+          const had = resolveThinkingConfig(mode, override, link.model, { noMinimal });
+          if (had?.thinkingLevel === "minimal") { this.noMinimalModels.add(link.model); continue; }
           if (had) { override = "none"; probing = true; continue; }
         }
         /* v1.9: статус не маскируется — 400/403/404 остаются собой, сырая причина уходит в диагностику. */
@@ -1630,10 +1702,10 @@ export class ProviderChain {
 
   /* Каскад: все ключи Gemini Main → Groq → OpenRouter → Gemini Lite. Cooldown привязан к конкретному ключу. */
   async run(options = {}) {
-    return this.runTiered({ ...options, profile: tierProfileFor(options.profile) });
+    return this.runTiered({ ...options, requestProfile: options.requestProfile ?? options.profile, profile: tierProfileFor(options.profile) });
   }
 
-  async runTiered({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "reasoning", onStatus = null, plain = false } = {}) {
+  async runTiered({ system, user, validate, signal, timeoutMs, thinking, maxOutputTokens, temperature, profile = "reasoning", requestProfile = "", deadlineMs, onStatus = null, plain = false } = {}) {
     const keys = this.getKeys();
     const view = keysView(keys);
     const models = this.getModels() || {};
@@ -1642,10 +1714,14 @@ export class ProviderChain {
     const isNews = kind === "news_json" || kind === "news_translate" || isFastNews;
     /* v5.19: у новостей свой каскад моделей — без plain-text translate и 7B.
        v5.33: у быстрого профиля свой порядок провайдеров и свои потолки времени. */
+    /* v5.86 (P1-09): «deep» — только когда его явно просят; короткие ответы идут без рассуждений. */
+    const wanted = String(requestProfile || profile || "");
+    const shortTask = Number(maxOutputTokens) > 0 && Number(maxOutputTokens) <= SHORT_TASK_MAX_TOKENS;
+    const linkProfile = isNews ? "fast" : ["fast", "balanced", "deep"].includes(wanted) ? wanted : shortTask ? "fast" : "balanced";
     const links = isFastNews ? buildNewsFastLinks(keys)
       : kind === "news_json" ? buildNewsCurationLinks(keys)
       : kind === "news_translate" ? buildNewsTranslateLinks(keys)
-      : buildTieredLinks(keys, { profile: kind === "translate" ? "translate" : kind === "fast" ? "fast" : "reasoning", customModel: view.customModel || models.customModel });
+      : buildTieredLinks(keys, { profile: kind === "translate" ? "translate" : kind === "fast" ? "fast" : "reasoning", customModel: view.customModel || models.customModel, userModels: models, deep: linkProfile === "deep" });
     /* v5.19: попытка новостей не может длиться дольше 18 с.
        v5.33: быстрая новостная попытка обрывается за 13 с и не тянет thinking. */
     /* v5.48: у news_json свой жёсткий потолок попытки — 22 с и ни секунды больше. */
@@ -1657,8 +1733,12 @@ export class ProviderChain {
         : timeoutMs;
     /* v5.53: любой новостной профиль идёт без скрытых thinking-токенов. */
     const newsThinking = isNews ? "fast" : thinking;
-    const linkProfile = isNews ? "fast" : kind === "translate" ? "balanced" : "deep";
     const t0 = this.now();
+    /* v5.86 (P2-02): общий дедлайн всей цепочки. Крупные ответы (4096+) получают «глубокий» лимит. */
+    const heavy = linkProfile === "deep" || Number(maxOutputTokens) >= 4096;
+    const chainMs = Number(deadlineMs) > 0 ? Number(deadlineMs) : Math.max(heavy ? CHAIN_DEADLINE_DEEP_MS : CHAIN_DEADLINE_FAST_MS, Number(timeoutMs) || 0);
+    const deadlineAt = t0 + chainMs;
+    let expired = false;
     const emit = (event, kind = "") => {
       const payload = { ...event, kind, seconds: Math.max(0, Math.floor((this.now() - t0) / 1000)) };
       dispatchAiStatus(payload);
@@ -1679,13 +1759,14 @@ export class ProviderChain {
       if (this.isProviderSkipped(link.provider)) { last = last || new AiError("Провайдер на паузе после сетевой ошибки", 0, link.id); networkHits++; emit({ ...base, phase: "run" }, "cors"); continue; }
       if (this.isModelSkipped(link.provider, link.model)) { last = last || new AiError("Модель пропущена после 404/400", 404, link.id); modelHits++; emit({ ...base, phase: "run" }, "model"); continue; }
       const started = this.now();
+      if (deadlineAt - started < 250) { expired = true; break; }
       this.current = { provider: link.provider, model: link.model, link: link.id, since: started, tier: link.tier };
       try { this.onAttempt?.(this.current); } catch { /* UI не должен ломать запрос */ }
       emit({ ...base, phase: "run" });
       try {
         const raw = await this.callLink(link, system, user, signal, {
           timeoutMs: attemptTimeoutMs, thinking: newsThinking, maxOutputTokens, temperature,
-          profile: linkProfile, plain
+          profile: linkProfile, plain, deadlineAt
         });
         const text = stripThinkingOutput(raw);
         if (!text || isAiRefusalText(text)) throw new AiError("Модель вернула пустой или отказной ответ.", 0, link.id);
@@ -1739,6 +1820,10 @@ export class ProviderChain {
         }
         if (error?.status === 429) continue;
       }
+    }
+    if (expired) {
+      emit({ phase: "fail", reason: "истёк общий лимит времени" });
+      throw Object.assign(new AiError(`ИИ не ответил за ${Math.round(chainMs / 1000)} с — истёк общий лимит цепочки`, Number(last?.status) || 0), { deadline: true });
     }
     const reason = limitHits && !authHits && !networkHits && !modelHits ? "все ключи упёрлись в лимит"
       : authHits && !networkHits ? "ключи не приняты провайдерами"
@@ -1859,7 +1944,7 @@ export async function pingConfiguredKey(link, fetchImpl, { timeoutMs = 8000, now
   const t0 = now(), fn = fetchImpl || ((...a) => globalThis.fetch(...a));
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), Math.max(2000, Number(timeoutMs) || 8000));
   try {
-    const { url, init } = buildRequest(link, "Reply OK", "Reply OK", { maxOutputTokens: 256, temperature: 0, plain: true });
+    const { url, init } = buildRequest(link, "Reply OK", "Reply OK", { maxOutputTokens: PING_MAX_OUTPUT_TOKENS, temperature: 0, plain: true, thinking: "fast" });
     const res = await fn(url, { ...init, signal: ctl.signal });
     const ms = Math.max(0, Math.round(now() - t0));
     if (res.ok) return { state: "ok", status: res.status, ms, ok: true };
@@ -3513,10 +3598,10 @@ export function installAiTutor(app) {
     refreshers.push(() => { lang.value = o().explainLang; });
     body.append(row("Язык объяснений", lang));
     const think = $el("select"); think.id = "ai-gemini-thinking";
-    for (const [v, t] of [["fast", "Быстро — без рассуждений (budget 0)"], ["balanced", "Сбалансированно — budget 512 (по умолчанию)"], ["deep", "Глубоко — budget 2048 для IELTS и разбора фразы"], ["auto", "Авто — решает модель"]]) { const op = $el("option", undefined, t); op.value = v; think.append(op); }
+    for (const [v, t] of [["fast", "Быстро — без рассуждений"], ["balanced", "Сбалансированно — средние рассуждения (по умолчанию)"], ["deep", "Глубоко — для IELTS и разбора фразы"], ["auto", "Авто — решает модель"]]) { const op = $el("option", undefined, t); op.value = v; think.append(op); }
     think.addEventListener("change", () => store.update({ geminiThinking: think.value }));
     refreshers.push(() => { think.value = o().geminiThinking; });
-    body.append(row("Рассуждения Gemini", think), $el("p", "muted small", "Если модель не принимает бюджет рассуждений (HTTP 400), приложение само повторит запрос без него и запомнит это до перезапуска."));
+    body.append(row("Рассуждения Gemini", think), $el("p", "muted small", "Короткие ответы (перевод, задачи, чаты) всегда идут почти без рассуждений. Если модель не принимает настройку (HTTP 400), приложение само повторит запрос и запомнит это до перезапуска."));
     const ahead = $el("select"); ahead.id = "ai-prefetch-ahead";
     for (const n of PREFETCH_AHEAD_VALUES) {
       const op = $el("option", undefined, n === "all" ? "Вся глава" : `+${n} ${n === 1 ? "блок" : "блока"}${n === 2 ? " (по умолчанию)" : ""}`);
@@ -4293,7 +4378,7 @@ export function installAiTutor(app) {
     hasKeys: () => hasAnyKey(keys), attachDictation,
     ieltsCache: { listDrills: () => cache.listDrills(), putDrills: items => cache.putDrills(items), deleteDrill: key => cache.deleteDrill(key), clearDrills: () => cache.clearDrills() },
     /* v2.4: публичный JSON-шлюз (каскад провайдеров, cooldown, счётчик, согласие, пауза фона). */
-    async callText({system,user,timeoutMs,signal,maxTokens,profile="reasoning",validate=null,onStatus=null,plain=false} = {}) {
+    async callText({system,user,timeoutMs,signal,maxTokens,profile="reasoning",thinking,temperature,deadlineMs,validate=null,onStatus=null,plain=false} = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.",0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.",0);
       if (!online()) throw new AiError("Нет сети.",0);
@@ -4303,7 +4388,9 @@ export function installAiTutor(app) {
       const diagT0 = Date.now();
       let out;
       try {
-        out = await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:tierProfile,tierProfile,validate,tiered:true,onStatus,plain});
+        /* v5.86 (P1-10): короткий текст по умолчанию без скрытых рассуждений. */
+        const mode = thinking ?? (profile === "deep" ? undefined : "fast");
+        out = await manualRun({system,user,timeoutMs,signal,maxOutputTokens:maxTokens,profile:tierProfile,tierProfile,requestProfile:profile,thinking:mode,temperature,deadlineMs,validate,tiered:true,onStatus,plain});
       } catch (error) {
         try { recordDiagEvent("ai", "call", `fail ${Date.now() - diagT0}ms text${plain ? " plain" : ""}`); } catch { /* журнал не критичен */ }
         throw error;
@@ -4311,7 +4398,7 @@ export function installAiTutor(app) {
       try { recordDiagEvent("ai", "call", `${out.provider}/${out.model} ok ${Date.now() - diagT0}ms text${plain ? " plain" : ""}`); } catch { /* журнал не критичен */ }
       return {text:out.result,provider:out.provider,model:out.model};
     },
-    async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, validateData = null, onStatus = null } = {}) {
+    async callJson({ system, user, timeoutMs, signal, maxTokens, profile = "reasoning", temperature, thinking, deadlineMs, validateData = null, onStatus = null } = {}) {
       if (!String(system || "").trim() || !String(user || "").trim()) throw new AiError("Пустой запрос к ИИ.", 0);
       if (!hasAnyKey(keys)) throw new AiError("Добавьте API-ключ в настройках ИИ.", 0);
       if (!online()) throw new AiError("Нет сети.", 0);
@@ -4322,7 +4409,7 @@ export function installAiTutor(app) {
       try {
       res = await manualRun({
         system, user, signal, timeoutMs, maxOutputTokens: maxTokens, temperature, thinking, tiered: true,
-        tierProfile, onStatus, profile: tierProfile,
+        tierProfile, onStatus, profile: tierProfile, requestProfile: profile, deadlineMs,
         validate: text => {
           let data;
           try { data = JSON.parse(extractJsonText(text)); } catch { throw new AiParseError("Ответ ИИ не JSON."); }
@@ -4398,7 +4485,11 @@ export function installAiTutor(app) {
             let withThinking = true;
             for (let attempt = 0; attempt < 2; attempt += 1) {
               const generationConfig = { responseMimeType: "application/json", temperature: 0.2, maxOutputTokens: Math.max(64, Math.floor(Number(maxTokens) || 1200)) };
-              if (withThinking) generationConfig.thinkingConfig = { thinkingBudget: AUDIO_THINKING_BUDGET };
+              if (withThinking) {
+                /* v5.86: Gemini 3/4 — thinkingLevel, 2.5 — thinkingBudget 0. */
+                if (geminiThinkingFamily(link.model) === "level") generationConfig.thinkingConfig = { thinkingLevel: minimalThinkingLevel(link.model) };
+                else generationConfig.thinkingConfig = { thinkingBudget: AUDIO_THINKING_BUDGET };
+              }
               const res = await fetch(url, {
                 method: "POST",
                 signal: ctl.signal,
@@ -4472,17 +4563,23 @@ export function installAiTutor(app) {
             signal.addEventListener("abort", relay, { once: true });
           }
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(link.model)}:generateContent`;
-          const res = await fetch(url, {
+          /* v5.86 (P2-01): чек читается без долгих рассуждений и с запасом под JSON. */
+          const send = withThinking => fetch(url, {
             method: "POST",
             signal: ctl.signal,
             headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: system }] },
               contents: [{ role: "user", parts: [{ text: user }, { inlineData: { mimeType: String(mimeType || "image/jpeg"), data: image } }] }],
-              generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 800 },
+              generationConfig: {
+                responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 2048,
+                ...(withThinking ? { thinkingConfig: resolveThinkingConfig("fast", null, link.model) } : {})
+              },
               safetySettings: GEMINI_SAFETY.map(item => ({ ...item }))
             })
           });
+          let res = await send(true);
+          if (res.status === 400 && /thinking/i.test(await res.clone?.().text?.().catch(() => "") || "")) res = await send(false);
           if (!res.ok) {
             lastError = new AiError("Gemini: " + rawApiError(res.status, await res.text()), res.status, link.id);
             bumpProviderUsage("gemini", "errors");
@@ -4551,7 +4648,7 @@ export function installAiTutor(app) {
               method: "POST",
               signal: ctl.signal,
               headers: { "Content-Type": "application/json", "x-goog-api-key": link.key },
-              body: JSON.stringify(buildGroundedGeminiPayload({ system, user, search, maxTokens }))
+              body: JSON.stringify(buildGroundedGeminiPayload({ system, user, search, maxTokens, model: modelId }))
             } : {
               method: "POST",
               signal: ctl.signal,

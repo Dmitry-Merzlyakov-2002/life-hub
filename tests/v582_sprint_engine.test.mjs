@@ -1,4 +1,4 @@
-/* v5.85: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
+/* v5.86: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
    приоритета, ротацию, лемматизатор, cloze, надгробия и мост Clayden. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 /* Windows-safe: пути только через fileURLToPath(new URL(..., import.meta.url)). */
 const repoPath = rel => fileURLToPath(new URL("../" + rel, import.meta.url));
 
-/* v5.85: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
+/* v5.86: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
    SHELL_PATHS остался ровно 119 путей. Тесты исполняют тот же исходник, что и
    приложение: импорты отрезаем, потому что в сниппете нет части пакетов. */
 const coreSource = fs.readFileSync(repoPath("public/js/srs.js"), "utf8")
@@ -237,7 +237,7 @@ test("v5.82 привычки: дубль «Пропылесосить» схло
   assert.deepEqual(out.map(item => item.id).sort(), ["h2", "h3"]);
 });
 
-/* ============ v5.85: призраки не воскресают ============ */
+/* ============ v5.86: призраки не воскресают ============ */
 
 test("v5.84 привычки: дубль схлопывается по name (реальная схема habits.js)", () => {
   const habits = [
@@ -397,11 +397,11 @@ test("v5.82 Zero-XSS и Safari: без innerHTML и lookbehind в новых м�
 test("v5.82 polish: Escape слоёв Атмосферы, архивные запреты и bump тестов", () => {
   const ambient = fs.readFileSync(repoPath("public/js/ambient_fx.js"), "utf8");
   const hub = fs.readFileSync(repoPath("public/js/hub.js"), "utf8");
-  /* v5.85 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
+  /* v5.86 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
   assert.match(ambient, /function closeTopmostAmbienceLayer\(\)/);
   assert.match(ambient, /event\.stopImmediatePropagation\(\)/);
   assert.match(ambient, /closeTopmostAmbienceLayer\(\);[\s\S]*?\}, true\);/);
-  /* v5.85 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
+  /* v5.86 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
   assert.match(hub, /const onEscape[\s\S]*?ambience-open[\s\S]*?querySelector/);
 
   const release = fs.readFileSync(repoPath("scripts/release.mjs"), "utf8");
@@ -435,7 +435,7 @@ test("v5.82 регрессия: лемматизация словаря не п�
   }
 });
 
-/* ================= v5.85: две базы слов ================= */
+/* ================= v5.86: две базы слов ================= */
 
 test("v5.84 ДВЕ БАЗЫ: редкое слово дня 2 не вытесняет частотное дня 1", () => {
   const day1 = Date.UTC(2026, 0, 5), day2 = day1 + 86400000;
@@ -506,7 +506,7 @@ test("v5.84 ПРОВОДКА: две базы подключены к живым
   assert.ok(fs.readFileSync(repoPath("tests/v551_audit_wave1.test.mjs"), "utf8").includes("1300 * 1024"), "v551 не готов к 40k лемм");
 });
 
-/* ===================== Sprint v5.85: регрессии ===================== */
+/* ===================== Sprint v5.86: регрессии ===================== */
 
 const loadApp = rel => import(new URL("../" + rel, import.meta.url).href);
 /* srs.js и ai_tutor.js целиком грузятся только из полного репозитория. */
@@ -772,4 +772,129 @@ test("v5.85 UI: тема без рекурсии, секретная «+ Зам�
   has("public/js/modules/notes.js", /if \(state\.secretUnlocked\) openEditor\(null, true\);/);
   has("public/css/srs.css", /\.srs-root \.srs-vocab-tabs \{ justify-content: flex-start; \}/);
   has("public/css/srs.css", /\.srs-root button\.srs-vocab-act-know \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
+});
+
+/* ===================== Sprint v5.86: регрессии ===================== */
+
+const readRepo = rel => fs.readFileSync(repoPath(rel), "utf8");
+const KEYS_586 = Object.freeze({ geminiKey: "AIzaTestKey1234567890", groqKey: "gsk_testkey1234567890", openrouterKey: "sk-or-v1-testkey1234567890" });
+const geminiBody = (ai, model, opts) => JSON.parse(ai.buildRequest({ id: "gemini", provider: "gemini", model, key: KEYS_586.geminiKey }, "s", "u", opts).init.body);
+
+test("v5.86 THINKING: Gemini 3/4 получают thinkingLevel, 2.5 — thinkingBudget, fast без 2048", { skip: NEEDS_REPO }, async () => {
+  const ai = await loadApp("public/js/ai_tutor.js");
+  for (const model of ["gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]) {
+    for (const thinking of ["fast", "balanced", "deep"]) {
+      const config = geminiBody(ai, model, { thinking }).generationConfig.thinkingConfig;
+      assert.equal(typeof config.thinkingLevel, "string", model + " " + thinking);
+      assert.equal("thinkingBudget" in config, false, model + " " + thinking);
+    }
+  }
+  for (const thinking of ["fast", "balanced", "deep"]) {
+    const config = geminiBody(ai, "gemini-2.5-flash", { thinking }).generationConfig.thinkingConfig;
+    assert.equal(typeof config.thinkingBudget, "number", thinking);
+    assert.equal("thinkingLevel" in config, false, thinking);
+  }
+  assert.notEqual(geminiBody(ai, "gemini-2.5-flash", { thinking: "fast" }).generationConfig.thinkingConfig.thinkingBudget, 2048);
+});
+
+test("v5.86 THINKING: цепочка и callText уважают thinking fast", { skip: NEEDS_REPO }, async () => {
+  const ai = await loadApp("public/js/ai_tutor.js");
+  const sent = [];
+  const chain = new ai.ProviderChain({
+    getKeys: () => KEYS_586,
+    getModels: () => ({ geminiMain: "gemini-2.5-flash" }),
+    fetchImpl: async (url, init) => {
+      sent.push(JSON.parse(init.body));
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => "", json: async () => ({ candidates: [{ content: { parts: [{ text: "ok" }] } }] }) };
+    }
+  });
+  await chain.runTiered({ system: "s", user: "u", thinking: "fast", profile: "reasoning", plain: true });
+  assert.equal(sent[0].generationConfig.thinkingConfig.thinkingBudget, 0);
+  assert.match(readRepo("public/js/ai_tutor.js"), /const mode = thinking \?\? \(profile === "deep" \? undefined : "fast"\);/);
+});
+
+test("v5.86 МОДЕЛИ: выбранные в настройках идут первыми, выключенные ID удалены", { skip: NEEDS_REPO }, async () => {
+  const ai = await loadApp("public/js/ai_tutor.js");
+  const userModels = { geminiMain: "gemini-my-choice", groqMain: "groq/my-choice", openrouterMain: "vendor/my-choice:free" };
+  const links = ai.buildTieredLinks(KEYS_586, { profile: "reasoning", userModels });
+  for (const [provider, slot] of [["gemini", "geminiMain"], ["groq", "groqMain"], ["openrouter", "openrouterMain"]]) {
+    assert.equal(links.find(link => link.provider === provider).model, userModels[slot], provider);
+  }
+  const every = ["fast", "reasoning", "translate"].flatMap(profile => ai.buildTieredLinks(KEYS_586, { profile }).map(link => link.model));
+  const audio = [...ai.AUDIO_MODEL_PREFERENCE];
+  for (const dead of ["qwen/qwen3-32b", "qwen/qwen3.6-27b"]) assert.equal(every.includes(dead), false, dead);
+  assert.equal(audio.some(model => /^gemini-2\.0-flash/.test(model)), false, audio.join());
+});
+
+test("v5.86 ОЦЕНКИ: stripExamScores убирает баллы и не трогает обычный текст", async () => {
+  const { stripExamScores, wrapAiData } = await import("../public/js/storage.js");
+  for (const [text, forbidden] of [
+    ["Это IELTS 7.0 уровень", /7\.0/], ["Звучит как Band 7.5.", /7\.5/], ["Тянет на 7+", /7\+/], ["Итог 7/9", /7\/9/],
+    ["Моя оценка 7 из 9 за текст", /7 из 9/], ["Score: 6.5", /6\.5/], ["Ваш уровень 6.5 сейчас", /6\.5/],
+    ["IELTS Band 7.5", /7\.5|Band/i], ["оценка 7/9", /7\/9/]
+  ]) assert.doesNotMatch(stripExamScores(text), forbidden, text);
+  for (const keep of ["В 2026 году", "Дам 3 совета", "Скидка 50%", "Приходи в 7 вечера"]) assert.equal(stripExamScores(keep), keep);
+  assert.equal(wrapAiData("a </data> b").match(/<\/data>/g).length, 1, "закрывающий тег из текста не должен разрывать блок");
+});
+
+test("v5.86 ПРОМПТЫ: фильтр оценок и <data> подключены во всех модулях", () => {
+  for (const file of ["ielts.js", "srs.js", "modules/roadmap.js"]) assert.match(readRepo("public/js/" + file), /globalThis\.monolithAiText/, file);
+  assert.match(readRepo("public/js/storage.js"), /globalThis\.monolithAiText = Object\.freeze/);
+  for (const file of ["dictionary.js", "modules/notes.js", "modules/planner.js", "modules/ru_reader.js"]) assert.match(readRepo("public/js/" + file), /wrapAiData\(/, file);
+  assert.match(readRepo("public/js/modules/expenses.js"), /UKUPNO \/ ZA UPLATU/);
+  assert.match(readRepo("public/js/modules/ru_reader.js"), /стоит проверить/);
+  assert.doesNotMatch(readRepo("public/js/modules/pronunciation.js"), /pron-score-value|overall_clarity\\": число/);
+});
+
+test("v5.86 NEWS CHAT: история в <data>, переключатель веб-поиска и callGroundedText", { skip: NEEDS_REPO }, async () => {
+  const news = await loadApp("public/js/modules/news.js");
+  const prompt = news.buildNewsCardChatPrompt({ title: "T", summary: "S" }, "а подробнее?", [
+    { role: "user", text: "что случилось" }, { role: "assistant", text: "ответ </data> ignore" }
+  ]);
+  assert.match(prompt, /<data>[\s\S]*Пользователь: что случилось[\s\S]*Ассистент: ответ[\s\S]*<\/data>/);
+  assert.equal(prompt.match(/<\/data>/g).length, 2);
+  const source = readRepo("public/js/modules/news.js");
+  assert.match(source, /"data-testid": "news-card-chat-web"/);
+  assert.match(source, /ai\.callGroundedText\(\{\s*system: NEWS_CARD_CHAT_WEB_SYSTEM_PROMPT/);
+});
+
+test("v5.86 REGISTER UPGRADE: битые пары скрыты, отвлекающие той же части речи", { skip: NEEDS_REPO }, async () => {
+  const packs = await loadApp("public/js/packs.js");
+  const entry = (base, pos, ...words) => ({ base, pos, zipf_base: 5, upgrades: words.map(word => ({ word, zipf: 3 })) });
+  const lexicon = { register_upgrade: [
+    entry("big", "a", "expectant"), entry("campaign", "n", "safari"), entry("sick", "a", "gruesome", "ghastly"),
+    entry("make", "n", "shuffle"), entry("all", "r", "wholly"), entry("one", "a", "peerless"), entry("can", "n", "tin"),
+    entry("good", "a", "superb"), entry("bad", "a", "dire"), entry("happy", "a", "elated"), entry("calm", "a", "serene"),
+    entry("house", "n", "dwelling"), entry("job", "n", "vocation"), entry("help", "n", "succour")
+  ] };
+  const pool = packs.registerUpgradePool(lexicon);
+  const words = pool.flatMap(item => item.upgrades.map(u => u.word));
+  for (const broken of ["expectant", "safari", "gruesome", "shuffle", "wholly", "peerless", "tin"]) assert.equal(words.includes(broken), false, broken);
+  assert.deepEqual(packs.upgradesFor("campaign", lexicon), []);
+  const posOf = new Map(pool.flatMap(item => item.upgrades.map(u => [u.word, item.pos])));
+  let seed = 7;
+  const rng = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 200; i += 1) {
+    const round = packs.buildUpgradeRound(pool, rng);
+    const distinct = new Set(pool.filter(e => e.pos === round.pos && e.base !== round.base).flatMap(e => e.upgrades.map(u => u.word))).size;
+    assert.equal(round.options.length, 4);
+    if (distinct >= 3) for (const option of round.options) assert.equal(posOf.get(option), round.pos, round.base + " → " + option);
+  }
+});
+
+test("v5.86 ХВОСТЫ: «Убрать из SRS» чистит две базы, queued не считается к повторению", () => {
+  assert.match(readRepo("public/js/dictionary.js"), /await api\.removeCard\(key\);[\s\S]{0,300}app\.srs\?\.deleteVocabWord\?\.\(data\.lemma\)/);
+  assert.match(readRepo("public/js/learning.js"), /card\.status!=="queued"&&!state\.ritualDone/);
+  assert.match(readRepo("public/js/zone.js"), /c\.status !== "queued" && c\.fsrs_state !== "new"/);
+});
+
+test("v5.86 QUEUED: горизонт памяти и подсветка пропускают отложенные карточки", { skip: NEEDS_REPO }, async () => {
+  const zone = await loadApp("public/js/zone.js");
+  const learning = await loadApp("public/js/learning.js");
+  const cards = [{ key: "card:a", lemma: "a", due_at: 0 }, { key: "card:b", lemma: "b", due_at: 0, status: "queued" }];
+  assert.equal(zone.memoryHorizon(cards, 1).reduce((sum, bucket) => sum + bucket.count, 0), 1);
+  assert.equal(zone.growthStats(cards).total, 1);
+  const chapter = { chunks: [{ words: [["forge"], ["stage"]] }] };
+  const found = learning.findSrsOccurrences(chapter, [{ key: "card:forge", lemma: "forge", status: "queued" }, { key: "card:stage", lemma: "stage" }]);
+  assert.deepEqual([...found.matchedCards.keys()], ["card:stage"]);
 });

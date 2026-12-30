@@ -143,6 +143,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.86
+
+ИИ-движок (thinkingLevel, выбор моделей, дедлайн), веб-поиск в чате новостей, промпты и защита News Worker
+
 ## MONOLITH v5.85
 
 Защита данных P0, две базы слов с пересборкой по частотности, фикс Cloze и секретных заметок

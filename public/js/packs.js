@@ -328,13 +328,20 @@ export function tatoebaFor(word, data, max = 2) {
   return data[key].filter(p => Array.isArray(p) && typeof p[0] === "string" && typeof p[1] === "string" && p[0].trim() && p[1].trim()).slice(0, Math.max(0, max)).map(p => ({ en: p[0].trim(), ru: p[1].trim() }));
 }
 const upWord = u => (typeof u === "string" ? u : u?.word);
+/* v5.86 (P1-07): служебные основы и неверно переведённые пары не показываются ученику. */
+const UPGRADE_NOISY_BASES = new Set(["all", "one", "can"]);
+const UPGRADE_BROKEN_PAIRS = new Set(["big>expectant", "campaign>safari", "sick>gruesome", "make>shuffle", "make>shuffling"]);
+export function isBrokenUpgrade(base, word) {
+  const b = String(base ?? "").trim().toLowerCase();
+  return UPGRADE_NOISY_BASES.has(b) || UPGRADE_BROKEN_PAIRS.has(b + ">" + String(word ?? "").trim().toLowerCase());
+}
 export function upgradesFor(word, lexicon, max = 4) {
   const key = String(word ?? "").trim().toLowerCase();
   const list = Array.isArray(lexicon?.register_upgrade) ? lexicon.register_upgrade : [];
   const out = [];
   for (const entry of list) {
     if (String(entry?.base ?? "").toLowerCase() !== key) continue;
-    const ups = (Array.isArray(entry.upgrades) ? entry.upgrades : []).map(u => ({ word: str(upWord(u), 60), zipf: Number.isFinite(u?.zipf) ? u.zipf : null })).filter(u => u.word && u.word.toLowerCase() !== key);
+    const ups = (Array.isArray(entry.upgrades) ? entry.upgrades : []).map(u => ({ word: str(upWord(u), 60), zipf: Number.isFinite(u?.zipf) ? u.zipf : null })).filter(u => u.word && u.word.toLowerCase() !== key && !isBrokenUpgrade(key, u.word));
     if (ups.length) out.push({ base: key, pos: str(entry.pos, 12), upgrades: ups.slice(0, max) });
   }
   return out;
@@ -509,7 +516,7 @@ export function checkSelfCorrectionAnswer(input, item) {
 export function registerUpgradePool(lexicon) {
   const list = (Array.isArray(lexicon?.register_upgrade) ? lexicon.register_upgrade : []).map(e => ({
     base: str(e?.base, 40), pos: str(e?.pos, 12), zipf: Number.isFinite(e?.zipf_base) ? e.zipf_base : 0,
-    upgrades: (Array.isArray(e?.upgrades) ? e.upgrades : []).map(u => ({ word: str(upWord(u), 60), zipf: Number.isFinite(u?.zipf) ? u.zipf : null })).filter(u => u.word && u.word.toLowerCase() !== str(e?.base, 40).toLowerCase())
+    upgrades: (Array.isArray(e?.upgrades) ? e.upgrades : []).map(u => ({ word: str(upWord(u), 60), zipf: Number.isFinite(u?.zipf) ? u.zipf : null })).filter(u => u.word && u.word.toLowerCase() !== str(e?.base, 40).toLowerCase() && !isBrokenUpgrade(e?.base, u.word))
   })).filter(e => e.base && e.upgrades.length);
   const common = list.filter(e => e.zipf >= 4);
   return common.length >= 20 ? common : list;
@@ -525,12 +532,13 @@ export function buildUpgradeRound(pool, rng = Math.random, { excludeBase = "", o
   const correct = pick(entry.upgrades).word;
   const taken = new Set([...accepted, entry.base].map(w => w.toLowerCase()));
   const distractors = [];
-  for (let guard = 0; guard < 80 && distractors.length < optionCount - 1 && list.length > 1; guard++) {
-    const other = pick(list);
-    if (other === entry) continue;
-    const word = pick(other.upgrades).word;
-    if (!taken.has(word.toLowerCase())) { taken.add(word.toLowerCase()); distractors.push(word); }
-  }
+  const add = word => { if (distractors.length < optionCount - 1 && !taken.has(word.toLowerCase())) { taken.add(word.toLowerCase()); distractors.push(word); } };
+  /* v5.86 (P1-07): отвлекающие варианты — той же части речи; другие берутся, только если своих меньше нужного. */
+  const others = list.filter(e => e !== entry);
+  const samePos = others.filter(e => e.pos === entry.pos);
+  const source = samePos.length >= optionCount - 1 ? samePos : others;
+  for (let guard = 0; guard < 80 && distractors.length < optionCount - 1 && source.length; guard++) add(pick(pick(source).upgrades).word);
+  for (const e of [...samePos, ...others]) for (const u of e.upgrades) add(u.word);
   const options = [correct, ...distractors];
   for (let i = options.length - 1; i > 0; i--) { const j = Math.min(i, Math.floor((Number(rng()) || 0) * (i + 1))); [options[i], options[j]] = [options[j], options[i]]; }
   return { base: entry.base, pos: entry.pos, accepted, correct, options };

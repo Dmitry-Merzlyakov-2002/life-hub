@@ -1,4 +1,4 @@
-/* MONOLITH v5.66 — 3 × 7 News Matrix Worker.
+/* MONOLITH v5.86 — 3 × 7 News Matrix Worker.
    Cloudflare Workers Free Tier: budget below 50 subrequests per invocation. */
 
 export const NEWS_REGIONS = Object.freeze([
@@ -164,6 +164,71 @@ export const NEWS_CURATED_FEEDS = Object.freeze([
   { name: "Kommersant Science", url: "https://www.kommersant.ru/RSS/section-science.xml", region: "russia", tier: 1 },
   { name: "RBC Style", url: "https://style.rbc.ru/rss/", region: "russia", tier: 1 }
 ]);
+
+/* v5.86 (P1-19): /feed ходит только к известным изданиям — воркер не открытый ретранслятор.
+   Второй список повторяет домены NEWS_WORKER_RSS_FEEDS из приложения (это проверяет тест),
+   третий — адреса, на которые эти ленты перенаправляют. Свои домены добавляются
+   переменной окружения EXTRA_FEED_HOSTS. */
+const NEWS_CLIENT_FEED_HOSTS = [
+  "021.rs", "3dnews.ru", "anthropic.com", "b92.net", "biopharmadive.com", "blog.google", "boingboing.net",
+  "cnet.com", "deepmind.google", "engadget.com", "eurogamer.net", "euronews.rs", "feeds.a.dj.com",
+  "feeds.ign.com", "feeds.marketwatch.com", "fiercebiotech.com", "finance.yahoo.com", "forbes.com",
+  "gizmodo.com", "gsmarena.com", "hnrss.org", "hollywoodreporter.com", "iflscience.com", "investing.com",
+  "kotaku.com", "livescience.com", "medicalnewstoday.com", "mentalfloss.com", "nejm.org", "nih.gov",
+  "nme.com", "odditycentral.com", "openai.com", "pcgamer.com", "pitchfork.com", "polygon.com",
+  "rollingstone.com", "thelancet.com", "venturebeat.com", "who.int", "zdnet.com"
+];
+const NEWS_FEED_REDIRECT_HOSTS = ["news.google.com", "feeds.content.dowjones.io", "russiatoday.ru", "bloomberg.com", "ign.com"];
+const bareFeedHost = host => String(host || "").trim().toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+const NEWS_FEED_HOSTS = new Set([
+  ...NEWS_CURATED_FEEDS.map(feed => new URL(feed.url).hostname),
+  ...NEWS_CLIENT_FEED_HOSTS,
+  ...NEWS_FEED_REDIRECT_HOSTS
+].map(bareFeedHost));
+
+export function isAllowedFeedUrl(value, env = {}) {
+  let url;
+  try { url = new URL(String(value || "").trim()); } catch { return false; }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+  const host = bareFeedHost(url.hostname);
+  if (NEWS_FEED_HOSTS.has(host)) return true;
+  return String(env?.EXTRA_FEED_HOSTS || "").split(",").map(bareFeedHost).filter(Boolean).includes(host);
+}
+
+/* Адрес GitHub Pages приложения. Дополнительные — переменной ALLOWED_ORIGINS. */
+export const NEWS_ALLOWED_ORIGINS = Object.freeze(["https://dmitry-merzlyakov-2002.github.io"]);
+export function resolveAllowedOrigin(request, env = {}) {
+  const origin = String(request?.headers?.get?.("origin") || "").trim();
+  if (!origin) return "";
+  if (NEWS_ALLOWED_ORIGINS.includes(origin)) return origin;
+  if (String(env?.ALLOWED_ORIGINS || "").split(",").map(item => item.trim().replace(/\/+$/, "")).includes(origin)) return origin;
+  return /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(origin) ? origin : "";
+}
+
+/* Скользящее окно на изолят: дешёвая защита от случайного или чужого потока. */
+export const NEWS_RATE_LIMIT = 60;
+export const NEWS_RATE_WINDOW_MS = 60000;
+const NEWS_RATE_MAX_KEYS = 5000;
+const newsRateHits = new Map();
+export function checkNewsRateLimit(ip, now = Date.now(), store = newsRateHits) {
+  const key = String(ip || "").trim();
+  if (!key) return { ok: true, retryAfter: 0 };
+  const floor = now - NEWS_RATE_WINDOW_MS;
+  const hits = (store.get(key) || []).filter(stamp => stamp > floor);
+  if (hits.length >= NEWS_RATE_LIMIT) {
+    store.set(key, hits);
+    return { ok: false, retryAfter: Math.max(1, Math.ceil((hits[0] + NEWS_RATE_WINDOW_MS - now) / 1000)) };
+  }
+  hits.push(now);
+  store.set(key, hits);
+  if (store.size > 1000) {
+    for (const [other, list] of store) if (!(list[list.length - 1] > floor)) store.delete(other);
+    while (store.size > NEWS_RATE_MAX_KEYS) store.delete(store.keys().next().value);
+  }
+  return { ok: true, retryAfter: 0 };
+}
+
+export const NEWS_WORKER_VERSION = "5.86";
 
 const GOOGLE_TOPIC_QUERIES = Object.freeze({
   world: Object.freeze({
@@ -514,16 +579,19 @@ export function buildGdeltUrl(regionId) {
    давал «art», а «embankment» — «bank». Русские основы остаются подстроками:
    \b в JavaScript не понимает кириллицу. */
 const NEWS_TOPIC_RULES = [
-  ["biotech", /\b(?:biotech(?:nology)?|medicines?|medical|clinical|vaccines?|vaccination|health(?:care)?|genomes?|genomics?|pharma(?:ceuticals?)?)\b|биотех|медицин|вакцин|здоров|геном|фарм|biotehnolog|medicin|vakcin|zdravlj|zdravstv|bolnic|lekar|klini\u010dk|klinik|farmac|genom|terapij|onkolog|kardiolog|epidemij|imunolog|hirurg|pacijent|ishran|vitamin|protein|virus|bakterij|lek(?:ov|ar)|\u0437\u0434\u0440\u0430\u0432\u0459|\u0431\u043e\u043b\u043d\u0438\u0446|\u043b\u0435\u043a\u0430\u0440|\u043f\u0430\u0446\u0438\u0458\u0435\u043d\u0442|\u0432\u0438\u0440\u0443\u0441/],
-  ["ai", /\b(?:ai|openai|anthropic|deepmind|artificial intelligence|llms?|(?:chat)?gpt)\b|искусственн|нейросет|anthropic[a-z]?|openai|deepmind|chatgpt|deepseek|ve\u0161ta\u010dk[a-z\u010d\u0107\u0161\u017e\u0111]*\s+inteligencij|neuronsk|ma\u0161insk[a-z\u010d\u0107\u0161\u017e\u0111]*\s+u\u010denj|\u010detbot|\u0432\u0435\u0448\u0442\u0430\u0447\u043a[^\s]*\s+\u0438\u043d\u0442\u0435\u043b\u0438\u0433\u0435\u043d\u0446\u0438\u0458|\u043d\u0435\u0443\u0440\u043e\u043d\u0441\u043a/],
-  ["economy", /\b(?:econom(?:y|ies|ic|ics|ists?)|markets?|inflation|financ(?:e|es|ial)|trad(?:e|es|ing|ers?)|bank(?:s|ing|ers?)?)\b|экономик|рынок|инфляц|финанс|торгов|банк|ekonom|privred|tr\u017ei\u0161t|inflacij|finans|trgovin|bankar|\bbank[aeui]\b|\bberz|investicij|\bbdp\b|\bdinar[a-z]*\b|poslovanj|preduze\u0107|\u0435\u043a\u043e\u043d\u043e\u043c|\u043f\u0440\u0438\u0432\u0440\u0435\u0434|\u0442\u0440\u0436\u0438\u0448\u0442|\u0438\u043d\u0444\u043b\u0430\u0446\u0438\u0458|\u0434\u0438\u043d\u0430\u0440|\u0431\u0434\u043f/],
+  ["biotech", /\b(?:biotech(?:nology)?|medicines?|medical|clinical|vaccines?|vaccination|health(?:care)?|genomes?|genomics?|pharma(?:ceuticals?)?|antibiotics?)\b|антибиот|antibiot|биотех|медицин|вакцин|здоров|геном|фарм|biotehnolog|medicin|vakcin|zdravlj|zdravstv|bolnic|lekar|klini\u010dk|klinik|farmac|genom|terapij|onkolog|kardiolog|epidemij|imunolog|hirurg|pacijent|ishran|vitamin|protein|virus|bakterij|lek(?:ov|ar)|\u0437\u0434\u0440\u0430\u0432\u0459|\u0431\u043e\u043b\u043d\u0438\u0446|\u043b\u0435\u043a\u0430\u0440|\u043f\u0430\u0446\u0438\u0458\u0435\u043d\u0442|\u0432\u0438\u0440\u0443\u0441/],
+  ["ai", /\b(?:ai|openai|anthropics?|deepmind|artificial intelligence|llms?|(?:chat)?gpt)\b|искусственн|нейросет|openai|deepmind|chatgpt|deepseek|ve\u0161ta\u010dk[a-z\u010d\u0107\u0161\u017e\u0111]*\s+inteligencij|neuronsk|ma\u0161insk[a-z\u010d\u0107\u0161\u017e\u0111]*\s+u\u010denj|\u010detbot|\u0432\u0435\u0448\u0442\u0430\u0447\u043a[^\s]*\s+\u0438\u043d\u0442\u0435\u043b\u0438\u0433\u0435\u043d\u0446\u0438\u0458|\u043d\u0435\u0443\u0440\u043e\u043d\u0441\u043a/],
+  ["economy", /\b(?:econom(?:y|ies|ic|ics|ists?)|markets?|inflation|financ(?:e|es|ial)|trad(?:e|es|ing|ers?)|bank(?:s|ing|ers?)?|wages?|salar(?:y|ies))\b|zarad[aeiu]|зарплат|\u0437\u0430\u0440\u0430\u0434[\u0430\u0435\u0438\u0443]|экономик|рынок|инфляц|финанс|торгов|банк|ekonom|privred|tr\u017ei\u0161t|inflacij|finans|trgovin|bankar|\bbank[aeui]\b|\bberz|investicij|\bbdp\b|\bdinar[a-z]*\b|poslovanj|preduze\u0107|\u0435\u043a\u043e\u043d\u043e\u043c|\u043f\u0440\u0438\u0432\u0440\u0435\u0434|\u0442\u0440\u0436\u0438\u0448\u0442|\u0438\u043d\u0444\u043b\u0430\u0446\u0438\u0458|\u0434\u0438\u043d\u0430\u0440|\u0431\u0434\u043f/],
   ["science", /\b(?:scien(?:ce|ces|tific|tists?)|research(?:ers?)?|physics|space(?:x|craft)?|astronom(?:y|er|ers|ical))\b|наук|исследован|физик|космос|астроном|nauk|nau\u010dn|istra\u017eiv|fizik|svemir|astronom|biolog|hemij|arheolog|laboratorij|otkri\u0107|teleskop|klimat|ekolog|planet|kvantn|\u043d\u0430\u0443\u0447\u043d|\u0438\u0441\u0442\u0440\u0430\u0436\u0438\u0432|\u0441\u0432\u0435\u043c\u0438\u0440|\u0431\u0438\u043e\u043b\u043e\u0433\u0438\u0458|\u043a\u043b\u0438\u043c\u0430\u0442/],
-  ["culture", /\b(?:cultur(?:e|es|al)|films?|filmmakers?|music(?:al|ians?)?|arts?|artists?|artworks?|theat(?:re|er)s?|festivals?)\b|культур|кино|музык|искусств|театр|kultur|pozori\u0161|muzik|muzi\u010d|umetn|izlo\u017eb|knji\u017eev|koncert|muzej|bioskop|glumac|glumic|reditelj|galerij|balet|predstav|festival|\u043f\u043e\u0437\u043e\u0440\u0438\u0448|\u0443\u043c\u0435\u0442\u043d|\u0438\u0437\u043b\u043e\u0436\u0431|\u043a\u045a\u0438\u0436\u0435\u0432|\u043a\u043e\u043d\u0446\u0435\u0440\u0442|\u043c\u0443\u0437\u0435\u0458|\u0431\u0430\u043b\u0435\u0442/],
-  ["tech", /\b(?:(?:fin)?tech(?:nology|nologies|nological)?|software|chips?|chipmakers?|chipsets?|semiconductors?|gadgets?|internet)\b|техно|софт|чип|гаджет|интернет|tehnolog|softver|hardver|aplikacij|digitalizacij|digitaln|ra\u010dunar|kompjuter|startap|sajber|kibernet|procesor|\u010dipov|smartfon|telekom|elektronik|robotik|satelit|inovacij|programir|blok\u010dejn|\b(?:android|iphone|samsung|nvidia|huawei|xiaomi|kaspersky)\b|\u0441\u043e\u0444\u0442\u0432\u0435\u0440|\u0434\u0438\u0433\u0438\u0442\u0430\u043b|\u0440\u0430\u0447\u0443\u043d\u0430\u0440|\u0441\u0442\u0430\u0440\u0442\u0430\u043f|\u0441\u0430\u0458\u0431\u0435\u0440|\u0441\u043c\u0430\u0440\u0442\u0444\u043e\u043d/]
+  ["culture", /\b(?:cultur(?:e|es|al)|films?|filmmakers?|music(?:al|ians?)?|arts?|artists?|artworks?|theat(?:re|er)s?|festivals?)\b|литератур|писател|(?:^|[^а-яё])роман(?:а|у|ом|е|ы|ов)?\s+(?:года|писател)|нов(?:ый|ого|ом)\s+роман(?:[^а-яё]|$)|roman\s+godine|культур|кино|музык|искусств|театр|kultur|pozori\u0161|muzik|muzi\u010d|umetn|izlo\u017eb|knji\u017eev|koncert|muzej|bioskop|glumac|glumic|reditelj|galerij|balet|predstav|festival|\u043f\u043e\u0437\u043e\u0440\u0438\u0448|\u0443\u043c\u0435\u0442\u043d|\u0438\u0437\u043b\u043e\u0436\u0431|\u043a\u045a\u0438\u0436\u0435\u0432|\u043a\u043e\u043d\u0446\u0435\u0440\u0442|\u043c\u0443\u0437\u0435\u0458|\u0431\u0430\u043b\u0435\u0442/],
+  ["tech", /\b(?:(?:fin)?tech(?:nology|nologies|nological)?|software|chips?|chipmakers?|chipsets?|semiconductors?|gadgets?|internet|computers?|malware|ransomware|hackers?)\b|компьютер|техно|софт|чип|гаджет|интернет|tehnolog|softver|hardver|aplikacij|digitalizacij|digitaln|ra\u010dunar|kompjuter|startap|sajber|kibernet|procesor|\u010dipov|smartfon|telekom|elektronik|robotik|satelit|inovacij|programir|blok\u010dejn|\b(?:android|iphone|samsung|nvidia|huawei|xiaomi|kaspersky)\b|\u0441\u043e\u0444\u0442\u0432\u0435\u0440|\u0434\u0438\u0433\u0438\u0442\u0430\u043b|\u0440\u0430\u0447\u0443\u043d\u0430\u0440|\u0441\u0442\u0430\u0440\u0442\u0430\u043f|\u0441\u0430\u0458\u0431\u0435\u0440|\u0441\u043c\u0430\u0440\u0442\u0444\u043e\u043d/]
 ];
+/* v5.86: «компьютерный вирус» — не медицина (то же правило, что в news.js). */
+const NEWS_CYBER_VIRUS_RE = /(?:computer|cyber|kompjutersk[a-z]*|ra(?:č|c)unarsk[a-z]*)[\s-]+virus[a-z]*|(?:компьютерн|рачунарск)[а-яёј]*\s+вирус[а-яё]*|вирус[а-яё]*[\s-]+(?:вымогател|шифровальщик)[а-яё]*|malware|ransomware/g;
 export function inferNewsTopic(text) {
   const value = String(text || "").toLowerCase();
-  const hit = NEWS_TOPIC_RULES.find(([, pattern]) => pattern.test(value));
+  const withoutCyber = value.replace(NEWS_CYBER_VIRUS_RE, " ");
+  const hit = NEWS_TOPIC_RULES.find(([topic, pattern]) => pattern.test(topic === "biotech" ? withoutCyber : value));
   if (hit) return hit[0];
   /* v5.78: «Неожиданное» — только явные диковинки (как NEWS_TOPIC_RELEVANCE.unexpected в news.js).
      Обычные новости без темы в ячейки не попадают. */
@@ -582,7 +650,6 @@ function jsonResponse(data, status = 200, extra = {}) {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "access-control-allow-origin": "*",
       "access-control-allow-headers": "content-type",
       "access-control-allow-methods": "GET, POST, OPTIONS",
       ...extra
@@ -590,7 +657,7 @@ function jsonResponse(data, status = 200, extra = {}) {
   });
 }
 function textResponse(text, status = 200) {
-  return new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "access-control-allow-origin": "*" } });
+  return new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 function createBudget(limit = NEWS_MAX_SUBREQUESTS - 2) { return { left: Math.max(0, limit), used: 0 }; }
 function createLimiter(max = 5) {
@@ -605,7 +672,7 @@ function createLimiter(max = 5) {
   };
   return fn => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
 }
-async function fetchText(url, budget, timeoutMs = 8000, bucket = null) {
+async function fetchText(url, budget, timeoutMs = 8000, bucket = null, allowUrl = null) {
   if (!budget || budget.left <= 0) return "";
   budget.left -= 1;
   budget.used += 1;
@@ -622,23 +689,35 @@ async function fetchText(url, budget, timeoutMs = 8000, bucket = null) {
   if (bucket) bucket.req += 1;
   const timeoutPromise = new Promise(resolve => {
     timer = setTimeout(() => {
-      try { controller.abort(); } catch {}
+      try { controller.abort(); } catch { /* already aborted */ }
       record("timeout");
       resolve("");
     }, ms);
   });
   const workPromise = (async () => {
     try {
-      const response = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          "user-agent": "MONOLITH-News-Matrix/5.66 (+https://monolith.local)",
-          accept: "application/rss+xml, application/xml, application/json, text/xml, */*"
-        }
-      });
+      let target = url;
+      let response;
+      for (let hop = 0; ; hop += 1) {
+        response = await fetch(target, {
+          signal: controller.signal,
+          ...(allowUrl ? { redirect: "manual" } : {}),
+          headers: {
+            "user-agent": "MONOLITH-News-Matrix/5.86 (+https://monolith.local)",
+            accept: "application/rss+xml, application/xml, application/json, text/xml, */*"
+          }
+        });
+        if (!allowUrl || response.status < 300 || response.status >= 400) break;
+        /* Перенаправление проверяется тем же списком, что и исходный адрес. */
+        const location = response.headers.get("location");
+        const next = location ? new URL(location, target).href : "";
+        if (hop >= 3 || !next || !allowUrl(next)) break;
+        try { await response.body?.cancel?.(); } catch { /* body already closed */ }
+        target = next;
+      }
       if (!response.ok) {
         record(response.status);
-        try { await response.body?.cancel?.(); } catch {}
+        try { await response.body?.cancel?.(); } catch { /* body already closed */ }
         return "";
       }
       record(response.status);
@@ -849,7 +928,7 @@ async function handleMatrix(request, url) {
     }
     return jsonResponse(result, 200, {
       "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`,
-      "x-monolith-worker": "5.66",
+      "x-monolith-worker": NEWS_WORKER_VERSION,
       "x-monolith-subrequests": String(budget.used),
       "x-monolith-cacheable": Number(result?.totalPoolScanned) > 0 ? "1" : "0"
     });
@@ -874,22 +953,26 @@ async function handleDigest(request, url) {
     return jsonResponse({
       items, cards: items, generatedAt: matrix.generatedAt,
       totalPoolScanned: matrix.totalPoolScanned, outlets: matrix.outlets,
-      regionId: region, version: "5.66"
-    }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`, "x-monolith-worker": "5.66" });
+      regionId: region, version: NEWS_WORKER_VERSION
+    }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}`, "x-monolith-worker": NEWS_WORKER_VERSION });
   });
 }
 
-async function handleFeed(request, url) {
+async function handleFeed(request, url, env = {}) {
   if (request.method !== "POST") return jsonResponse({ error: "POST required", items: [] }, 405);
   let payload = null;
   try { payload = await request.json(); } catch { return jsonResponse({ error: "invalid json", items: [] }, 400); }
   const urls = Array.isArray(payload?.urls) ? payload.urls : [];
-  const feeds = [...new Set(urls.map(value => String(value || "").trim()).filter(value => /^https?:\/\//i.test(value)))].slice(0, 12);
-  if (!feeds.length) return jsonResponse({ ok: true, items: [], generatedAt: new Date().toISOString(), version: "5.66" });
+  const feeds = [...new Set(urls.map(value => String(value || "").trim()).filter(Boolean))].slice(0, 12);
+  const rejected = feeds.filter(value => !isAllowedFeedUrl(value, env));
+  if (rejected.length) {
+    return jsonResponse({ ok: false, error: "feed host not allowed", rejected: rejected.map(value => value.slice(0, 200)), items: [] }, 403);
+  }
+  if (!feeds.length) return jsonResponse({ ok: true, items: [], generatedAt: new Date().toISOString(), version: NEWS_WORKER_VERSION });
   const limit = Math.max(1, Math.min(20, Number(payload?.limit) || 12));
   const budget = createBudget(14);
   const settled = await Promise.allSettled(feeds.map(async feedUrl => {
-    const xml = await fetchText(feedUrl, budget, 7000);
+    const xml = await fetchText(feedUrl, budget, 7000, null, next => isAllowedFeedUrl(next, env));
     return parseFeedXml(xml, { regionId: "world", topicId: "" });
   }));
   const seen = new Set();
@@ -905,8 +988,8 @@ async function handleFeed(request, url) {
   }
   return jsonResponse({
     ok: true, items: items.slice(0, limit * feeds.length), generatedAt: new Date().toISOString(),
-    version: "5.66", feeds: feeds.length, subrequests: budget.used
-  }, 200, { "cache-control": "no-store", "x-monolith-worker": "5.66" });
+    version: NEWS_WORKER_VERSION, feeds: feeds.length, subrequests: budget.used
+  }, 200, { "cache-control": "no-store", "x-monolith-worker": NEWS_WORKER_VERSION });
 }
 
 async function handleTopic(request, url) {
@@ -919,34 +1002,53 @@ async function handleTopic(request, url) {
     const searchUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:24h`)}&hl=ru&gl=RU&ceid=RU:ru`;
     const xml = await fetchText(searchUrl, budget, 9000);
     const items = parseFeedXml(xml, { regionId: "world", topicId: inferNewsTopic(query) }).slice(0, Math.max(1, Math.min(10, Number(url.searchParams.get("limit")) || 10)));
-    return jsonResponse({ items, query, generatedAt: new Date().toISOString(), version: "5.66" }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}` });
+    return jsonResponse({ ok: true, items, query, generatedAt: new Date().toISOString(), version: NEWS_WORKER_VERSION }, 200, { "cache-control": `public, max-age=${NEWS_CACHE_TTL_SECONDS}` });
   });
+}
+
+async function routeNewsRequest(request, env) {
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" } });
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/feed") {
+    try { return await handleFeed(request, url, env); } catch { return jsonResponse({ error: "feed failed", items: [] }, 500); }
+  }
+  if (!["GET", "HEAD"].includes(request.method)) return jsonResponse({ error: "method not allowed" }, 405);
+  try {
+    if (path === "/health" || path === "/") {
+      return jsonResponse({
+        ok: true, version: NEWS_WORKER_VERSION, matrix: NEWS_MATRIX_CELLS.length,
+        regions: NEWS_REGIONS.length, topics: NEWS_TOPICS.length,
+        curatedOutlets: NEWS_CURATED_FEEDS.length, maxSubrequests: NEWS_MAX_SUBREQUESTS,
+        cacheTtlSeconds: NEWS_CACHE_TTL_SECONDS, layers: ["google-news", "gdelt", "tier1-rss"]
+      });
+    }
+    if (path === "/matrix") return await handleMatrix(request, url);
+    if (path === "/digest") return await handleDigest(request, url);
+    if (path === "/topic") return await handleTopic(request, url);
+    return jsonResponse({ error: "not found", endpoints: ["/matrix", "/digest", "/feed", "/topic", "/health"] }, 404);
+  } catch {
+    return jsonResponse({ error: "news worker failed", version: NEWS_WORKER_VERSION }, 500);
+  }
+}
+
+/* CORS ставится на каждый ответ заново, в том числе на взятый из кэша. */
+function withCors(response, origin) {
+  const headers = new Headers(response.headers);
+  headers.delete("access-control-allow-origin");
+  if (origin) headers.set("access-control-allow-origin", origin);
+  headers.set("vary", "Origin");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 export default {
   async fetch(request, env = {}, ctx = {}) {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" } });
-    const url = new URL(request.url);
-    const path = url.pathname.replace(/\/+$/, "") || "/";
-    if (path === "/feed") {
-      try { return await handleFeed(request, url); } catch { return jsonResponse({ error: "feed failed", items: [] }, 500); }
+    const origin = resolveAllowedOrigin(request, env);
+    if (request.headers.get("origin") && !origin) return withCors(jsonResponse({ error: "origin not allowed" }, 403), "");
+    if (request.method !== "OPTIONS") {
+      const rate = checkNewsRateLimit(request.headers.get("cf-connecting-ip"));
+      if (!rate.ok) return withCors(jsonResponse({ error: "rate limit exceeded" }, 429, { "retry-after": String(rate.retryAfter) }), origin);
     }
-    if (!["GET", "HEAD"].includes(request.method)) return jsonResponse({ error: "method not allowed" }, 405);
-    try {
-      if (path === "/health" || path === "/") {
-        return jsonResponse({
-          ok: true, version: "5.66", matrix: NEWS_MATRIX_CELLS.length,
-          regions: NEWS_REGIONS.length, topics: NEWS_TOPICS.length,
-          curatedOutlets: NEWS_CURATED_FEEDS.length, maxSubrequests: NEWS_MAX_SUBREQUESTS,
-          cacheTtlSeconds: NEWS_CACHE_TTL_SECONDS, layers: ["google-news", "gdelt", "tier1-rss"]
-        });
-      }
-      if (path === "/matrix") return await handleMatrix(request, url);
-      if (path === "/digest") return await handleDigest(request, url);
-      if (path === "/topic") return await handleTopic(request, url);
-      return jsonResponse({ error: "not found", endpoints: ["/matrix", "/digest", "/feed", "/topic", "/health"] }, 404);
-    } catch {
-      return jsonResponse({ error: "news worker failed", version: "5.66" }, 500);
-    }
+    return withCors(await routeNewsRequest(request, env), origin);
   }
 };

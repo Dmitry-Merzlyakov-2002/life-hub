@@ -1710,3 +1710,36 @@ html[data-news-toast="1"] .hub-toast {
 @media (prefers-reduced-motion: reduce) {
   .news-settings-sheet { scroll-behavior: auto; }
 }
+
+/* v5.86: чат карточки — переключатель веб-поиска и источники. */
+.news-card-chat .news-card-chat-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.news-card-chat .news-card-chat-web {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: transparent;
+  color: var(--text);
+  font: 600 14px/1.2 var(--font-heading);
+  cursor: pointer;
+}
+.news-card-chat .news-card-chat-web[aria-pressed="true"] {
+  background: var(--accent-fill, var(--accent));
+  border-color: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+}
+.news-card-chat .news-card-chat-controls .news-primary { min-height: 44px; }
+.news-card-chat .news-chat-sources { display: grid; gap: 4px; margin: 0 0 8px; }
+.news-card-chat .news-chat-sources a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  font-size: 13px;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.news-card-chat .news-chat-note { margin: 4px 0; }

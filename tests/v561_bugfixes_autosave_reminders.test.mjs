@@ -111,16 +111,16 @@ test("v5.61 NEWS CHAT: сначала обычный текст, у каждой
   assert.ok(newsSource.includes("const NEWS_CARD_CHAT_ATTEMPT_MS = 12000;"), "нет отдельного таймаута попытки");
   const start = newsSource.indexOf("const session = new AbortController();");
   assert.ok(start > 0, "нет сессионного контроллера");
-  const block = newsSource.slice(start, start + 4200);
-  const textAt = block.indexOf("ai.callText({");
-  const jsonAt = block.indexOf("ai.callJson({");
-  assert.ok(textAt > 0, "нет первого текстового захода");
-  assert.ok(jsonAt > textAt, "JSON-заход должен идти после обычного текста");
+  const block = newsSource.slice(start, start + 4600);
+  assert.ok(block.indexOf("ai.callText({") > 0, "нет текстового захода");
+  /* v5.86: JSON-повтор на прозаическом промпте убран по спецификации. */
+  assert.equal(block.includes("ai.callJson({"), false, "вернулся JSON-повтор в прозаическом чате");
   assert.ok(block.includes("plain: true"), "нет plain: true в первом заходе");
   assert.ok(block.includes("thinkingBudget: 0"), "нет нулевого thinking-бюджета");
-  assert.ok(block.includes("maxOutputTokens: 1536"), "нет потолка токенов резервного захода");
+  assert.ok(block.includes("maxOutputTokens: 1536"), "нет потолка токенов ответа");
   assert.ok(block.includes("thinking: \"fast\""), "нет быстрой модели в резерве");
-  assert.ok(block.includes("validateData: value => Boolean(normalizeNewsChatAnswer(value))"), "нет валидатора резервного захода");
+  assert.ok(block.includes("validateData: value => Boolean(normalizeNewsChatAnswer(value))"), "нет проверки непустого ответа");
+  assert.ok(block.includes("throw lastErr"), "настоящая ошибка провайдера теряется");
   assert.ok(block.includes("const ctl = new AbortController();"), "нет собственного контроллера попытки");
   assert.ok(block.includes("setTimeout(() => ctl.abort(), NEWS_CARD_CHAT_ATTEMPT_MS)"), "таймаут не привязан к попытке");
   assert.ok(block.includes("session.signal.aborted"), "нет проверки отмены сессии");
@@ -377,13 +377,13 @@ test("v5.61 GUARDS: Zero-XSS включая комментарии, ноль loo
 
 test("v5.61 VERSION: 5.61 синхронна в коде, документации, CI и руководстве", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.85");
+  assert.equal(version, "5.86");
   const release = /APP_RELEASE = "([^"]+)"/.exec(readSource("js/offline.js"))[1];
-  assert.equal(release, "5.85");
+  assert.equal(release, "5.86");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(readSource("js/offline.js"))[1];
-  assert.equal(shell, "ear-shell-v585-1");
+  assert.equal(shell, "ear-shell-v586-1");
   assert.equal(/SHELL_CACHE = "([^"]+)"/.exec(swSource)[1], shell);
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.85");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.86");
   const guide = readSource("js/guide.js");
   assert.ok(guide.includes("Что нового в v5.61"), "нет записи руководства");
   assert.ok(guide.includes("ear-shell-v561-1"), "руководство не знает версию оболочки");
@@ -391,11 +391,11 @@ test("v5.61 VERSION: 5.61 синхронна в коде, документаци
     assert.ok(guide.includes(marker), `потерян маркер руководства ${marker}`);
   }
   const ci = readText(".github/workflows/pages.yml");
-  assert.ok(ci.includes("ear-shell-v585-1"), "CI не знает версию оболочки");
-  assert.ok(ci.includes('APP_VERSION = "5.85"'), "CI не проверяет версию");
-  assert.ok(ci.includes("MONOLITH v5.85"), "CI не проверяет подпись версии");
+  assert.ok(ci.includes("ear-shell-v586-1"), "CI не знает версию оболочки");
+  assert.ok(ci.includes('APP_VERSION = "5.86"'), "CI не проверяет версию");
+  assert.ok(ci.includes("MONOLITH v5.86"), "CI не проверяет подпись версии");
   assert.ok(ci.includes("sleep 20"), "CI потерял sleep 20");
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.85"), "спека не начинается с заголовка");
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.86"), "спека не начинается с заголовка");
   const readme = readText("README.md");
   assert.ok(readme.includes("## MONOLITH v5.61"), "README без раздела v5.61");
   assert.equal((readme.match(/```/g) || []).length % 2, 0, "в README несбалансированные code fences");

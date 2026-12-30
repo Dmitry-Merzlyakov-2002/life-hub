@@ -336,7 +336,9 @@ test("v2.9: HTTP 503 на geminiDeep даёт короткий overload-cooldown
     return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "ok" }] } }] }) };
   };
   const chain = new aiTutor.ProviderChain({ getKeys: () => keys, getModels: () => models, fetchImpl, now: () => now });
-  const deep = aiTutor.buildTieredLinks(keys)[0];
+  /* v5.86: выбранная в настройках deep-модель идёт первой. */
+  const deep = aiTutor.buildTieredLinks(keys, { userModels: models, deep: true })[0];
+  assert.equal(deep.model, "m-deep");
   const out = await chain.run({ system: "s", user: "u", profile: "deep" });
   assert.equal(out.link, "gemini"); assert.equal(calls, 2);
   assert.equal(chain.cooldown.get(deep.cooldownKey), now + 180000);
@@ -7237,7 +7239,7 @@ test("v5.32 NOTES: проза отдельно от чек-листа, пуст�
   assert.match(src, /body:\s*replaceNoteChecklist\(bodyInput\.value,\s*cleanChecklist\)/);
   assert.match(src, /✦ Спросить ИИ/);
   assert.match(src, /Заметка не отправляется в ИИ — уходит только ваш вопрос\./);
-  assert.match(src, /user:\s*buildPrivacySafeNoteAiPrompt\(question\)/);
+  assert.match(src, /user:\s*wrapAiData\(buildPrivacySafeNoteAiPrompt\(question\)\)/);
   assert.match(src, /"В текст заметки"/);
   assert.match(src, /"Как пункты списка"/);
   assert.match(src, /suggestNoteIdeas/);

@@ -427,7 +427,10 @@ export async function mount(container, ctx = {}) {
           lemma, word: lemma, surface: lemma,
           ru: card.translation, context: card.context, source: "translator"
         });
-        notify(routed?.status === "already_known" ? "«" + lemma + "» уже в базе «Знаю»" : "Слово «" + lemma + "» добавлено в словарь.");
+        /* v5.86: отложенное слово не называется добавленным в повторения. */
+        notify(routed?.status === "already_known" ? "«" + lemma + "» уже в базе «Знаю»"
+          : routed?.status === "queued" || routed?.status === "rare" ? "Слово «" + lemma + "» в очереди по частотности."
+          : "Слово «" + lemma + "» добавлено в словарь.");
         return;
       }
       await dict.saveCard(card);
