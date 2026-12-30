@@ -2065,15 +2065,6 @@ export async function mount(container, ctx = {}) {
     body.append(meta);
     body.addEventListener("click", () => openDialog(task));
     row.append(check, body);
-    /* v5.61: одно касание — файл .ics, который переживает Android Doze. */
-    if (task.date) {
-      const ics = el("button", { type: "button", class: "planner-ics-btn", text: "В календарь (.ics)", "aria-label": "В календарь (.ics)", "data-testid": "planner-ics" });
-      ics.addEventListener("click", event => {
-        event.stopPropagation();
-        try { document.dispatchEvent(new CustomEvent("ear:task-ics", { detail: { task } })); } catch { /* без календаря */ }
-      });
-      row.append(ics);
-    }
     if (!task.note) return row;
     /* v5.6 (P1-10): заметка дела раскрывается на месте, без открытия диалога. */
     const wrap = el("div", { class: "planner-row-wrap" });
@@ -2273,11 +2264,22 @@ export async function mount(container, ctx = {}) {
     const submit = el("button", { type: "submit", class: "planner-primary", text: "Сохранить" });
     const doneBtn = el("button", { type: "button", class: "planner-secondary", text: "Выполнить", "data-testid": "planner-done" });
     actions.append(remove, doneBtn, submit);
+    /* v5.87 (P3-06): .ics живёт в карточке дела — строки списка остаются чистыми.
+       Файл берёт то, что сейчас в полях, чтобы новое напоминание не потерялось. */
+    const icsBtn = el("button", { type: "button", class: "planner-ics-btn planner-dialog-ics", text: "В календарь (.ics)", "aria-label": "В календарь (.ics)", "data-testid": "planner-ics" });
+    const syncIcs = () => { icsBtn.hidden = !(editing && dateInput.value); };
+    icsBtn.addEventListener("click", () => {
+      if (!editing || !dateInput.value) return;
+      const task = { ...editing, title: title.value.trim() || editing.title, date: dateInput.value, time: timeInput.value || "", reminderTime: reminderInput.value || "", note: note.value.trim() };
+      try { document.dispatchEvent(new CustomEvent("ear:task-ics", { detail: { task } })); } catch { /* без календаря */ }
+    });
+    dateInput.addEventListener("change", syncIcs);
+    chips.addEventListener("click", syncIcs);
     form.append(
       head, title, enPill, enPanel, chips,
       el("div", { class: "planner-row-inputs" }, dateInput, timeInput),
       el("label", { class: "planner-field planner-reminder-field" }, el("span", { class: "planner-label", text: "Напоминание в телефоне" }), reminderInput),
-      mainLine, tagSelect, note, actions
+      mainLine, tagSelect, note, icsBtn, actions
     );
     document.body.append(dialog);
 
@@ -2329,7 +2331,7 @@ export async function mount(container, ctx = {}) {
       void save(draft);
       dialog.close();
     });
-    dialogRefs = { syncChips, dialog, heading, title, dateInput, timeInput, reminderInput, mainInput, tagSelect, note, remove, doneBtn };
+    dialogRefs = { syncChips, syncIcs, dialog, heading, title, dateInput, timeInput, reminderInput, mainInput, tagSelect, note, remove, doneBtn };
     return dialogRefs;
   }
 
@@ -2376,6 +2378,7 @@ export async function mount(container, ctx = {}) {
     refs.mainInput.checked = Boolean(editing && editing.main);
     refs.tagSelect.value = editing?.tag || PLANNER_TAGS[0];
     refs.note.value = editing?.note || "";
+    refs.syncIcs?.();
     refs.remove.hidden = !editing;
     refs.doneBtn.hidden = !editing;
     refs.doneBtn.textContent = editing && editing.done ? "Вернуть в работу" : "Выполнить";

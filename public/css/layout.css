@@ -70,7 +70,7 @@ button[data-view="srs"][data-srs-count]::after { content: attr(data-srs-count); 
 .learning-shadow-indicator { width: 100%; margin-top: 4px; }
 
 /* Floating mini player */
-#mini-player { position: absolute; z-index: 34; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(var(--nav-h) + var(--space-2)); display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 6px 8px 6px 6px; border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--surface-raised) 82%, transparent); backdrop-filter: blur(14px); box-shadow: 0 8px 30px rgb(0 0 0 / 28%), 0 0 26px color-mix(in srgb, var(--ambient-1) 32%, transparent); color: var(--text); }
+#mini-player { position: absolute; z-index: 34; left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); bottom: calc(var(--nav-h) + var(--space-2)); display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 6px 8px 6px 6px; border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--surface-raised) 82%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 8px 30px rgb(0 0 0 / 28%), 0 0 26px color-mix(in srgb, var(--ambient-1) 32%, transparent); color: var(--text); }
 #mini-open { display: flex; align-items: center; flex: 1; gap: 10px; min-width: 0; min-height: 46px; border: 0; padding: 0; background: transparent; text-align: left; }
 #mini-cover { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--surface); }
 #mini-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
@@ -244,7 +244,7 @@ summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .tb-shelf[data-mode="back"] { color: var(--accent); border-color: var(--accent); }
 .tb-dot { pointer-events: none; position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-fill); box-shadow: 0 0 0 2px var(--bg), 0 0 10px var(--glow); animation: dot-pulse 2.2s ease-in-out infinite; }
 :root[data-theme="editorial-light"][data-mode="light"] .tb-dot { background: #d4ff00; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #111; }
-.update-hint { position: absolute; z-index: 36; left: 50%; bottom: calc(var(--nav-h) + var(--space-2)); transform: translateX(-50%); min-height: 36px; padding: 6px 14px; font: 600 12.5px var(--font-ui); border-radius: var(--radius-box); max-width: calc(100% - 24px); text-align: center; border: 1px solid var(--accent); color: var(--accent); background: color-mix(in srgb, var(--surface-raised) 90%, transparent); backdrop-filter: blur(10px); box-shadow: var(--dock-shadow); }
+.update-hint { position: absolute; z-index: 36; left: 50%; bottom: calc(var(--nav-h) + var(--space-2)); transform: translateX(-50%); min-height: 36px; padding: 6px 14px; font: 600 12.5px var(--font-ui); border-radius: var(--radius-box); max-width: calc(100% - 24px); text-align: center; border: 1px solid var(--accent); color: var(--accent); background: color-mix(in srgb, var(--surface-raised) 90%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: var(--dock-shadow); }
 #app[data-screen="reader"] .update-hint { bottom: calc(var(--nav-h) + var(--player-h) + var(--space-2)); }
 /* v5.5 DIAG-10: на полке нет элементов обновления и пустой полосы. */
 #app[data-screen="library"] .update-hint { display: none; }
@@ -987,11 +987,14 @@ html:has(#app.has-mini-player) #toast { bottom: calc(var(--nav-h, 84px) + var(--
   align-items: center;
   justify-content: center;
   text-align: center;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 :is([class*="-tabs"], [class*="-seg"], [class*="-modes"]) { align-items: center; justify-content: center; }
 :is(button, .hub-tile, .notes-card, .vault-card, .news-card, .insp-card) { min-width: 0; }
-:is(button, .hub-tile) { overflow-wrap: anywhere; }
+:is(button, .hub-tile) { overflow-wrap: break-word; word-break: normal; }
+:is(h1, h2, h3, h4) { overflow-wrap: break-word; text-wrap: balance; }
+:is(button[class*="-primary"], .hub-tile-title) { text-wrap: balance; }
 
 /* Дорогое сияние из-под акцентных кнопок, активных вкладок и карточек. */
 @media (prefers-reduced-motion: no-preference) {
@@ -1216,7 +1219,7 @@ label.check{min-height:44px;display:flex;align-items:center;gap:8px}
 .rur-chips.settings-segmented { display: grid; grid-template-columns: 1fr 1fr; }
 
 /* v5.9: подписи кнопок в Настройках Хаба переносятся, а не обрезаются */
-#hub-settings-dialog button:not(.hub-switch):not(.music-switch) { white-space: normal; overflow-wrap: anywhere; height: auto; }
+#hub-settings-dialog button:not(.hub-switch):not(.music-switch) { white-space: normal; overflow-wrap: break-word; word-break: normal; height: auto; }
 
 
 
@@ -1338,6 +1341,7 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
   justify-items: center;
   padding: 12px;
   background: rgb(0 0 0 / 48%);
+  -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
 .ui-select-sheet {
@@ -1744,3 +1748,17 @@ body.hub-open .topbar { display: none; }
 
 /* v5.81: плейсхолдеры читаемы во всех 12 палитрах (WCAG AA). */
 :where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+
+/* v5.87 (P2-11): пилюля «Полка» растягивается по подписи — правило круглых кнопок её больше не сжимает. */
+#topbar .tb-button.tb-shelf { width: auto; min-width: max-content; flex: 0 0 auto; padding-inline: 10px; }
+#app[data-screen="reader"] #topbar .tb-button.tb-shelf { min-width: 44px; max-width: 108px; }
+@media (max-width: 420px) { #app[data-screen="reader"] #topbar .tb-button.tb-shelf { max-width: 82px; padding-inline: 5px; } }
+
+/* v5.87: тост с действием «Отменить». */
+#toast[data-kind="action"] { display: flex; align-items: center; gap: 12px; }
+#toast[data-kind="action"][hidden] { display: none; }
+#toast[data-kind="action"] > span { min-width: 0; overflow-wrap: break-word; }
+.toast-action { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 4px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--toast-fg, var(--text)) 35%, transparent); background: color-mix(in srgb, var(--toast-fg, var(--text)) 14%, transparent); color: var(--toast-fg, var(--text)) !important; font: 600 13px var(--font-ui); cursor: pointer; }
+
+/* v5.87 (P2-18): все кнопки настроек Хаба — не ниже 44px. */
+#hub-settings-dialog button:not(.hub-switch):not(.music-switch) { min-height: 44px; }

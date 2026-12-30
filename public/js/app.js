@@ -178,6 +178,15 @@ function toastDuration(message, options = {}) {
   if (options?.type === "error" || options?.type === "warn" || TOAST_WARN.test(text) || text.length > TOAST_LONG_LEN) return TOAST_LONG_MS;
   return TOAST_MS;
 }
+function toastActionButton(action, close) {
+  const button = document.createElement("button");
+  button.type = "button"; button.className = "toast-action"; button.textContent = String(action?.label || "Отменить");
+  button.setAttribute("data-testid", "toast-action");
+  button.addEventListener("pointerdown", event => event.stopPropagation());
+  button.addEventListener("pointerup", event => event.stopPropagation());
+  button.addEventListener("click", event => { event.stopPropagation(); close(); action?.onClick?.(); });
+  return button;
+}
 function createToastController(el, { setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout } = {}) {
   let timer = 0, token = 0, drag = null, leaving = 0, duration = TOAST_MS;
   const reset = () => { el.style.setProperty("--toast-dx", "0px"); el.style.setProperty("--toast-dy", "0px"); el.style.opacity = ""; el.classList.remove("toast-leaving", "toast-dragging"); };
@@ -187,7 +196,13 @@ function createToastController(el, { setTimeoutFn = setTimeout, clearTimeoutFn =
     show(message, options = {}) {
       clearTimeoutFn(timer); clearTimeoutFn(leaving); token++; drag = null; reset();
       duration = toastDuration(message, options);
-      if (options.kind === "reward") {
+      if (options.action) {
+        /* v5.87: действие в тосте (отмена одним тапом) — тап по кнопке не считается жестом тоста. */
+        const text = document.createElement("span");
+        text.textContent = String(message ?? "");
+        el.replaceChildren(text, toastActionButton(options.action, () => ctl.dismiss()));
+        el.dataset.kind = "action";
+      } else if (options.kind === "reward") {
         const text = document.createElement("span");
         text.textContent = String(message ?? "");
         const close = document.createElement("button");
@@ -253,6 +268,8 @@ function dialogBanner(message, options = {}) {
     ok.type = "button"; ok.className = "sheet-banner-dismiss"; ok.textContent = "Хорошо";
     ok.addEventListener("click", event => { event.stopPropagation(); banner.hidden = true; });
     banner.replaceChildren(document.createTextNode(text), ok);
+  } else if (options?.action) {
+    banner.replaceChildren(document.createTextNode(text), toastActionButton(options.action, () => { banner.hidden = true; }));
   } else {
     banner.textContent = text;
   }

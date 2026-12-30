@@ -279,8 +279,8 @@ test("v5.51 Task 2: секретная папка идёт в облако об�
   assert.ok(notes.includes("Найден зашифрованный сейф заметок в облаке"), "подсказка про облачный сейф");
   assert.ok(notes.includes("В облаке сохранён сейф с другим Паролем №1"), "баннер конфликта");
   assert.ok(notes.includes("notes-secret-cloud"), "видимая пилюля статуса");
-  assert.ok(notes.includes("🔒 Облако E2E"), "статус синхронизации");
-  assert.ok(notes.includes("🔒 Только локально"), "статус локальной работы");
+  assert.ok(notes.includes("Облако E2E · синхронизировано"), "статус синхронизации");
+  assert.ok(notes.includes("Только локально"), "статус локальной работы");
   assert.ok(notes.includes("hub_e2e_dirty_notes"), "офлайн-флаг ожидания сети");
   assert.ok(notes.includes("sealE2eEnvelope"), "перед отправкой сейф запечатывается заново");
   assert.ok(/deleted: true/.test(notes), "удаление оставляет надгробие");

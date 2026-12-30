@@ -390,7 +390,7 @@
 .pron-compare-ab,
 .pron-compare-clear {
   flex: 0 0 auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 7px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -541,7 +541,7 @@
   scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch;
 }
 .pron-studio-filter {
-  flex: 0 0 auto; min-height: 40px; padding: 7px 13px;
+  flex: 0 0 auto; min-height: 44px; padding: 7px 13px;
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface); color: var(--muted); font: inherit; font-size: 12.5px;
   cursor: pointer; touch-action: manipulation;
@@ -1092,3 +1092,6 @@
     mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 22px), transparent 100%);
   }
 }
+
+/* v5.87 (P2-18): тач-цели 44px в произношении. */
+.pron-word, .pron-l1-phoneme, .pron-l1-word, .pron-compare-record, .pron-compare-ab, .pron-compare-clear { min-height: 44px; min-width: 44px; }

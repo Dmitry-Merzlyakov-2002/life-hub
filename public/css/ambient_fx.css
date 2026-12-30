@@ -236,6 +236,7 @@ body.ambience-open { overflow: hidden; }
   border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface-raised, var(--surface)) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
   color: var(--text);
 }

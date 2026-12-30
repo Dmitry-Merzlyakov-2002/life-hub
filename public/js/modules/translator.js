@@ -333,6 +333,8 @@ export async function mount(container, ctx = {}) {
   let history = readJson(TRANSLATOR_HISTORY_LS, []);
   if (!Array.isArray(history)) history = [];
   let lastQuery = "";
+  /* v5.87 (P2-13): найденное без сети за последний поиск — уходит в историю по Enter или кнопке. */
+  let lastHit = null;
   let onlineBusy = false;
   let debounceTimer = 0;
   let expanded = new Set();
@@ -531,7 +533,7 @@ export async function mount(container, ctx = {}) {
     const card = el("div", { class: "tr-miss", "data-testid": "tr-miss" });
     card.append(
       el("p", { class: "tr-miss-title", text: "В офлайн-ядре нет «" + query + "»" }),
-      el("p", { class: "tr-miss-hint", text: "Можно перевести фразу через ИИ, если есть сеть и ключ. Полный офлайн-словарь подгружается автоматически при открытии Переводчика." })
+      el("p", { class: "tr-miss-hint", text: "Без сети поиск идёт только по уже сохранённым частям словаря. Чтобы скачать его целиком, откройте «Настройки → Офлайн-пакеты». Фразу можно перевести через ИИ, если есть сеть и ключ." })
     );
     return card;
   }
@@ -594,6 +596,19 @@ export async function mount(container, ctx = {}) {
     return card;
   }
 
+  function markHit(query, result) {
+    const text = String(result || "").trim();
+    if (text) lastHit = { query, direction, result: text };
+  }
+
+  function recordOffline(query) {
+    if (!lastHit || lastHit.query !== query) return false;
+    history = pushHistory(history, lastHit);
+    writeJson(TRANSLATOR_HISTORY_LS, history);
+    paintHistory();
+    return true;
+  }
+
   async function runRuEn(query, phrase) {
     const words = splitRuWords(query, 8);
     status.textContent = "Ищу в офлайн-словаре RU → EN…";
@@ -604,12 +619,14 @@ export async function mount(container, ctx = {}) {
         if (found) {
           results.replaceChildren(renderRuEnEntry(found, normalizeRuWord(query)));
           status.textContent = "Найдено в офлайн-словаре RU → EN · без сети";
+          markHit(query, groupRuEnSenses(found.senses).flatMap(group => group.items).slice(0, 4).join("; "));
           return;
         }
         const legacy = reverseLookupCore(query);
         if (legacy.length) {
           results.replaceChildren(renderReverse(legacy, query));
           status.textContent = "Обратный индекс RU → EN · без сети";
+          markHit(query, legacy.slice(0, 4).join("; "));
           return;
         }
       } else if (words.length) {
@@ -619,6 +636,7 @@ export async function mount(container, ctx = {}) {
         card.append(el("p", { class: "tr-entry-label", text: "Пословный разбор · офлайн" }));
         const list = el("ul", { class: "tr-ruen-words" });
         let hits = 0;
+        const glosses = [];
         for (const { w, found } of rows) {
           const li = el("li", { class: "tr-ruen-word" });
           li.append(el("strong", { class: "tr-word", text: w }));
@@ -626,6 +644,7 @@ export async function mount(container, ctx = {}) {
             hits++;
             const text = groupRuEnSenses(found.senses).slice(0, 2).map(g => g.label + " " + g.items.slice(0, 3).join(", ")).join(" · ");
             li.append(el("span", { class: "tr-ruen-gloss", text }));
+            glosses.push(`${w}: ${groupRuEnSenses(found.senses)[0]?.items[0] || ""}`);
           } else li.append(el("span", { class: "tr-muted", text: "нет в офлайн-словаре" }));
           list.append(li);
         }
@@ -633,13 +652,14 @@ export async function mount(container, ctx = {}) {
         if (hits) {
           results.replaceChildren(card);
           status.textContent = "Пословный офлайн-разбор · найдено слов: " + hits + " из " + rows.length;
+          markHit(query, glosses.join("; "));
           return;
         }
       }
     } catch { /* пакет недоступен — спокойно показываем стандартный фолбэк */ }
     if (lastQuery !== query) return;
     const fallback = !phrase ? reverseLookupCore(words[0] || query) : [];
-    if (fallback.length) { results.replaceChildren(renderReverse(fallback, query)); status.textContent = "Обратный индекс RU → EN · без сети"; return; }
+    if (fallback.length) { results.replaceChildren(renderReverse(fallback, query)); status.textContent = "Обратный индекс RU → EN · без сети"; markHit(query, fallback.slice(0, 4).join("; ")); return; }
     results.replaceChildren(renderMiss(query));
     status.textContent = phrase ? "Фраза целиком переводится онлайн-слоем." : "Слово не найдено в офлайн-словаре.";
   }
@@ -652,6 +672,7 @@ export async function mount(container, ctx = {}) {
       return;
     }
     lastQuery = query;
+    lastHit = null;
     /* Направление подстраивается под ввод, пока пользователь не переключил его вручную. */
     const lang = detectTextLanguage(query);
     if (!manualDirection) {
@@ -668,6 +689,7 @@ export async function mount(container, ctx = {}) {
       if (entry) {
         results.replaceChildren(renderEntry(entry, entry.lemma));
         status.textContent = "Найдено в словаре · без сети";
+        markHit(query, (entry.senses || []).slice(0, 3).join("; "));
       } else if (phrase) {
         results.replaceChildren(renderMiss(query));
         status.textContent = "Фраза целиком переводится онлайн-слоем.";
@@ -681,6 +703,7 @@ export async function mount(container, ctx = {}) {
             if (found && lastQuery === query) {
               results.replaceChildren(renderEntry(found, found.lemma));
               status.textContent = "Найдено в полном офлайн-словаре · без сети";
+              markHit(query, found.senses.slice(0, 3).join("; "));
             } else if (lastQuery === query) {
               results.replaceChildren(renderMiss(query));
               status.textContent = "Слово не найдено в словаре.";
@@ -709,7 +732,12 @@ export async function mount(container, ctx = {}) {
     debounceTimer = setTimeout(() => runSearch(false), TRANSLATOR_DEBOUNCE_MS);
   });
   input.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); clearTimeout(debounceTimer); runSearch(true); }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      clearTimeout(debounceTimer);
+      const query = normalizeQuery(input.value);
+      void runSearch(true).then(() => recordOffline(query));
+    }
   });
 
   onlineBtn.addEventListener("click", () => {
@@ -717,7 +745,15 @@ export async function mount(container, ctx = {}) {
     if (!query) { notify("Сначала введите слово или фразу."); return; }
     if (onlineBusy) return;
     if (detectTextLanguage(query) === "ru") setDirection("ru-en");
-    void runOnline(query);
+    void (async () => {
+      /* Без сети кнопка честно отвечает словарём; готовый ИИ-ответ из кэша важнее. */
+      if (globalThis.navigator?.onLine === false && !readCache()[translationCacheKey(direction, query)]) {
+        clearTimeout(debounceTimer);
+        await runSearch(true);
+        if (recordOffline(query)) return;
+      }
+      await runOnline(query);
+    })();
   });
 
   function readCache() {
@@ -765,6 +801,8 @@ export async function mount(container, ctx = {}) {
     } catch (error) {
       const reason = timedOut || error?.name === "AbortError" ? "ИИ не ответил за 20 секунд" : (error?.message || "нет сети или ключа");
       notify("Онлайн-перевод не удался: " + reason);
+      /* Словарный ответ на экране — тоже завершённый перевод. */
+      recordOffline(query);
     } finally {
       clearTimeout(timeout);
       onlineBusy = false;

@@ -232,7 +232,7 @@ test("v5.47 Task 2: мягкие плейсхолдеры и пилюля → EN
   const notes = read("/public/js/modules/notes.js");
   assert.ok(capture.includes("Трата, дело, заметка или слово"), "плейсхолдер быстрого ввода");
   assert.ok(planner.includes("Quick task for today (EN or RU)…"), "плейсхолдер планнера");
-  assert.ok(notes.includes("Заголовок на английском (или по-русски)…"), "плейсхолдер заголовка заметки");
+  assert.ok(notes.includes("Заголовок заметки..."), "плейсхолдер заголовка заметки");
   assert.ok(notes.includes("→ EN") && planner.includes("→ EN"), "пилюля → EN");
   assert.ok(notes.includes("✦ Проверить слог"), "Tier 2 в заметках");
   assert.ok(notes.includes("readGentleEnglish"), "мягкая практика читается из storage.js");

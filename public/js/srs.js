@@ -2997,6 +2997,43 @@ export function createSRSService(app){
     }
     return { ok: true };
   };
+  /* v5.87: снимок перед «Знаю»/«Удалить» из панели — отмена одним тапом. */
+  const vocabCaptureUndo = async word => {
+    await ready;
+    vocabBoot();
+    const key = normalizeWordKey(word);
+    if (!key) return null;
+    return { key, store: vocabClone(vocabRead()), cards: await vocabAllCards() };
+  };
+  const vocabUndoRemoval = async (snapshot, promoted = []) => {
+    if (!snapshot?.key) return { ok: false };
+    await ready;
+    vocabBoot();
+    const { store, demoted } = restoreVocabRemoval(vocabRead(), snapshot.store, snapshot.key, promoted);
+    vocab = store;
+    if (!vocabCommit()) return { ok: false };
+    if (!snapshot.store.known[snapshot.key]) {
+      try { removeKnownLemma(snapshot.key); } catch (error) { console.warn("vocab undo known:", error); }
+    }
+    /* Карточки SRS возвращаются как были; созданные авто-заменой — убираются. */
+    const touched = new Set([snapshot.key, ...demoted]);
+    const existed = new Set();
+    try {
+      const now = Date.now();
+      for (const card of snapshot.cards) {
+        if (!card?.key || !touched.has(normalizeWordKey(card.lemma))) continue;
+        existed.add(card.key);
+        await app.storage.put("srs_cards", { ...card, updated_at: now });
+      }
+      for (const word of demoted) {
+        const cardKey = vocabCardKeyOf(word);
+        if (!existed.has(cardKey) && typeof app.dictionary?.removeCard === "function") await app.dictionary.removeCard(cardKey);
+      }
+    } catch (error) { console.warn("vocab undo cards:", error); }
+    await vocabRefreshCards();
+    vocabNotifyActivity();
+    return { ok: true, demoted };
+  };
   const vocabDelete = async word => {
     await ready;
     vocabBoot();
@@ -3197,6 +3234,8 @@ export function createSRSService(app){
     enqueueUnknownWord(payload){return vocabEnqueue(payload);},
     markVocabKnown(word){return vocabMarkKnown(word);},
     deleteVocabWord(word){return vocabDelete(word);},
+    captureVocabUndo(word){return vocabCaptureUndo(word);},
+    undoVocabRemoval(snapshot,promoted){return vocabUndoRemoval(snapshot,promoted);},
     runVocabRotation(){return vocabRotate();},
     enrichActiveVocab(options){return vocabEnrich(options||{});},
     getVocabSnapshot(){return vocabSnapshot();},
@@ -4760,6 +4799,35 @@ export function mountSRS(container,app,service){
      Четыре вкладки — активное изучение, общая очередь, редкие и «Знаю». Порядок
      строк задаёт частотность, а не дата добавления. */
   let vocabTab = "active";
+  /* v5.87: что уже показано на вкладке — новые строки мягко появляются. */
+  let vocabShown = { tab: "", words: new Set() };
+  const reducedMotion = () => Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  function collapseVocabRow(row) {
+    for (const control of row.querySelectorAll("button")) control.disabled = true;
+    if (reducedMotion()) return Promise.resolve();
+    row.style.height = row.offsetHeight + "px";
+    void row.offsetHeight;
+    row.classList.add("is-leaving");
+    row.style.height = "0px";
+    return new Promise(resolve => setTimeout(resolve, 180));
+  }
+  async function dropVocabWord(word, kind, row) {
+    await collapseVocabRow(row);
+    const snapshot = await service.captureVocabUndo?.(word);
+    const result = kind === "known" ? await service.markVocabKnown?.(word) : await service.deleteVocabWord?.(word);
+    if (!snapshot || !result?.ok) return;
+    app.notify(kind === "known" ? `«${word}» — в «Знаю»` : `«${word}» — удалено`, {
+      duration: 6000,
+      action: {
+        label: "Отменить",
+        onClick: () => {
+          void Promise.resolve(service.undoVocabRemoval?.(snapshot, result.promoted))
+            .catch(error => app.notify("Не удалось отменить: " + error.message))
+            .finally(() => { if (alive) renderHome(); });
+        }
+      }
+    });
+  }
   /* v5.85 (P1-15): у записи без перевода берём его из карточки или локального
      словаря, не задерживая отрисовку списка. */
   const rowGlosses = new Map();
@@ -4789,6 +4857,10 @@ export function mountSRS(container,app,service){
     const tabs = snapshot.tabs || {}, counters = snapshot.counters;
     const head = node("div", undefined, "srs-vocab-head");
     head.append(node("h3", "Базы слов · Очередь по частотности", "srs-vocab-title"));
+    const nextWord = String((Array.isArray(tabs.queue) ? tabs.queue[0]?.word : "") || "");
+    const summary = node("p", `${int(counters.active)} из ${DEFAULT_ACTIVE_CAP} на изучении` + (nextWord ? ` · следующее: ${nextWord}` : ""), "srs-vocab-summary");
+    summary.setAttribute("data-testid", "vocab-queue-summary");
+    head.append(summary);
     let pending = 0;
     for (const record of Array.isArray(tabs.active) ? tabs.active : []) if (needsEnrichment(record)) pending += 1;
     if (pending > 0 && app.aiTutor?.options?.enabled && app.aiTutor?.hasKeys?.()) {
@@ -4828,8 +4900,11 @@ export function mountSRS(container,app,service){
     const list = node("div", undefined, "srs-vocab-rows");
     const records = Array.isArray(tabs[vocabTab]) ? tabs[vocabTab] : [];
     if (!records.length) list.append(node("p", "Здесь пока пусто", "srs-muted"));
+    const before = vocabShown.tab === vocabTab ? vocabShown.words : null;
+    vocabShown = { tab: vocabTab, words: new Set(records.slice(0, 60).map(record => String(record.word || ""))) };
     for (const record of records.slice(0, 60)) {
       const row = node("article", undefined, "srs-vocab-row");
+      if (before && !before.has(String(record.word || ""))) row.classList.add("is-entering");
       const top = node("div", undefined, "srs-vocab-row-top");
       top.append(node("strong", String(record.word || "")));
       const meta = node("div", undefined, "srs-vocab-meta");
@@ -4852,8 +4927,8 @@ export function mountSRS(container,app,service){
       if (vocabTab === "known") {
         actions.append(button("Вернуть", () => run(() => service.restoreVocabWord?.(record.word)), "srs-vocab-act"));
       } else {
-        actions.append(button("Знаю", () => run(() => service.markVocabKnown?.(record.word)), "srs-vocab-act srs-vocab-act-know"));
-        actions.append(button("Удалить", () => run(() => service.deleteVocabWord?.(record.word)), "srs-vocab-act srs-vocab-act-delete"));
+        actions.append(button("Знаю", () => run(() => dropVocabWord(record.word, "known", row)), "srs-vocab-act srs-vocab-act-know"));
+        actions.append(button("Удалить", () => run(() => dropVocabWord(record.word, "delete", row)), "srs-vocab-act srs-vocab-act-delete"));
       }
       row.append(actions);
       list.append(row);
@@ -6723,6 +6798,37 @@ export function deleteWord(store, word, options = {}) {
   next.meta.updatedAt = at;
   const rotated = rotateAfterRemoval(next, wasActive, options);
   return { store: rotated.store, promoted: rotated.promoted, word: key };
+}
+
+/* v5.87: чистая отмена «Знаю»/«Удалить»: слово возвращается ровно в прежнюю базу,
+   а подтянутые на его место слова — обратно в очередь. Метки demotedAt и
+   restoredAt не дают облачному слиянию отменить саму отмену. */
+export function restoreVocabRemoval(current, before, word, promoted = [], { now = Date.now() } = {}) {
+  const next = vocabClone(normalizeVocabStore(current));
+  const prior = normalizeVocabStore(before);
+  const key = normalizeWordKey(word);
+  const at = Number(now) || Date.now();
+  const demoted = [];
+  if (!key) return { store: next, demoted };
+  for (const other of Array.isArray(promoted) ? promoted : []) {
+    const name = normalizeWordKey(other);
+    if (!name || name === key || !next.active[name] || !prior.unknown[name]) continue;
+    next.unknown[name] = { ...prior.unknown[name], demotedAt: at, updatedAt: at };
+    delete next.active[name];
+    demoted.push(name);
+  }
+  for (const pool of ["known", "active", "unknown", "deleted"]) {
+    delete next[pool][key];
+    const record = prior[pool][key];
+    if (!record) continue;
+    next[pool][key] = pool === "active" || pool === "unknown" ? { ...record, restoredAt: at, updatedAt: at } : { ...record };
+  }
+  if (demoted.length) {
+    const day = isoDay(at);
+    next.meta.promotionsByDay[day] = Math.max(0, promotionsToday(next, day) - demoted.length);
+  }
+  next.meta.updatedAt = at;
+  return { store: next, demoted };
 }
 
 export function promoteToActive(store, word, options = {}) {

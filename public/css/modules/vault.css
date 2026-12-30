@@ -678,6 +678,10 @@
   .vault-radar-plan { min-height: 44px; }
 }
 
+/* v5.87 (P2-14): спокойное предупреждение о контрольной цифре EAN-13. */
+.vault-ean13-warn { margin: 4px 0 0; padding: 6px 10px; border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text); font-size: 13px; line-height: 1.4; }
+.vault-ean13-warn[hidden] { display: none; }
 
-
-
+/* v5.87: оригинальный QR с фото в кассовом листе (белый лист, тёмный текст). */
+.vault-checkout-pass .vault-qr-original { display: block; width: min(100%, 260px); height: auto; aspect-ratio: 1 / 1; margin: 0 auto; object-fit: contain; image-rendering: pixelated; }
+.vault-checkout-pass .vault-qr-original-toggle { justify-self: center; min-height: 44px; padding-inline: 16px; background: #ffffff; color: #111111; border: 1px solid #c9c9c9; }

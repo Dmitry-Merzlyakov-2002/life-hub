@@ -135,7 +135,7 @@ test("v5.55 NOTES: лента папок, контекстная Секретн�
   const notes = readSource("js/modules/notes.js");
   const css = readSource("css/modules/notes.css");
   assert.ok(notes.includes('class: "notes-chip notes-folder notes-folder-secret"'));
-  assert.ok(notes.includes('`🔒 Секретная · ${counts.secret || 0}`'));
+  assert.ok(notes.includes('`Секретная · ${counts.secret || 0}`'));
   assert.ok(notes.includes("folderRow.append(allFolders)"));
   assert.ok(notes.indexOf("folderRow.append(allFolders)") < notes.indexOf("folderRow.append(secretChip)"));
   assert.ok(notes.includes('class: "notes-secret-panel"'));
@@ -184,10 +184,10 @@ test("v5.55 TOASTS: #hub-toast и .hub-toast непрозрачны во все�
 
 test("v5.55 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.86");
+  assert.equal(version, "5.87");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v586-1");
+  assert.equal(shell, "ear-shell-v587-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));

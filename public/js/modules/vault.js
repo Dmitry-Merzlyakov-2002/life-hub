@@ -503,6 +503,74 @@ export function isValidEan13(code) {
   return ean13Checksum(text.slice(0, 12)) === Number(text[12]);
 }
 
+export const EAN13_WARN_TEXT = "Контрольная цифра EAN-13 не совпадает — проверьте номер карты";
+
+/* v5.87 (P2-14): тихое предупреждение только для полного 13-значного номера. */
+export function ean13Warning(code, format) {
+  const text = String(code ?? "").replace(/\s+/g, "");
+  return format === "ean13" && /^\d{13}$/.test(text) && !isValidEan13(text) ? EAN13_WARN_TEXT : "";
+}
+
+/* ---------- v5.87: квадрат вокруг QR на фото карты ---------- */
+export const QR_PHOTO_MAX = 420;
+export const QR_PHOTO_QUIET = 0.1;
+
+export function qrCropGeometry(width, height, box = null, max = QR_PHOTO_MAX) {
+  const w = Math.max(1, Math.floor(Number(width) || 0));
+  const h = Math.max(1, Math.floor(Number(height) || 0));
+  const found = Boolean(box && box.width > 0 && box.height > 0);
+  const side = Math.max(1, Math.min(w, h, found ? Math.ceil(Math.max(box.width, box.height)) : Math.min(w, h)));
+  const centerX = found ? box.x + box.width / 2 : w / 2;
+  const centerY = found ? box.y + box.height / 2 : h / 2;
+  const sx = Math.max(0, Math.min(w - side, Math.round(centerX - side / 2)));
+  const sy = Math.max(0, Math.min(h - side, Math.round(centerY - side / 2)));
+  /* Белое «тихое поле» нужно сканеру — только вокруг найденного кода. */
+  const quiet = found ? QR_PHOTO_QUIET : 0;
+  const size = Math.max(1, Math.min(max, Math.round(side * (1 + quiet * 2))));
+  const inset = Math.round(size * quiet / (1 + quiet * 2));
+  return { sx, sy, side, size, inset, draw: size - inset * 2 };
+}
+
+const QR_PHOTO_RE = /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/;
+export const QR_PHOTO_LIMIT = 400000;
+
+export function cleanQrPhoto(value) {
+  const text = typeof value === "string" ? value : "";
+  return text.length <= QR_PHOTO_LIMIT && QR_PHOTO_RE.test(text) ? text : "";
+}
+
+async function findQrBox(bitmap) {
+  try {
+    if (!("BarcodeDetector" in globalThis)) return null;
+    const detector = new globalThis.BarcodeDetector({ formats: ["qr_code"] });
+    return (await detector.detect(bitmap))?.[0]?.boundingBox || null;
+  } catch { return null; }
+}
+
+/* Компактный dataURL: webp, а где его не умеют кодировать (Safari) — png поменьше. */
+export async function buildQrPhoto(file) {
+  if (!file || typeof createImageBitmap !== "function" || typeof document === "undefined") return "";
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    const crop = qrCropGeometry(bitmap.width, bitmap.height, await findQrBox(bitmap));
+    for (const scale of [1, 0.75, 0.55]) {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = Math.max(1, Math.round(crop.size * scale));
+      const context = canvas.getContext("2d");
+      if (!context) return "";
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, crop.sx, crop.sy, crop.side, crop.side, crop.inset * scale, crop.inset * scale, crop.draw * scale, crop.draw * scale);
+      let url = canvas.toDataURL("image/webp", 0.85);
+      if (!url.startsWith("data:image/webp")) url = canvas.toDataURL("image/png");
+      if (url.length <= 160000 || scale === 0.55) return cleanQrPhoto(url);
+    }
+    return "";
+  } catch { return ""; }
+  finally { try { bitmap?.close?.(); } catch { /* уже закрыт */ } }
+}
+
 /* Возвращает 95 модулей «0/1» или пустую строку, если код не EAN-13. */
 export function encodeEan13Bits(code) {
   const text = String(code ?? "").replace(/\D/g, "");
@@ -639,6 +707,7 @@ export function normalizeCard(raw) {
     color: cardHex(raw.color, "#4d5565"),
     accentColor: cardHex(raw.accentColor, "#d8b46a"),
     photo: Boolean(raw.photo),
+    ...(format === "qr" && cleanQrPhoto(raw.qrPhoto) ? { qrPhoto: cleanQrPhoto(raw.qrPhoto) } : {}),
     createdAt: Number(raw.createdAt || 0) || Date.now()
   };
 }
@@ -1810,6 +1879,22 @@ export async function mount(container, ctx = {}) {
     const plate = el("div", { class: "vault-scan-plate", "data-testid": "vault-scan-plate" }, buildScanCode(card));
     const number = el("p", { class: "vault-scan-number", "data-testid": "vault-scan-number", text: String(card.code || "").replace(/(.{4})/g, "$1 ").trim() });
     codeView.append(plate, number);
+    /* v5.87: вектор по умолчанию; вырезанный оригинал — по отдельной кнопке. */
+    if (card.format === "qr" && cleanQrPhoto(card.qrPhoto)) {
+      const vector = plate.firstElementChild;
+      const original = el("img", { class: "vault-qr-original", src: card.qrPhoto, alt: `QR с фото карты ${card.title}` });
+      const switcher = el("button", { type: "button", class: "vault-mini vault-qr-original-toggle", text: "Оригинал с фото", "aria-pressed": "false", "data-testid": "vault-qr-original-toggle" });
+      switcher.addEventListener("click", event => {
+        event.stopPropagation();
+        const showOriginal = switcher.getAttribute("aria-pressed") !== "true";
+        switcher.setAttribute("aria-pressed", String(showOriginal));
+        switcher.textContent = showOriginal ? "Векторный QR" : "Оригинал с фото";
+        plate.replaceChildren(showOriginal ? original : vector);
+      });
+      /* Клавиши на кнопке не должны заодно переворачивать всю карту. */
+      switcher.addEventListener("keydown", event => event.stopPropagation());
+      codeView.append(switcher);
+    }
     if (card.note) codeView.append(el("p", { class: "vault-scan-holder", text: card.note }));
     scan.append(codeView);
 
@@ -2505,7 +2590,11 @@ export async function mount(container, ctx = {}) {
       if (statusTimer) clearTimeout(statusTimer);
       statusTimer = setTimeout(() => { statusPill.hidden = true; statusTimer = 0; }, 5000);
     };
+    const eanWarn = el("p", { class: "vault-ean13-warn", role: "status", hidden: true, "data-testid": "vault-ean13-warn" });
     const refresh = () => {
+      const warning = ean13Warning(code.value, format.value);
+      eanWarn.textContent = warning;
+      eanWarn.hidden = !warning;
       const draft = normalizeCard({ title: title.value || "—", code: code.value, format: format.value, color: draftColor, accentColor: draftAccent });
       if (!draft) {
         preview.replaceChildren(el("p", { class: "vault-hint", text: "Введите номер карты — покажу штрихкод." }));
@@ -2660,6 +2749,12 @@ export async function mount(container, ctx = {}) {
       if (!draft) { error.textContent = "Нужны название и номер карты."; error.hidden = false; return; }
       void (async () => {
         draft.photo = Boolean(existing?.photo) && !dropPhoto;
+        /* Старый вырез не подходит, если фото убрали или номер переписали. */
+        if (dropPhoto || (existing && existing.code !== draft.code)) delete draft.qrPhoto;
+        if (cardPhoto && draft.format === "qr") {
+          const cut = await buildQrPhoto(cardPhoto);
+          if (cut) draft.qrPhoto = cut; else delete draft.qrPhoto;
+        }
         try {
           if (cardPhoto) {
             const source = await compressImageFile(cardPhoto, { maxSide: 1800, quality: 0.85 });
@@ -2670,13 +2765,14 @@ export async function mount(container, ctx = {}) {
         const next = existing ? state.cards.map(item => item.id === draft.id ? draft : item) : [...state.cards, draft];
         dialog.close();
         saveCards(next);
-        notify("Карта сохранена.");
+        const warning = ean13Warning(draft.code, draft.format);
+        notify(warning ? `Карта сохранена. ${warning}.` : "Карта сохранена.");
       })();
     });
     const photoActions = el("div", { class: "vault-actions vault-card-photo-actions" }, photoDrop);
     dialog.append(headRow, recognizeBtn,
       el("label", { class: "vault-label", text: "Название магазина" }), title,
-      el("label", { class: "vault-label", text: "Номер карты или код" }), code,
+      el("label", { class: "vault-label", text: "Номер карты или код" }), code, eanWarn,
       el("label", { class: "vault-label", text: "Формат кода" }), format,
       el("label", { class: "vault-label", text: "Действует до" }), expires,
       el("label", { class: "vault-label", text: "Владелец или заметка" }), note,

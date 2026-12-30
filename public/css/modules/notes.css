@@ -509,3 +509,28 @@
     mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
   }
 }
+
+/* v5.87 (P2-19): шапка и «Сохранить» неподвижны, прокручивается только содержимое редактора. */
+.notes-dialog.notes-editor[open] { display: flex; flex-direction: column; }
+.notes-editor .sheet-heading { flex: 0 0 auto; }
+.notes-editor .notes-dialog-body { flex: 1 1 auto; max-height: none; }
+.notes-dialog-footer {
+  position: sticky;
+  bottom: 0;
+  flex: 0 0 auto;
+  display: grid;
+  gap: 8px;
+  padding-inline: 16px;
+  padding-block: 10px max(10px, env(safe-area-inset-bottom));
+  background: var(--surface, var(--card-bg));
+  border-top: 1px solid var(--border);
+  z-index: 2;
+}
+.notes-dialog-footer .notes-primary { margin-top: 0; min-height: 48px; }
+.notes-dialog-footer .notes-error { margin: 0; }
+
+/* v5.87 (P3-01): подписи с монохромными иконками. */
+.notes-inline-icon, .notes-e2e-pill, .notes-folder-secret, .notes-secret-unlock { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.notes-inline-icon svg, .notes-e2e-pill svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.notes-secret-unlock svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.notes-dialog .notes-tools > .notes-mini.notes-inline-icon { display: inline-flex; }

@@ -727,7 +727,11 @@
   background: var(--accent-fill, var(--accent));
   white-space: nowrap;
 }
-.roadmap-root .roadmap-check-sm { min-width: 32px; min-height: 32px; width: 32px; height: 32px; padding: 0; }
+/* v5.87 (P2-18): зона касания 44×44, видимый квадрат остаётся 32×32. */
+.roadmap-root .roadmap-check-sm { position: relative; isolation: isolate; min-width: 44px; min-height: 44px; width: 44px; height: 44px; padding: 0; border-color: transparent; background: transparent; }
+.roadmap-root .roadmap-check-sm::before { content: ""; position: absolute; z-index: -1; inset: 4px; border: 2px solid var(--border); border-radius: 9px; background: var(--bg); }
+.roadmap-root .roadmap-check-sm[aria-checked="true"] { background: transparent; }
+.roadmap-root .roadmap-check-sm[aria-checked="true"]::before { border-color: var(--ai-ok, var(--accent)); background: color-mix(in srgb, var(--ai-ok, var(--accent)) 12%, var(--surface)); }
 
 .roadmap-map-finale {
   display: flex;
@@ -985,4 +989,11 @@
 @media (min-width: 760px) {
   .roadmap-top,
   .roadmap-body { padding-inline: max(24px, calc((100% - 960px) / 2 + 24px)); }
+}
+
+/* v5.87 (P2-18): на узком телефоне дни календаря не уже 44px. */
+@media (max-width: 400px) {
+  .roadmap-calendar-block { padding-inline: 8px; }
+  .roadmap-cal { gap: 2px; }
+  .roadmap-cal-day, .roadmap-cal-empty { min-height: 44px; }
 }

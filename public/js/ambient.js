@@ -279,20 +279,57 @@ export async function readAmbientCustomLoop(id, { win = globalThis } = {}) {
   } catch { return null; }
 }
 
-export async function saveAmbientCustomLoop(id, file, { win = globalThis } = {}) {
+export async function saveAmbientCustomLoop(id, file, { win = globalThis, name = "", savedAt = 0 } = {}) {
   if (!AMBIENT_CHANNEL_BY_ID[id] || !file || !(file instanceof Blob)) return false;
-  if (!/^audio\/(?:mpeg|mp3|ogg|wav|x-wav|wave)$/i.test(String(file.type || "")) && !/\.(?:mp3|ogg|wav)$/i.test(String(file.name || ""))) return false;
+  const fileName = String(file.name || name || "");
+  if (!/^audio\/(?:mpeg|mp3|ogg|wav|x-wav|wave)$/i.test(String(file.type || "")) && !/\.(?:mp3|ogg|wav)$/i.test(fileName)) return false;
   try {
     const db = await openAmbientDb(win);
     await new Promise((resolve, reject) => {
       const tx = db.transaction("loops", "readwrite");
-      tx.objectStore("loops").put({ blob: file, name: String(file.name || ""), savedAt: Date.now() }, String(id));
+      tx.objectStore("loops").put({ blob: file, name: fileName, savedAt: Number(savedAt) || Date.now() }, String(id));
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
     });
     try { db.close(); } catch { /* уже закрыта */ }
     return true;
   } catch { return false; }
+}
+
+/* v5.87 (P1-17): свои лупы уезжают в USB-архив и возвращаются из него. */
+export async function listAmbientCustomLoops({ win = globalThis } = {}) {
+  try {
+    const db = await openAmbientDb(win);
+    const rows = await new Promise((resolve, reject) => {
+      const tx = db.transaction("loops", "readonly");
+      const store = tx.objectStore("loops");
+      const keys = store.getAllKeys();
+      const values = store.getAll();
+      tx.oncomplete = () => resolve((keys.result || []).map((key, index) => [String(key), values.result?.[index]]));
+      tx.onerror = () => reject(tx.error);
+    });
+    try { db.close(); } catch { /* уже закрыта */ }
+    return rows.flatMap(([id, value]) => {
+      const blob = value?.blob || value;
+      if (!AMBIENT_CHANNEL_BY_ID[id] || !(blob instanceof Blob) || !blob.size) return [];
+      return [{ id, blob, name: String(value?.name || ""), type: String(blob.type || ""), savedAt: Number(value?.savedAt) || 0 }];
+    });
+  } catch { return []; }
+}
+
+/* Восстановление не затирает звук, который на устройстве не старее архивного. */
+export async function importAmbientCustomLoops(items = [], { win = globalThis } = {}) {
+  const existing = new Map((await listAmbientCustomLoops({ win })).map(loop => [loop.id, loop.savedAt]));
+  let restored = 0;
+  for (const item of Array.isArray(items) ? items : []) {
+    const id = String(item?.id || "");
+    const savedAt = Number(item?.savedAt) || 0;
+    if (existing.has(id) && existing.get(id) >= savedAt) continue;
+    const blob = item?.blob;
+    if (!(blob instanceof Blob) || !blob.size) continue;
+    if (await saveAmbientCustomLoop(id, blob, { win, name: item.name, savedAt })) restored += 1;
+  }
+  return restored;
 }
 
 async function loopArrayBuffer(id, win, fetchImpl) {

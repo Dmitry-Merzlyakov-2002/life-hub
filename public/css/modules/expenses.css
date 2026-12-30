@@ -1047,3 +1047,26 @@
   color: var(--text);
   border: 1px solid var(--accent-fill, var(--accent));
 }
+
+/* v5.87 (P2-19): «Добавить расход» закреплена внизу шторки; FAB не выглядывает из-под диалога. */
+.expenses-root, .expenses-root *, .expenses-dialog, .expenses-dialog * { font-variant-numeric: tabular-nums; }
+.expenses-dialog-footer {
+  position: sticky;
+  bottom: 0;
+  flex: 0 0 auto;
+  display: grid;
+  gap: 8px;
+  padding-inline: 16px;
+  padding-block: 10px max(10px, env(safe-area-inset-bottom));
+  background: var(--surface, var(--card-bg));
+  border-top: 1px solid var(--border);
+  z-index: 2;
+}
+.expenses-dialog-footer .expenses-primary { width: 100%; min-height: 48px; }
+.expenses-dialog-footer .expenses-error { margin: 0; }
+.expenses-dialog .expenses-seg { flex-shrink: 0; min-height: 54px; }
+.expenses-root:has(.expenses-dialog[open]) .expenses-add { visibility: hidden; }
+
+/* v5.87 (P3-01): иконки в кнопках распознавания. */
+.expenses-dialog .expenses-prefill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.expenses-prefill-btn svg { width: 16px; height: 16px; flex: 0 0 auto; }

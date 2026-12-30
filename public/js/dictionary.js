@@ -1339,7 +1339,7 @@ export function installDictionary(app) {
     }
     if (!modern.length && !rows(e,"wb").length) box.append(element("p", globalThis.navigator?.onLine === false
       ? "Слово не входит в офлайн-базу — подключитесь к интернету для расширенного словаря"
-      : result.extChecked ? "No English entry found in the available dictionaries." : "No English entry in core. Checking the extended dictionary…", "dict-empty"));
+      : result.extChecked ? "Статья на английском не найдена в доступных словарях." : "В базовом словаре статьи нет. Проверяю расширенный…", "dict-empty"));
     if (result.baseCore && result.generalLemmaWord !== result.lemma) {
       box.append(englishDOM({...result,lemma:result.generalLemmaWord,enCore:result.baseCore,enExt:result.baseExt,baseCore:null}, {base:true}));
     }

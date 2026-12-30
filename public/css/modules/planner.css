@@ -361,7 +361,8 @@
   font-size: 13px;
   cursor: pointer;
 }
-.planner-cal-day.is-out { color: var(--muted); opacity: .55; }
+/* v5.87 (P2-18): дни соседних месяцев приглушены цветом, а не прозрачностью — контраст читается. */
+.planner-cal-day.is-out { color: var(--muted); opacity: 1; }
 .planner-cal-day.is-today { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
 .planner-cal-day.is-selected { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
 .planner-cal-dots { display: flex; gap: 2px; min-height: 4px; }
@@ -999,3 +1000,16 @@
 :root[data-mode="light"] .planner-prism { filter: drop-shadow(0 6px 14px rgb(0 0 0 / .16)); }
 :root[data-mode="light"] .planner-prism.is-done { filter: drop-shadow(0 4px 10px rgb(0 0 0 / .1)); }
 :root[data-mode="light"] .planner-prism-shape { stroke: color-mix(in srgb, var(--text) 26%, var(--border)) !important; stroke-width: 1.5; }
+
+/* v5.87: даты и счётчики не «прыгают» при обновлении. */
+.planner-root, .planner-root * { font-variant-numeric: tabular-nums; }
+
+/* v5.87 (P3-06): «В календарь (.ics)» внутри карточки дела. */
+.planner-dialog .planner-dialog-ics { justify-self: start; align-self: start; min-height: 44px; margin: 0; padding-inline: 14px; }
+.planner-dialog .planner-dialog-ics[hidden] { display: none; }
+
+/* v5.87 (P2-11): кнопки карточки дела переносятся на новую строку, а не режут «Отменить». */
+.planner-dialog-actions > button { min-width: max-content; }
+
+/* v5.87 (P2-18): на узком телефоне дни календаря не уже 44px. */
+@media (max-width: 400px) { .planner-cal-grid { gap: 2px; } }

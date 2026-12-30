@@ -431,12 +431,13 @@
   color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent-fill, var(--accent));
 }
-.habits-color-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.habits-color-grid { display: grid; grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: 6px; }
+@media (min-width: 480px) { .habits-color-grid { grid-template-columns: repeat(8, minmax(44px, 1fr)); } }
 .habits-root .habits-color-btn {
   display: grid;
   place-items: center;
-  min-width: 0;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border-radius: 10px;
   border: 1px solid var(--border);
@@ -1410,3 +1411,14 @@
 :root[data-mode="light"] .habits-root .habits-cell[data-future="true"] { opacity: .52 !important; color: var(--muted); }
 :root[data-mode="light"] .habits-root .habits-center-marker-text { color: var(--accent); opacity: 1; font-weight: 650; }
 :root[data-mode="light"] .habits-root .habits-strip { background: transparent; }
+
+/* v5.87 (P2-19): кнопка сохранения привычки всегда на виду; цифры табличные. */
+.habits-root, .habits-root * { font-variant-numeric: tabular-nums; }
+.habits-dialog-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface, var(--card-bg));
+  padding-block: 10px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  z-index: 2;
+}

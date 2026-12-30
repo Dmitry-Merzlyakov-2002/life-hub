@@ -784,6 +784,8 @@ class Storage {
 
   async audioDirectory(create = false) {
     if (!navigator.storage?.getDirectory) return null;
+    if (useBlobFallback()) return createBlobDirectory("ear-audio");
+    if (!opfsCanWrite()) return null;
     const root = await navigator.storage.getDirectory();
     try {
       return await root.getDirectoryHandle("ear-audio", { create });
@@ -853,6 +855,12 @@ class Storage {
 
     const handle = await directory.getFileHandle(this.audioName(bookId),
       { create: true });
+    if (typeof handle?.createWritable !== "function") {
+      try { await directory.removeEntry(this.audioName(bookId)); } catch { /* пустой файл не остался */ }
+      this.sessions.set(bookId, file);
+      onProgress(100);
+      return { mode: "session-only", file, message: "Этот браузер не умеет записывать файлы: аудио подключено до закрытия вкладки." };
+    }
     const writable = await handle.createWritable();
     const step = 4 * 1024 * 1024;
     try {
@@ -933,6 +941,8 @@ class Storage {
 
   async booksDirectory(create = false) {
     if (!navigator.storage?.getDirectory) return null;
+    if (useBlobFallback()) return createBlobDirectory("ear-books");
+    if (!opfsCanWrite()) return null;
     try {
       const root = await navigator.storage.getDirectory();
       return await root.getDirectoryHandle("ear-books", { create });
@@ -1015,6 +1025,7 @@ class Storage {
     const parts = path.split("/"); const name = parts.pop();
     for (const part of parts) directory = await directory.getDirectoryHandle(part, { create: true });
     const handle = await directory.getFileHandle(name, { create: true });
+    if (typeof handle?.createWritable !== "function") throw new Error("Этот браузер не умеет записывать файлы в память устройства.");
     const writer = await handle.createWritable();
     try {
       for (let offset = 0; offset < blob.size; offset += 4 * 1024 * 1024) await writer.write(blob.slice(offset, offset + 4 * 1024 * 1024));
@@ -1181,6 +1192,112 @@ class Storage {
 }
 
 export const storage = new Storage();
+
+/* ---------- v5.87 (P2-15): запас для WebKit без createWritable ----------
+   Safari до недавних версий отдаёт OPFS, но не даёт писать файлы из основного
+   потока. Вместо падения импорта книги и аудио складываются в IndexedDB через
+   тот же маленький интерфейс папок. Однажды включённый запас остаётся, чтобы
+   после обновления браузера уже сохранённые книги не «пропали». */
+export const BLOB_FALLBACK_DB = "hub_blob_fallback_v1";
+export const BLOB_FALLBACK_LS = "hub_blob_fallback_used_v1";
+
+export function opfsCanWrite() {
+  const proto = globalThis.FileSystemFileHandle?.prototype;
+  return !proto || typeof proto.createWritable === "function";
+}
+
+export function useBlobFallback() {
+  if (!globalThis.indexedDB) return false;
+  try { if (localStorage.getItem(BLOB_FALLBACK_LS) === "1") return true; } catch { /* приватный режим */ }
+  return !opfsCanWrite();
+}
+
+function idbBlobStore() {
+  const run = (mode, action) => new Promise((resolve, reject) => {
+    const open = globalThis.indexedDB.open(BLOB_FALLBACK_DB, 1);
+    open.onupgradeneeded = () => { if (!open.result.objectStoreNames.contains("files")) open.result.createObjectStore("files"); };
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction("files", mode);
+        const request = action(tx.objectStore("files"));
+        tx.oncomplete = () => { db.close(); resolve(request?.result); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || new Error("IndexedDB не записал файл.")); };
+      } catch (error) { db.close(); reject(error); }
+    };
+  });
+  return {
+    get: key => run("readonly", files => files.get(key)),
+    put: async (key, blob) => {
+      await run("readwrite", files => files.put(blob, key));
+      try { localStorage.setItem(BLOB_FALLBACK_LS, "1"); } catch { /* приватный режим */ }
+    },
+    remove: key => run("readwrite", files => files.delete(key)),
+    keys: () => run("readonly", files => files.getAllKeys())
+  };
+}
+
+const BLOB_TYPES = Object.freeze({ m4b: "audio/mp4", m4a: "audio/mp4", mp3: "audio/mpeg", ogg: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", json: "application/json", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" });
+const blobMissing = path => new DOMException("Не найдено: " + path, "NotFoundError");
+
+/* Папка поверх плоского списка ключей «папка/подпапка/файл». */
+export function createBlobDirectory(prefix = "", store = idbBlobStore()) {
+  const join = name => {
+    const clean = String(name);
+    if (!clean || clean.includes("/") || clean === "." || clean === "..") throw new TypeError("Недопустимое имя файла.");
+    return prefix ? prefix + "/" + clean : clean;
+  };
+  const under = async path => (await store.keys()).map(String).filter(key => key.startsWith(path + "/"));
+  const directory = {
+    kind: "directory",
+    async getDirectoryHandle(name, { create = false } = {}) {
+      const path = join(name);
+      if (!create && !(await under(path)).length) throw blobMissing(path);
+      return createBlobDirectory(path, store);
+    },
+    async getFileHandle(name, { create = false } = {}) {
+      const path = join(name);
+      if (!create && !(await store.get(path))) throw blobMissing(path);
+      const type = BLOB_TYPES[String(name).split(".").pop().toLowerCase()] || "";
+      return {
+        kind: "file",
+        async getFile() {
+          const blob = await store.get(path);
+          return new File(blob ? [blob] : [], String(name), { type });
+        },
+        async createWritable() {
+          const chunks = [];
+          return {
+            async write(chunk) { chunks.push(chunk); },
+            async close() { await store.put(path, new Blob(chunks, { type })); },
+            async abort() { chunks.length = 0; }
+          };
+        }
+      };
+    },
+    async removeEntry(name, { recursive = false } = {}) {
+      const path = join(name);
+      const nested = await under(path);
+      if (nested.length && !recursive) throw new DOMException("Папка не пуста", "InvalidModificationError");
+      if (!nested.length && !(await store.get(path))) throw blobMissing(path);
+      for (const key of [path, ...nested]) await store.remove(key);
+    },
+    async *entries() {
+      const base = prefix ? prefix + "/" : "";
+      const seen = new Set();
+      for (const key of (await store.keys()).map(String)) {
+        if (!key.startsWith(base)) continue;
+        const rest = key.slice(base.length);
+        const name = rest.split("/")[0];
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        yield [name, rest.includes("/") ? await directory.getDirectoryHandle(name) : await directory.getFileHandle(name)];
+      }
+    }
+  };
+  return directory;
+}
 
 /* ---------- v4.6 (P1-3): защита хранилища от автоочистки ---------- */
 export const PERSIST_STATUS_LS = "hub_storage_persist_v1";

@@ -133,7 +133,8 @@
 #app[data-reading-mode="read"] #reader-content .chunk-active { background: transparent; }
 
 /* ===== Release v1.8: шапка Чтения — 5 элементов; режимы и контент считают высоту через --topbar-h ===== */
-.listen-chapter-title, .chapter-end-button, .mode-chip { min-width: 0; overflow-wrap: anywhere; }
+.listen-chapter-title { min-width: 0; overflow-wrap: anywhere; }
+.chapter-end-button, .mode-chip { min-width: 0; overflow-wrap: break-word; word-break: normal; }
 #app[data-screen="reader"] .topbar { flex-wrap: nowrap; }
 
 /* ===== Release v1.9: Читать — подложка прогресса, чистый режим, зоны нажатия ===== */

@@ -876,11 +876,15 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
   border-top: 1px solid color-mix(in srgb, var(--card-border, var(--border)) 70%, transparent);
 }
 .hub-set-card-title + .hub-set-row, .hub-set-card-title + .music-control { border-top: 0; }
-.hub-set-label { flex: 1 1 auto; min-width: 0; font-size: 14.5px; color: var(--text); overflow-wrap: anywhere; }
+.hub-set-label { flex: 1 1 auto; min-width: 0; font-size: 14.5px; color: var(--text); overflow-wrap: break-word; }
 .hub-set-row select { flex: 0 1 200px; min-width: 150px; max-width: 58%; text-overflow: ellipsis; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
 .hub-set-row input.hub-set-time { flex: 0 0 auto; min-width: 112px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px; }
 .hub-set-row .hub-cloud-chip { flex: 0 0 auto; max-width: 62%; min-height: 36px; }
 .hub-set-help { margin: 4px 0 2px; font-size: 12.5px; }
+/* v5.87 (P1-18): галочка «файлы книг EN» — вся строка 44px. */
+.hub-set-check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 0; font-size: 14px; line-height: 1.35; cursor: pointer; }
+.hub-set-check input { flex: 0 0 auto; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+
 .hub-set-card .hub-theme-rows { margin-top: 6px; }
 /* v5.9 (FIX-05): явная геометрия — селектор с типом перебивает input[type="checkbox"] из layout.css (раньше пилюля схлопывалась в 22×22). */
 input[type="checkbox"].hub-switch, .hub-switch {
@@ -2319,7 +2323,7 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
   overflow: hidden;
 }
 .hub-search-dialog[open] { display: flex; flex-direction: column; }
-.hub-search-dialog::backdrop { background: rgb(0 0 0 / 52%); backdrop-filter: blur(2px); }
+.hub-search-dialog::backdrop { background: rgb(0 0 0 / 52%); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 .hub-search-head {
   display: flex;
   align-items: center;
@@ -3175,3 +3179,9 @@ dialog.hub-weather-dialog:focus, dialog.hub-weather-dialog:focus-visible { outli
     mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 22px), transparent 100%);
   }
 }
+
+/* v5.87: «Пепел и сталь» и «Редакционная» — под градиентом плитки плотная подложка, подпись читается поверх дымки. */
+:root:root[data-theme="rammstein"][data-mode] .hub-grid .hub-tile:not(:active),
+:root:root[data-theme="editorial-light"][data-mode] .hub-grid .hub-tile:not(:active) { background-color: color-mix(in srgb, var(--bg) 92%, transparent); }
+:root:root[data-theme="rammstein"][data-mode] .hub-grid .hub-tile .hub-tile-sub,
+:root:root[data-theme="editorial-light"][data-mode] .hub-grid .hub-tile .hub-tile-sub { color: color-mix(in srgb, var(--text) 40%, var(--muted)); }

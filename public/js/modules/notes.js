@@ -744,9 +744,9 @@ function writeSecretContainer(container) {
    Здесь живут лишь флаги состояния — ни пароля, ни открытых заметок. */
 const E2E_NOTES_DIRTY_LS = "hub_e2e_dirty_notes";
 const E2E_NOTES_LAST_LS = "hub_e2e_last_notes";
-const SECRET_CLOUD_SYNCED = "🔒 Облако E2E · синхронизировано";
-const SECRET_CLOUD_PENDING = "🔒 Ждёт сети";
-const SECRET_CLOUD_LOCAL = "🔒 Только локально";
+const SECRET_CLOUD_SYNCED = "Облако E2E · синхронизировано";
+const SECRET_CLOUD_PENDING = "Ждёт сети";
+const SECRET_CLOUD_LOCAL = "Только локально";
 const SECRET_CLOUD_FOUND = "Найден зашифрованный сейф заметок в облаке · введите ваш существующий Пароль №1";
 const SECRET_CLOUD_CONFLICT = "В облаке сохранён сейф с другим Паролем №1";
 
@@ -784,6 +784,11 @@ function splitSecretPayload(value) {
     live.push(item);
   }
   return { live: live.filter(item => item.id), tombstones: tombstones.filter(item => item.id) };
+}
+
+/* v5.87 (P3-01): вместо цветных эмодзи — монохромная SVG-иконка рядом с подписью. */
+function iconLabel(name, label, size = 16) {
+  return [createUiIcon(name, size), el("span", { text: label })];
 }
 
 /* ================= v5.47: мягкая практика английского (общие помощники) ================= */
@@ -1040,7 +1045,7 @@ export async function mount(container, ctx = {}) {
       folderRow.append(chip);
     }
     const secretActive = state.folder === "secret";
-    const secretChip = el("button", { type: "button", class: "notes-chip notes-folder notes-folder-secret", "aria-pressed": String(secretActive), "data-testid": "notes-folder-secret", text: `🔒 Секретная · ${counts.secret || 0}` });
+    const secretChip = el("button", { type: "button", class: "notes-chip notes-folder notes-folder-secret", "aria-pressed": String(secretActive), "data-testid": "notes-folder-secret" }, iconLabel("lock", `Секретная · ${counts.secret || 0}`));
     secretChip.addEventListener("click", () => {
       if (secretActive && state.secretUnlocked) return;
       if (!state.secretUnlocked) { openSecretDialog(); return; }
@@ -1055,7 +1060,7 @@ export async function mount(container, ctx = {}) {
       /* v5.49/v5.55: приватность и E2E-статус видны только внутри выбранной Секретной. */
       secretPanel.append(el("p", { class: "notes-hint notes-secret-privacy", text: "Секретные заметки шифруются на устройстве. В облако уходит только запечатанный сейф под вашим Паролем №1." }), secretCloudPill());
       if (!state.secretUnlocked) {
-        const unlock = el("button", { type: "button", class: "notes-primary notes-secret-unlock", "data-testid": "notes-secret-unlock", text: "🔒 Открыть секретную папку" });
+        const unlock = el("button", { type: "button", class: "notes-primary notes-secret-unlock", "data-testid": "notes-secret-unlock" }, iconLabel("lock", "Открыть секретную папку", 18));
         unlock.addEventListener("click", () => openSecretDialog());
         secretPanel.append(unlock);
       } else {
@@ -1138,7 +1143,7 @@ export async function mount(container, ctx = {}) {
       try { hits = mod.scanEnglishQuietly(area.value) || []; } catch { hits = []; }
       if (!hits.length) { radar.hidden = true; radar.textContent = ""; return; }
       radar.hidden = false;
-      radar.textContent = "💡 " + hits[0].matched + " → " + hits[0].replacement;
+      radar.textContent = "✦ " + hits[0].matched + " → " + hits[0].replacement;
     };
     area.addEventListener("input", () => { syncUsed(); clearTimeout(timer); timer = setTimeout(runRadar, 350); });
     another.addEventListener("click", () => { offset += 1; paintPrompt(); });
@@ -1309,7 +1314,7 @@ export async function mount(container, ctx = {}) {
     close.addEventListener("click", () => dialog.close());
     headRow.append(el("h2", { text: existing ? "Изменить заметку" : "Новая заметка" }), close);
 
-    const titleInput = el("input", { type: "text", placeholder: "Заголовок", "aria-label": "Заголовок", "data-testid": "notes-title", value: existing?.title || "" });
+    const titleInput = el("input", { type: "text", placeholder: "Заголовок заметки...", "aria-label": "Заголовок", "data-testid": "notes-title", value: existing?.title || "" });
     const bodyInput = el("textarea", { rows: 10, placeholder: "Текст заметки. Теги — через #, списки — «- [ ] пункт»", "aria-label": "Текст заметки", "data-testid": "notes-body" });
     applyModulePrefs("notes",prefs,dialog);
     bodyInput.value = extractNoteProseBody(existing?.body || "");
@@ -1458,7 +1463,7 @@ export async function mount(container, ctx = {}) {
       }
     };
     renderChecklist();
-    const boxToggle = el("button", { type: "button", class: "notes-mini", text: "☑ Добавить пункт", "data-testid": "notes-checkbox" });
+    const boxToggle = el("button", { type: "button", class: "notes-mini notes-inline-icon", "data-testid": "notes-checkbox" }, iconLabel("check", "Добавить пункт"));
     boxToggle.addEventListener("click", () => {
       checklistItems.push({ checked: false, text: "" });
       renderChecklist();
@@ -1479,7 +1484,7 @@ export async function mount(container, ctx = {}) {
     let secretToggle = null;
     if (secret && !existing) {
       const lockedBox = el("input", { type: "checkbox", "data-testid": "notes-secret-mode", checked: true, disabled: true });
-      secretToggle = el("label", { class: "notes-secret-mode" }, lockedBox, el("span", { text: "Секретная папка 🔒" }));
+      secretToggle = el("label", { class: "notes-secret-mode" }, lockedBox, el("span", { class: "notes-inline-icon" }, iconLabel("lock", "Секретная папка")));
     }
     if (!secret && !existing && state.secretUnlocked) {
       const secretBox = el("input", { type: "checkbox", "data-testid": "notes-secret-mode" });
@@ -1490,7 +1495,7 @@ export async function mount(container, ctx = {}) {
         if (secretMode) { hideCoachBar(); hideEn(); coachCheck.hidden = true; coachReview.hidden = true; coachReview.replaceChildren(); }
         else { offerEnglish(); runCoachRadar(); }
       });
-      secretToggle = el("label", { class: "notes-secret-mode" }, secretBox, el("span", { text: "Секретная папка 🔒" }));
+      secretToggle = el("label", { class: "notes-secret-mode" }, secretBox, el("span", { class: "notes-inline-icon" }, iconLabel("lock", "Секретная папка")));
     }
 
     /* ===== v5.61: пуленепробиваемое автосохранение =====
@@ -1681,7 +1686,6 @@ export async function mount(container, ctx = {}) {
        Только обычные заметки. В секретной папке корректор, → EN и ИИ выключены полностью. */
     const coachAllowed = () => !secret && !secretMode && readGentleEnglish();
     if (!secret) {
-      titleInput.placeholder = "Заголовок на английском (или по-русски)…";
       bodyInput.placeholder = "Текст на английском (или по-русски)…";
     }
     const coachBar = el("div", { class: "notes-coach-bar", hidden: true, "data-testid": "notes-tier1" });
@@ -1711,7 +1715,7 @@ export async function mount(container, ctx = {}) {
         const first = hits.length ? hits[0] : null;
         if (!first) { hideCoachBar(); return; }
         coachHit = first;
-        coachBarText.textContent = "💡 " + first.matched + " → " + first.replacement;
+        coachBarText.textContent = "✦ " + first.matched + " → " + first.replacement;
         coachBar.hidden = false;
         coachFix.hidden = false;
       });
@@ -1810,10 +1814,12 @@ export async function mount(container, ctx = {}) {
     /* v5.47: панель мягкой практики — только для обычных заметок. */
     if (!secret) dialogBody.append(coachBar, enPill, enPanel, coachCheck, coachReview);
     if (secretToggle) dialogBody.append(secretToggle);
-    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, templatesBox, checklistEditor, error, autosaveLabel, save);
+    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, templatesBox, checklistEditor, autosaveLabel);
     if (pinToggle) dialogBody.append(pinToggle);
     if (remove) dialogBody.append(remove);
-    dialog.append(headRow, dialogBody);
+    /* v5.87 (P2-19): «Сохранить» вынесена в неподвижный подвал редактора. */
+    dialog.classList.add("notes-editor");
+    dialog.append(headRow, dialogBody, el("div", { class: "notes-dialog-footer" }, error, save));
     root.append(dialog);
     dialog.addEventListener("close", () => {
       flushAutosave();
@@ -1841,7 +1847,7 @@ export async function mount(container, ctx = {}) {
   function secretCloudPill() {
     const label = secretCloudLabel();
     const tone = label === SECRET_CLOUD_SYNCED ? "synced" : label === SECRET_CLOUD_PENDING ? "pending" : "local";
-    return el("p", { class: "notes-e2e-pill", "data-state": tone, "data-testid": "notes-secret-cloud", role: "status", text: label });
+    return el("p", { class: "notes-e2e-pill", "data-state": tone, "data-testid": "notes-secret-cloud", role: "status" }, iconLabel("lock", label, 14));
   }
 
   /* Другой Пароль №1 в облаке: тихий баннер. Никакой перезаписи без согласия. */

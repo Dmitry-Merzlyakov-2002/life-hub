@@ -10,12 +10,13 @@ import { LAST_BACKUP_LS, readLearningRegistry, mergeLearningRegistry, writeLearn
 export { getBackupProviders };
 import { localDayKey } from "./time.js";
 /* v5.51: чистые локальные слияния для новых несекретных секций USB-бэкапа. */
-import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, upsertUnknownQueueItems, cleanLemma } from "./storage.js";
+import { readKnownWords, writeKnownWords, readUnknownQueue, writeUnknownQueue, upsertUnknownQueueItems, cleanLemma, storage as appStorage } from "./storage.js";
+import { safeZipPath } from "./zip.js";
 
 /* v4.6 (P2-3): реестр живёт в backup_registry.js; здесь — только реэкспорт для совместимости. */
 export { registerBackupProvider, listBackupProviders, getBackupProvider, localDayKey };
 
-export const APP_VERSION = "5.86";
+export const APP_VERSION = "5.87";
 /* v4.6 (P3-10): версия схемы архива. Архив из БУДУЩЕЙ версии открывается с предупреждением. */
 export const BACKUP_SCHEMA_VERSION = 2;
 
@@ -624,8 +625,92 @@ export function backupEntryName(id) {
   return SECRET_BACKUP_PROVIDERS.includes(id) ? `hub_${id}.enc.json` : `hub_${id}.json`;
 }
 
+/* ---------- v5.87 (P1-17/P1-18): свои звуки и файлы книг EN ---------- */
+export const AMBIENT_BACKUP_INDEX = "ambient_custom/index.json";
+export const BOOKS_EN_MANIFEST = "books_en_manifest.json";
+/* Ровно те пределы, с которыми архив читается обратно (zip.js). */
+export const USB_FILE_LIMIT = 64 * 1024 * 1024;
+export const USB_ARCHIVE_BUDGET = 500 * 1024 * 1024;
+
+async function blobBytes(blob) {
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/* Файлы одной книги из OPFS; аудио (.m4b) сюда не входит. */
+async function readEnBookFiles(store, bookId) {
+  const meta = JSON.parse(await (await store.readBookFile(bookId, "meta.json")).text());
+  delete meta._ear_revision;
+  const files = [{ path: "meta.json", bytes: encoder.encode(JSON.stringify(meta)) }];
+  const required = (Array.isArray(meta.chapters) ? meta.chapters : []).map(chapter => String(chapter.file));
+  const optional = [meta.cover, "context_dict.json"].filter(Boolean).map(String);
+  for (const path of [...required, ...optional]) {
+    let blob = null;
+    try { blob = await store.readBookFile(bookId, path); }
+    catch (error) { if (required.includes(path)) throw error; continue; }
+    if (path.includes("..") || blob.size > USB_FILE_LIMIT) throw new Error("Файл книги не помещается в архив: " + path);
+    files.push({ path, bytes: await blobBytes(blob) });
+  }
+  return files;
+}
+
+export async function collectEnBooksForBackup(store, { budget = USB_ARCHIVE_BUDGET } = {}) {
+  const books = [];
+  const skipped = [];
+  let used = 0;
+  for (const card of await store.listLocalBooks()) {
+    if (card.source !== "opfs") continue; /* сессионные книги не сохранены на устройстве */
+    try {
+      const files = await readEnBookFiles(store, card.book_id);
+      const size = files.reduce((sum, file) => sum + file.bytes.length, 0);
+      if (used + size > budget) { skipped.push(card.title); continue; }
+      used += size;
+      books.push({ book_id: card.book_id, title: card.title, author: card.author, files });
+    } catch { skipped.push(card.title); }
+  }
+  return { books, skipped };
+}
+
+export async function restoreAmbientLoopsFromArchive(archive, names, { importLoops = null } = {}) {
+  if (!names.includes(AMBIENT_BACKUP_INDEX)) return 0;
+  const index = await archive.json(AMBIENT_BACKUP_INDEX);
+  const items = [];
+  for (const loop of Array.isArray(index?.loops) ? index.loops : []) {
+    const file = String(loop?.file || "");
+    if (!/^ambient_custom\/[A-Za-z0-9_-]+\.audio$/.test(file) || !names.includes(file)) continue;
+    try {
+      const blob = new Blob([await (await archive.blob(file)).arrayBuffer()], { type: String(loop.type || "audio/mpeg") });
+      items.push({ id: String(loop.id || ""), name: String(loop.name || ""), savedAt: Number(loop.savedAt) || 0, blob });
+    } catch { /* один звук не ломает остальные */ }
+  }
+  const save = importLoops || (await import("./ambient.js")).importAmbientCustomLoops;
+  return save(items);
+}
+
+/* Книги возвращаются через обычный импорт ZIP (те же проверки). Уже стоящая
+   на устройстве книга не перезаписывается, позиции чтения не трогаются. */
+export async function restoreEnBooksFromArchive(archive, names, store = appStorage) {
+  const summary = { restored: [], kept: 0, failed: 0 };
+  if (!names.includes(BOOKS_EN_MANIFEST)) return summary;
+  const index = await archive.json(BOOKS_EN_MANIFEST);
+  const existing = new Set((await store.listLocalBooks()).map(book => book.book_id));
+  for (const book of Array.isArray(index?.books) ? index.books : []) {
+    const dir = String(book?.dir || "");
+    if (!/^books_en\/\d+$/.test(dir)) continue;
+    if (existing.has(book.book_id)) { summary.kept += 1; continue; }
+    try {
+      const entries = [];
+      for (const path of Array.isArray(book.files) ? book.files : []) {
+        const name = `${dir}/${safeZipPath(path)}`;
+        if (names.includes(name)) entries.push({ name: path, data: await blobBytes(await archive.blob(name)) });
+      }
+      summary.restored.push(await store.importBookZip(createZipBlob(entries)));
+    } catch { summary.failed += 1; }
+  }
+  return summary;
+}
+
 /* ---------- Сборка и разбор полного архива ---------- */
-export async function buildBackupEntries(app, { now = Date.now() } = {}) {
+export async function buildBackupEntries(app, { now = Date.now(), includeBooks = false } = {}) {
   /* v4.4: перед сборкой подтягиваем ВСЕ провайдеры, а не только открытые модули. */
   try { await loadAllBackupProviders(); } catch { /* без загрузчика собираем что есть */ }
   const entries = [];
@@ -727,6 +812,38 @@ export async function buildBackupEntries(app, { now = Date.now() } = {}) {
       if (files.length) manifest.encrypted.push("vault_files");
     }
   } catch { /* файлы Сейфа не должны ломать общий экспорт */ }
+  /* v5.87 (P1-17): свои звуки Атмосферы — сырыми байтами, без base64. */
+  const packedBytes = () => manifest.files.reduce((sum, file) => sum + file.bytes, 0);
+  try {
+    const ambient = await import("./ambient.js");
+    const index = { kind: "ambient_custom", version: 1, loops: [] };
+    let skipped = 0;
+    for (const loop of await ambient.listAmbientCustomLoops()) {
+      const bytes = await blobBytes(loop.blob);
+      if (bytes.length > USB_FILE_LIMIT || packedBytes() + bytes.length > USB_ARCHIVE_BUDGET) { skipped += 1; continue; }
+      const file = `ambient_custom/${loop.id}.audio`;
+      push(file, bytes, "ambient_loop");
+      index.loops.push({ id: loop.id, file, name: loop.name, type: loop.type, savedAt: loop.savedAt });
+    }
+    if (index.loops.length) push(AMBIENT_BACKUP_INDEX, JSON.stringify(index, null, 2), "ambient_index");
+    manifest.ambient_loops = index.loops.length;
+    if (skipped) manifest.ambient_skipped = skipped;
+  } catch { /* звуки не должны ломать общий экспорт */ }
+  /* v5.87 (P1-18): файлы книг EN — только по явной галочке. */
+  if (includeBooks) {
+    try {
+      const { books, skipped } = await collectEnBooksForBackup(app?.storage || appStorage, { budget: USB_ARCHIVE_BUDGET - packedBytes() });
+      const index = { kind: "books_en", version: 1, books: [] };
+      books.forEach((book, position) => {
+        const dir = `books_en/${position + 1}`;
+        for (const file of book.files) push(`${dir}/${file.path}`, file.bytes, "book_en");
+        index.books.push({ book_id: book.book_id, title: book.title, author: book.author, dir, files: book.files.map(file => file.path) });
+      });
+      push(BOOKS_EN_MANIFEST, JSON.stringify(index, null, 2), "books_en_manifest");
+      manifest.books_en = books.length;
+      if (skipped.length) manifest.books_en_skipped = skipped;
+    } catch { manifest.books_en_failed = true; }
+  }
   /* v4.4: честный подсчёт секций. reader_en и roadmap лежат отдельными файлами,
      остальные — провайдеры модулей. Считаем только реально попавшие в архив. */
   const included = new Set([...BACKUP_BUILTIN_SECTIONS, ...manifest.providers]);

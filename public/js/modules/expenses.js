@@ -2762,8 +2762,11 @@ export async function mount(container, ctx = {}) {
     /* v5.16: шапка остаётся на месте, всё остальное живёт в одном scroll-контейнере. */
     const heading = [...dialog.children].find(child => child.classList?.contains("sheet-heading")) || null;
     const body = el("div", { class: "expenses-dialog-scroll" });
-    for (const child of [...dialog.children]) if (child !== heading) body.append(child);
+    /* v5.87 (P2-19): подвал с «Сохранить» остаётся вне прокрутки. */
+    const footer = [...dialog.children].find(child => child.classList?.contains("expenses-dialog-footer")) || null;
+    for (const child of [...dialog.children]) if (child !== heading && child !== footer) body.append(child);
     dialog.append(body);
+    if (footer) dialog.append(footer);
     root.append(dialog);
     dialog.addEventListener("close", () => dialog.remove());
     dialog.addEventListener("cancel", () => { setTimeout(() => dialog.remove(), 0); });
@@ -2932,7 +2935,7 @@ export async function mount(container, ctx = {}) {
       smsParse.hidden = true;
       const smsTools = el("div", { class: "expenses-prefill-tools" }, smsArea, smsParse);
       smsTools.hidden = true;
-      const smsBtn = el("button", { type: "button", class: "expenses-prefill-btn", text: "📋 Из SMS / текста", "data-testid": "exp-sms-toggle" });
+      const smsBtn = el("button", { type: "button", class: "expenses-prefill-btn", "data-testid": "exp-sms-toggle" }, createUiIcon("clipboard", 16), el("span", { text: "Из SMS / текста" }));
       smsBtn.addEventListener("click", () => {
         const next = smsTools.hidden;
         smsTools.hidden = !next;
@@ -2950,7 +2953,7 @@ export async function mount(container, ctx = {}) {
       const receiptInput = el("input", { type: "file", accept: "image/*", capture: "environment", "data-testid": "exp-receipt-input" });
       receiptInput.hidden = true;
       receiptInput.setAttribute("capture", "environment");
-      const receiptBtn = el("button", { type: "button", class: "expenses-prefill-btn", text: "📷 Фото чека", "data-testid": "exp-receipt-btn" });
+      const receiptBtn = el("button", { type: "button", class: "expenses-prefill-btn", "data-testid": "exp-receipt-btn" }, createUiIcon("camera", 16), el("span", { text: "Фото чека" }));
       receiptBtn.addEventListener("click", () => { try { receiptInput.click(); } catch { sayPrefill("Не удалось открыть камеру."); } });
       receiptInput.addEventListener("change", () => {
         const file = receiptInput.files && receiptInput.files[0];
@@ -3021,9 +3024,9 @@ export async function mount(container, ctx = {}) {
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Тип" }), typeRow),
         el("div", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Оплата" }), methodRow),
         el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Дата" }), dateInput),
-        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Комментарий" }), commentInput),
-        error, submit
+        el("label", { class: "expenses-field" }, el("span", { class: "expenses-label", text: "Комментарий" }), commentInput)
       );
+      dialog.append(el("div", { class: "expenses-dialog-footer" }, error, submit));
       if (del) dialog.append(del);
       if (existing) {
         /* v4.7: связка «Расход → Заметка»: обычная заметка во «Входящих» с тегом #расход (чеки, гарантии, договоры). */

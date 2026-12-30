@@ -1380,6 +1380,8 @@ export function mergeTwoDbVocab(localStore, remoteStore, now = Date.now()) {
     return out;
   };
   const restored = latest(["active", "unknown"], "restoredAt");
+  /* v5.87: «Отменить» после удаления сильнее уже уехавшего в облако надгробия. */
+  for (const word of Object.keys(deleted)) if ((restored.get(word) || 0) > deleted[word].deletedAt) delete deleted[word];
   const demoted = latest(["unknown"], "demotedAt"), promoted = latest(["active"], "promotedAt");
   const isDemoted = word => (demoted.get(word) || 0) > (promoted.get(word) || 0);
   const known = {};

@@ -1,4 +1,4 @@
-/* v5.86: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
+/* v5.85: юнит-тесты спринта. Проверяют чистые ядра: два словаря, формулу
    приоритета, ротацию, лемматизатор, cloze, надгробия и мост Clayden. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 /* Windows-safe: пути только через fileURLToPath(new URL(..., import.meta.url)). */
 const repoPath = rel => fileURLToPath(new URL("../" + rel, import.meta.url));
 
-/* v5.86: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
+/* v5.85: правила текста, два словаря и ИИ-обогащение влиты в srs.js, чтобы
    SHELL_PATHS остался ровно 119 путей. Тесты исполняют тот же исходник, что и
    приложение: импорты отрезаем, потому что в сниппете нет части пакетов. */
 const coreSource = fs.readFileSync(repoPath("public/js/srs.js"), "utf8")
@@ -237,7 +237,7 @@ test("v5.82 привычки: дубль «Пропылесосить» схло
   assert.deepEqual(out.map(item => item.id).sort(), ["h2", "h3"]);
 });
 
-/* ============ v5.86: призраки не воскресают ============ */
+/* ============ v5.85: призраки не воскресают ============ */
 
 test("v5.84 привычки: дубль схлопывается по name (реальная схема habits.js)", () => {
   const habits = [
@@ -397,11 +397,11 @@ test("v5.82 Zero-XSS и Safari: без innerHTML и lookbehind в новых м�
 test("v5.82 polish: Escape слоёв Атмосферы, архивные запреты и bump тестов", () => {
   const ambient = fs.readFileSync(repoPath("public/js/ambient_fx.js"), "utf8");
   const hub = fs.readFileSync(repoPath("public/js/hub.js"), "utf8");
-  /* v5.86 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
+  /* v5.85 (POLISH-1): capture-обработчик гасит Escape до глобального Хаба. */
   assert.match(ambient, /function closeTopmostAmbienceLayer\(\)/);
   assert.match(ambient, /event\.stopImmediatePropagation\(\)/);
   assert.match(ambient, /closeTopmostAmbienceLayer\(\);[\s\S]*?\}, true\);/);
-  /* v5.86 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
+  /* v5.85 (POLISH-1): onEscape в Хабе видит открытый лист и не закрывает Хаб. */
   assert.match(hub, /const onEscape[\s\S]*?ambience-open[\s\S]*?querySelector/);
 
   const release = fs.readFileSync(repoPath("scripts/release.mjs"), "utf8");
@@ -435,7 +435,7 @@ test("v5.82 регрессия: лемматизация словаря не п�
   }
 });
 
-/* ================= v5.86: две базы слов ================= */
+/* ================= v5.85: две базы слов ================= */
 
 test("v5.84 ДВЕ БАЗЫ: редкое слово дня 2 не вытесняет частотное дня 1", () => {
   const day1 = Date.UTC(2026, 0, 5), day2 = day1 + 86400000;
@@ -506,7 +506,7 @@ test("v5.84 ПРОВОДКА: две базы подключены к живым
   assert.ok(fs.readFileSync(repoPath("tests/v551_audit_wave1.test.mjs"), "utf8").includes("1300 * 1024"), "v551 не готов к 40k лемм");
 });
 
-/* ===================== Sprint v5.86: регрессии ===================== */
+/* ===================== Sprint v5.85: регрессии ===================== */
 
 const loadApp = rel => import(new URL("../" + rel, import.meta.url).href);
 /* srs.js и ai_tutor.js целиком грузятся только из полного репозитория. */
@@ -774,7 +774,7 @@ test("v5.85 UI: тема без рекурсии, секретная «+ Зам�
   has("public/css/srs.css", /\.srs-root button\.srs-vocab-act-know \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
 });
 
-/* ===================== Sprint v5.86: регрессии ===================== */
+/* ===================== Sprint v5.87: регрессии ===================== */
 
 const readRepo = rel => fs.readFileSync(repoPath(rel), "utf8");
 const KEYS_586 = Object.freeze({ geminiKey: "AIzaTestKey1234567890", groqKey: "gsk_testkey1234567890", openrouterKey: "sk-or-v1-testkey1234567890" });
@@ -897,4 +897,186 @@ test("v5.86 QUEUED: горизонт памяти и подсветка проп
   const chapter = { chunks: [{ words: [["forge"], ["stage"]] }] };
   const found = learning.findSrsOccurrences(chapter, [{ key: "card:forge", lemma: "forge", status: "queued" }, { key: "card:stage", lemma: "stage" }]);
   assert.deepEqual([...found.matchedCards.keys()], ["card:stage"]);
+});
+
+/* ===================== Sprint v5.87: регрессии полировки ===================== */
+
+const src87 = rel => fs.readFileSync(repoPath(rel), "utf8");
+const has87 = rel => fs.existsSync(repoPath(rel));
+const need87 = (...rels) => (rels.every(has87) ? false : "нет части файлов: нужен полный репозиторий");
+/* Все объявления правил, в селекторе которых есть точный фрагмент. */
+const rule87 = (css, selector) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .filter(match => match[1].split(",").some(part => part.trim().endsWith(selector))).map(match => match[2]).join(";");
+
+test("v5.87 P2-11: кнопки и плитки не режут слова посередине", () => {
+  const css = src87("public/css/layout.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (selector.includes(":is(button, .hub-tile)")) assert.doesNotMatch(body, /overflow-wrap:\s*anywhere/);
+  }
+  assert.match(css, /overflow-wrap:\s*break-word/);
+  assert.match(css, /\.tb-shelf/);
+});
+
+test("v5.87 P2-18: тач-цели 44px и читаемые дни соседнего месяца", () => {
+  assert.match(rule87(src87("public/css/modules/roadmap.css"), ".roadmap-check"), /(^|[;\s])width:\s*44px[\s\S]*height:\s*44px/);
+  const color = rule87(src87("public/css/modules/habits.css"), ".habits-color-btn");
+  assert.match(color, /min-width:\s*44px/);
+  assert.match(color, /min-height:\s*44px/);
+  const out = rule87(src87("public/css/modules/planner.css"), ".planner-cal-day.is-out");
+  assert.doesNotMatch(out, /opacity:\s*0?\.55/);
+  assert.match(out, /opacity:\s*1/);
+  assert.match(out, /color:\s*var\(--muted\)/);
+});
+
+test("v5.87 P2-19: тост ниже шапки, футеры форм прилипают, колонка чтения 68ch", () => {
+  assert.match(rule87(src87("public/css/profile.css"), ".ear-unlock-toast"), /top:\s*calc\(60px \+ env\(safe-area-inset-top/);
+  for (const [file, selector] of [["notes", ".notes-dialog-footer"], ["expenses", ".expenses-dialog-footer"], ["habits", ".habits-dialog-footer"]]) {
+    const body = rule87(src87(`public/css/modules/${file}.css`), selector);
+    assert.match(body, /position:\s*sticky/, selector);
+    assert.match(body, /bottom:\s*0/, selector);
+    assert.match(body, /safe-area-inset-bottom/, selector);
+    assert.match(src87(`public/js/modules/${file}.js`), new RegExp(selector.slice(1)), `${file}.js`);
+  }
+  assert.match(src87("public/css/modules/ru_reader.css"), /min-width:\s*720px[\s\S]{0,200}max-width:\s*68ch;\s*margin-inline:\s*auto/);
+});
+
+test("v5.87 P3-04: у каждого размытия есть -webkit- пара прямо перед ним", () => {
+  for (const file of ["public/css/hub.css", "public/css/ambient_fx.css", "public/css/layout.css", "public/css/profile.css"]) {
+    const css = src87(file);
+    for (const match of css.matchAll(/(^|[\s;{])backdrop-filter:\s*(blur\([^;}]*)/g)) {
+      const block = css.slice(css.lastIndexOf("{", match.index), css.indexOf("}", match.index));
+      assert.ok(block.includes("-webkit-backdrop-filter"), `${file}: ${match[0]}`);
+    }
+  }
+});
+
+test("v5.87 тексты: 3×7, русская статья словаря, значки без цветных эмодзи", () => {
+  const hub = src87("public/js/hub.js");
+  assert.ok(hub.includes("Новости · 3×7"));
+  assert.ok(!hub.includes("Новости · 10 сфер"));
+  assert.ok(hub.includes("usb-include-books"));
+  assert.ok(src87("public/js/dictionary.js").includes("Статья на английском не найдена в доступных словарях."));
+  assert.doesNotMatch(src87("public/js/dictionary.js"), /No English entry/);
+  const notes = src87("public/js/modules/notes.js").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.doesNotMatch(notes, /text:\s*["'`][^"'`\n]*(🔒|🔓|📋|📷)/u);
+});
+
+test("v5.87 P2-14: неверная контрольная цифра EAN-13 даёт тихое предупреждение", { skip: need87("public/js/modules/vault.js") }, async () => {
+  const vault = await loadApp("public/js/modules/vault.js");
+  assert.equal(vault.ean13Warning("4006381333931", "ean13"), "");
+  assert.equal(vault.ean13Warning("4006381333932", "ean13"), "Контрольная цифра EAN-13 не совпадает — проверьте номер карты");
+  assert.equal(vault.ean13Warning("40063813", "ean13"), "");
+  assert.equal(vault.ean13Warning("4006381333932", "code128"), "");
+  const source = src87("public/js/modules/vault.js");
+  assert.ok(source.includes('"data-testid": "vault-ean13-warn"'));
+  assert.ok(source.includes('"data-testid": "vault-qr-original-toggle"'));
+});
+
+test("v5.87 QR с фото: квадрат с тихим полем, не больше 420, хранится только у QR", { skip: need87("public/js/modules/vault.js") }, async () => {
+  const vault = await loadApp("public/js/modules/vault.js");
+  const found = vault.qrCropGeometry(1600, 1000, { x: 700, y: 300, width: 300, height: 280 });
+  assert.deepEqual([found.sx, found.sy, found.side, found.size, found.inset], [700, 290, 300, 360, 30]);
+  const centred = vault.qrCropGeometry(1600, 1000);
+  assert.deepEqual([centred.sx, centred.sy, centred.side, centred.size, centred.inset], [300, 0, 1000, 420, 0]);
+  const photo = "data:image/png;base64,iVBORw0KGgo=";
+  assert.equal(vault.cleanQrPhoto(photo), photo);
+  assert.equal(vault.cleanQrPhoto("data:image/svg+xml;base64,PHN2Zz4="), "");
+  assert.equal(vault.cleanQrPhoto("https://example.com/a.png"), "");
+  assert.equal(vault.normalizeCard({ title: "A", code: "abc", format: "qr", qrPhoto: photo }).qrPhoto, photo);
+  assert.ok(!("qrPhoto" in vault.normalizeCard({ title: "A", code: "abc", format: "code128", qrPhoto: photo })));
+});
+
+test("v5.87 P2-13/P2-12: словарные ответы попадают в историю, офлайн-подсказка честная", async () => {
+  const source = src87("public/js/modules/translator.js");
+  assert.match(source, /function recordOffline\(query\)[\s\S]{0,200}pushHistory\(history, lastHit\)[\s\S]{0,120}TRANSLATOR_HISTORY_LS/);
+  assert.match(source, /event\.key === "Enter"[\s\S]{0,260}recordOffline\(query\)/);
+  assert.match(source, /onLine === false[\s\S]{0,260}recordOffline\(query\)/);
+  assert.ok((source.match(/markHit\(query, /g) || []).length >= 6, "отмечены все офлайн-ветки EN→RU и RU→EN");
+  assert.ok(source.includes("Настройки → Офлайн-пакеты"));
+  assert.doesNotMatch(source, /подгружается автоматически при открытии/);
+});
+
+test("v5.87 P2-15: запись файлов защищена от WebKit без createWritable", () => {
+  for (const file of ["public/js/storage.js", "public/js/modules/ru_reader.js"]) {
+    const source = src87(file);
+    const calls = [...source.matchAll(/await (\w+)\.createWritable\(\)/g)];
+    assert.ok(calls.length, file);
+    for (const call of calls) {
+      assert.ok(source.slice(Math.max(0, call.index - 420), call.index).includes(`typeof ${call[1]}?.createWritable !== "function"`), `${file}: ${call[0]}`);
+    }
+  }
+});
+
+test("v5.87 P2-15: запасная папка поверх IndexedDB пишет, читает и удаляет", { skip: need87("public/js/storage.js") }, async () => {
+  const { createBlobDirectory } = await loadApp("public/js/storage.js");
+  const rows = new Map();
+  const root = createBlobDirectory("", {
+    get: async key => rows.get(key), put: async (key, blob) => { rows.set(key, blob); },
+    remove: async key => { rows.delete(key); }, keys: async () => [...rows.keys()]
+  });
+  const book = await (await root.getDirectoryHandle("books", { create: true })).getDirectoryHandle("b1", { create: true });
+  const writer = await (await book.getFileHandle("meta.json", { create: true })).createWritable();
+  await writer.write(new Blob(["{\"ok\":1}"]));
+  await writer.close();
+  assert.equal(await (await (await book.getFileHandle("meta.json")).getFile()).text(), "{\"ok\":1}");
+  await assert.rejects(() => book.getFileHandle("missing.json"), error => error.name === "NotFoundError");
+  await (await root.getDirectoryHandle("books")).removeEntry("b1", { recursive: true });
+  assert.equal(rows.size, 0);
+});
+
+test("v5.87 P1-17/P1-18: USB-бэкап несёт свои звуки и книги EN по галочке", { skip: NEEDS_REPO }, async () => {
+  const source = src87("public/js/backup_usb.js");
+  assert.match(source, /includeBooks = false/);
+  assert.match(source, /if \(includeBooks\)/);
+  assert.match(src87("public/js/ambient.js"), /export async function importAmbientCustomLoops/);
+  const usb = await loadApp("public/js/backup_usb.js");
+  const files = new Map([
+    ["ambient_custom/index.json", { loops: [{ id: "rain", name: "Мой дождь", type: "audio/mpeg", savedAt: 7, file: "ambient_custom/rain.audio" }] }],
+    ["ambient_custom/rain.audio", new Blob([new Uint8Array([1, 2, 3])])],
+    ["books_en_manifest.json", { books: [{ book_id: "old", dir: "books_en/1", files: ["meta.json"] }, { book_id: "new", dir: "books_en/2", files: ["meta.json"] }] }],
+    ["books_en/1/meta.json", new Blob(["{}"])],
+    ["books_en/2/meta.json", new Blob(["{}"])]
+  ]);
+  const archive = { json: async name => files.get(name), blob: async name => files.get(name) };
+  const names = [...files.keys()];
+  let loops = [];
+  assert.equal(await usb.restoreAmbientLoopsFromArchive(archive, names, { importLoops: async items => { loops = items; return items.length; } }), 1);
+  assert.deepEqual([loops[0].id, loops[0].name, loops[0].savedAt, loops[0].blob.size], ["rain", "Мой дождь", 7, 3]);
+  const imported = [];
+  const store = { listLocalBooks: async () => [{ book_id: "old" }], importBookZip: async zip => { imported.push(zip.size); return "new"; } };
+  const summary = await usb.restoreEnBooksFromArchive(archive, names, store);
+  assert.deepEqual([summary.restored, summary.kept, summary.failed, imported.length], [["new"], 1, 0, 1]);
+  /* Старый архив без новых разделов принимается как раньше. */
+  assert.equal(await usb.restoreAmbientLoopsFromArchive(archive, []), 0);
+  assert.deepEqual((await usb.restoreEnBooksFromArchive(archive, [], store)).restored, []);
+});
+
+test("v5.87 словарная панель: сводка очереди и отмена «Знаю»/«Удалить»", () => {
+  const source = src87("public/js/srs.js");
+  assert.ok(source.includes('"data-testid", "vocab-queue-summary"'));
+  assert.match(source, /captureVocabUndo[\s\S]{0,600}label: "Отменить"/);
+  assert.match(source, /prefers-reduced-motion/);
+  for (const [remove, at] of [[markWordKnown, 5000], [deleteWord, 6000]]) {
+    let store = createVocabStore();
+    store = addUnknownWord(store, { word: "forge", zipf: 3.1, now: 1000 }).store;
+    store = addUnknownWord(store, { word: "stage", zipf: 4.8, now: 1001 }).store;
+    store = fillActive(store, { cap: 1, dailyNewCap: 10, now: 1002 }).store;
+    const before = structuredClone(store);
+    const removed = remove(store, "stage", { now: at, cap: 1, dailyNewCap: 10 });
+    const back = core.restoreVocabRemoval(removed.store, before, "stage", removed.promoted, { now: at + 1 }).store;
+    assert.deepEqual(Object.keys(back.active), Object.keys(before.active));
+    assert.deepEqual(Object.keys(back.unknown), Object.keys(before.unknown));
+    assert.ok(!back.known.stage && !back.deleted.stage);
+  }
+});
+
+test("v5.87 облако: отмена удаления сильнее уехавшего надгробия", () => {
+  const now = Date.now();
+  const merged = mergeTwoDbVocab(
+    { active: { omega: { word: "omega", restoredAt: now - 10, updatedAt: now - 10 } } },
+    { deleted: { omega: { at: now - 50 } } },
+    now
+  );
+  assert.ok(merged.active.omega || merged.unknown.omega);
+  assert.ok(!merged.deleted.omega);
 });

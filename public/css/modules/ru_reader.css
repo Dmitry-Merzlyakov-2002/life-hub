@@ -657,3 +657,8 @@
 
 /* v5.52: минимальная тач-зона 44px. */
 .rur-mode, .rur-search, .rur-chip, .rur-dialog-head button, .rur-shelf-menu-btn, .rur-shelf-menu-item, .rur-shelf-mode { min-height: 44px; }
+
+/* v5.87: комфортная мера строки на планшете и десктопе. */
+@media (min-width: 720px) {
+  .rur-text { max-width: 68ch; margin-inline: auto; }
+}

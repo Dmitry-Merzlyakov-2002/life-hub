@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.86
+# CURRENT_SPEC — earApp v5.87
+
+## v5.87 — ИИ-движок и веб-поиск новостей, визуальный полиш, sticky-футеры, USB-бэкап книг и звуков, QR с фото и Safari
+
+- Версии: `APP_VERSION=APP_RELEASE=5.87`, `SHELL_CACHE=ear-shell-v587-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.86 — ИИ-движок (thinkingLevel, выбор моделей, дедлайн), веб-поиск в чате новостей, промпты и защита News Worker
 

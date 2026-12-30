@@ -26,7 +26,7 @@ import {
 import { playback } from "./playback_controller.js";
 import { cleanWikiGloss } from "./dictionary.js";
 import {
-  buildBackupEntries, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue, applyUsbExtraPrefs,
+  buildBackupEntries, restoreAmbientLoopsFromArchive, restoreEnBooksFromArchive, createZipBlob, readUsbBackupState, writeUsbBackupState, usbBackupDue, applyUsbExtraPrefs,
   shouldRemindUsbBackup, usbBannerPlacement, registerBackupProvider, USB_INTERVAL_OPTIONS, USB_SNOOZE_MS,
   BACKUP_FILENAME, localDayKey, readJsonLS, writeJsonLS,
   loadAllBackupProviders, getBackupProvider, getBackupProviders, backupEntryName, BACKUP_SECTIONS, importResultCount,
@@ -477,7 +477,7 @@ export const HUB_MODULES = Object.freeze([
   { id: "expenses", icon: "expenses", title: "Расходы", group: "personal", stage: 2, state: "active", kind: "module", entry: "expenses", subtitle: "Кошелёк пары · курсы и статистика" },
   { id: "notes", icon: "notes", title: "Заметки", group: "personal", stage: 4, state: "active", kind: "module", entry: "notes", subtitle: "Теги, чек-листы · секретная папка" },
   { id: "vault", icon: "vault", title: "Сейф и Карты", group: "personal", stage: 4, state: "active", kind: "module", entry: "vault", subtitle: "Документы и скидочные карты" },
-  { id: "news", icon: "news", title: "Новости · 10 сфер", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" }
+  { id: "news", icon: "news", title: "Новости · 3×7", group: "personal", stage: 4, state: "active", kind: "module", entry: "news", subtitle: "Спокойный дайджест и ИИ-чат" }
 ]);
 
 /* v5.0: «Вдохновение» остаётся полноценным модулем, но живёт отдельной полосой под сеткой 3×4. */
@@ -2397,7 +2397,7 @@ export function installHub(app, options = {}) {
       el("p", { class: "hub-sync-popover-text", text: "Локально" }),
       el("p", { class: "hub-sync-account hub-muted", text: "" }),
       el("p", { class: "hub-sync-note", "data-testid": "hub-sync-cloud-note", text: "В облаке Firebase: Планнер, Привычки, Заметки (обычные), Расходы, Roadmap, Математика, Словарь SRS, Прогресс и закладки EN/RU, Произношение, Темы и Вдохновение, Новости и Словарная тренировка." }),
-      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-usb-note", text: "В USB-бэкапе (всё, кроме тяжёлых файлов): все разделы выше, знакомые слова и очередь незнакомых, журнал Runglish и новостной дайджест, Сейф (документы и .enc-файлы), Скидочные карты и Секретная папка заметок (в зашифрованном виде). Не входят только тяжёлые файлы книг/аудио (.m4b, .epub, .fb2) и ключи ИИ." }),
+      el("p", { class: "hub-sync-note", "data-testid": "hub-sync-usb-note", text: "В USB-бэкапе (всё, кроме тяжёлых файлов): все разделы выше, знакомые слова и очередь незнакомых, журнал Runglish и новостной дайджест, Сейф (документы и .enc-файлы), Скидочные карты и Секретная папка заметок (в зашифрованном виде). Свои звуки Атмосферы входят, файлы книг EN — по галочке в «Память, офлайн и бэкапы». Не входят аудиокниги (.m4b), книги RU (.epub, .fb2) и ключи ИИ." }),
       el("button", { type: "button", class: "hub-sync-flush", text: "Синхронизировать сейчас" }),
       pauseRow,
       el("button", { type: "button", class: "hub-sync-auth", "data-testid": "hub-sync-auth", text: "Войти через Google" })
@@ -4486,7 +4486,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.86" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.87" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -4551,11 +4551,13 @@ export function installHub(app, options = {}) {
     if (usbCompactHost.isConnected) usbCompactHost.remove();
   }
 
+  /* v5.87 (P1-18): по умолчанию файлы книг в архив не кладём. */
+  let usbIncludeBooks = false;
   async function runUsbExport(trigger) {
     const label = trigger?.textContent;
     if (trigger) { trigger.disabled = true; trigger.textContent = "Собираю архив…"; }
     try {
-      const { entries, manifest } = await buildBackupEntries(app);
+      const { entries, manifest } = await buildBackupEntries(app, { includeBooks: usbIncludeBooks });
       const sections = Number(manifest?.section_count) || 0;
       const blob = createZipBlob(entries);
       const url = URL.createObjectURL(blob);
@@ -4565,8 +4567,13 @@ export function installHub(app, options = {}) {
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 20000);
       writeUsbBackupState({ lastAt: Date.now(), snoozeUntil: 0 });
-      bannerHost.replaceChildren(el("p", { class: "hub-inline-note", text: `Архив собран · Включено ${sections} секций. Сохраните файл на флешку.` }));
-      notify(`Файл .zip готов · Включено ${sections} секций.`);
+      const extras = [];
+      if (manifest?.ambient_loops) extras.push(`своих звуков: ${manifest.ambient_loops}`);
+      if (usbIncludeBooks && !manifest?.books_en_failed) extras.push(`книг EN: ${manifest?.books_en || 0}`);
+      const missed = (manifest?.books_en_skipped?.length || 0) + (manifest?.ambient_skipped || 0) + (manifest?.books_en_failed ? 1 : 0);
+      const tail = (extras.length ? ` · ${extras.join(" · ")}` : "") + (missed ? " · часть файлов не поместилась в архив или не прочиталась" : "");
+      bannerHost.replaceChildren(el("p", { class: "hub-inline-note", text: `Архив собран · Включено ${sections} секций${tail}. Сохраните файл на флешку.` }));
+      notify(`Файл .zip готов · Включено ${sections} секций${tail}.`);
     } catch (error) {
       notify("Не удалось собрать архив: " + (error?.message || "ошибка"));
     } finally {
@@ -5234,7 +5241,12 @@ export function installHub(app, options = {}) {
     fileInput.addEventListener("change", () => { void previewBackupImport(fileInput.files?.[0]); });
     const pair = el("div", { class: "hub-set-pair settings-btn-grid" });
     pair.append(backupNow, importBtn, fileInput);
-    cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), pair, el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает все модули и зашифрованные сейфы. Сейф и секреты без E2E-облака остаются на устройстве, а в архив попадают только зашифрованными." }));
+    usbIncludeBooks = false;
+    const booksBox = el("input", { type: "checkbox", "data-testid": "usb-include-books" });
+    booksBox.addEventListener("change", () => { usbIncludeBooks = booksBox.checked; });
+    const booksLine = el("label", { class: "hub-set-check" });
+    booksLine.append(booksBox, el("span", { text: "Включить файлы книг EN (OPFS, увеличит размер архива)" }));
+    cloudCard.append(row("Синхронизация", cloudChip), row("Напоминание о бэкапе", interval), el("p", { class: "hub-muted hub-set-help", text: "Архив охватывает настройки, прогресс, заметки, слова и свои звуки. Файлы книг EN включаются по галочке ниже." }), booksLine, pair, el("p", { class: "hub-muted hub-set-help", text: "Сейф и секреты без E2E-облака остаются на устройстве, а в архив попадают только зашифрованными. Аудиофайлы книг (.m4b) в архив не входят." }));
 
     cloudCard.append(
       (() => { const f = fold("Офлайн-пакеты и авиарежим", "hub-set-offline"); f.dataset.section = "hub-sec-offline"; adopt("offline-panel", f); adopt("settings-packs", f); return f; })(),
@@ -5416,7 +5428,19 @@ export function installHub(app, options = {}) {
         bump(await vf.restoreEncryptedFilesFromArchive(archive));
       } catch { /* файлы Сейфа восстановятся при следующем импорте */ }
     }
-    return { records, modules, restartNeeded: modules > 0 };
+    /* v5.87 (P1-17/P1-18): свои звуки и (если были в архиве) файлы книг EN.
+       Старые архивы без этих файлов проходят как раньше. */
+    try { bump(await restoreAmbientLoopsFromArchive(archive, names)); } catch { /* звуки восстановятся при следующем импорте */ }
+    let books = null;
+    try {
+      books = await restoreEnBooksFromArchive(archive, names, app?.storage);
+      bump(books.restored.length);
+      if (books.restored.length) {
+        await app?.library?.render?.();
+        for (const book of books.restored) document.dispatchEvent(new CustomEvent("ear:localbookschange", { detail: { action: "import", book } }));
+      }
+    } catch { /* книги можно импортировать вручную на Полке */ }
+    return { records, modules, restartNeeded: modules > 0, books };
   }
 
   async function previewBackupImport(file) {
@@ -5456,6 +5480,7 @@ export function installHub(app, options = {}) {
           ? `Восстановлено ${summary.records} записей в ${summary.modules} модулях.`
           : "В архиве нет данных для восстановления.");
         if (summary.restartNeeded) notify("Откройте восстановленные модули заново, чтобы увидеть данные.");
+        if (summary.books?.failed) notify(`Не удалось восстановить книг EN: ${summary.books.failed}. Их можно импортировать на Полке.`);
       })();
     });
     if (!compat.ok) {

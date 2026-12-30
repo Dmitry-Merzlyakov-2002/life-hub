@@ -5,7 +5,7 @@
    не трогает DOM. Разметка — только createElement/textContent. */
 
 import { registerBackupProvider } from "../backup_registry.js";
-import { wrapAiData, AI_DATA_GUARD_TAIL } from "../storage.js";
+import { wrapAiData, AI_DATA_GUARD_TAIL, createBlobDirectory, useBlobFallback, opfsCanWrite } from "../storage.js";
 import { playback } from "../playback_controller.js";
 import { createUiIcon, createUiArrowSvg } from "../ui_icons.js";
 import { contentFingerprint } from "../sync_merge.js";
@@ -950,6 +950,9 @@ export const RU_OPFS_DIR = "ru_books";
 async function opfsRoot() {
   try {
     if (!navigator.storage?.getDirectory) return null;
+    /* v5.87 (P2-15): WebKit без createWritable пишет книги в IndexedDB. */
+    if (useBlobFallback()) return createBlobDirectory("");
+    if (!opfsCanWrite()) return null;
     return await navigator.storage.getDirectory();
   } catch { return null; }
 }
@@ -961,6 +964,10 @@ export async function saveRuBookFile(bookId, fileName, blob) {
     const dir = await root.getDirectoryHandle(RU_OPFS_DIR, { create: true });
     const bookDir = await dir.getDirectoryHandle(String(bookId), { create: true });
     const handle = await bookDir.getFileHandle(String(fileName), { create: true });
+    if (typeof handle?.createWritable !== "function") {
+      try { await bookDir.removeEntry(String(fileName)); } catch { /* пустой файл не остался */ }
+      return "";
+    }
     const writable = await handle.createWritable();
     await writable.write(blob);
     await writable.close();
