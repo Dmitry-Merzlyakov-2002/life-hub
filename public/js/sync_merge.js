@@ -691,11 +691,23 @@ function mergeRoadmap(local, remote, now) {
 
 /* v5.13 (B-01): полка RU-читалки — всегда объект { version, books }.
    Книги сливаются по id и не воскресают при deletedAt; версия — максимум. */
+function compactShelfBooks(items) {
+  return list(items).filter(plain).map(book => {
+    if (!Array.isArray(book.chapters)) return book;
+    const hasHeavy = book.chapters.some(ch => plain(ch) && typeof ch.text === "string" && ch.text.length > 0);
+    if (!hasHeavy || String(book.id || "") === "ru-demo") return book;
+    return {
+      ...book,
+      chapters: book.chapters.map(ch => (plain(ch) && ch.text ? { ...ch, text: "" } : ch))
+    };
+  });
+}
+
 export function normalizeShelf(value) {
-  if (Array.isArray(value)) return { version: 1, books: list(value).filter(plain) };
+  if (Array.isArray(value)) return { version: 1, books: compactShelfBooks(value) };
   if (plain(value)) {
     const version = Number(value.version);
-    return { version: Number.isFinite(version) && version > 0 ? version : 1, books: list(value.books).filter(plain) };
+    return { version: Number.isFinite(version) && version > 0 ? version : 1, books: compactShelfBooks(value.books) };
   }
   return { version: 1, books: [] };
 }

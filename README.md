@@ -143,6 +143,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.88
+
+RU reader: IDB text storage & simultaneous listen+read
+
 ## MONOLITH v5.87
 
 ИИ-движок и веб-поиск новостей, визуальный полиш, sticky-футеры, USB-бэкап книг и звуков, QR с фото и Safari

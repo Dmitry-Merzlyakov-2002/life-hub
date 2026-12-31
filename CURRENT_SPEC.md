@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.87
+# CURRENT_SPEC — earApp v5.88
+
+## v5.88 — RU reader: IDB text storage & simultaneous listen+read
+
+- Версии: `APP_VERSION=APP_RELEASE=5.88`, `SHELL_CACHE=ear-shell-v588-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.87 — ИИ-движок и веб-поиск новостей, визуальный полиш, sticky-футеры, USB-бэкап книг и звуков, QR с фото и Safari
 

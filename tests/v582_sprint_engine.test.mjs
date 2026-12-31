@@ -774,7 +774,7 @@ test("v5.85 UI: тема без рекурсии, секретная «+ Зам�
   has("public/css/srs.css", /\.srs-root button\.srs-vocab-act-know \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
 });
 
-/* ===================== Sprint v5.87: регрессии ===================== */
+/* ===================== Sprint v5.88: регрессии ===================== */
 
 const readRepo = rel => fs.readFileSync(repoPath(rel), "utf8");
 const KEYS_586 = Object.freeze({ geminiKey: "AIzaTestKey1234567890", groqKey: "gsk_testkey1234567890", openrouterKey: "sk-or-v1-testkey1234567890" });
@@ -899,7 +899,7 @@ test("v5.86 QUEUED: горизонт памяти и подсветка проп
   assert.deepEqual([...found.matchedCards.keys()], ["card:stage"]);
 });
 
-/* ===================== Sprint v5.87: регрессии полировки ===================== */
+/* ===================== Sprint v5.88: регрессии полировки ===================== */
 
 const src87 = rel => fs.readFileSync(repoPath(rel), "utf8");
 const has87 = rel => fs.existsSync(repoPath(rel));

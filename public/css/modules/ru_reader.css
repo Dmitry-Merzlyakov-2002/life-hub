@@ -662,3 +662,76 @@
 @media (min-width: 720px) {
   .rur-text { max-width: 68ch; margin-inline: auto; }
 }
+
+/* v5.88: компактный фоновый мини-плеер в режиме «Читать» (одновременное чтение + аудио). */
+.rur-read.has-mini-player { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+.rur-mini-player {
+  position: sticky;
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px auto 0;
+  padding: 6px 8px 6px 12px;
+  max-width: 68ch;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 92%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 28%);
+}
+.rur-mini-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  text-align: left;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.rur-mini-title {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rur-mini-time {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.rur-mini-controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rur-mini-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rur-mini-play {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--cta-text, #111);
+  cursor: pointer;
+}

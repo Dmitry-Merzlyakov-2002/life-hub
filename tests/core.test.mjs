@@ -7619,3 +7619,33 @@ test("v5.33 NEWS CSS: прогресс, «Стоп» и чип повтора с
 });
 
 
+
+
+test("v5.88: RU-полка не кладёт тексты глав в localStorage", async () => {
+  const ru = await import("../public/js/modules/ru_reader.js");
+  const sync = await import("../public/js/sync_merge.js");
+  const big = "Абзац романа ".repeat(5000);
+  const input = [
+    { id: "ru-book-1", title: "Трудно быть богом", chapters: [{ id: "ch-1", title: "Пролог", text: big }] },
+    { id: "ru-audio-1", title: "Аудио", chapters: [{ id: "ch-1", title: "Гл. 1", text: "", audio: "a.m4b", startSec: 0, endSec: 60 }] }
+  ];
+  const stripped = ru.stripShelfChapterTexts(input);
+  assert.equal(stripped[0].chapters[0].text, "");
+  assert.equal(stripped[0].chapters[0].title, "Пролог");
+  assert.equal(input[0].chapters[0].text, big, "исходный объект в RAM не мутируется");
+  assert.equal(stripped[1].chapters[0].audio, "a.m4b");
+  const synced = sync.normalizeShelf({ version: 1, books: input });
+  assert.equal(synced.books[0].chapters[0].text, "");
+});
+
+
+test("v5.88: RU-ридер держит аудиокнигу и текст раздельно", () => {
+  const src = readFileSync(new URL("../public/js/modules/ru_reader.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../public/css/modules/ru_reader.css", import.meta.url), "utf8");
+  assert.ok(src.includes("let audioBook ="), "отдельное состояние audioBook");
+  assert.ok(src.includes("let lastTextBook ="), "отдельное состояние lastTextBook");
+  assert.ok(src.includes("function stepAudioChapter("), "шаг аудиоглавы не зависит от текстовой книги");
+  assert.ok(src.includes('data-testid": "rur-mini-player"') || src.includes('"data-testid": "rur-mini-player"'), "мини-плеер в режиме чтения");
+  assert.ok(css.includes(".rur-mini-player"), "стили мини-плеера в ru_reader.css");
+  assert.equal(css.split("{").length, css.split("}").length, "баланс фигурных скобок в ru_reader.css");
+});

@@ -113,7 +113,7 @@ test("v5.61 NEWS CHAT: сначала обычный текст, у каждой
   assert.ok(start > 0, "нет сессионного контроллера");
   const block = newsSource.slice(start, start + 4600);
   assert.ok(block.indexOf("ai.callText({") > 0, "нет текстового захода");
-  /* v5.87: JSON-повтор на прозаическом промпте убран по спецификации. */
+  /* v5.88: JSON-повтор на прозаическом промпте убран по спецификации. */
   assert.equal(block.includes("ai.callJson({"), false, "вернулся JSON-повтор в прозаическом чате");
   assert.ok(block.includes("plain: true"), "нет plain: true в первом заходе");
   assert.ok(block.includes("thinkingBudget: 0"), "нет нулевого thinking-бюджета");
@@ -377,13 +377,13 @@ test("v5.61 GUARDS: Zero-XSS включая комментарии, ноль loo
 
 test("v5.61 VERSION: 5.61 синхронна в коде, документации, CI и руководстве", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.87");
+  assert.equal(version, "5.88");
   const release = /APP_RELEASE = "([^"]+)"/.exec(readSource("js/offline.js"))[1];
-  assert.equal(release, "5.87");
+  assert.equal(release, "5.88");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(readSource("js/offline.js"))[1];
-  assert.equal(shell, "ear-shell-v587-1");
+  assert.equal(shell, "ear-shell-v588-1");
   assert.equal(/SHELL_CACHE = "([^"]+)"/.exec(swSource)[1], shell);
-  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.87");
+  assert.equal(/APP_VERSION = "([^"]+)"/.exec(readSource("js/backup_usb.js"))[1], "5.88");
   const guide = readSource("js/guide.js");
   assert.ok(guide.includes("Что нового в v5.61"), "нет записи руководства");
   assert.ok(guide.includes("ear-shell-v561-1"), "руководство не знает версию оболочки");
@@ -391,11 +391,11 @@ test("v5.61 VERSION: 5.61 синхронна в коде, документаци
     assert.ok(guide.includes(marker), `потерян маркер руководства ${marker}`);
   }
   const ci = readText(".github/workflows/pages.yml");
-  assert.ok(ci.includes("ear-shell-v587-1"), "CI не знает версию оболочки");
-  assert.ok(ci.includes('APP_VERSION = "5.87"'), "CI не проверяет версию");
-  assert.ok(ci.includes("MONOLITH v5.87"), "CI не проверяет подпись версии");
+  assert.ok(ci.includes("ear-shell-v588-1"), "CI не знает версию оболочки");
+  assert.ok(ci.includes('APP_VERSION = "5.88"'), "CI не проверяет версию");
+  assert.ok(ci.includes("MONOLITH v5.88"), "CI не проверяет подпись версии");
   assert.ok(ci.includes("sleep 20"), "CI потерял sleep 20");
-  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.87"), "спека не начинается с заголовка");
+  assert.ok(readText("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.88"), "спека не начинается с заголовка");
   const readme = readText("README.md");
   assert.ok(readme.includes("## MONOLITH v5.61"), "README без раздела v5.61");
   assert.equal((readme.match(/```/g) || []).length % 2, 0, "в README несбалансированные code fences");

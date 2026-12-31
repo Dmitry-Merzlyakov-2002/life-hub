@@ -94,6 +94,18 @@ function fb2Text(fragment) {
   return paragraphs.length ? paragraphs.join("\n\n") : stripTags(withoutTitle);
 }
 
+async function decodeBookFileText(file) {
+  if (typeof file?.arrayBuffer === "function") {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const head = new TextDecoder("latin1").decode(bytes.subarray(0, 512));
+    const match = head.match(/encoding\s*=\s*["']([^"']+)["']/i);
+    const enc = match ? match[1].trim().toLowerCase() : "utf-8";
+    try { return new TextDecoder(enc, { fatal: false }).decode(bytes); } catch { /* fallback utf-8 */ }
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  }
+  return await file.text();
+}
+
 export function parseFb2Chapters(xmlText) {
   const xml = String(xmlText ?? "");
   if (!xml.trim()) return [];
@@ -832,6 +844,18 @@ async function idbDelete(store, key) {
   } catch { return false; }
 }
 
+async function idbGet(store, key) {
+  try {
+    const db = await openDb();
+    return await new Promise(resolve => {
+      const tx = db.transaction(store, "readonly");
+      const request = tx.objectStore(store).get(String(key));
+      request.onsuccess = () => resolve(request.result || null);
+      request.onerror = () => resolve(null);
+    });
+  } catch { return null; }
+}
+
 function readShelf() {
   const raw = readJson(RU_SHELF_LS, null);
   /* v5.13: принимаем и массив (старые бэкапы), и { version, books }. */
@@ -841,9 +865,25 @@ function readShelf() {
   return books;
 }
 
+/* v5.88: тексты глав хранятся в IndexedDB (store "chapters") и OPFS,
+   а в 5-МБ localStorage остаются только лёгкие метаданные полки и заголовки глав. */
+export function stripShelfChapterTexts(books) {
+  const demoId = typeof RU_DEMO_BOOK === "object" && RU_DEMO_BOOK?.id ? String(RU_DEMO_BOOK.id) : "ru-demo";
+  return (Array.isArray(books) ? books : []).map(item => {
+    if (!item || typeof item !== "object" || String(item.id || "") === demoId) return item;
+    if (!Array.isArray(item.chapters)) return item;
+    const hasText = item.chapters.some(ch => ch && typeof ch === "object" && ch.text);
+    if (!hasText) return item;
+    return {
+      ...item,
+      chapters: item.chapters.map(ch => (ch && typeof ch === "object" && ch.text ? { ...ch, text: "" } : ch))
+    };
+  });
+}
+
 /* v5.13 (I-04): неудачная запись полки больше не проглатывается. */
 function writeShelf(books) {
-  return writeJson(RU_SHELF_LS, { version: 1, books });
+  return writeJson(RU_SHELF_LS, { version: 1, books: stripShelfChapterTexts(books) });
 }
 
 /* v5.13 (B-03): повторный импорт того же файла переиспользует id — прогресс, закладки и цитаты остаются. */
@@ -932,7 +972,16 @@ export async function importRuReaderBackup(payload) {
   const data = payload && typeof payload === "object" ? payload : null;
   if (!data || data.type !== RU_BACKUP_TYPE) return { books: 0, skipped: true };
   const books = Array.isArray(data.shelf) ? data.shelf.filter(book => book && Array.isArray(book.chapters)) : [];
-  if (books.length) writeShelf(books);
+  if (books.length) {
+    if (typeof indexedDB !== "undefined") {
+      for (const item of books) {
+        if (item.chapters.some(ch => ch?.text)) {
+          try { await idbPut("chapters", { id: item.id, chapters: item.chapters }); } catch { /* IDB недоступна */ }
+        }
+      }
+    }
+    writeShelf(books);
+  }
   if (data.prefs && typeof data.prefs === "object") writeJson(RU_PREFS_LS, data.prefs);
   if (data.progress && typeof data.progress === "object") writeJson(RU_PROGRESS_LS, data.progress);
   if (Array.isArray(data.bookmarks)) writeJson(RU_BOOKMARKS_LS, data.bookmarks);
@@ -1221,6 +1270,11 @@ export async function mount(container, ctx = {}) {
   let shelf = readShelf();
   let book = shelf[0];
   let chapterIndex = 0;
+  /* v5.88: аудиокнига и текстовая книга живут независимо — можно слушать .m4b и одновременно читать .fb2. */
+  let audioBook = isAudioRuBook(book) ? book : null;
+  let audioChapterIndex = 0;
+  let lastTextBook = book && !isAudioRuBook(book) ? book : null;
+  let lastTextChapterIndex = 0;
   let view = "read";
   let searchTerm = "";
   let progressWarned = false;
@@ -1236,9 +1290,16 @@ export async function mount(container, ctx = {}) {
     chapterIndex = restored.chapterIndex;
     if (restored.positionSec > 0) pendingResumeSec = restored.positionSec;
   }
+  if (audioBook) audioChapterIndex = chapterIndex;
+  if (lastTextBook) lastTextChapterIndex = chapterIndex;
 
   const chapter = () => book?.chapters?.[chapterIndex] || { title: "Глава", text: "" };
-  const currentRange = (duration = playerAudio?.duration) => chapterRange(chapter(), duration);
+  const activeAudioBook = () => (audioBook && isAudioRuBook(audioBook) ? audioBook : (isAudioRuBook(book) ? book : null));
+  const audioChapter = () => {
+    const ab = activeAudioBook();
+    return ab?.chapters?.[audioChapterIndex] || chapter();
+  };
+  const currentRange = (duration = playerAudio?.duration) => chapterRange(audioChapter(), duration);
   const positionInChapter = () => {
     if (!playerAudio) return 0;
     const range = currentRange();
@@ -1261,7 +1322,7 @@ export async function mount(container, ctx = {}) {
   /* v4.7: RU-книга — источник основного аудио; claimFocus гасит EN-книгу и Произношение. */
   const unregisterPlayback = playback.registerSource("ru_book", {
     pause: () => { if (playing) setPlaying(false); },
-    getTitle: () => String(book?.title || "Книга RU"),
+    getTitle: () => String((activeAudioBook() || book)?.title || "Книга RU"),
     getKind: () => "book",
     setVolume: value => { if (playerAudio) playerAudio.volume = Math.max(0, Math.min(1, Number(value) || 0)); },
     getChapterRemainingMs: () => {
@@ -1275,11 +1336,16 @@ export async function mount(container, ctx = {}) {
     if (target !== "ru_book") return;
     playing = false;
     sleepUntil = 0;
-    paint();
+    if (view === "read" && playerAudio) playerTick?.();
+    else paint();
     notify("Таймер сна выключил воспроизведение.");
   });
 
-  const chapterKey = () => `${book?.id || ""}:${chapter()?.id || chapterIndex}`;
+  const chapterKey = () => {
+    const ab = activeAudioBook();
+    const ch = ab?.chapters?.[audioChapterIndex];
+    return `${ab?.id || book?.id || ""}:${ch?.id || audioChapterIndex}`;
+  };
 
   function releasePlayer() {
     if (playerAudio) {
@@ -1291,23 +1357,24 @@ export async function mount(container, ctx = {}) {
   }
 
   function savePosition(force = false) {
-    if (!book) return;
+    if (!book && !audioBook) return;
     const now = Date.now();
     if (!force && now - savedAt < 5000) return;
     savedAt = now;
-    /* v5.43 (AUDIT-W3): у текстовой книги нет <audio> — сохраняем хотя бы главу. */
-    if (!playerAudio) {
+    const ab = activeAudioBook();
+    if (playerAudio && ab) {
+      const range = currentRange();
+      const seconds = range.duration > 0 ? Math.min(range.duration, positionInChapter()) : positionInChapter();
+      if (!writePlaybackProgress(ab.id, audioChapterIndex, seconds, now) && !progressWarned) {
+        progressWarned = true;
+        notify("Не удалось сохранить прогресс прослушивания на устройстве.");
+      }
+    }
+    if (book && (!playerAudio || !ab || String(book.id) !== String(ab.id))) {
       if (!writePlaybackProgress(book.id, chapterIndex, 0, now) && !progressWarned) {
         progressWarned = true;
         notify("Не удалось сохранить прогресс чтения на устройстве.");
       }
-      return;
-    }
-    const range = currentRange();
-    const seconds = range.duration > 0 ? Math.min(range.duration, positionInChapter()) : positionInChapter();
-    if (!writePlaybackProgress(book.id, chapterIndex, seconds, now) && !progressWarned) {
-      progressWarned = true;
-      notify("Не удалось сохранить прогресс прослушивания на устройстве.");
     }
   }
 
@@ -1404,21 +1471,50 @@ export async function mount(container, ctx = {}) {
       try { navigator.mediaSession.playbackState = playing ? "playing" : "paused"; } catch { /* не критично */ }
     }
     playback.notifyPlaying("ru_book", playing);
-    paint();
+    if (view === "read" && playerAudio && root.querySelector('[data-testid="rur-mini-player"]')) playerTick?.();
+    else paint();
     if (playing && Number(prefs.sleepMinutes)) startSleep(prefs.sleepMinutes);
   }
 
+  function stepAudioChapter(delta, autoPlay = false) {
+    const ab = activeAudioBook();
+    if (!ab) { stepChapter(delta); return; }
+    const next = audioChapterIndex + delta;
+    if (!ab.chapters?.[next]) { notify(delta > 0 ? "Это последняя глава." : "Это первая глава."); return; }
+    const shouldResume = Boolean(autoPlay || playing);
+    savePosition(true);
+    releasePlayer();
+    audioBook = ab;
+    audioChapterIndex = next;
+    if (book === ab) chapterIndex = next;
+    pendingResumeSec = 0;
+    playing = false;
+    if (!writePlaybackProgress(ab.id, audioChapterIndex, 0) && !progressWarned) {
+      progressWarned = true;
+      notify("Не удалось сохранить прогресс прослушивания на устройстве.");
+    }
+    if (shouldResume) {
+      void loadChapterAudio().then(audio => {
+        if (audio) void audio.play().catch(() => {});
+        if (view === "listen" && book === ab) paint();
+        else playerTick?.();
+      });
+    }
+    if (view === "listen" && book === ab) paint();
+    else playerTick?.();
+  }
+
   function stepChapter(delta) {
+    if (isAudioRuBook(book)) { stepAudioChapter(delta); return; }
     const next = chapterIndex + delta;
     if (!book?.chapters?.[next]) { notify(delta > 0 ? "Это последняя глава." : "Это первая глава."); return; }
     savePosition(true);
-    releasePlayer();
     chapterIndex = next;
-    pendingResumeSec = 0;
-    playing = false;
+    lastTextBook = book;
+    lastTextChapterIndex = next;
     if (!writePlaybackProgress(book.id, chapterIndex, 0) && !progressWarned) {
       progressWarned = true;
-      notify("Не удалось сохранить прогресс прослушивания на устройстве.");
+      notify("Не удалось сохранить прогресс чтения на устройстве.");
     }
     paint();
   }
@@ -1451,9 +1547,68 @@ export async function mount(container, ctx = {}) {
     } catch { return false; }
   }
 
+  async function hydrateBookText(item) {
+    try {
+      if (!item || isAudioRuBook(item) || !Array.isArray(item.chapters) || !item.chapters.length) return false;
+      if (item.chapters.some(ch => typeof ch?.text === "string" && ch.text.trim().length > 0)) return false;
+      const stored = await idbGet("chapters", item.id);
+      if (Array.isArray(stored?.chapters) && stored.chapters.some(ch => typeof ch?.text === "string" && ch.text.trim().length > 0)) {
+        item.chapters = stored.chapters;
+        if (book === item && chapterIndex >= item.chapters.length) chapterIndex = 0;
+        return true;
+      }
+      const opfsName = typeof item.opfsPath === "string" && item.opfsPath ? item.opfsPath.split("/").pop() : "";
+      if (!opfsName) return false;
+      const blob = await readRuBookBlob(item.id, opfsName);
+      if (!blob) return false;
+      let parsed = [];
+      if (/\.fb2(\.xml)?$/i.test(opfsName)) {
+        parsed = parseFb2Chapters(await decodeBookFileText(blob));
+      } else if (/\.txt$/i.test(opfsName)) {
+        const parts = splitRuParagraphs(await decodeBookFileText(blob));
+        parsed = parts.length ? [{ id: "ch-1", title: "Глава 1", text: parts.join("\n\n") }] : [];
+      } else if (/\.epub$/i.test(opfsName)) {
+        const buf = await blob.arrayBuffer();
+        const { entries } = await readZipDirectory(buf);
+        const pages = entries
+          .filter(entry => /\.(x?html?)$/i.test(entry.name) && !/__MACOSX/i.test(entry.name))
+          .sort((a, b) => a.name.localeCompare(b.name, "ru"));
+        for (const entry of pages) {
+          const pageBlob = await extractZipEntry(buf, entry);
+          if (!pageBlob) continue;
+          const raw = await pageBlob.text();
+          const doc = typeof DOMParser === "function" ? new DOMParser().parseFromString(raw, "text/html") : null;
+          const txt = (doc?.body?.textContent || raw.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+          if (!txt) continue;
+          const ttl = (doc?.querySelector("h1,h2,title")?.textContent || entry.name.split("/").pop() || "").trim();
+          parsed.push({ id: "ch-" + (parsed.length + 1), title: ttl.slice(0, 120) || "Глава " + (parsed.length + 1), text: txt });
+        }
+      }
+      if (!parsed.length) return false;
+      item.chapters = parsed;
+      void idbPut("chapters", { id: item.id, chapters: parsed }).catch(() => {});
+      if (book === item && chapterIndex >= item.chapters.length) chapterIndex = 0;
+      return true;
+    } catch { return false; }
+  }
+
+  async function migrateLegacyShelfTexts() {
+    try {
+      const demoId = typeof RU_DEMO_BOOK === "object" && RU_DEMO_BOOK?.id ? String(RU_DEMO_BOOK.id) : "ru-demo";
+      const bloated = shelf.filter(item => item && String(item.id || "") !== demoId && !isAudioRuBook(item) && Array.isArray(item.chapters) && item.chapters.some(ch => ch?.text));
+      if (!bloated.length) return;
+      for (const item of bloated) {
+        await idbPut("chapters", { id: item.id, chapters: item.chapters });
+      }
+      writeShelf(shelf);
+    } catch { /* миграция повторится при следующем открытии */ }
+  }
+
   function ensureAudio() {
-    const ch = chapter();
-    if (!ch?.audio) return null;
+    const ab = activeAudioBook();
+    const ch = audioChapter();
+    if (!ab || !ch?.audio) return null;
+    audioBook = ab;
     const key = chapterKey();
     if (playerAudio && playerKey === key) return playerAudio;
     releasePlayer();
@@ -1465,15 +1620,30 @@ export async function mount(container, ctx = {}) {
     audio.addEventListener("timeupdate", () => {
       const range = currentRange(audio.duration);
       if (range.end > range.start && !audio.paused && audio.currentTime >= range.end - 0.05) {
+        const curBook = activeAudioBook();
+        const nextCh = curBook?.chapters?.[audioChapterIndex + 1];
+        if (nextCh && nextCh.audio === audioChapter().audio) {
+          /* Та же .m4b: переходим к следующей главе бесшовно, не прерывая звук. */
+          audioChapterIndex += 1;
+          if (book === curBook) chapterIndex = audioChapterIndex;
+          playerKey = chapterKey();
+          writePlaybackProgress(curBook.id, audioChapterIndex, 0);
+          if ("mediaSession" in navigator && typeof MediaMetadata === "function") {
+            try { navigator.mediaSession.metadata = new MediaMetadata({ title: audioChapter().title, artist: curBook.author || curBook.title, album: curBook.title }); } catch { /* не критично */ }
+          }
+          if (view === "listen" && book === curBook) paint();
+          else playerTick?.();
+          return;
+        }
         audio.pause();
-        if (book?.chapters?.[chapterIndex + 1]) stepChapter(1);
+        if (nextCh) stepAudioChapter(1, true);
         else { savePosition(true); playerTick?.(); }
         return;
       }
       playerTick?.(); updatePositionState(); savePosition(); checkSleep();
     });
     audio.addEventListener("loadedmetadata", () => {
-      const range = chapterRange(chapter(), audio.duration);
+      const range = chapterRange(audioChapter(), audio.duration);
       const resume = pendingResumeSec != null ? smartResumePosition(pendingResumeSec) : 0;
       const absoluteMax = range.end > range.start
         ? Math.max(range.start, range.end - 0.05)
@@ -1486,7 +1656,7 @@ export async function mount(container, ctx = {}) {
     });
     audio.addEventListener("play", () => { playing = true; playback.claimFocus("ru_book"); playback.notifyPlaying("ru_book", true); if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "playing"; } catch { /* не критично */ } } playerTick?.(); });
     audio.addEventListener("pause", () => { playing = false; playback.notifyPlaying("ru_book", false); savePosition(true); if ("mediaSession" in navigator) { try { navigator.mediaSession.playbackState = "paused"; } catch { /* не критично */ } } playerTick?.(); });
-    audio.addEventListener("ended", () => { savePosition(true); if (book?.chapters?.[chapterIndex + 1]) stepChapter(1); });
+    audio.addEventListener("ended", () => { savePosition(true); const curBook = activeAudioBook(); if (curBook?.chapters?.[audioChapterIndex + 1]) stepAudioChapter(1, true); });
     audio.addEventListener("error", () => { notify("Аудио этой главы недоступно офлайн."); });
     playerAudio = audio;
     playerKey = key;
@@ -1494,18 +1664,19 @@ export async function mount(container, ctx = {}) {
   }
 
   async function loadChapterAudio() {
-    const ch = chapter();
-    if (!ch?.audio) return null;
+    const ab = activeAudioBook();
+    const ch = audioChapter();
+    if (!ab || !ch?.audio) return null;
     const audio = ensureAudio();
     if (!audio) return null;
     if (!playerUrl) {
-      const blob = await readRuBookBlob(book.id, ch.audio);
+      const blob = await readRuBookBlob(ab.id, ch.audio);
       if (!blob) { notify("Аудиофайл не найден в OPFS: импортируйте книгу заново."); return audio; }
       playerUrl = URL.createObjectURL(blob);
       audio.src = playerUrl;
     }
     if ("mediaSession" in navigator && typeof MediaMetadata === "function") {
-      try { navigator.mediaSession.metadata = new MediaMetadata({ title: chapter().title, artist: book.author || book.title, album: book.title }); } catch { /* метаданные не критичны */ }
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: audioChapter().title, artist: ab.author || ab.title, album: ab.title }); } catch { /* метаданные не критичны */ }
     }
     return audio;
   }
@@ -1517,8 +1688,8 @@ export async function mount(container, ctx = {}) {
       pause: () => setPlaying(false),
       seekbackward: details => seekTo(positionInChapter() - (details?.seekOffset || 15)),
       seekforward: details => seekTo(positionInChapter() + (details?.seekOffset || 15)),
-      previoustrack: () => stepChapter(-1),
-      nexttrack: () => stepChapter(1),
+      previoustrack: () => stepAudioChapter(-1),
+      nexttrack: () => stepAudioChapter(1),
       stop: () => setPlaying(false)
     };
     for (const [action, handler] of Object.entries(handlers)) {
@@ -1569,7 +1740,49 @@ export async function mount(container, ctx = {}) {
       const icon = createUiIcon(iconName, 20);
       if (icon) btn.append(icon);
       if (view === id) btn.classList.add("is-active");
-      btn.addEventListener("click", () => { view = id; prefs = writePrefs({ mode: id }); paint(); });
+      btn.addEventListener("click", () => {
+        if (id === view) return;
+        savePosition(true);
+        if (id === "read") {
+          if (isAudioRuBook(book)) {
+            audioBook = book;
+            audioChapterIndex = chapterIndex;
+            const targetText = (lastTextBook && shelf.find(item => item.id === lastTextBook.id))
+              || shelf.find(item => !isAudioRuBook(item) && String(item.id) !== "ru-demo")
+              || shelf.find(item => !isAudioRuBook(item));
+            if (targetText) {
+              book = targetText;
+              const saved = readPlaybackProgress(targetText.id);
+              chapterIndex = targetText === lastTextBook
+                ? Math.min(lastTextChapterIndex, Math.max(0, (targetText.chapters?.length || 1) - 1))
+                : (saved && saved.chapterIndex < (targetText.chapters?.length || 0) ? saved.chapterIndex : 0);
+              lastTextBook = targetText;
+              lastTextChapterIndex = chapterIndex;
+              void hydrateBookText(targetText).then(changed => { if (changed && root.isConnected) paint(); });
+            }
+          }
+        } else if (id === "listen") {
+          if (!isAudioRuBook(book)) {
+            lastTextBook = book;
+            lastTextChapterIndex = chapterIndex;
+            const targetAudio = (audioBook && shelf.find(item => item.id === audioBook.id))
+              || shelf.find(isAudioRuBook);
+            if (targetAudio) {
+              if (!audioBook || String(audioBook.id) !== String(targetAudio.id)) {
+                audioBook = targetAudio;
+                const saved = readPlaybackProgress(targetAudio.id);
+                audioChapterIndex = saved && saved.chapterIndex < (targetAudio.chapters?.length || 0) ? saved.chapterIndex : 0;
+                pendingResumeSec = saved && saved.positionSec > 0 ? saved.positionSec : null;
+              }
+              book = audioBook;
+              chapterIndex = audioChapterIndex;
+            }
+          }
+        }
+        view = id;
+        prefs = writePrefs({ mode: id });
+        paint();
+      });
       modes.append(btn);
     }
     const searchBtn = iconButton("search", "Поиск и закладки по главе", { class: "rur-tools-toggle", attrs: { "data-testid": "rur-tools-toggle", "aria-expanded": "false" } });
@@ -1630,6 +1843,75 @@ export async function mount(container, ctx = {}) {
     body.addEventListener("dblclick", () => toggleTools(null, true));
     wrap.append(body);
     paintText(body);
+
+    const bgAudio = activeAudioBook();
+    if (bgAudio && playerAudio) {
+      wrap.classList.add("has-mini-player");
+      const mini = el("div", { class: "rur-mini-player", "data-testid": "rur-mini-player", role: "region", "aria-label": "Фоновое воспроизведение аудиокниги" });
+      const infoBtn = el("button", { type: "button", class: "rur-mini-info", "aria-label": "Открыть полный аудиоплеер" });
+      const titleSpan = el("span", { class: "rur-mini-title" });
+      const timeSpan = el("span", { class: "rur-mini-time" });
+      infoBtn.append(titleSpan, timeSpan);
+      infoBtn.addEventListener("click", () => {
+        if (!isAudioRuBook(book)) {
+          lastTextBook = book;
+          lastTextChapterIndex = chapterIndex;
+          savePosition(true);
+        }
+        book = bgAudio;
+        chapterIndex = audioChapterIndex;
+        view = "listen";
+        prefs = writePrefs({ mode: "listen" });
+        paint();
+      });
+      const rwBtn = el("button", { type: "button", class: "rur-btn rur-mini-btn", text: "−15", "aria-label": "Назад 15 секунд" });
+      const playBtn = el("button", { type: "button", class: "rur-mini-play", "data-testid": "rur-mini-play", "aria-label": playing ? "Пауза" : "Слушать" });
+      const fwBtn = el("button", { type: "button", class: "rur-btn rur-mini-btn", text: "+15", "aria-label": "Вперёд 15 секунд" });
+      const miniGlyph = isPlaying => {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        node.setAttribute("viewBox", "0 0 24 24");
+        node.setAttribute("width", "18");
+        node.setAttribute("height", "18");
+        node.setAttribute("aria-hidden", "true");
+        if (isPlaying) {
+          for (const x of [7.5, 13.5]) {
+            const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+            bar.setAttribute("x", String(x)); bar.setAttribute("y", "5");
+            bar.setAttribute("width", "3"); bar.setAttribute("height", "14");
+            bar.setAttribute("rx", "1"); bar.setAttribute("fill", "currentColor");
+            node.append(bar);
+          }
+        } else {
+          const tri = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          tri.setAttribute("d", "M8 5.2v13.6c0 .9 1 1.4 1.7.9l10-6.8a1 1 0 0 0 0-1.7l-10-6.8c-.7-.5-1.7 0-1.7.8Z");
+          tri.setAttribute("fill", "currentColor");
+          node.append(tri);
+        }
+        return node;
+      };
+      const paintMini = () => {
+        const ch = audioChapter();
+        titleSpan.textContent = prettyRuTitle(ch.title || bgAudio.title);
+        const range = currentRange();
+        const pos = positionInChapter();
+        timeSpan.textContent = range.duration > 0
+          ? `${formatTime(pos)} / ${formatTime(range.duration)}`
+          : formatTime(pos);
+        playBtn.replaceChildren(miniGlyph(playing));
+        playBtn.setAttribute("aria-label", playing ? "Пауза" : "Слушать");
+        playBtn.dataset.playing = String(playing);
+      };
+      rwBtn.addEventListener("click", () => seekTo(positionInChapter() - 15));
+      playBtn.addEventListener("click", () => setPlaying(!playing));
+      fwBtn.addEventListener("click", () => seekTo(positionInChapter() + 15));
+      const ctrls = el("div", { class: "rur-mini-controls" }, rwBtn, playBtn, fwBtn);
+      mini.append(infoBtn, ctrls);
+      wrap.append(mini);
+      playerTick = paintMini;
+      paintMini();
+    } else {
+      playerTick = null;
+    }
     return wrap;
   }
 
@@ -1664,6 +1946,10 @@ export async function mount(container, ctx = {}) {
   }
 
   function listenView() {
+    if (isAudioRuBook(book)) {
+      audioBook = book;
+      audioChapterIndex = chapterIndex;
+    }
     const wrap = el("div", { class: "rur-listen", "data-testid": "rur-listen" });
     const card = el("section", { class: "rur-player" });
     const current = chapter();
@@ -1743,8 +2029,8 @@ export async function mount(container, ctx = {}) {
     play.addEventListener("click", () => setPlaying(!playing));
     rewind.addEventListener("click", () => seekTo(positionInChapter() - 15));
     forward.addEventListener("click", () => seekTo(positionInChapter() + 15));
-    prevChapter.addEventListener("click", () => stepChapter(-1));
-    nextChapter.addEventListener("click", () => stepChapter(1));
+    prevChapter.addEventListener("click", () => stepAudioChapter(-1));
+    nextChapter.addEventListener("click", () => stepAudioChapter(1));
     controls.append(prevChapter, rewind, play, forward, nextChapter);
     card.append(controls, seekBar, progress);
 
@@ -1836,6 +2122,7 @@ export async function mount(container, ctx = {}) {
           savePosition(true);
           releasePlayer();
           chapterIndex = Math.min(mark.chapterIndex, (book.chapters?.length || 1) - 1);
+          if (isAudioRuBook(book)) { audioBook = book; audioChapterIndex = chapterIndex; }
           pendingResumeSec = mark.atSec;
           paint();
           return;
@@ -1917,7 +2204,11 @@ export async function mount(container, ctx = {}) {
     };
     const applied = applyImportedBook(shelf, imported);
     if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+    releasePlayer();
+    playing = false;
     shelf = applied.shelf;
+    audioBook = imported;
+    audioChapterIndex = 0;
     book = imported;
     chapterIndex = 0;
     view = "listen";
@@ -1989,7 +2280,11 @@ export async function mount(container, ctx = {}) {
         };
         const applied = applyImportedBook(shelf, imported);
         if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
+        releasePlayer();
+        playing = false;
         shelf = applied.shelf;
+        audioBook = imported;
+        audioChapterIndex = 0;
         book = imported;
         chapterIndex = 0;
         view = "listen";
@@ -2051,13 +2346,22 @@ export async function mount(container, ctx = {}) {
       if (Array.isArray(quotes)) writeJson(RU_QUOTES_LS, quotes.filter(item => String(item?.bookId || "") !== String(plan.removed.id)));
     } catch { /* цитаты не критичны */ }
     void deleteRuBookFiles(plan.removed.id).catch(() => {});
-    if (String(book?.id || "") === String(plan.removed.id)) {
+    if (String(audioBook?.id || "") === String(plan.removed.id)) {
       releasePlayer();
+      audioBook = null;
+      audioChapterIndex = 0;
+      playing = false;
+    }
+    if (String(lastTextBook?.id || "") === String(plan.removed.id)) {
+      lastTextBook = null;
+      lastTextChapterIndex = 0;
+    }
+    if (String(book?.id || "") === String(plan.removed.id)) {
       const nextBook = plan.nextBookId ? shelf.find(item => String(item.id) === plan.nextBookId) || null : null;
       book = nextBook;
       chapterIndex = 0;
       pendingResumeSec = null;
-      view = "read";
+      view = nextBook && isAudioRuBook(nextBook) ? "listen" : "read";
     }
     paint();
     notify(plan.empty ? "Книга удалена. Полка пуста." : "Книга удалена с устройства.");
@@ -2102,7 +2406,7 @@ export async function mount(container, ctx = {}) {
       if (index === chapterIndex) btn.classList.add("is-active");
       btn.append(el("span", { class: "rur-toc-num", text: String(index + 1) }), el("span", { class: "rur-toc-title", text: prettyRuTitle(item.title) }));
       btn.addEventListener("click", () => {
-        savePosition(true); releasePlayer();
+        savePosition(true); if (isAudioRuBook(book)) { releasePlayer(); audioBook = book; audioChapterIndex = index; playing = false; } else { lastTextBook = book; lastTextChapterIndex = index; }
         chapterIndex = index; pendingResumeSec = 0;
         /* v5.43 (AUDIT-W3): переход по оглавлению сразу фиксирует главу. */
         writePlaybackProgress(book.id, chapterIndex, 0);
@@ -2231,15 +2535,37 @@ export async function mount(container, ctx = {}) {
             .catch(() => { if (card.isConnected) applyCoverTint(card, coverTintFallback(tintSeed)); });
         }
         card.addEventListener("click", () => {
-          savePosition(true); releasePlayer(); book = item; chapterIndex = 0; pendingResumeSec = null;
-          /* v5.43 (AUDIT-W3): открываем книгу там, где остановились, а не с нуля. */
+          savePosition(true);
           const savedProgress = readPlaybackProgress(item.id);
-          if (savedProgress && savedProgress.chapterIndex < (item.chapters?.length || 0)) {
-            chapterIndex = savedProgress.chapterIndex;
-            if (savedProgress.positionSec > 0) pendingResumeSec = savedProgress.positionSec;
+          if (isAudioRuBook(item)) {
+            const sameAudio = audioBook && String(audioBook.id) === String(item.id);
+            if (!sameAudio) {
+              releasePlayer();
+              playing = false;
+              audioBook = item;
+              audioChapterIndex = 0;
+              pendingResumeSec = null;
+              if (savedProgress && savedProgress.chapterIndex < (item.chapters?.length || 0)) {
+                audioChapterIndex = savedProgress.chapterIndex;
+                if (savedProgress.positionSec > 0) pendingResumeSec = savedProgress.positionSec;
+              }
+            }
+            book = item;
+            chapterIndex = audioChapterIndex;
+            view = "listen";
+          } else {
+            /* Текстовая книга открывается поверх фонового аудио без остановки плеера. */
+            book = item;
+            chapterIndex = savedProgress && savedProgress.chapterIndex < (item.chapters?.length || 0)
+              ? savedProgress.chapterIndex
+              : 0;
+            lastTextBook = item;
+            lastTextChapterIndex = chapterIndex;
+            view = "read";
           }
           dialog.close(); paint();
           void hydrateBookChapters(item).then(changed => { if (changed && root.isConnected) paint(); });
+          void hydrateBookText(item).then(changed => { if (changed && root.isConnected) paint(); });
         });
         const coverInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
         const menu = el("div", { class: "rur-shelf-menu" });
@@ -2321,9 +2647,9 @@ export async function mount(container, ctx = {}) {
         notify(`Файл больше ${Math.round(RU_MAX_TEXT_BYTES / (1024 * 1024))} МБ — текстовые книги такого размера не открываются.`);
         return;
       }
-      const text = await file.text();
+      const text = await decodeBookFileText(file);
       let chapters;
-      if (/\.fb2$/i.test(file.name)) chapters = parseFb2Chapters(text);
+      if (/\.fb2(\.xml)?$/i.test(file.name)) chapters = parseFb2Chapters(text);
       else {
         const parts = splitRuParagraphs(text);
         chapters = parts.length ? [{ id: "ch-1", title: "Глава 1", text: parts.join("\n\n") }] : [];
@@ -2340,7 +2666,7 @@ export async function mount(container, ctx = {}) {
         return;
       }
       let cover = "";
-      if (/\.fb2$/i.test(file.name)) {
+      if (/\.fb2(\.xml)?$/i.test(file.name)) {
         const found = extractFb2Cover(text);
         if (found) cover = await coverThumbDataUrl(new Blob([found.bytes], { type: found.mime }));
       }
@@ -2354,12 +2680,23 @@ export async function mount(container, ctx = {}) {
         cover,
         chapters
       };
-      void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
+      if (typeof indexedDB !== "undefined") {
+        try {
+          await idbPut("chapters", { id: bookId, chapters });
+        } catch {
+          void deleteRuBookFiles(bookId).catch(() => {});
+          notify("Не удалось сохранить главы книги в базе устройства — книга не добавлена.");
+          return;
+        }
+      }
       const applied = applyImportedBook(shelf, imported);
       if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
       shelf = applied.shelf;
       book = imported;
+      lastTextBook = imported;
+      lastTextChapterIndex = 0;
       chapterIndex = 0;
+      view = "read";
       dialog?.close();
       paint();
       notify("Книга добавлена на Полку RU.");
@@ -2409,15 +2746,27 @@ export async function mount(container, ctx = {}) {
         title: (file.name || "Книга").replace(/\.[^.]+$/, "").slice(0, 90),
         author: "EPUB",
         genre: "fiction",
+        opfsPath: storedEpub,
         cover,
         chapters
       };
-      void idbPut("chapters", { id: bookId, chapters }).catch(() => {});
+      if (typeof indexedDB !== "undefined") {
+        try {
+          await idbPut("chapters", { id: bookId, chapters });
+        } catch {
+          void deleteRuBookFiles(bookId).catch(() => {});
+          notify("Не удалось сохранить главы EPUB в базе устройства — книга не добавлена.");
+          return;
+        }
+      }
       const applied = applyImportedBook(shelf, imported);
       if (!applied.ok) { notify("Не удалось сохранить Полку RU — книга не добавлена."); return; }
       shelf = applied.shelf;
       book = imported;
+      lastTextBook = imported;
+      lastTextChapterIndex = 0;
       chapterIndex = 0;
+      view = "read";
       dialog?.close();
       paint();
       notify("EPUB добавлен на Полку RU.");
@@ -2629,6 +2978,10 @@ export async function mount(container, ctx = {}) {
     }
   };
   void idbPut("positions", { id: "last", bookId: book.id, chapterIndex, at: Date.now() }).catch(() => {});
+  void migrateLegacyShelfTexts();
+  if (book && !isAudioRuBook(book)) {
+    void hydrateBookText(book).then(changed => { if (changed && root.isConnected) paint(); });
+  }
   return () => unmount();
 }
 
