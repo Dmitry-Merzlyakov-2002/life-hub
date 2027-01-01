@@ -1507,7 +1507,7 @@ test("v4.2: русский ридер изолирует данные в OPFS ru
   assert.equal(rur42.RU_OPFS_DIR, "ru_books");
   assert.equal(rur42.RU_DB_NAME, "hub_ru_reader_db");
   assert.equal(rur42.RU_FONTS.length, 6);
-  assert.deepEqual([...rur42.RU_SURFACES], ["theme", "paper", "night"]);
+  assert.deepEqual([...rur42.RU_SURFACES], ["theme", "paper", "night", "oled", "amber"]);
   assert.equal(rur42.RU_GENRES.length, 3);
   assert.ok(rur42.RU_DEMO_BOOK.chapters.length > 0);
 });

@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.88
+# CURRENT_SPEC — earApp v5.89
+
+## v5.89 — Русский ридер: синхронизация глав с .m4b, сворачиваемый мини-плеер, автопрокрутка, OLED/Лампа и диммер
+
+- Версии: `APP_VERSION=APP_RELEASE=5.89`, `SHELL_CACHE=ear-shell-v589-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.88 — RU reader: IDB text storage & simultaneous listen+read
 

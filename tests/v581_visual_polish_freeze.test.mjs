@@ -1,4 +1,4 @@
-/* v5.88: Final Code-Freeze (проход 2). Логика проверяется выполнением настоящего кода,
+/* v5.89: Final Code-Freeze (проход 2). Логика проверяется выполнением настоящего кода,
    вёрстка — разбором правил CSS (живые замеры в браузере делаются отдельно).
    Windows-safe: только fileURLToPath, без .pathname. */
 import test from "node:test";
@@ -307,18 +307,18 @@ test("v5.81 CI: 119 одинаковых путей, безопасный код
   }
   assert.equal(read("public/css/hub.css").includes("var(--accent) 12%"), false);
   const points = [
-    ["public/js/profile.js", 'APP_VERSION = "5.88"'],
-    ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v588-1"'],
-    ["public/sw.js", "ear-shell-v588-1"],
-    ["public/js/backup_usb.js", 'APP_VERSION = "5.88"'],
-    ["public/js/hub.js", "MONOLITH v5.88"],
-    ["public/js/guide.js", "Что нового в v5.88"],
-    ["CURRENT_SPEC.md", "# CURRENT_SPEC — earApp v5.88"],
-    ["README.md", "## MONOLITH v5.88"],
-    [".github/workflows/pages.yml", "ear-shell-v588-1"]
+    ["public/js/profile.js", 'APP_VERSION = "5.89"'],
+    ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v589-1"'],
+    ["public/sw.js", "ear-shell-v589-1"],
+    ["public/js/backup_usb.js", 'APP_VERSION = "5.89"'],
+    ["public/js/hub.js", "MONOLITH v5.89"],
+    ["public/js/guide.js", "Что нового в v5.89"],
+    ["CURRENT_SPEC.md", "# CURRENT_SPEC — earApp v5.89"],
+    ["README.md", "## MONOLITH v5.89"],
+    [".github/workflows/pages.yml", "ear-shell-v589-1"]
   ];
   for (const [file, needle] of points) assert.ok(read(file).includes(needle), file);
-  assert.ok(read("public/js/offline.js").includes('APP_RELEASE = "5.88"'));
+  assert.ok(read("public/js/offline.js").includes('APP_RELEASE = "5.89"'));
   const ci = read(".github/workflows/pages.yml");
   assert.ok(ci.includes("sleep 20"));
   assert.ok(ci.includes("smoke_browser"));

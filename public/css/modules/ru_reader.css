@@ -735,3 +735,111 @@
   color: var(--cta-text, #111);
   cursor: pointer;
 }
+
+/* ===== v5.88: четыре тёмные поверхности чтения + «Бумага» =====
+   Базовые блоки paper/night выше не тронуты (обратная совместимость и audit_w4_v544);
+   ниже — уточнение «Ночи» до мягкого угля и две новые поверхности. */
+.rur-root[data-surface="night"] {
+  --bg: #111317; --surface: #181b21; --surface-raised: #20242c;
+  --text: #dedad0; --muted: #9da4ae; --border: #2b303a;
+  background: #111317; color: #dedad0;
+}
+.rur-root[data-surface="night"] .rur-text { background: #15181e; border: 1px solid #23282f; }
+
+.rur-root[data-surface="oled"] {
+  --bg: #000000; --surface: #0a0b0d; --surface-raised: #121418;
+  --text: #b8b6b0; --muted: #8a8882; --border: #1e2127;
+  background: #000000; color: #b8b6b0;
+}
+.rur-root[data-surface="oled"] .rur-text { background: #000000; border: 1px solid #181a1f; }
+
+.rur-root[data-surface="amber"] {
+  --bg: #140e09; --surface: #1d150e; --surface-raised: #271c13;
+  --text: #e6c896; --muted: #b8986c; --border: #3a2a1c;
+  --accent: #e09f46; --accent-fill: #d48c2e; --on-accent: #140e09; --cta-text: #140e09;
+  background: #140e09; color: #e6c896;
+}
+.rur-root[data-surface="amber"] .rur-text { background: #1a120b; border: 1px solid #332418; }
+
+/* Мини-плеер и полный плеер наследуют токены поверхности — только явные фоны. */
+.rur-mini-player, .rur-player { color: var(--text); }
+.rur-root[data-surface="oled"] .rur-mini-player,
+.rur-root[data-surface="oled"] .rur-player { background: #0a0b0d; border-color: #1e2127; }
+.rur-root[data-surface="night"] .rur-mini-player,
+.rur-root[data-surface="night"] .rur-player { background: #181b21; border-color: #2b303a; }
+.rur-root[data-surface="amber"] .rur-mini-player,
+.rur-root[data-surface="amber"] .rur-player { background: #1d150e; border-color: #3a2a1c; }
+.rur-root[data-surface="paper"] .rur-mini-player,
+.rur-root[data-surface="paper"] .rur-player { background: #efe7d6; border-color: #cbbb98; }
+
+/* v5.88: диммер чтения — вуаль вместо filter: brightness.
+   position: sticky мини-плеера и Top Layer у <dialog> остаются нетронутыми. */
+.rur-root::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: #000;
+  opacity: var(--rur-dim-opacity, 0);
+  pointer-events: none;
+  z-index: 40;
+}
+
+/* ===== v5.88: мини-плеер — бейдж главы, скорость, метка синхронизации, сворачивание ===== */
+.rur-mini-collapse {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+.rur-mini-time[data-sync="on"]::before { content: "⇄ "; color: var(--accent); font-weight: 700; }
+
+.rur-mini-player.is-collapsed {
+  width: max-content;
+  max-width: calc(100% - 16px);
+  margin-left: auto;
+  margin-right: 0;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 999px;
+}
+.rur-mini-player.is-collapsed .rur-mini-title { display: none; }
+.rur-mini-player.is-collapsed .rur-mini-btn { display: none; }
+.rur-mini-player.is-collapsed .rur-mini-info { flex: 0 1 auto; min-width: 0; }
+.rur-mini-player.is-collapsed .rur-mini-time { font-size: 12px; }
+
+/* v5.88: тихий запуск связанного .m4b прямо из режима чтения. */
+.rur-attach-audio {
+  justify-self: start;
+  margin: 2px 0 0;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 88%, transparent);
+}
+
+/* v5.88: смещение глав в настройках — все цели не меньше 44×44. */
+.rur-check { min-height: 44px; }
+.rur-sync-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rur-sync-step {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+.rur-sync-offset {
+  min-width: 44px;
+  text-align: center;
+  color: var(--text);
+  font: 600 14px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.rur-sync-auto { min-width: 44px; min-height: 44px; padding: 8px 12px; font-size: 13px; }
+.rur-sync-preview { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }

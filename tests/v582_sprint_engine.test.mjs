@@ -774,7 +774,7 @@ test("v5.85 UI: тема без рекурсии, секретная «+ Зам�
   has("public/css/srs.css", /\.srs-root button\.srs-vocab-act-know \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
 });
 
-/* ===================== Sprint v5.88: регрессии ===================== */
+/* ===================== Sprint v5.89: регрессии ===================== */
 
 const readRepo = rel => fs.readFileSync(repoPath(rel), "utf8");
 const KEYS_586 = Object.freeze({ geminiKey: "AIzaTestKey1234567890", groqKey: "gsk_testkey1234567890", openrouterKey: "sk-or-v1-testkey1234567890" });
@@ -899,7 +899,7 @@ test("v5.86 QUEUED: горизонт памяти и подсветка проп
   assert.deepEqual([...found.matchedCards.keys()], ["card:stage"]);
 });
 
-/* ===================== Sprint v5.88: регрессии полировки ===================== */
+/* ===================== Sprint v5.89: регрессии полировки ===================== */
 
 const src87 = rel => fs.readFileSync(repoPath(rel), "utf8");
 const has87 = rel => fs.existsSync(repoPath(rel));
@@ -1080,3 +1080,247 @@ test("v5.87 облако: отмена удаления сильнее уеха�
   assert.ok(merged.active.omega || merged.unknown.omega);
   assert.ok(!merged.deleted.omega);
 });
+
+/* ===================== BEGIN v5.89: RU Reader — аудио+текст, поверхности, диммер =====================
+   Спринт v5.89: двусторонняя синхронизация глав текста и .m4b, необязательная
+   автопрокрутка, мини-плеер со сворачиванием, четыре тёмные поверхности чтения
+   и диммер яркости. Чистые хелперы исполняются из настоящего модуля, CSS и
+   проводка проверяются по исходникам. */
+
+const ruReader = await import("../public/js/modules/ru_reader.js");
+const ruSource = fs.readFileSync(repoPath("public/js/modules/ru_reader.js"), "utf8");
+const ruCss = fs.readFileSync(repoPath("public/css/modules/ru_reader.css"), "utf8");
+
+const chapter = title => ({ title });
+
+/* Тело функции по имени: считаем фигурные скобки, чтобы не зависеть от форматирования. */
+function ruFnBody(source, name) {
+  const start = source.indexOf("function " + name + "(");
+  assert.ok(start >= 0, "в исходнике нет функции " + name);
+  const open = source.indexOf("{", start);
+  assert.ok(open > 0, "у функции " + name + " нет тела");
+  let depth = 0;
+  for (let i = open; i < source.length; i += 1) {
+    if (source[i] === "{") depth += 1;
+    else if (source[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(open, i + 1);
+    }
+  }
+  return assert.fail("незакрытое тело функции " + name);
+}
+
+/* Первый блок правил для точного селектора — как в audit_w4_v544. */
+function ruCssBlock(css, selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(escaped + "\\s*\\{([^}]*)\\}").exec(css);
+  assert.ok(match, "нет CSS-блока " + selector);
+  return match[1];
+}
+
+test("v5.88 синхронизация: computeSyncedAudioChapter и computeSyncedTextChapter", () => {
+  assert.equal(ruReader.computeSyncedAudioChapter(0, 0, 3), 0);
+  assert.equal(ruReader.computeSyncedAudioChapter(2, -1, 3), 1);
+  assert.equal(ruReader.computeSyncedAudioChapter(0, -1, 3), -1, "смещение выводит за границы");
+  assert.equal(ruReader.computeSyncedAudioChapter(5, 0, 3), -1);
+  assert.equal(ruReader.computeSyncedAudioChapter(1, 0, 0), -1, "нет аудиоглав");
+  assert.equal(ruReader.computeSyncedTextChapter(1, -1, 3), 2);
+  assert.equal(ruReader.computeSyncedTextChapter(0, -1, 3), 1);
+  assert.equal(ruReader.computeSyncedTextChapter(2, 1, 3), 1);
+  assert.equal(ruReader.computeSyncedTextChapter(0, 1, 3), -1);
+  assert.equal(ruReader.computeSyncedTextChapter(1, 0, 0), -1);
+});
+
+test("v5.88 синхронизация: мусор на входе не бросает и даёт -1", () => {
+  for (const [a, b, c] of [[NaN, 0, 3], [1, NaN, 3], [1, 0, NaN], [Infinity, 0, 3], [1, 0, Infinity], [1, 0, -3]]) {
+    assert.equal(ruReader.computeSyncedAudioChapter(a, b, c), -1, `audio ${a}/${b}/${c}`);
+    assert.equal(ruReader.computeSyncedTextChapter(a, b, c), -1, `text ${a}/${b}/${c}`);
+  }
+  assert.equal(ruReader.computeSyncedAudioChapter("2", "-1", 3), 1, "строковые числа приводятся");
+  assert.equal(ruReader.computeSyncedAudioChapter(-1, 0, 3), -1);
+  assert.equal(ruReader.computeSyncedTextChapter(-1, 0, 3), -1);
+});
+
+test("v5.88 смещение глав: clampChapterSyncOffset держит [-10, 10]", () => {
+  assert.equal(ruReader.clampChapterSyncOffset(-99), -10);
+  assert.equal(ruReader.clampChapterSyncOffset(99), 10);
+  assert.equal(ruReader.clampChapterSyncOffset(-10), -10);
+  assert.equal(ruReader.clampChapterSyncOffset(10), 10);
+  assert.equal(ruReader.clampChapterSyncOffset(0), 0);
+  assert.equal(ruReader.clampChapterSyncOffset(-3.7), -3);
+  assert.equal(ruReader.clampChapterSyncOffset("abc"), 0);
+  assert.equal(ruReader.clampChapterSyncOffset("7"), 7);
+  assert.equal(ruReader.clampChapterSyncOffset(NaN), 0);
+  assert.equal(ruReader.clampChapterSyncOffset(undefined), 0);
+  assert.equal(ruReader.clampChapterSyncOffset(null), 0);
+});
+
+test("v5.88 автосмещение: «Предисловие» в тексте даёт -1", () => {
+  const text = [chapter("Предисловие"), chapter("Глава 1"), chapter("Глава 2")];
+  const audio = [chapter("Глава 1"), chapter("Глава 2")];
+  assert.equal(ruReader.suggestChapterOffset(text, audio), -1);
+  assert.equal(ruReader.suggestChapterOffset(audio, audio), 0, "без предисловия смещение 0");
+  assert.equal(ruReader.suggestChapterOffset(text, [chapter("Глава 7")]), 0, "несовместимые книги");
+  assert.equal(ruReader.suggestChapterOffset([], []), 0);
+  assert.equal(ruReader.suggestChapterOffset(text, []), 0);
+  assert.equal(ruReader.suggestChapterOffset(undefined, undefined), 0, "мусор на входе");
+  /* смещение -1 честно переводит «Глава 2» текста во вторую аудиоглву */
+  assert.equal(ruReader.computeSyncedAudioChapter(2, -1, 2), 1);
+  assert.equal(ruReader.computeSyncedTextChapter(1, -1, 3), 2);
+});
+
+test("v5.88 автопрокрутка: пропорция, нулевая длительность, нечего прокручивать", () => {
+  assert.equal(ruReader.computeAudioAutoScrollTop(50, 100, 1000, 400), 300);
+  assert.equal(ruReader.computeAudioAutoScrollTop(0, 100, 1000, 400), 0);
+  assert.equal(ruReader.computeAudioAutoScrollTop(100, 100, 1000, 400), 600);
+  assert.equal(ruReader.computeAudioAutoScrollTop(500, 100, 1000, 400), 600, "позиция за длительностью зажата");
+  assert.equal(ruReader.computeAudioAutoScrollTop(-5, 100, 1000, 400), 0);
+  assert.equal(ruReader.computeAudioAutoScrollTop(50, 0, 1000, 400), null, "duration 0");
+  assert.equal(ruReader.computeAudioAutoScrollTop(50, NaN, 1000, 400), null, "duration NaN");
+  assert.equal(ruReader.computeAudioAutoScrollTop(50, -1, 1000, 400), null);
+  assert.equal(ruReader.computeAudioAutoScrollTop(50, 100, 300, 400), null, "текст короче экрана");
+  assert.equal(ruReader.computeAudioAutoScrollTop(50, 100, 400, 400), null);
+  assert.equal(ruReader.computeAudioAutoScrollTop(NaN, 100, 1000, 400), 0, "мусорная позиция = верх");
+});
+
+test("v5.88 яркость чтения: clampRuBrightness держит 0.35–1.0 с шагом 0.05", () => {
+  assert.equal(ruReader.clampRuBrightness(1), 1);
+  assert.equal(ruReader.clampRuBrightness(0.35), 0.35);
+  assert.equal(ruReader.clampRuBrightness(0), 0.35);
+  assert.equal(ruReader.clampRuBrightness(-5), 0.35);
+  assert.equal(ruReader.clampRuBrightness(2), 1);
+  assert.equal(ruReader.clampRuBrightness(500), 1);
+  assert.equal(ruReader.clampRuBrightness(NaN), 1);
+  assert.equal(ruReader.clampRuBrightness("abc"), 1);
+  assert.equal(ruReader.clampRuBrightness(0.62), 0.6);
+  assert.equal(ruReader.clampRuBrightness(0.98), 1);
+  for (const raw of [0.36, 0.44, 0.51, 0.77, 0.93]) {
+    const value = ruReader.clampRuBrightness(raw);
+    assert.ok(Math.abs(value * 20 - Math.round(value * 20)) < 1e-9, "шаг 0.05 для " + raw);
+  }
+});
+
+test("v5.88 поверхности: пять вариантов, paper и night на месте", () => {
+  assert.deepEqual([...ruReader.RU_SURFACES], ["theme", "paper", "night", "oled", "amber"]);
+  assert.ok(Object.isFrozen(ruReader.RU_SURFACES), "RU_SURFACES заморожен");
+  const paper = ruCssBlock(ruCss, '.rur-root[data-surface="paper"]');
+  assert.match(paper, /--bg:\s*#f7f3ea/, "paper сохранён");
+  const night = ruCssBlock(ruCss, '.rur-root[data-surface="night"]');
+  assert.match(night, /--bg:\s*#0b0c0e/, "базовые токены night не тронуты");
+  assert.match(night, /--border:\s*#2a323d/);
+});
+
+test("v5.88 поверхности: токены OLED и «Тёплой лампы»", () => {
+  const oled = ruCssBlock(ruCss, '.rur-root[data-surface="oled"]');
+  for (const token of ["--bg: #000000", "--surface: #0a0b0d", "--surface-raised: #121418", "--text: #b8b6b0", "--muted: #8a8882", "--border: #1e2127"]) {
+    assert.ok(oled.includes(token), "OLED без " + token);
+  }
+  assert.match(ruCss, /\.rur-root\[data-surface="oled"\] \.rur-text \{ background: #000000; border: 1px solid #181a1f; \}/);
+  const amber = ruCssBlock(ruCss, '.rur-root[data-surface="amber"]');
+  for (const token of ["--bg: #140e09", "--surface: #1d150e", "--surface-raised: #271c13", "--text: #e6c896", "--muted: #b8986c", "--border: #3a2a1c", "--accent: #e09f46", "--accent-fill: #d48c2e", "--on-accent: #140e09", "--cta-text: #140e09"]) {
+    assert.ok(amber.includes(token), "amber без " + token);
+  }
+  assert.match(ruCss, /\.rur-root\[data-surface="amber"\] \.rur-text \{ background: #1a120b; border: 1px solid #332418; \}/);
+  const refined = ruCssBlock(ruCss, '.rur-root[data-surface="night"]');
+  assert.ok(refined.length > 0);
+  assert.match(ruCss, /\.rur-root\[data-surface="night"\] \.rur-text \{ background: #15181e; border: 1px solid #23282f; \}/, "угольное полотно чтения");
+});
+
+test("v5.88 CSS: вуаль диммера вместо filter, скобки, без system-ui и голого accent", () => {
+  assert.equal((ruCss.match(/\{/g) || []).length, (ruCss.match(/\}/g) || []).length, "фигурные скобки сбалансированы");
+  assert.ok(!ruCss.includes("system-ui"), "без raw system-ui");
+  assert.ok(ruCss.includes(".rur-root::after"), "вуаль на ::after");
+  assert.ok(ruCss.includes("--rur-dim-opacity"), "диммер через переменную");
+  assert.match(ruCss, /\.rur-root::after \{[^}]*content: "";[^}]*position: fixed;[^}]*inset: 0;[^}]*pointer-events: none;[^}]*z-index: 40;[^}]*\}/s);
+  for (const selector of [".rur-root", ".rur-read"]) {
+    assert.doesNotMatch(ruCss, new RegExp("\\" + selector + "\\s*\\{[^}]*filter\\s*:", "m"), selector + " без filter");
+  }
+  assert.doesNotMatch(ruCss, /\.rur-(?:root|read)[^{}]*\{[^{}]*filter:\s*brightness/i, "без filter: brightness");
+  const webkit = [...ruCss.matchAll(/(?:^|\n)\s*-webkit-backdrop-filter:/g)];
+  assert.ok(webkit.length > 0, "мини-плеер сохранил размытие");
+  for (const match of webkit) {
+    assert.match(ruCss.slice(match.index, match.index + 240), /-webkit-backdrop-filter:[^;]+;\s*backdrop-filter:/, "пара для backdrop-filter");
+  }
+  assert.doesNotMatch(ruCss, /(?:button|btn|tab|-tab|chip|pill)[^{}\n]*\{[^{}]*background(?:-color)?:\s*var\(--accent\)\s*;/i, "accent-fill вместо голого accent");
+});
+
+test("v5.88 ПРОВОДКА: текст→аудио в stepChapter и openToc, аудио→текст в timeupdate", () => {
+  for (const marker of ["computeSyncedAudioChapter", "computeSyncedTextChapter", "clampChapterSyncOffset", "suggestChapterOffset", "computeAudioAutoScrollTop", "clampRuBrightness", "linkedAudioBookId", "chapterSyncOffset", "syncingChapter"]) {
+    assert.ok(ruSource.includes(marker), "ru_reader.js не упоминает " + marker);
+  }
+  assert.ok(ruFnBody(ruSource, "stepChapter").includes("followTextChapterInAudio"), "stepChapter не ведёт аудио");
+  assert.ok(ruFnBody(ruSource, "openToc").includes("followTextChapterInAudio"), "openToc не ведёт аудио");
+  const toAudio = ruFnBody(ruSource, "followTextChapterInAudio");
+  assert.ok(toAudio.includes("computeSyncedAudioChapter"), "нет computeSyncedAudioChapter");
+  assert.ok(toAudio.includes("withChapterSync"), "нет защиты syncingChapter (текст→аудио)");
+  const seek = ruFnBody(ruSource, "jumpAudioToChapter");
+  assert.ok(seek.includes("currentTime"), "нет бесшовного seek внутри .m4b");
+  assert.ok(seek.includes("wasPlaying"), "seek сохраняет состояние проигрывания");
+
+  const audioWiring = ruFnBody(ruSource, "ensureAudio");
+  assert.ok(audioWiring.includes('"timeupdate"'), "нет timeupdate");
+  assert.ok(audioWiring.includes("followAudioChapterInText"), "timeupdate не ведёт текст");
+  assert.ok(ruFnBody(ruSource, "stepAudioChapter").includes("followAudioChapterInText"), "stepAudioChapter не ведёт текст");
+  const toText = ruFnBody(ruSource, "followAudioChapterInText");
+  assert.ok(toText.includes("computeSyncedTextChapter"), "нет computeSyncedTextChapter");
+  assert.ok(toText.includes("syncingChapter"), "нет защиты от пинг-понга (аудио→текст)");
+  const jumpText = ruFnBody(ruSource, "jumpTextToChapter");
+  assert.ok(!jumpText.includes("releasePlayer("), "плеер не освобождается при переходе аудио→текст");
+  assert.ok(jumpText.includes("root.scrollTop = 0"), "текст перерисовывается сверху");
+});
+
+test("v5.88 ПРОВОДКА: автопрокрутка с паузой после ручного скролла", () => {
+  const audioWiring = ruFnBody(ruSource, "ensureAudio");
+  assert.ok(audioWiring.includes("computeAudioAutoScrollTop"), "timeupdate без автопрокрутки");
+  assert.ok(audioWiring.includes("lastUserScrollAt"), "нет учёта ручного скролла");
+  assert.ok(audioWiring.includes("RU_AUTO_SCROLL_THROTTLE_MS"), "нет троттлинга");
+  assert.ok(audioWiring.includes("audioAutoScroll"), "нет флага audioAutoScroll");
+  for (const event of ["wheel", "touchstart", "pointerdown"]) {
+    assert.ok(ruSource.includes('"' + event + '"'), "нет passive-слушателя " + event);
+  }
+  assert.ok(ruSource.includes("passive: true"), "слушатели не passive");
+  assert.ok(ruSource.includes("RU_AUTO_SCROLL_COOLDOWN_MS"), "нет окна 8000 мс");
+  assert.ok(ruSource.includes("detachScrollWatch();"), "слушатели не снимаются");
+  const cleanup = ruSource.indexOf("cleanup: () => {");
+  assert.ok(cleanup > 0, "нет cleanup");
+  assert.ok(ruSource.slice(cleanup, cleanup + 500).includes("detachScrollWatch"), "cleanup без detachScrollWatch");
+});
+
+test("v5.88 ХРАНЕНИЕ: привязка к .m4b переживает полку, импорт и бэкап", () => {
+  const writeShelf = ruFnBody(ruSource, "writeShelf");
+  assert.ok(writeShelf.includes("normalizeShelfBookPairing"), "полка не сохраняет пару");
+  assert.ok(ruFnBody(ruSource, "applyImportedBook").includes("mergeShelfPairing"), "повторный импорт теряет пару");
+  assert.ok(ruFnBody(ruSource, "exportRuReaderBackup").includes("normalizeShelfBookPairing"), "экспорт без пары");
+  assert.ok(ruFnBody(ruSource, "importRuReaderBackup").includes("normalizeShelfBookPairing"), "импорт без пары");
+  assert.ok(ruFnBody(ruSource, "readView").includes("ensureAudioPairing"), "нет авто-привязки при открытии книги");
+
+  const prefs = ruFnBody(ruSource, "readPrefs");
+  for (const token of ["audioChapterSync: prefs.audioChapterSync !== false", "audioAutoScroll: prefs.audioAutoScroll === true", "brightness: clampRuBrightness(prefs.brightness)", "miniCollapsed: prefs.miniCollapsed === true"]) {
+    assert.ok(prefs.includes(token), "readPrefs без " + token);
+  }
+  const writePrefs = ruFnBody(ruSource, "writePrefs");
+  assert.ok(writePrefs.includes("clampRuBrightness"), "writePrefs не зажимает яркость");
+  assert.ok(ruFnBody(ruSource, "normalizeShelfBookPairing").includes("clampChapterSyncOffset"), "смещение на полке не зажимается");
+  assert.ok(!ruSource.includes("catch {}"), "нет пустых catch вокруг записи");
+});
+
+test("v5.88 UI: диммер, синхронизация, сворачивание и все пять поверхностей", () => {
+  const settings = ruFnBody(ruSource, "openSettings");
+  for (const testId of ["rur-brightness", "rur-audio-sync", "rur-auto-scroll", "rur-linked-audio", "rur-sync-offset-minus", "rur-sync-offset-value", "rur-sync-offset-plus", "rur-sync-offset-auto", "rur-surface-theme", "rur-surface-paper", "rur-surface-night", "rur-surface-oled", "rur-surface-amber"]) {
+    assert.ok(settings.includes('"' + testId + '"'), "настройки без " + testId);
+  }
+  assert.match(settings, /type: "range", min: "35", max: "100", step: "5"/, "ползунок яркости 35–100 шаг 5");
+  assert.ok(settings.includes("Яркость чтения: "), "подпись яркости");
+  assert.ok(!ruSource.includes('"filter"'), "яркость не через filter");
+  const read = ruFnBody(ruSource, "readView");
+  assert.ok(read.includes("rur-mini-collapse"), "мини-плеер без кнопки сворачивания");
+  assert.ok(read.includes("aria-expanded"), "кнопка сворачивания без aria-expanded");
+  assert.ok(read.includes("rur-attach-audio"), "нет тихого запуска .m4b");
+  assert.ok(read.includes("prefs.miniCollapsed"), "сворачивание не сохраняется");
+  assert.ok(ruSource.includes("is-collapsed"), "нет класса is-collapsed");
+  assert.ok(ruSource.includes("startLinkedAudio"), "нет startLinkedAudio");
+  const paintMini = ruSource.indexOf("const paintMini");
+  assert.ok(paintMini > 0, "нет paintMini");
+  assert.ok(ruSource.slice(paintMini, paintMini + 2600).includes("chapterShortLabel"), "мини-плеер без бейджа главы");
+});
+/* ===================== END v5.89: RU Reader — аудио+текст, поверхности, диммер ===================== */

@@ -25,7 +25,8 @@ export const RU_FONTS = Object.freeze(["serif", "antiqua", "georgia", "sans", "g
 export const RU_FONT_LABELS = Object.freeze({
   serif: "Антиква", antiqua: "Классика", georgia: "Джорджия", sans: "Гротеск", grotesk: "Узкий гротеск", mono: "Моноширина"
 });
-export const RU_SURFACES = Object.freeze(["theme", "paper", "night"]);
+/* v5.88: пять поверхностей чтения. «paper» и «night» остаются для обратной совместимости. */
+export const RU_SURFACES = Object.freeze(["theme", "paper", "night", "oled", "amber"]);
 export const RU_GENRES = Object.freeze([
   { id: "nonfiction", label: "Научпоп" },
   { id: "fiction", label: "Художественная" },
@@ -251,6 +252,107 @@ export function chapterRange(chapter, durationSec) {
   let end = Number(chapter?.endSec);
   if (!Number.isFinite(end) || end <= start) end = Number.isFinite(total) && total > start ? total : start;
   return { start, end, duration: Math.max(0, end - start) };
+}
+
+/* ---------- v5.88: синхронизация глав текста и .m4b ----------
+   Чистые функции: никакого DOM, только числа и заголовки. Их же исполняет
+   живой ридер, поэтому поведение в тестах и в приложении идентично. */
+
+/* Текст → аудио: textIndex + offset, если такая аудиоглава существует. */
+export function computeSyncedAudioChapter(textIndex, offset = 0, audioChapterCount = 0) {
+  const count = Math.trunc(Number(audioChapterCount));
+  const index = Math.trunc(Number(textIndex));
+  const shift = Math.trunc(Number(offset));
+  if (!Number.isFinite(count) || count <= 0) return -1;
+  if (!Number.isFinite(index) || !Number.isFinite(shift)) return -1;
+  const target = index + shift;
+  return target >= 0 && target <= count - 1 ? target : -1;
+}
+
+/* Аудио → текст: audioIndex - offset, если такая текстовая глава существует. */
+export function computeSyncedTextChapter(audioIndex, offset = 0, textChapterCount = 0) {
+  const count = Math.trunc(Number(textChapterCount));
+  const index = Math.trunc(Number(audioIndex));
+  const shift = Math.trunc(Number(offset));
+  if (!Number.isFinite(count) || count <= 0) return -1;
+  if (!Number.isFinite(index) || !Number.isFinite(shift)) return -1;
+  const target = index - shift;
+  return target >= 0 && target <= count - 1 ? target : -1;
+}
+
+/* Смещение глав: целое в пределах ±10, всё нечисловое — 0. */
+export function clampChapterSyncOffset(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.max(-10, Math.min(10, Math.trunc(number)));
+}
+
+/* Яркость чтения: шаг 0.05 в диапазоне 0.35–1.0, по умолчанию 1.0. */
+export function clampRuBrightness(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 1;
+  const stepped = Math.round(number * 20) / 20;
+  return Math.min(1, Math.max(0.35, stepped));
+}
+
+/* «+2» / «-1» / «0» — одинаково в настройках и в предпросмотре. */
+function formatChapterSyncOffset(value) {
+  const offset = clampChapterSyncOffset(value);
+  return offset > 0 ? "+" + offset : String(offset);
+}
+
+/* Ключ сравнения глав: номер из названия через chapterShortLabel, иначе само название. */
+function chapterSyncKey(title, index) {
+  const raw = String(title ?? "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+  const numbered = /(?:глава|гл\.?|chapter|part|часть)\s*[0-9]{1,3}/i.test(raw)
+    || /(?:глава|гл\.?|часть)\s+[а-яё]+/i.test(raw)
+    || /^[IVXLC]{1,6}\.?\s/.test(raw)
+    || /^[0-9]{1,3}\b/.test(raw)
+    || /пролог|prologue|эпилог|epilogue/i.test(raw);
+  if (numbered) return "c:" + chapterShortLabel(raw, index).toLowerCase();
+  return "t:" + raw.toLowerCase();
+}
+
+/* Самое согласованное смещение audioIndex - textIndex: -1 для «Предисловия» перед «Главой 1». */
+export function suggestChapterOffset(textChapters = [], audioChapters = []) {
+  const texts = Array.isArray(textChapters) ? textChapters : [];
+  const audios = Array.isArray(audioChapters) ? audioChapters : [];
+  if (!texts.length || !audios.length) return 0;
+  const audioIndexByKey = new Map();
+  audios.forEach((item, index) => {
+    const key = chapterSyncKey(item?.title, index);
+    if (key && !audioIndexByKey.has(key)) audioIndexByKey.set(key, index);
+  });
+  const votes = new Map();
+  texts.forEach((item, index) => {
+    const key = chapterSyncKey(item?.title, index);
+    if (!key || !audioIndexByKey.has(key)) return;
+    const offset = audioIndexByKey.get(key) - index;
+    if (offset < -10 || offset > 10) return;
+    votes.set(offset, (votes.get(offset) || 0) + 1);
+  });
+  let best = 0;
+  let bestCount = 0;
+  let ambiguous = false;
+  for (const [offset, count] of votes) {
+    if (count > bestCount) { best = offset; bestCount = count; ambiguous = false; }
+    else if (count === bestCount) ambiguous = true;
+  }
+  return bestCount > 0 && !ambiguous ? best : 0;
+}
+
+/* Куда прокрутить текст по прогрессу главы; null — прокручивать нечего. */
+export function computeAudioAutoScrollTop(posSec, durationSec, scrollHeight, clientHeight) {
+  const duration = Number(durationSec);
+  const scrollable = Number(scrollHeight);
+  const viewport = Number(clientHeight);
+  if (!Number.isFinite(duration) || duration <= 0) return null;
+  if (!Number.isFinite(scrollable) || !Number.isFinite(viewport)) return null;
+  if (scrollable <= viewport) return null;
+  const position = Number(posSec);
+  const ratio = Math.min(1, Math.max(0, Number.isFinite(position) ? position / duration : 0));
+  return Math.round(ratio * (scrollable - viewport));
 }
 
 /* ---------- v5.4: главы внутри .m4b без библиотек ----------
@@ -776,12 +878,19 @@ function readPrefs() {
     mode: prefs.mode === "listen" ? "listen" : "read",
     rate: clampRuRate(prefs.rate || 1),
     sleepMinutes: Number(prefs.sleepMinutes) || 0,
-    bluetoothOffsetMs: normalizeBluetoothOffset(prefs.bluetoothOffsetMs)
+    bluetoothOffsetMs: normalizeBluetoothOffset(prefs.bluetoothOffsetMs),
+    /* v5.88: пара «текст ↔ .m4b» и комфорт чтения. Автопрокрутка строго выключена по умолчанию. */
+    audioChapterSync: prefs.audioChapterSync !== false,
+    audioAutoScroll: prefs.audioAutoScroll === true,
+    brightness: clampRuBrightness(prefs.brightness),
+    miniCollapsed: prefs.miniCollapsed === true
   };
 }
 
 function writePrefs(patch) {
   const next = { ...readPrefs(), ...patch };
+  /* v5.88: яркость всегда остаётся в безопасном диапазоне 0.35–1.0. */
+  next.brightness = clampRuBrightness(next.brightness);
   writeJson(RU_PREFS_LS, next);
   return next;
 }
@@ -881,9 +990,33 @@ export function stripShelfChapterTexts(books) {
   });
 }
 
+/* v5.88: привязка текстовой книги к .m4b и смещение глав живут на элементе полки
+   и переживают запись полки, импорт, экспорт и импорт бэкапа. */
+function normalizeShelfBookPairing(book) {
+  if (!book || typeof book !== "object") return book;
+  const next = { ...book };
+  if (next.linkedAudioBookId != null) {
+    const linked = String(next.linkedAudioBookId || "").trim();
+    if (linked) next.linkedAudioBookId = linked;
+    else delete next.linkedAudioBookId;
+  }
+  if (next.chapterSyncOffset != null) next.chapterSyncOffset = clampChapterSyncOffset(next.chapterSyncOffset);
+  return next;
+}
+
+/* Повторный импорт той же книги не теряет уже выбранную пару и смещение глав. */
+function mergeShelfPairing(incoming, existing) {
+  const next = normalizeShelfBookPairing(incoming);
+  if (!next || typeof next !== "object") return next;
+  if (!next.linkedAudioBookId && existing?.linkedAudioBookId) next.linkedAudioBookId = String(existing.linkedAudioBookId);
+  if (next.chapterSyncOffset == null && existing?.chapterSyncOffset != null) next.chapterSyncOffset = clampChapterSyncOffset(existing.chapterSyncOffset);
+  return next;
+}
+
 /* v5.13 (I-04): неудачная запись полки больше не проглатывается. */
 function writeShelf(books) {
-  return writeJson(RU_SHELF_LS, { version: 1, books: stripShelfChapterTexts(books) });
+  const list = (Array.isArray(books) ? books : []).map(normalizeShelfBookPairing);
+  return writeJson(RU_SHELF_LS, { version: 1, books: stripShelfChapterTexts(list) });
 }
 
 /* v5.13 (B-03): повторный импорт того же файла переиспользует id — прогресс, закладки и цитаты остаются. */
@@ -936,7 +1069,8 @@ async function fingerprintFiles(files) {
 function applyImportedBook(currentShelf, imported) {
   const list = Array.isArray(currentShelf) ? currentShelf : [];
   const index = list.findIndex(item => String(item?.id || "") === String(imported?.id || ""));
-  const next = index >= 0 ? list.map((item, i) => (i === index ? imported : item)) : [imported, ...list];
+  const incoming = index >= 0 ? mergeShelfPairing(imported, list[index]) : normalizeShelfBookPairing(imported);
+  const next = index >= 0 ? list.map((item, i) => (i === index ? incoming : item)) : [incoming, ...list];
   return { ok: writeShelf(next), shelf: next };
 }
 
@@ -961,7 +1095,8 @@ export async function exportRuReaderBackup() {
     schema_version: "1.0",
     exported_at: new Date().toISOString(),
     prefs: readPrefs(),
-    shelf: readShelf(),
+    /* v5.88: бэкап несёт привязку к .m4b (linkedAudioBookId) и смещение глав (chapterSyncOffset). */
+    shelf: readShelf().map(normalizeShelfBookPairing),
     progress: readJson(RU_PROGRESS_LS, {}),
     bookmarks: readJson(RU_BOOKMARKS_LS, []),
     quotes: readJson(RU_QUOTES_LS, [])
@@ -971,7 +1106,9 @@ export async function exportRuReaderBackup() {
 export async function importRuReaderBackup(payload) {
   const data = payload && typeof payload === "object" ? payload : null;
   if (!data || data.type !== RU_BACKUP_TYPE) return { books: 0, skipped: true };
-  const books = Array.isArray(data.shelf) ? data.shelf.filter(book => book && Array.isArray(book.chapters)) : [];
+  const books = Array.isArray(data.shelf)
+    ? data.shelf.filter(book => book && Array.isArray(book.chapters)).map(normalizeShelfBookPairing)
+    : [];
   if (books.length) {
     if (typeof indexedDB !== "undefined") {
       for (const item of books) {
@@ -1144,6 +1281,9 @@ export const RU_MAX_EPUB_BYTES = 100 * 1024 * 1024;
 export function textTooLarge(bytes, limit = RU_MAX_TEXT_BYTES) { return Number(bytes) > limit; }
 export function epubTooLarge(bytes, limit = RU_MAX_EPUB_BYTES) { return Number(bytes) > limit; }
 export const RU_BLUETOOTH_LIMIT_MS = 600;
+/* v5.88: автопрокрутка текста — не чаще 900 мс, пауза после ручного скролла 8 с. */
+export const RU_AUTO_SCROLL_THROTTLE_MS = 900;
+export const RU_AUTO_SCROLL_COOLDOWN_MS = 8000;
 
 /* Громкость в последние 3 секунды таймера сна: плавное затухание вместо резкого стопа. */
 export function sleepFadeVolume(remainingMs) {
@@ -1266,6 +1406,16 @@ export async function mount(container, ctx = {}) {
   unmount();
   const notify = typeof ctx.notify === "function" ? ctx.notify : () => {};
   const root = el("div", { class: "rur-root" });
+  /* v5.88: ручной скролл сильнее автопрокрутки — запоминаем время касания/колеса. */
+  const markUserScroll = () => { lastUserScrollAt = Date.now(); };
+  const detachScrollWatch = () => {
+    root.removeEventListener("wheel", markUserScroll);
+    root.removeEventListener("touchstart", markUserScroll);
+    root.removeEventListener("pointerdown", markUserScroll);
+  };
+  root.addEventListener("wheel", markUserScroll, { passive: true });
+  root.addEventListener("touchstart", markUserScroll, { passive: true });
+  root.addEventListener("pointerdown", markUserScroll, { passive: true });
   let prefs = readPrefs();
   let shelf = readShelf();
   let book = shelf[0];
@@ -1318,6 +1468,10 @@ export async function mount(container, ctx = {}) {
   let savedAt = 0;
   let mediaStamp = 0;
   let playerTick = null;
+  /* v5.88: синхронизация глав «текст ↔ .m4b», автопрокрутка и защита от пинг-понга. */
+  let syncingChapter = false;
+  let lastUserScrollAt = 0;
+  let lastAutoScrollAt = 0;
 
   /* v4.7: RU-книга — источник основного аудио; claimFocus гасит EN-книгу и Произношение. */
   const unregisterPlayback = playback.registerSource("ru_book", {
@@ -1493,6 +1647,8 @@ export async function mount(container, ctx = {}) {
       progressWarned = true;
       notify("Не удалось сохранить прогресс прослушивания на устройстве.");
     }
+    /* v5.88: шаг аудиоглвы вручную тоже двигает открытый текст (computeSyncedTextChapter). */
+    if (view === "read") followAudioChapterInText();
     if (shouldResume) {
       void loadChapterAudio().then(audio => {
         if (audio) void audio.play().catch(() => {});
@@ -1516,7 +1672,129 @@ export async function mount(container, ctx = {}) {
       progressWarned = true;
       notify("Не удалось сохранить прогресс чтения на устройстве.");
     }
+    /* v5.88: текст → аудио. computeSyncedAudioChapter считает главу .m4b внутри
+       followTextChapterInAudio, звук при этом не прерывается. */
+    followTextChapterInAudio();
     paint();
+  }
+
+  /* ---------- v5.88: двусторонняя синхронизация глав «текст ↔ .m4b» ---------- */
+
+  /* Связанная аудиокнига: явная привязка полки, иначе текущее фоновое аудио. */
+  function linkedAudioBookFor(textBook) {
+    if (!textBook || isAudioRuBook(textBook)) return null;
+    const linkedId = String(textBook.linkedAudioBookId || "");
+    if (linkedId) {
+      const found = shelf.find(item => String(item.id) === linkedId && isAudioRuBook(item));
+      if (found) return found;
+    }
+    const active = activeAudioBook();
+    return active && String(active.id) !== String(textBook.id) ? active : null;
+  }
+
+  function chapterSyncOffsetFor(textBook) {
+    return clampChapterSyncOffset(textBook?.chapterSyncOffset);
+  }
+
+  /* Один флаг на оба направления: без него главы гоняют друг друга по кругу. */
+  function withChapterSync(action) {
+    if (syncingChapter) return false;
+    syncingChapter = true;
+    try { return action(); } finally { syncingChapter = false; }
+  }
+
+  /* Открыли текст, а .m4b уже играет — тихо связываем пару и считаем смещение. */
+  function ensureAudioPairing(textBook) {
+    if (!textBook || isAudioRuBook(textBook)) return;
+    const active = activeAudioBook();
+    if (!active || String(active.id) === String(textBook.id)) return;
+    if (!playerAudio && !playing) return;
+    if (String(textBook.linkedAudioBookId || "") === String(active.id)) return;
+    textBook.linkedAudioBookId = String(active.id);
+    if (textBook.chapterSyncOffset == null) textBook.chapterSyncOffset = suggestChapterOffset(textBook.chapters, active.chapters);
+    writeShelf(shelf);
+  }
+
+  /* Перескок аудиоглвы: внутри одного .m4b — бесшовный seek, звук продолжается. */
+  function jumpAudioToChapter(target) {
+    const ab = linkedAudioBookFor(book) || activeAudioBook();
+    if (!ab || !Array.isArray(ab.chapters)) return false;
+    if (!Number.isInteger(target) || target < 0 || target >= ab.chapters.length) return false;
+    const previous = playerAudio;
+    const wasPlaying = Boolean(playing) || Boolean(previous && !previous.paused);
+    const currentAudio = ab.chapters[audioChapterIndex]?.audio;
+    const sameFile = Boolean(previous && currentAudio && currentAudio === ab.chapters[target]?.audio);
+    audioBook = ab;
+    audioChapterIndex = target;
+    if (!writePlaybackProgress(ab.id, audioChapterIndex, 0) && !progressWarned) {
+      progressWarned = true;
+      notify("Не удалось сохранить прогресс прослушивания на устройстве.");
+    }
+    if (sameFile) {
+      const range = chapterRange(ab.chapters[target], previous.duration);
+      playerKey = chapterKey();
+      try { previous.currentTime = Math.max(0, range.start); } catch { /* метаданные ещё не готовы */ }
+      if (wasPlaying && previous.paused) void previous.play().catch(() => {});
+      playerTick?.();
+      return true;
+    }
+    releasePlayer();
+    pendingResumeSec = 0;
+    playing = false;
+    if (wasPlaying) {
+      void loadChapterAudio().then(audio => {
+        if (audio) void audio.play().catch(() => {});
+        playerTick?.();
+      });
+    }
+    playerTick?.();
+    return true;
+  }
+
+  /* Аудио → текст: перерисовать главу и поднять текст наверх, НЕ трогая playerAudio. */
+  function jumpTextToChapter(target) {
+    if (!book || isAudioRuBook(book)) return false;
+    if (!Number.isInteger(target) || target < 0 || target >= (book.chapters?.length || 0)) return false;
+    if (target === chapterIndex) return false;
+    chapterIndex = target;
+    lastTextBook = book;
+    lastTextChapterIndex = target;
+    if (!writePlaybackProgress(book.id, chapterIndex, 0) && !progressWarned) {
+      progressWarned = true;
+      notify("Не удалось сохранить прогресс чтения на устройстве.");
+    }
+    paintText();
+    const label = root.querySelector('[data-testid="rur-chapter"]');
+    if (label) {
+      label.textContent = chapterShortLabel(chapter().title, chapterIndex) + " ▾";
+      label.setAttribute("aria-label", "Оглавление книги: " + (chapter().title || ""));
+    }
+    root.scrollTop = 0;
+    playerTick?.();
+    return true;
+  }
+
+  /* Текст → аудио: считаем целевую главу и мягко перескакиваем. */
+  function followTextChapterInAudio() {
+    if (view !== "read" || prefs.audioChapterSync !== true) return false;
+    if (!book || isAudioRuBook(book)) return false;
+    const ab = linkedAudioBookFor(book);
+    if (!ab || (ab.chapters?.length || 0) < 2) return false;
+    const target = computeSyncedAudioChapter(chapterIndex, chapterSyncOffsetFor(book), ab.chapters.length);
+    if (target < 0 || target === audioChapterIndex) return false;
+    return withChapterSync(() => jumpAudioToChapter(target));
+  }
+
+  /* Аудио → текст: та же проверка, но в обратную сторону. */
+  function followAudioChapterInText() {
+    if (view !== "read" || prefs.audioChapterSync !== true) return false;
+    if (!book || isAudioRuBook(book)) return false;
+    if (syncingChapter) return false;
+    const ab = activeAudioBook();
+    if (!ab || String(ab.id) === String(book.id)) return false;
+    const target = computeSyncedTextChapter(audioChapterIndex, chapterSyncOffsetFor(book), book.chapters?.length || 0);
+    if (target < 0 || target === chapterIndex) return false;
+    return withChapterSync(() => jumpTextToChapter(target));
   }
 
   /* Старые сохранённые .m4b лежали одной «главой». При первом открытии
@@ -1628,6 +1906,9 @@ export async function mount(container, ctx = {}) {
           if (book === curBook) chapterIndex = audioChapterIndex;
           playerKey = chapterKey();
           writePlaybackProgress(curBook.id, audioChapterIndex, 0);
+          /* v5.88: аудио → текст — читатель видит ту же главу, звук не прерывается
+             (computeSyncedTextChapter живёт в followAudioChapterInText). */
+          if (view === "read") followAudioChapterInText();
           if ("mediaSession" in navigator && typeof MediaMetadata === "function") {
             try { navigator.mediaSession.metadata = new MediaMetadata({ title: audioChapter().title, artist: curBook.author || curBook.title, album: curBook.title }); } catch { /* не критично */ }
           }
@@ -1639,6 +1920,18 @@ export async function mount(container, ctx = {}) {
         if (nextCh) stepAudioChapter(1, true);
         else { savePosition(true); playerTick?.(); }
         return;
+      }
+      /* v5.88: необязательная автопрокрутка текста по прогрессу аудио — не чаще 900 мс
+         и только если человек не листал текст последние 8 секунд. */
+      if (view === "read" && !audio.paused && prefs.audioAutoScroll === true && playerAudio && activeAudioBook()) {
+        const now = Date.now();
+        if (now - lastAutoScrollAt >= RU_AUTO_SCROLL_THROTTLE_MS && now - lastUserScrollAt >= RU_AUTO_SCROLL_COOLDOWN_MS) {
+          const target = computeAudioAutoScrollTop(positionInChapter(), currentRange().duration, root.scrollHeight, root.clientHeight);
+          if (target !== null) {
+            lastAutoScrollAt = now;
+            root.scrollTop = target;
+          }
+        }
       }
       playerTick?.(); updatePositionState(); savePosition(); checkSleep();
     });
@@ -1707,6 +2000,8 @@ export async function mount(container, ctx = {}) {
     root.dataset.margins = prefs.margins;
     root.dataset.align = prefs.align;
     root.dataset.indent = prefs.indent ? "on" : "off";
+    /* v5.88: диммер — непрозрачность вуали .rur-root::after, без filter на корне. */
+    root.style.setProperty("--rur-dim-opacity", (1 - prefs.brightness).toFixed(2));
   };
 
   function iconButton(name, label, extra = {}) {
@@ -1844,10 +2139,12 @@ export async function mount(container, ctx = {}) {
     wrap.append(body);
     paintText(body);
 
+    /* v5.88: если .m4b уже играет, текст тихо привязывается к нему. */
+    ensureAudioPairing(book);
     const bgAudio = activeAudioBook();
     if (bgAudio && playerAudio) {
       wrap.classList.add("has-mini-player");
-      const mini = el("div", { class: "rur-mini-player", "data-testid": "rur-mini-player", role: "region", "aria-label": "Фоновое воспроизведение аудиокниги" });
+      const mini = el("div", { class: "rur-mini-player" + (prefs.miniCollapsed ? " is-collapsed" : ""), "data-testid": "rur-mini-player", role: "region", "aria-label": "Фоновое воспроизведение аудиокниги" });
       const infoBtn = el("button", { type: "button", class: "rur-mini-info", "aria-label": "Открыть полный аудиоплеер" });
       const titleSpan = el("span", { class: "rur-mini-title" });
       const timeSpan = el("span", { class: "rur-mini-time" });
@@ -1894,25 +2191,79 @@ export async function mount(container, ctx = {}) {
         titleSpan.textContent = prettyRuTitle(ch.title || bgAudio.title);
         const range = currentRange();
         const pos = positionInChapter();
-        timeSpan.textContent = range.duration > 0
-          ? `${formatTime(pos)} / ${formatTime(range.duration)}`
-          : formatTime(pos);
+        const time = range.duration > 0 ? `${formatTime(pos)} / ${formatTime(range.duration)}` : formatTime(pos);
+        const rate = (Number(prefs.rate) || 1).toFixed(2).replace(/0$/, "") + "×";
+        /* v5.88: «Гл. 3 · 04:12 / 18:40 · 1.0×» и тихая метка активной синхронизации. */
+        timeSpan.textContent = mini.classList.contains("is-collapsed")
+          ? time
+          : chapterShortLabel(ch.title, audioChapterIndex) + " · " + time + " · " + rate;
+        timeSpan.dataset.sync = prefs.audioChapterSync === true && book && !isAudioRuBook(book) ? "on" : "off";
         playBtn.replaceChildren(miniGlyph(playing));
         playBtn.setAttribute("aria-label", playing ? "Пауза" : "Слушать");
         playBtn.dataset.playing = String(playing);
       };
+      /* v5.88: 44×44 — свернуть мини-плеер в компактную пилюлю у правого края. */
+      const collapseBtn = el("button", {
+        type: "button", class: "rur-btn rur-mini-collapse", "data-testid": "rur-mini-collapse",
+        "aria-expanded": String(!prefs.miniCollapsed),
+        "aria-label": prefs.miniCollapsed ? "Развернуть мини-плеер" : "Свернуть мини-плеер",
+        text: prefs.miniCollapsed ? "▴" : "▾"
+      });
+      collapseBtn.addEventListener("click", () => {
+        const collapsed = !mini.classList.contains("is-collapsed");
+        mini.classList.toggle("is-collapsed", collapsed);
+        collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+        collapseBtn.setAttribute("aria-label", collapsed ? "Развернуть мини-плеер" : "Свернуть мини-плеер");
+        collapseBtn.textContent = collapsed ? "▴" : "▾";
+        prefs = writePrefs({ miniCollapsed: collapsed });
+        paintMini();
+      });
       rwBtn.addEventListener("click", () => seekTo(positionInChapter() - 15));
       playBtn.addEventListener("click", () => setPlaying(!playing));
       fwBtn.addEventListener("click", () => seekTo(positionInChapter() + 15));
       const ctrls = el("div", { class: "rur-mini-controls" }, rwBtn, playBtn, fwBtn);
-      mini.append(infoBtn, ctrls);
+      mini.append(infoBtn, ctrls, collapseBtn);
       wrap.append(mini);
       playerTick = paintMini;
       paintMini();
     } else {
       playerTick = null;
+      /* v5.88: тихий вход в аудио прямо из режима чтения — без ухода из текста. */
+      const attachTarget = linkedAudioBookFor(book) || shelf.find(isAudioRuBook) || null;
+      if (attachTarget && !isAudioRuBook(book)) {
+        const listened = readPlaybackProgress(attachTarget.id);
+        const resumed = listened && (Number(listened.chapterIndex) > 0 || Number(listened.positionSec) > 0);
+        const attachLabel = resumed ? "Продолжить аудио" : "Слушать .m4b";
+        const attach = el("button", {
+          type: "button", class: "rur-btn rur-attach-audio", "data-testid": "rur-attach-audio",
+          text: attachLabel, "aria-label": attachLabel + ": " + (prettyRuTitle(attachTarget.title) || "аудиокнига")
+        });
+        attach.addEventListener("click", () => { void startLinkedAudio(attachTarget); });
+        wrap.append(attach);
+      }
     }
     return wrap;
+  }
+
+  /* v5.88: запуск связанного .m4b из режима чтения — текст остаётся открытым. */
+  async function startLinkedAudio(target) {
+    if (!target || !isAudioRuBook(target)) { notify("Аудиокнига не найдена на полке."); return; }
+    if (book && !isAudioRuBook(book)) {
+      book.linkedAudioBookId = String(target.id);
+      if (book.chapterSyncOffset == null) book.chapterSyncOffset = suggestChapterOffset(book.chapters, target.chapters);
+      writeShelf(shelf);
+    }
+    audioBook = target;
+    const saved = readPlaybackProgress(target.id);
+    const synced = computeSyncedAudioChapter(chapterIndex, chapterSyncOffsetFor(book), target.chapters?.length || 0);
+    audioChapterIndex = synced >= 0
+      ? synced
+      : (saved && saved.chapterIndex < (target.chapters?.length || 0) ? saved.chapterIndex : 0);
+    pendingResumeSec = synced >= 0 ? 0 : (saved && saved.positionSec > 0 ? saved.positionSec : null);
+    playing = false;
+    const audio = await loadChapterAudio();
+    if (audio) { try { await audio.play(); } catch { notify("Аудио не воспроизвелось."); } }
+    if (root.isConnected) paint();
   }
 
   function paintText(target) {
@@ -2410,6 +2761,8 @@ export async function mount(container, ctx = {}) {
         chapterIndex = index; pendingResumeSec = 0;
         /* v5.43 (AUDIT-W3): переход по оглавлению сразу фиксирует главу. */
         writePlaybackProgress(book.id, chapterIndex, 0);
+        /* v5.88: выбор главы в оглавлении тоже ведёт .m4b (computeSyncedAudioChapter). */
+        if (!isAudioRuBook(book) && view === "read") followTextChapterInAudio();
         dialog.close(); paint();
       });
       list.append(btn);
@@ -2820,8 +3173,7 @@ export async function mount(container, ctx = {}) {
 
     for (const [key, label, options] of [
       ["margins", "Поля", [["narrow", "Узкие"], ["medium", "Средние"], ["wide", "Широкие"]]],
-      ["align", "Выравнивание", [["left", "Левый"], ["justify", "По ширине"]]],
-      ["surface", "Поверхность", [["theme", "Как в теме"], ["paper", "Бумага"], ["night", "Ночь"]]]
+      ["align", "Выравнивание", [["left", "Левый"], ["justify", "По ширине"]]]
     ]) {
       const row = el("div", { class: "rur-settings-row" });
       row.append(el("span", { class: "rur-settings-label", text: label }));
@@ -2835,6 +3187,40 @@ export async function mount(container, ctx = {}) {
       row.append(chips);
       body.append(row);
     }
+
+    /* v5.88: пять поверхностей чтения — явные data-testid, чтобы аудит видел их в исходнике. */
+    const surfaceRow = el("div", { class: "rur-settings-row" });
+    surfaceRow.append(el("span", { class: "rur-settings-label", text: "Поверхность" }));
+    const surfaceChips = el("div", { class: "rur-chips" });
+    for (const [value, text, testId] of [
+      ["theme", "Как в теме", "rur-surface-theme"],
+      ["paper", "Бумага", "rur-surface-paper"],
+      ["night", "Ночь · Уголь", "rur-surface-night"],
+      ["oled", "OLED · Чернила", "rur-surface-oled"],
+      ["amber", "Тёплая лампа", "rur-surface-amber"]
+    ]) {
+      const btn = el("button", { type: "button", class: "rur-chip", "data-testid": testId, text });
+      if (prefs.surface === value) btn.classList.add("is-active");
+      btn.addEventListener("click", () => { prefs = writePrefs({ surface: value }); applyPrefs(); refreshActive(surfaceChips, testId); });
+      surfaceChips.append(btn);
+    }
+    surfaceRow.append(surfaceChips);
+    body.append(surfaceRow);
+
+    /* v5.88: диммер чтения — только в настройках, не в шапке. Вуаль ::after, без filter. */
+    const brightRow = el("div", { class: "rur-settings-row" });
+    const brightLabel = el("span", { class: "rur-settings-label", text: "Яркость чтения: " + Math.round(prefs.brightness * 100) + "%" });
+    const brightInput = el("input", {
+      type: "range", min: "35", max: "100", step: "5", value: String(Math.round(prefs.brightness * 100)),
+      "aria-label": "Яркость чтения", "data-testid": "rur-brightness"
+    });
+    brightInput.addEventListener("input", () => {
+      prefs = writePrefs({ brightness: clampRuBrightness(Number(brightInput.value) / 100) });
+      brightLabel.textContent = "Яркость чтения: " + Math.round(prefs.brightness * 100) + "%";
+      applyPrefs();
+    });
+    brightRow.append(brightLabel, brightInput);
+    body.append(brightRow);
 
     const indentRow = el("label", { class: "rur-settings-row rur-check" });
     const indentInput = el("input", { type: "checkbox", "data-testid": "rur-indent" });
@@ -2861,6 +3247,84 @@ export async function mount(container, ctx = {}) {
     }
     btRow.append(btChips);
     body.append(btRow);
+
+    /* v5.88: «Аудио и синхронизация» — пара «текст ↔ .m4b», смещение глав и автопрокрутка. */
+    body.append(el("h3", { class: "settings-section-title", "data-testid": "rur-settings-audio", text: "Аудио и синхронизация" }));
+
+    const syncRow = el("label", { class: "rur-settings-row rur-check" });
+    const syncInput = el("input", { type: "checkbox", "data-testid": "rur-audio-sync" });
+    syncInput.checked = prefs.audioChapterSync;
+    syncInput.addEventListener("change", () => { prefs = writePrefs({ audioChapterSync: syncInput.checked }); });
+    syncRow.append(syncInput, el("span", { class: "rur-settings-label", text: "Синхронизировать главы с аудио" }));
+    body.append(syncRow);
+
+    const autoRow = el("label", { class: "rur-settings-row rur-check" });
+    const autoInput = el("input", { type: "checkbox", "data-testid": "rur-auto-scroll" });
+    autoInput.checked = prefs.audioAutoScroll;
+    autoInput.addEventListener("change", () => { prefs = writePrefs({ audioAutoScroll: autoInput.checked }); });
+    autoRow.append(autoInput, el("span", { class: "rur-settings-label", text: "Автопрокрутка текста по аудио" }));
+    body.append(autoRow);
+
+    const audioOptions = shelf.filter(isAudioRuBook);
+    if (audioOptions.length && book && !isAudioRuBook(book)) {
+      const linkRow = el("div", { class: "rur-settings-row" });
+      linkRow.append(el("span", { class: "rur-settings-label", text: "Аудиокнига для синхронизации" }));
+      const select = el("select", { class: "rur-select", "data-testid": "rur-linked-audio", "aria-label": "Связанная аудиокнига" });
+      select.append(el("option", { value: "", text: "Авто (текущее аудио)" }));
+      for (const item of audioOptions) {
+        select.append(el("option", { value: String(item.id), text: prettyRuTitle(item.title) || "Аудиокнига" }));
+      }
+      select.value = String(book.linkedAudioBookId || "");
+      if (select.value !== String(book.linkedAudioBookId || "")) select.value = "";
+      linkRow.append(select);
+      body.append(linkRow);
+
+      const offsetRow = el("div", { class: "rur-settings-row" });
+      offsetRow.append(el("span", { class: "rur-settings-label", text: "Смещение глав" }));
+      const stepper = el("div", { class: "rur-sync-stepper" });
+      const minus = el("button", { type: "button", class: "rur-btn rur-sync-step", "data-testid": "rur-sync-offset-minus", text: "−", "aria-label": "Уменьшить смещение глав" });
+      const valueText = el("span", { class: "rur-sync-offset", "data-testid": "rur-sync-offset-value", text: formatChapterSyncOffset(book.chapterSyncOffset) });
+      const plus = el("button", { type: "button", class: "rur-btn rur-sync-step", "data-testid": "rur-sync-offset-plus", text: "+", "aria-label": "Увеличить смещение глав" });
+      const autoBtn = el("button", { type: "button", class: "rur-btn rur-sync-auto", "data-testid": "rur-sync-offset-auto", text: "Авто", "aria-label": "Определить смещение глав автоматически" });
+      const preview = el("p", { class: "rur-sync-preview", "data-testid": "rur-sync-preview" });
+
+      const paintOffsetPreview = () => {
+        const paired = linkedAudioBookFor(book);
+        const audioIndex = computeSyncedAudioChapter(chapterIndex, chapterSyncOffsetFor(book), paired?.chapters?.length || 0);
+        const textLabel = chapterShortLabel(book.chapters?.[chapterIndex]?.title, chapterIndex);
+        const audioLabel = audioIndex >= 0 ? chapterShortLabel(paired.chapters[audioIndex]?.title, audioIndex) : "—";
+        preview.textContent = "Текст " + textLabel + " ↔ Аудио " + audioLabel;
+      };
+      const applyOffset = next => {
+        book.chapterSyncOffset = clampChapterSyncOffset(next);
+        writeShelf(shelf);
+        valueText.textContent = formatChapterSyncOffset(book.chapterSyncOffset);
+        paintOffsetPreview();
+      };
+
+      minus.addEventListener("click", () => applyOffset(chapterSyncOffsetFor(book) - 1));
+      plus.addEventListener("click", () => applyOffset(chapterSyncOffsetFor(book) + 1));
+      autoBtn.addEventListener("click", () => {
+        const paired = linkedAudioBookFor(book);
+        applyOffset(suggestChapterOffset(book.chapters, paired?.chapters || []));
+      });
+      select.addEventListener("change", () => {
+        const chosen = audioOptions.find(item => String(item.id) === select.value) || null;
+        if (chosen) {
+          book.linkedAudioBookId = String(chosen.id);
+          if (book.chapterSyncOffset == null) book.chapterSyncOffset = suggestChapterOffset(book.chapters, chosen.chapters);
+        } else {
+          delete book.linkedAudioBookId;
+        }
+        writeShelf(shelf);
+        paintOffsetPreview();
+      });
+
+      stepper.append(minus, valueText, plus, autoBtn);
+      offsetRow.append(stepper, preview);
+      body.append(offsetRow);
+      paintOffsetPreview();
+    }
 
     const switchRow = el("div", { class: "rur-settings-row" });
     switchRow.append(el("span", { class: "rur-settings-label", text: "Язык чтения" }));
@@ -2968,6 +3432,7 @@ export async function mount(container, ctx = {}) {
     cleanup: () => {
       savePosition(true);
       detachLifecycle();
+      detachScrollWatch();
       clearSleep();
       playback.notifyPlaying("ru_book", false);
       unsubscribeSleepEnd();

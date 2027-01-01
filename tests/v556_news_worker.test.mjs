@@ -300,10 +300,10 @@ test("v5.56 A11Y: все 12 палитр проходят контраст AA", 
 
 test("v5.56 VERSION: shell, docs, CI, guide и backup синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.88");
+  assert.equal(version, "5.89");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v588-1");
+  assert.equal(shell, "ear-shell-v589-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));
@@ -366,7 +366,7 @@ test("v5.56 GUIDE: ровно пять вкладок и legacy-маркеры �
 
 
 
-/* ================= v5.88: безопасность воркера и классификатор ================= */
+/* ================= v5.89: безопасность воркера и классификатор ================= */
 const loadWorker = () => import("../workers/monolith-news-worker.js");
 const APP_ORIGIN = "https://dmitry-merzlyakov-2002.github.io";
 const call = async (worker, path, { origin, method = "GET", body, ip, env = {} } = {}) => {
@@ -390,7 +390,7 @@ test("v5.86 CORS: только приложение и localhost, без звё�
     assert.equal(response.status, 200, origin);
     assert.equal(response.headers.get("access-control-allow-origin"), origin);
     assert.equal(response.headers.get("vary"), "Origin");
-    assert.equal((await response.json()).version, "5.88");
+    assert.equal((await response.json()).version, "5.89");
   }
   for (const origin of ["https://evil.example", "null", "https://dmitry-merzlyakov-2002.github.io.evil.example", "http://localhost.evil.example"]) {
     for (const method of ["GET", "OPTIONS"]) {

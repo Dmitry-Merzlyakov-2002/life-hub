@@ -143,6 +143,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.89
+
+Русский ридер: синхронизация глав с .m4b, сворачиваемый мини-плеер, автопрокрутка, OLED/Лампа и диммер
+
 ## MONOLITH v5.88
 
 RU reader: IDB text storage & simultaneous listen+read
