@@ -412,6 +412,8 @@ export function plannerMagneticStep(items, bounds = {}, dt = 1 / 60, options = {
 export const PLANNER_FLOAT_MIN_SPEED = 10;
 export const PLANNER_FLOAT_MAX_SPEED = 22;
 export const PLANNER_FLOAT_GAP = 12;
+/* v5.91: просвет между крупными формами и поля у краёв на реальном экране. */
+export const PLANNER_FIELD_SPACING = 14;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
 function floatLimits(item, width, height, padding) {
@@ -466,7 +468,9 @@ export function plannerFloatLayout(radii = [], { width = 360, minHeight = 360, p
   const area = list.reduce((sum, r) => sum + (2 * r + gap) ** 2, 0);
   let height = Math.max(minHeight, Math.ceil(area * 1.7 / Math.max(120, width - padding * 2)));
   let items = [];
-  for (let attempt = 0; attempt < 16; attempt += 1) {
+  /* v5.91: потолка высоты нет — растим поле, пока формы не разойдутся.
+     Счётчик лишь страхует от вечного цикла на заведомо невозможной ширине. */
+  for (let attempt = 0; attempt < 400; attempt += 1) {
     items = list.map((r, index) => {
       const seed = seeds[index];
       const angle = index * GOLDEN_ANGLE - Math.PI / 2;
@@ -482,7 +486,7 @@ export function plannerFloatLayout(radii = [], { width = 360, minHeight = 360, p
       };
     });
     if (separateFloat(items, width, height, padding, gap, 240, false) < 0.5) break;
-    height += 64;
+    height += 96;
   }
   return { width, height, padding, gap, items };
 }
@@ -1114,8 +1118,9 @@ function attachShapeHold(button, { shape = "circle", onPop, onTap, enabled = tru
     button.addEventListener("pointermove", event => {
       if (!hold) return;
       const dx = event.clientX - hold.x, dy = event.clientY - hold.y;
-      /* v5.53: явный вертикальный жест уступает нативной прокрутке сфер. */
-      if (hold.touch && Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
+      /* v5.53: явный вертикальный жест уступает нативной прокрутке сфер.
+         v5.91: на касании любой сдвиг дальше 10px сразу снимает удержание. */
+      if (hold.touch && ((Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) || Math.hypot(dx, dy) > 10)) {
         pointerSeen = true; tapCandidate = false; suppressClick = true;
         setTimeout(() => { suppressClick = false; }, 400);
         cancel();
@@ -1157,6 +1162,7 @@ export function startPlannerFloatField(field, { motion = true, reducedMotion = p
   const doc = env.document, raf_ = callback => env.requestAnimationFrame(callback), caf_ = id => env.cancelAnimationFrame?.(id);
   field.classList.add("is-magnetic");
   field.style.height = "";
+  field.style.minHeight = "";
   const moving = motion !== false && !reducedMotion && typeof env.requestAnimationFrame === "function";
   field.classList.toggle("is-still", !moving);
   const sizes = nodes.map(node => {
@@ -1169,7 +1175,7 @@ export function startPlannerFloatField(field, { motion = true, reducedMotion = p
   });
   const measure = () => ({ width: Math.max(200, field.clientWidth || 320), minHeight: Math.max(240, field.clientHeight || 360) });
   let { width, minHeight } = measure();
-  const place = seeds => plannerFloatLayout(sizes.map(item => item.r), { width, minHeight, seeds });
+  const place = seeds => plannerFloatLayout(sizes.map(item => item.r), { width, minHeight, seeds, padding: PLANNER_FIELD_SPACING, gap: PLANNER_FIELD_SPACING + 0.5 });
   let layout = place(sizes.map(item => memory?.get(item.key) || null));
   let items = layout.items;
   const render = () => {
@@ -1179,7 +1185,10 @@ export function startPlannerFloatField(field, { motion = true, reducedMotion = p
       memory?.set(key, { x: items[i].x, y: items[i].y, vx: items[i].vx, vy: items[i].vy });
     }
   };
-  const applyHeight = () => { field.style.height = layout.height + "px"; };
+  const applyHeight = () => {
+    field.style.height = Math.ceil(layout.height) + "px";
+    field.style.minHeight = Math.ceil(layout.height) + "px";
+  };
   for (const { node } of sizes) { node.style.position = "absolute"; node.style.left = "0"; node.style.top = "0"; node.style.margin = "0"; }
   applyHeight();
   render();

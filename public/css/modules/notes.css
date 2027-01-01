@@ -534,3 +534,23 @@
 .notes-inline-icon svg, .notes-e2e-pill svg { width: 16px; height: 16px; flex: 0 0 auto; }
 .notes-secret-unlock svg { width: 18px; height: 18px; flex: 0 0 auto; }
 .notes-dialog .notes-tools > .notes-mini.notes-inline-icon { display: inline-flex; }
+
+/* ===================== v5.91: редактор заметки на телефоне ===================== */
+/* Ряды по содержимому: поле текста не сплющивается, когда панелей много. */
+.notes-dialog .notes-dialog-body { align-content: start; grid-auto-rows: max-content; }
+.notes-dialog textarea[data-testid="notes-body"] { min-height: 150px; line-height: 1.5; padding: 12px; box-sizing: border-box; }
+.notes-dialog .notes-en-pill {
+  justify-self: start;
+  width: auto;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.notes-dialog .notes-en-pill[hidden] { display: none; }
+.notes-dialog .notes-tools { display: flex; flex-wrap: nowrap; align-items: stretch; gap: 6px; }
+.notes-dialog .notes-tools > .notes-mini { flex: 1 1 auto; min-width: min-content; overflow-wrap: normal; word-break: normal; min-height: 44px; padding: 6px; line-height: 1.25; text-align: center; justify-content: center; }
+/* ===================== END v5.91: редактор заметки ===================== */
+

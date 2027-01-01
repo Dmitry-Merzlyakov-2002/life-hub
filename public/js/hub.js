@@ -70,6 +70,28 @@ export function themeMetaColor(theme, mode) {
   return THEME_META_COLORS[key] || THEME_META_COLORS["rammstein:dark"];
 }
 
+/* v5.91: статус-бар телефона. Часть Android PWA не замечает правку content у
+   старого тега, поэтому при смене цвета тег вставляется заново. html/body
+   красятся синхронно: это фон под safe-area при viewport-fit=cover. */
+export function syncThemeMetaColor(color, doc = globalThis.document) {
+  const value = String(color || "").trim();
+  if (!doc || !value) return false;
+  const metas = Array.from(doc.querySelectorAll?.('meta[name="theme-color"]:not([media])') || []);
+  const meta = metas[0] || doc.querySelector?.('meta[name="theme-color"]') || null;
+  const changed = !meta || meta.getAttribute?.("content") !== value;
+  if (meta) meta.setAttribute("content", value);
+  if ((changed || metas.length > 1) && doc.head?.append && doc.createElement) {
+    const fresh = doc.createElement("meta");
+    fresh.setAttribute("name", "theme-color");
+    fresh.setAttribute("content", value);
+    doc.head.append(fresh);
+    for (const old of metas.length ? metas : [meta]) old?.remove?.();
+  }
+  if (doc.documentElement?.style) doc.documentElement.style.backgroundColor = value;
+  if (doc.body?.style) doc.body.style.backgroundColor = value;
+  return changed;
+}
+
 /* v5.0: четыре приветствия по локальному времени и короткая дата без многоточий. */
 export function hubGreetingPart(date = new Date()) {
   const hours = Number(date?.getHours?.() ?? 12);
@@ -1741,8 +1763,7 @@ export function installHub(app, options = {}) {
     document.documentElement.dataset.mode = mode;
     document.documentElement.dataset.module = moduleId;
     document.documentElement.style.colorScheme = mode;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", themeMetaColor(theme, mode));
+    syncThemeMetaColor(themeMetaColor(theme, mode));
     return theme;
   }
 
@@ -3636,8 +3657,7 @@ export function installHub(app, options = {}) {
     root.dataset.theme = look.theme;
     root.dataset.mode = look.mode;
     root.style.colorScheme = look.mode;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", themeMetaColor(look.theme, look.mode));
+    syncThemeMetaColor(themeMetaColor(look.theme, look.mode));
   }
   function setThemeEverywhere(themeId) {
     /* v5.85 (P1-13): applyCurrent шлёт settingschange, и без защиты тема
@@ -4486,7 +4506,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.90" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.91" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );

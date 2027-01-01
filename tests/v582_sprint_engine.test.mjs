@@ -774,7 +774,7 @@ test("v5.85 UI: тема без рекурсии, секретная «+ Зам�
   has("public/css/srs.css", /\.srs-root button\.srs-vocab-act-know \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
 });
 
-/* ===================== Sprint v5.90: регрессии ===================== */
+/* ===================== Sprint v5.91: регрессии ===================== */
 
 const readRepo = rel => fs.readFileSync(repoPath(rel), "utf8");
 const KEYS_586 = Object.freeze({ geminiKey: "AIzaTestKey1234567890", groqKey: "gsk_testkey1234567890", openrouterKey: "sk-or-v1-testkey1234567890" });
@@ -899,7 +899,7 @@ test("v5.86 QUEUED: горизонт памяти и подсветка проп
   assert.deepEqual([...found.matchedCards.keys()], ["card:stage"]);
 });
 
-/* ===================== Sprint v5.90: регрессии полировки ===================== */
+/* ===================== Sprint v5.91: регрессии полировки ===================== */
 
 const src87 = rel => fs.readFileSync(repoPath(rel), "utf8");
 const has87 = rel => fs.existsSync(repoPath(rel));
@@ -1081,8 +1081,8 @@ test("v5.87 облако: отмена удаления сильнее уеха�
   assert.ok(!merged.deleted.omega);
 });
 
-/* ===================== BEGIN v5.90: RU Reader — аудио+текст, поверхности, диммер =====================
-   Спринт v5.90: двусторонняя синхронизация глав текста и .m4b, необязательная
+/* ===================== BEGIN v5.91: RU Reader — аудио+текст, поверхности, диммер =====================
+   Спринт v5.91: двусторонняя синхронизация глав текста и .m4b, необязательная
    автопрокрутка, мини-плеер со сворачиванием, четыре тёмные поверхности чтения
    и диммер яркости. Чистые хелперы исполняются из настоящего модуля, CSS и
    проводка проверяются по исходникам. */
@@ -1323,9 +1323,9 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
   assert.ok(paintMini > 0, "нет paintMini");
   assert.ok(ruSource.slice(paintMini, paintMini + 2600).includes("chapterShortLabel"), "мини-плеер без бейджа главы");
 });
-/* ===================== END v5.90: RU Reader — аудио+текст, поверхности, диммер ===================== */
+/* ===================== END v5.91: RU Reader — аудио+текст, поверхности, диммер ===================== */
 
-/* ===================== BEGIN v5.90: Variant B — атмосфера, глубина, гало ===================== */
+/* ===================== BEGIN v5.91: Variant B — атмосфера, глубина, гало ===================== */
 /* Проверяем только CSS-контракты: токены, проводку по селекторам и глобальные
    инварианты. Ни один существующий тест не переписан — блок дописан в конец. */
 {
@@ -1478,4 +1478,211 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
     }
   });
 }
-/* ===================== END v5.90: Variant B — атмосфера, глубина, гало ===================== */
+/* ===================== END v5.91: Variant B — атмосфера, глубина, гало ===================== */
+
+/* ===================== Sprint v5.91: UX-фиксы ===================== */
+{
+  const src91 = rel => fs.readFileSync(repoPath(rel), "utf8");
+  const bare91 = css => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules91 = rel => [...bare91(src91(rel)).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(m => ({ sel: m[1].trim().replace(/\s+/g, " "), body: m[2] }));
+  const body91 = (rel, selector) => rules91(rel)
+    /* запятые внутри :is(...) селектор не разделяют */
+    .filter(rule => rule.sel.split(/,(?![^()]*\))/).map(s => s.trim()).includes(selector))
+    .map(rule => rule.body).join(";");
+  const px91 = (body, prop) => [...body.matchAll(new RegExp(`(?:^|[;{\\s])${prop}:\\s*([^;]+)`, "g"))].at(-1)?.[1].trim();
+
+  test("v5.91 THEME: theme-color вставляется заново, html/body красятся синхронно", { skip: NEEDS_REPO }, async () => {
+    const { syncThemeMetaColor } = await loadApp("public/js/hub.js");
+    const head = [];
+    const makeMeta = () => {
+      const attrs = {};
+      const node = {
+        setAttribute: (k, v) => { attrs[k] = v; }, getAttribute: k => attrs[k],
+        remove: () => { head.splice(head.indexOf(node), 1); }
+      };
+      return node;
+    };
+    const first = makeMeta();
+    first.setAttribute("name", "theme-color"); first.setAttribute("content", "#000000");
+    head.push(first);
+    const doc = {
+      head: { append: node => head.push(node) }, createElement: makeMeta,
+      querySelectorAll: () => [...head], querySelector: () => head[0] || null,
+      documentElement: { style: {} }, body: { style: {} }
+    };
+    assert.equal(syncThemeMetaColor("#123456", doc), true);
+    assert.equal(head.length, 1, "должен остаться ровно один meta theme-color");
+    assert.notEqual(head[0], first, "тег обязан быть новым узлом");
+    assert.equal(head[0].getAttribute("content"), "#123456");
+    assert.equal(doc.documentElement.style.backgroundColor, "#123456");
+    assert.equal(doc.body.style.backgroundColor, "#123456");
+    const kept = head[0];
+    assert.equal(syncThemeMetaColor("#123456", doc), false);
+    assert.equal(head[0], kept, "без смены цвета тег не пересоздаётся");
+    const app = src91("public/js/app.js");
+    assert.match(app, /import \{[^}]*syncThemeMetaColor[^}]*\} from "\.\/hub\.js"/);
+    assert.match(app, /syncThemeMetaColor\(activeBg/);
+    assert.ok(src91("public/js/hub.js").split("syncThemeMetaColor(themeMetaColor(").length - 1 >= 2, "hub.js: applyTheme и applyReaderAppearance");
+  });
+
+  test("v5.91 HUB HEADER: вордмарк не сжимается, кнопки 44×44", () => {
+    for (const rule of rules91("public/css/hub.css")) {
+      if (!/\.hub-title(?![\w-])/.test(rule.sel)) continue;
+      assert.doesNotMatch(rule.body, /font-size:\s*(?:1[0-6](?:\.\d+)?)px/, "сжатый вордмарк: " + rule.sel);
+    }
+    const css = bare91(src91("public/css/hub.css"));
+    assert.match(css, /font-size:\s*clamp\(20px, 5\.4vw, 24px\)/);
+    assert.match(css, /@media \(max-width: 440px\)/);
+    /* старые медиа-кегли 19–21px перебиты более специфичным правилом v5.91 */
+    assert.match(css, /\.hub-header \.hub-title\s*\{[^}]*clamp\(20px/);
+    const btn = body91("public/css/hub.css", ".hub-header .hub-head-actions .hub-icon-btn");
+    for (const prop of ["width", "height"]) assert.ok(parseFloat(px91(btn, prop)) >= 44, prop + " кнопки < 44px");
+  });
+
+  test("v5.91 PLANNER CSS: круг и квадрат фиксированы 1:1, поле не обрезается", () => {
+    const base = ".planner-root .planner-sphere-field.is-magnetic > ";
+    const cases = [
+      [base + ".planner-sphere", 122, 122],
+      [base + ".planner-sphere.is-main", 142, 142],
+      [base + ".planner-prism", 132, 124],
+      ['.planner-root[data-sphere-size="large"] .planner-sphere-field.is-magnetic > .planner-sphere', 138, 138],
+      ['.planner-root[data-sphere-size="compact"] .planner-sphere-field.is-magnetic > .planner-sphere', 104, 104]
+    ];
+    for (const [selector, w, h] of cases) {
+      const body = body91("public/css/modules/planner.css", selector);
+      for (const prop of ["width", "min-width", "max-width"]) assert.equal(px91(body, prop), w + "px", selector + " " + prop);
+      for (const prop of ["height", "min-height", "max-height"]) assert.equal(px91(body, prop), h + "px", selector + " " + prop);
+    }
+    assert.equal(px91(body91("public/css/modules/planner.css", base + ".planner-sphere"), "aspect-ratio"), "1 / 1");
+    for (const rule of rules91("public/css/modules/planner.css")) {
+      if (!/\.planner-sphere-field\.is-magnetic$/.test(rule.sel)) continue;
+      assert.doesNotMatch(rule.body, /overflow(?:-y)?:\s*(?:hidden|clip)\s*(?:;|$)/, "поле снова обрезает формы");
+      assert.doesNotMatch(rule.body, /max-height:\s*(?!none)\d/, "у поля появился потолок высоты");
+    }
+  });
+
+  test("v5.91 PLANNER JS: 18 форм — поле растёт, высота задана из раскладки, наложений нет", { skip: NEEDS_REPO }, async () => {
+    const planner = await loadApp("public/js/modules/planner.js");
+    const shapes = Array.from({ length: 18 }, (_, i) => i % 7 === 6 ? "triangle" : i % 4 === 3 ? "square" : "circle");
+    const nodes = shapes.map((shape, i) => ({
+      offsetWidth: shape === "triangle" ? 132 : 122, offsetHeight: shape === "triangle" ? 124 : 122,
+      dataset: { shape, taskId: "t" + i }, style: {}, getAttribute: () => "", addEventListener() {}, removeEventListener() {}
+    }));
+    const field = { clientWidth: 328, clientHeight: 400, style: {}, isConnected: true, querySelectorAll: () => nodes, classList: { add() {}, remove() {}, toggle() {} } };
+    const handle = planner.startPlannerFloatField(field, { motion: false, env: { document: { hidden: false } } });
+    const height = parseFloat(field.style.height);
+    assert.ok(height > 800, "поле не выросло: " + field.style.height);
+    assert.equal(field.style.minHeight, field.style.height);
+    const items = handle.items();
+    for (let i = 0; i < items.length; i += 1) {
+      assert.ok(items[i].y + items[i].r <= height + 1 && items[i].y - items[i].r >= -1, "форма за пределами поля");
+      for (let j = i + 1; j < items.length; j += 1) {
+        const gap = Math.hypot(items[i].x - items[j].x, items[i].y - items[j].y) - items[i].r - items[j].r;
+        assert.ok(gap >= planner.PLANNER_FIELD_SPACING - 0.01, `зазор ${gap.toFixed(2)}px < ${planner.PLANNER_FIELD_SPACING}px`);
+      }
+    }
+    handle.stop();
+  });
+
+  test("v5.91 EXPENSES: вкладки изолированы, дата не дублируется в строке", () => {
+    const rel = "public/css/modules/expenses.css";
+    const tabs = body91(rel, ".expenses-tabs");
+    assert.equal(px91(tabs, "position"), "relative");
+    assert.equal(px91(tabs, "z-index"), "4");
+    assert.equal(px91(tabs, "background"), "var(--bg)");
+    assert.equal(px91(body91(rel, ".expenses-root .expenses-tab"), "border-radius"), "12px");
+    const js = src91("public/js/modules/expenses.js");
+    const start = js.indexOf("function expenseRow(item)");
+    const row = js.slice(start, start + 2200);
+    assert.match(row, /expenses-row-meta", text: \[item\.method === "cash" \? "наличные" : "карта", item\.comment\]\.filter\(Boolean\)\.join/);
+    assert.doesNotMatch(row, /\[\s*item\.date\s*,/);
+    assert.match(row, /card\.dataset\.date = item\.date/);
+  });
+
+  test("v5.91 NEWS CSS: крутится только значок, кнопки шапки 44×44", () => {
+    const rel = "public/css/modules/news.css";
+    for (const rule of rules91(rel)) {
+      if (!/animation:[^;]*spin/.test(rule.body) || !rule.sel.includes("news-refresh-btn")) continue;
+      for (const part of rule.sel.split(",")) assert.match(part.trim(), /svg$/, "крутится вся кнопка: " + part);
+    }
+    assert.match(bare91(src91(rel)), /\.news-root \.news-refresh-btn\.is-loading svg/);
+    assert.match(bare91(src91(rel)), /mask-image:\s*linear-gradient/);
+  });
+
+  test("v5.91 NEWS JOB: матрица переживает unmount() и пишет кэш, отмена — только явная", { skip: NEEDS_REPO }, async () => {
+    const news = await loadApp("public/js/modules/news.js");
+    const saved = { fetch: globalThis.fetch, ls: Object.getOwnPropertyDescriptor(globalThis, "localStorage") };
+    const store = new Map(), gates = [], signals = [];
+    /* заголовки разные: одинаковые матрица склеивает как одну историю */
+    const HEADLINES91 = {
+      world: "Нейросеть научилась проектировать катализаторы",
+      serbia: "Белградский университет открыл лабораторию искусственного интеллекта",
+      russia: "Нейросеть проверяет школьные сочинения по литературе"
+    };
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: {
+      getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)
+    } });
+    globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+      signals.push(init.signal);
+      init.signal.addEventListener("abort", () => reject(new Error("abort")), { once: true });
+      const region = new URL(url).searchParams.get("region");
+      gates.push(() => resolve({ ok: true, json: async () => ({ poolScanned: 30, outlets: 3, cards: [{
+        regionId: region, topicId: "ai", title: HEADLINES91[region], summary: "Кратко.",
+        url: `https://${region}.example.org/a`, source: "Outlet", publishedAt: new Date().toISOString() }] }) }));
+    });
+    try {
+      const notes = [];
+      const run = news.startNewsMatrixJob({ base: "https://worker.example", notify: text => notes.push(text) });
+      assert.equal(news.isNewsMatrixRefreshing(), true);
+      news.unmount();
+      assert.equal(news.isNewsMatrixRefreshing(), true, "unmount() не должен останавливать сбор");
+      assert.ok(signals.every(signal => !signal.aborted), "unmount() не должен прерывать запросы");
+      gates.splice(0).forEach(open => open());
+      await run;
+      assert.equal(news.isNewsMatrixRefreshing(), false);
+      assert.equal(JSON.parse(store.get(news.NEWS_MATRIX_LS)).cards.length, 3);
+      assert.equal(notes.length, 1, "без открытого экрана нужен один тост");
+      store.clear(); signals.length = 0; gates.length = 0;
+      const second = news.startNewsMatrixJob({ base: "https://worker.example" });
+      assert.equal(news.stopNewsMatrixJob(), true);
+      await second;
+      assert.ok(signals.every(signal => signal.aborted));
+      assert.equal(store.has(news.NEWS_MATRIX_LS), false, "отменённый сбор не пишет кэш");
+    } finally {
+      news.stopNewsMatrixJob();
+      globalThis.fetch = saved.fetch;
+      if (saved.ls) Object.defineProperty(globalThis, "localStorage", saved.ls); else delete globalThis.localStorage;
+    }
+    const js = src91("public/js/modules/news.js");
+    const unmountBody = js.slice(js.indexOf("export function unmount()"));
+    assert.doesNotMatch(unmountBody.slice(0, unmountBody.indexOf("\n}\n")), /stopNewsMatrixJob|matrixJob\.controller/);
+    assert.match(js, /addEventListener\?\.\("pagehide"[^\n]*stopNewsMatrixJob\(\)/);
+    assert.match(js, /function clearEverything\(\) \{\s*stopNewsMatrixJob\(\);/);
+  });
+
+  test("v5.91 NOTES: высокий редактор и компактная кнопка → EN", () => {
+    const rel = "public/css/modules/notes.css";
+    const area = body91(rel, '.notes-dialog textarea[data-testid="notes-body"]');
+    assert.equal(px91(area, "min-height"), "150px");
+    const pill = body91(rel, ".notes-dialog .notes-en-pill");
+    assert.equal(px91(pill, "justify-self"), "start");
+    assert.equal(px91(pill, "width"), "auto");
+    assert.ok(parseFloat(px91(pill, "min-height")) >= 44);
+    assert.match(bare91(src91(rel)), /\.notes-en-pill\[hidden\]\s*\{\s*display:\s*none/);
+    /* слова в кнопках тулбара не разрываются («Шабло/ны») */
+    assert.match(bare91(src91(rel)), /\.notes-tools\s*>\s*\.notes-mini\s*\{[^}]*min-width:\s*min-content/);
+  });
+
+  test("v5.91 READER: капсула режимов по центру, шапка из одинаковых форм", () => {
+    const capsule = body91("public/css/reading.css", ".mode-capsule");
+    assert.match(capsule, /margin-inline:\s*auto/);
+    const strip = body91("public/css/reading.css", ".mode-strip");
+    assert.match(strip, /justify-content:\s*center/);
+    const layout = "public/css/layout.css";
+    assert.equal(px91(body91(layout, '#app[data-screen="reader"] #topbar.topbar'), "align-items"), "center");
+    assert.match(body91(layout, '#app[data-screen="reader"] #topbar :is(.tb-button, .mode-pill)'), /height:\s*44px/);
+    assert.match(body91(layout, '#app[data-screen="reader"] #topbar #chapter-title.topbar-title'), /text-align:\s*center/);
+  });
+}
+/* ===================== END v5.91: UX-фиксы ===================== */

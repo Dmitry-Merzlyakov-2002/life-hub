@@ -1813,3 +1813,27 @@ body.hub-open .topbar { display: none; }
     backdrop-filter: none;
   }
 }
+
+/* ===== v5.91: шапка EN-ридера — одна высота, одна форма, равные промежутки =====
+   Семь контролов по 44px: промежуток 6px помещается начиная с 400px,
+   на более узких экранах он 3px, чтобы цели нажатия не сжимались. */
+#app[data-screen="reader"] #topbar.topbar { gap: 6px; align-items: center; }
+#app[data-screen="reader"] #topbar .topbar-actions { gap: 6px; align-items: center; }
+#app[data-screen="reader"] #topbar :is(.tb-button, .mode-pill) { height: 44px; min-height: 44px; box-sizing: border-box; }
+#app[data-screen="reader"] #topbar :is(.tb-shelf, .mode-pill) { border-radius: 999px; }
+#app[data-screen="reader"] #topbar .mode-pill { margin: 0; background: color-mix(in srgb, var(--bg) 84%, transparent); }
+#app[data-screen="reader"] #topbar #chapter-title.topbar-title {
+  min-width: 44px; flex: 1 1 0; padding: 0 18px; text-align: center;
+  text-overflow: ellipsis; -webkit-mask-image: none; mask-image: none;
+}
+@media (max-width: 420px) {
+  #app[data-screen="reader"] #topbar #chapter-title.topbar-title { padding: 0 2px; }
+  #app[data-screen="reader"] #topbar #chapter-title.topbar-title::after { display: none; }
+}
+@media (max-width: 399px) {
+  #app[data-screen="reader"] #topbar.topbar { gap: 3px; padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(4px, env(safe-area-inset-right, 0px)); }
+  #app[data-screen="reader"] #topbar .topbar-actions { gap: 3px; }
+  #app[data-screen="reader"] #topbar .mode-pill { padding-inline: 5px; font-size: 12.5px; gap: 0; }
+  #app[data-screen="reader"] #topbar .mode-pill-caret { display: none; }
+}
+/* ===== END v5.91: шапка EN-ридера ===== */

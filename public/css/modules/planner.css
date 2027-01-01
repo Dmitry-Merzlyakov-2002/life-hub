@@ -23,7 +23,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: max(14px, env(safe-area-inset-top)) 16px calc(56px + env(safe-area-inset-bottom));
+  padding: max(14px, env(safe-area-inset-top)) 16px calc(88px + env(safe-area-inset-bottom));
   color: var(--text);
   background: var(--bg, var(--background, transparent));
 }
@@ -770,20 +770,18 @@
   display: block;
   /* v5.81: сферы плавают по всему холсту, а не стоят одним рядом сверху. */
   min-height: clamp(360px, 56vh, 620px);
+  flex: 0 0 auto;
   max-height: none;
   padding: 0;
-  overflow: hidden;
+  /* v5.91: поле растёт по содержимому и ничего не режет по вертикали; прокручивается сам Планнер.
+     clip, а не hidden: hidden по X превратил бы visible по Y в отдельный скролл-контейнер. */
+  overflow: visible;
+  overflow-x: clip;
   scrollbar-gutter: auto;
   touch-action: pan-y;
 }
 @media (min-width: 720px) {
   .planner-sphere-field.is-magnetic { min-height: clamp(440px, 64vh, 680px); }
-}
-/* v5.81: на телефоне сферы чуть компактнее — иначе им негде плавать. */
-@media (max-width: 479px) {
-  .planner-root[data-sphere-size="auto"] .planner-sphere-field.is-magnetic > .planner-sphere { width: 98px; height: 98px; min-height: 98px; }
-  .planner-root[data-sphere-size="auto"] .planner-sphere-field.is-magnetic > .planner-sphere.is-main { width: 124px; height: 124px; min-height: 124px; }
-  .planner-root[data-sphere-size="auto"] .planner-sphere-field.is-magnetic > .planner-prism { width: 112px; height: auto; aspect-ratio: 140 / 132; }
 }
 .planner-sphere-field.is-magnetic > [data-shape] {
   position: absolute;
@@ -1013,3 +1011,35 @@
 
 /* v5.87 (P2-18): на узком телефоне дни календаря не уже 44px. */
 @media (max-width: 400px) { .planner-cal-grid { gap: 2px; } }
+
+/* ===================== v5.91: фиксированные крупные формы в поле сфер =====================
+   Круг и квадрат всегда 1:1, независимо от плотности, ширины экрана и числа дел.
+   Места не хватает — растёт высота поля, а не сжимаются фигуры. */
+.planner-root .planner-sphere-field.is-magnetic > .planner-sphere {
+  width: 122px; height: 122px; min-width: 122px; max-width: 122px; min-height: 122px; max-height: 122px;
+  aspect-ratio: 1 / 1; padding: 0; box-sizing: border-box;
+}
+.planner-root .planner-sphere-field.is-magnetic > .planner-sphere.is-main {
+  width: 142px; height: 142px; min-width: 142px; max-width: 142px; min-height: 142px; max-height: 142px;
+  aspect-ratio: 1 / 1;
+}
+.planner-root .planner-sphere-field.is-magnetic > .planner-prism {
+  width: 132px; height: 124px; min-width: 132px; max-width: 132px; min-height: 124px; max-height: 124px;
+  padding: 0; box-sizing: border-box;
+}
+.planner-root[data-sphere-size="large"] .planner-sphere-field.is-magnetic > .planner-sphere {
+  width: 138px; height: 138px; min-width: 138px; max-width: 138px; min-height: 138px; max-height: 138px;
+}
+/* «Крупные» не должны делать главное дело меньше, чем в режиме «Авто». */
+.planner-root[data-sphere-size="large"] .planner-sphere-field.is-magnetic > .planner-sphere.is-main {
+  width: 142px; height: 142px; min-width: 142px; max-width: 142px; min-height: 142px; max-height: 142px;
+}
+.planner-root[data-sphere-size="compact"] .planner-sphere-field.is-magnetic > .planner-sphere,
+.planner-root[data-sphere-size="compact"] .planner-sphere-field.is-magnetic > .planner-sphere.is-main {
+  width: 104px; height: 104px; min-width: 104px; max-width: 104px; min-height: 104px; max-height: 104px;
+}
+.planner-root .planner-sphere-field.is-magnetic > .planner-sphere .planner-sphere-title { font-size: 13px; line-height: 1.2; }
+.planner-root .planner-sphere-field.is-magnetic > .planner-sphere.is-main .planner-sphere-title { font-size: 14.5px; }
+.planner-root .planner-sphere-field.is-magnetic > .planner-sphere :is(.planner-sphere-time, .planner-habit-count) { font-size: 12px; }
+/* ===================== END v5.91: поле сфер ===================== */
+

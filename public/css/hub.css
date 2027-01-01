@@ -1728,7 +1728,7 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 /* v5.44 (AUDIT-W4-HUB-WORDMARK): MONOLITH stays single-line next to five 44px icons on 360px. */
 @media (max-width: 400px) {
   .hub-title-row { gap: 4px; }
-  .hub-title { font-size: 16px; letter-spacing: 0.01em; white-space: nowrap; }
+  .hub-title { white-space: nowrap; }
   .hub-title .hub-wordmark { white-space: nowrap; }
   .hub-head-actions { gap: 1px; }
 }
@@ -3090,22 +3090,10 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 .hub-header .hub-head-actions .hub-icon-btn svg { width: 21px; height: 21px; }
 @media (max-width: 400px) {
   html .hub-root { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); }
-  .hub-header .hub-title-row { gap: 4px; }
-  .hub-header .hub-title { font-size: 13.5px; letter-spacing: 0.02em; white-space: nowrap; }
-  /* Антиква «Редакционного» шрифта шире: уменьшаем слово, чтобы оно не заезжало под «+». */
-  :root[data-ui-font="editorial"] .hub-header .hub-title { font-size: 12px; letter-spacing: 0; }
-  .hub-header .hub-head-actions { gap: 0; }
-  .hub-header .hub-head-actions .hub-icon-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
-  .hub-header .hub-head-actions .hub-icon-btn svg { width: 19px; height: 19px; }
 }
 /* 360px: ещё по 2px с краёв — запас для более широких системных шрифтов iOS. */
 @media (max-width: 374px) {
   html .hub-root { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
-}
-/* Уже 360px шесть целей по 44px рядом со словом не помещаются — ряд кнопок переносится. */
-@media (max-width: 359px) {
-  .hub-header .hub-title-row { flex-wrap: wrap; }
-  .hub-header .hub-head-actions { margin-left: auto; }
 }
 
 /* ===== v5.83 (UX1): диалоги — шторка на телефоне, по центру экрана от 640px ===== */
@@ -3265,3 +3253,27 @@ dialog.hub-weather-sheet[open] {
 :root[data-theme][data-mode] .hub-module-view :is([role="tab"][aria-selected="true"], .is-active[role="tab"], .hub-module-tab.is-active) {
   box-shadow: var(--atmos-active-halo, 0 0 0 0 transparent);
 }
+
+/* ===================== v5.91: шапка Хаба — крупный знак и осязаемые кнопки =====================
+   Словесный знак больше не сжимается ради шести кнопок: на узком телефоне
+   кнопки уходят во второй ряд во всю ширину. */
+.hub-header .hub-title { font-size: clamp(20px, 5.4vw, 24px); font-weight: 800; letter-spacing: 0.08em; white-space: nowrap; }
+.hub-header .hub-head-actions { gap: 6px; }
+.hub-header .hub-head-actions .hub-icon-btn {
+  width: 44px; min-width: 44px; height: 44px; min-height: 44px;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 82%, transparent);
+  box-shadow: var(--atmos-shadow-card);
+}
+.hub-header .hub-head-actions .hub-icon-btn:hover { background: var(--active); }
+.hub-header .hub-head-actions .hub-icon-btn svg { width: 22px; height: 22px; }
+/* Ореол играющей Атмосферы не должен теряться под общей тенью кнопок. */
+.hub-header .hub-head-actions .hub-ambience-btn.is-playing { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent), var(--atmos-shadow-card); }
+@media (max-width: 440px) {
+  .hub-header .hub-title-row { flex-wrap: wrap; row-gap: 8px; }
+  .hub-header .hub-title { flex: 1 0 100%; }
+  .hub-header .hub-head-actions { width: 100%; justify-content: space-between; gap: 4px; }
+}
+/* ===================== END v5.91: шапка Хаба ===================== */
+

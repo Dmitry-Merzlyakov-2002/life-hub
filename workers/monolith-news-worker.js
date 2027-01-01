@@ -228,7 +228,7 @@ export function checkNewsRateLimit(ip, now = Date.now(), store = newsRateHits) {
   return { ok: true, retryAfter: 0 };
 }
 
-export const NEWS_WORKER_VERSION = "5.90";
+export const NEWS_WORKER_VERSION = "5.91";
 
 const GOOGLE_TOPIC_QUERIES = Object.freeze({
   world: Object.freeze({

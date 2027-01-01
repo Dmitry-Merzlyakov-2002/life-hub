@@ -1563,7 +1563,6 @@ export async function mount(container, ctx = {}) {
     window.addEventListener("pagehide", flushAutosave);
 
     /* v5.62: спокойные шаблоны чек-листа — один тап добавляет готовый список. */
-    const templatesBox = el("div", { class: "notes-templates" });
     const templatesBtn = el("button", { type: "button", class: "notes-mini", text: "Шаблоны", "data-testid": "notes-templates-btn", "aria-expanded": "false" });
     const templatesList = el("div", { class: "notes-template-list", hidden: true });
     for (const [templateId, templateLabel] of [["groceries", "Покупки на неделю"], ["trip", "Поездка / перелёт"], ["mup", "Документы в МУП / быт"]]) {
@@ -1589,7 +1588,6 @@ export async function mount(container, ctx = {}) {
       templatesList.hidden = !templatesList.hidden;
       templatesBtn.setAttribute("aria-expanded", String(!templatesList.hidden));
     });
-    templatesBox.append(templatesBtn, templatesList);
 
     const error = el("p", { class: "notes-error", hidden: true });
     const save = el("button", { type: "button", class: "notes-primary", text: existing ? "Сохранить" : "Добавить", "data-testid": "notes-save" });
@@ -1814,7 +1812,8 @@ export async function mount(container, ctx = {}) {
     /* v5.47: панель мягкой практики — только для обычных заметок. */
     if (!secret) dialogBody.append(coachBar, enPill, enPanel, coachCheck, coachReview);
     if (secretToggle) dialogBody.append(secretToggle);
-    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle), aiBox, templatesBox, checklistEditor, autosaveLabel);
+    /* v5.91: три действия стоят одним рядом, список шаблонов раскрывается сразу под ним. */
+    dialogBody.append(tagLine, el("div", { class: "notes-tools" }, ideaBtn, boxToggle, templatesBtn), templatesList, aiBox, checklistEditor, autosaveLabel);
     if (pinToggle) dialogBody.append(pinToggle);
     if (remove) dialogBody.append(remove);
     /* v5.87 (P2-19): «Сохранить» вынесена в неподвижный подвал редактора. */

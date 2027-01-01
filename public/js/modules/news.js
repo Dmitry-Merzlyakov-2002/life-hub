@@ -2462,6 +2462,139 @@ function emitNewsJob() {
   } catch { /* событие не критично */ }
 }
 
+/* ================= v5.91: фоновое обновление матрицы 3 × 7 =================
+   Живая проблема с телефона: уход с экрана «Новости» гасил запрос матрицы
+   (unmount() вызывал abort). Теперь задание живёт на уровне модуля, как newsJob:
+   уход только отцепляет вид; отменяют его лишь очистка сводки и pagehide. */
+export const NEWS_MATRIX_FEED_TIMEOUT_MS = 45000;
+export const NEWS_MATRIX_CURATE_DEADLINE_MS = 60000;
+
+const matrixJob = { running: false, token: 0, controller: null, status: "", error: "", startedAt: 0, listeners: new Set(), promise: null };
+
+export function isNewsMatrixRefreshing() { return matrixJob.running === true; }
+
+export function getNewsMatrixJobState() {
+  return { running: matrixJob.running === true, status: matrixJob.status, error: matrixJob.error, startedAt: matrixJob.startedAt };
+}
+
+function subscribeNewsMatrixJob(fn) {
+  matrixJob.listeners.add(fn);
+  return () => matrixJob.listeners.delete(fn);
+}
+
+function emitNewsMatrixJob(result = null) {
+  for (const fn of [...matrixJob.listeners]) { try { fn(result); } catch { /* вид не должен ломать сбор */ } }
+}
+
+export function stopNewsMatrixJob() {
+  if (!matrixJob.running) return false;
+  matrixJob.token += 1;
+  try { matrixJob.controller?.abort(); } catch { /* отмена не критична */ }
+  matrixJob.running = false;
+  matrixJob.controller = null;
+  matrixJob.promise = null;
+  matrixJob.status = "";
+  emitNewsMatrixJob();
+  return true;
+}
+
+/* Зависший провайдер не должен держать «Собираю 21 историю» вечно. */
+function newsMatrixWithDeadline(task, ms, fallback) {
+  let timer = 0;
+  const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(fallback), ms); });
+  return Promise.race([task, deadline]).finally(() => clearTimeout(timer));
+}
+
+async function curateMatrixRegion(ai, region, cards, signal) {
+  if (!ai || typeof ai.callJson !== "function" || !cards.length) return cards;
+  try {
+    const { data } = await ai.callJson({
+      system: "Ты выпускающий редактор MONOLITH. Выбираешь главные новости для матрицы 3 × 7 и пишешь кратко по-русски без выдумок.",
+      user: buildNewsMatrixPrompt(cards, region.id),
+      maxTokens: 3600,
+      thinkingBudget: 0,
+      timeoutMs: 28000,
+      signal
+    });
+    return parseNewsMatrixCuration(data, cards);
+  } catch { return cards; }
+}
+
+async function gatherNewsMatrix({ base, force, ai, fallbackItems, signal }) {
+  const fetched = await Promise.all(NEWS_REGIONS.map(async region => {
+    const url = `${base}/matrix?region=${encodeURIComponent(region.id)}${force ? "&fresh=1" : ""}`;
+    try {
+      const payload = await newsJobFetchJson(url, NEWS_MATRIX_FEED_TIMEOUT_MS, signal);
+      return { region, ...parseNewsMatrixPayload(payload, region.id) };
+    } catch { return { region, cards: [], poolScanned: 0, outlets: 0 }; }
+  }));
+  if (signal.aborted) return null;
+  const curated = await Promise.all(fetched.map(entry => newsMatrixWithDeadline(
+    curateMatrixRegion(ai, entry.region, entry.cards, signal), NEWS_MATRIX_CURATE_DEADLINE_MS, entry.cards)));
+  if (signal.aborted) return null;
+  fetched.forEach((entry, index) => { entry.cards = curated[index]; });
+  let cards = selectMatrixTopStories(fetched.flatMap(entry => entry.cards), { limit: 21 });
+  if (!cards.length) cards = matrixFromLegacyItems(fallbackItems, Date.now());
+  if (!cards.length) return { cards: [], error: "Worker не вернул историй: проверьте адрес и деплой воркера." };
+  const domains = new Set(cards.map(card => newsSourceDomain(card.url)).filter(Boolean));
+  return {
+    cards,
+    poolScanned: fetched.reduce((sum, entry) => sum + Math.max(0, Number(entry.poolScanned) || 0), 0),
+    outlets: Math.max(domains.size, ...fetched.map(entry => Math.max(0, Number(entry.outlets) || 0))),
+    updatedAt: Date.now(),
+    source: fetched.some(entry => entry.cards.length) ? "Google News · GDELT · Tier-1 RSS" : "Локальный дайджест",
+    error: ""
+  };
+}
+
+export function startNewsMatrixJob({ base, force = false, ai = null, fallbackItems = [], notify = null } = {}) {
+  if (matrixJob.running) return matrixJob.promise;
+  matrixJob.token += 1;
+  const token = matrixJob.token;
+  const controller = new AbortController();
+  matrixJob.running = true;
+  matrixJob.controller = controller;
+  matrixJob.status = "collecting";
+  matrixJob.error = "";
+  matrixJob.startedAt = Date.now();
+  matrixJob.promise = (async () => {
+    let result = null;
+    try {
+      result = await gatherNewsMatrix({ base, force, ai, fallbackItems, signal: controller.signal });
+      if (matrixJob.token !== token || controller.signal.aborted) return;
+      if (result?.cards.length) {
+        /* Кэш пишется всегда — даже когда экран «Новости» уже закрыт. */
+        writeJson(NEWS_MATRIX_LS, {
+          cards: result.cards, poolScanned: result.poolScanned, outlets: result.outlets,
+          updatedAt: result.updatedAt, source: result.source
+        });
+      }
+      matrixJob.error = result?.error || "";
+    } catch {
+      matrixJob.error = "Не удалось собрать матрицу. Повторите обновление.";
+    } finally {
+      if (matrixJob.token === token) {
+        const detached = matrixJob.listeners.size === 0;
+        matrixJob.running = false;
+        matrixJob.controller = null;
+        matrixJob.promise = null;
+        matrixJob.status = matrixJob.error ? "error" : "done";
+        emitNewsMatrixJob(result);
+        if (result?.cards.length) {
+          try {
+            globalThis.dispatchEvent(new CustomEvent("hub:activity", { detail: { type: "news-matrix", action: "refresh", count: result.cards.length } }));
+          } catch { /* активность не критична */ }
+        }
+        if (detached) {
+          const message = matrixJob.error || `Новости обновлены: ${result?.cards.length || 0} ${newsPlural(result?.cards.length || 0, "история", "истории", "историй")}.`;
+          try { notify?.(message); } catch { /* уведомление не критично */ }
+        }
+      }
+    }
+  })();
+  return matrixJob.promise;
+}
+
 export function stopNewsJob() {
   newsJob.pendingSpheres = [];
   try { stopNewsKeepAlive(); } catch { /* звук не критичен */ }
@@ -2941,7 +3074,7 @@ export function ensureNewsJobHooks() {
     newsPagehideBound = true;
     bound = true;
     try {
-      globalThis.addEventListener?.("pagehide", () => { if (newsJob.running) stopNewsJob(); });
+      globalThis.addEventListener?.("pagehide", () => { if (newsJob.running) stopNewsJob(); stopNewsMatrixJob(); });
     } catch { /* среда без DOM */ }
   }
   if (!newsVisibilityBound) {
@@ -3076,7 +3209,7 @@ export async function mount(container, ctx = {}) {
   const body = el("div", { class: "news-body" });
   root.append(head, body);
   container.replaceChildren(root);
-  mounted = { root, jobDetach: null, onCloudDigest: null, matrixAbort: null };
+  mounted = { root, jobDetach: null, onCloudDigest: null, matrixDetach: null };
   /* v5.51: облачный дайджест пришёл — перечитываем локальные ключи и перерисовываем. */
   function onCloudDigest() {
     try {
@@ -3104,6 +3237,23 @@ export async function mount(container, ctx = {}) {
       if (!status.running) paint();
     } catch { /* вид не должен ломать сбор */ }
   });
+  /* v5.91: вернулись посреди обновления матрицы — показываем живое задание. */
+  mounted.matrixDetach = subscribeNewsMatrixJob(result => {
+    try { syncMatrixJob(result); paint(); } catch { /* вид не должен ломать сбор */ }
+  });
+  if (matrixJob.running) state.matrixBusy = true;
+  function syncMatrixJob(result) {
+    state.matrixBusy = matrixJob.running;
+    if (result?.cards.length) {
+      state.matrixCards = result.cards;
+      state.matrixPoolScanned = result.poolScanned;
+      state.matrixOutlets = result.outlets;
+      state.matrixUpdatedAt = result.updatedAt;
+      state.matrixSource = result.source;
+    }
+    state.matrixError = matrixJob.error;
+  }
+
   let lastJobRunning = false;
   let lastJobDone = -1;
   let lastJobOk = "";
@@ -3132,9 +3282,8 @@ export async function mount(container, ctx = {}) {
 
   /* v5.66: очистка чистит оба хранилища и все экранные состояния сразу. */
   function clearEverything() {
-    try { matrixAbort?.abort(); } catch { /* матрица уже закрыта */ }
+    stopNewsMatrixJob();
     try { topicAbort?.abort(); } catch { /* поиск уже закрыт */ }
-    matrixAbort = null;
     topicAbort = null;
     clearAllNewsState(localStorage, state);
     paint();
@@ -4016,7 +4165,6 @@ export async function mount(container, ctx = {}) {
   }
 
   /* ================= v5.65: клиент матрицы 3 × 7 ================= */
-  let matrixAbort = null;
   function matrixVisibleCards() {
     return state.matrixCards.filter(card => {
       if (state.matrixRegion !== "all" && card.regionId !== state.matrixRegion) return false;
@@ -4043,77 +4191,23 @@ export async function mount(container, ctx = {}) {
     return parts.join(" · ");
   }
 
-  async function curateMatrixRegion(region, cards) {
-    const ai = ctx.app?.aiTutor || ctx.hub?.ai;
-    if (!ai || typeof ai.callJson !== "function" || !cards.length) return cards;
-    try {
-      const { data } = await ai.callJson({
-        system: "Ты выпускающий редактор MONOLITH. Выбираешь главные новости для матрицы 3 × 7 и пишешь кратко по-русски без выдумок.",
-        user: buildNewsMatrixPrompt(cards, region.id),
-        maxTokens: 3600,
-        thinkingBudget: 0,
-        timeoutMs: 28000,
-        signal: matrixAbort?.signal
-      });
-      return parseNewsMatrixCuration(data, cards);
-    } catch { return cards; }
-  }
-
   async function loadNewsMatrix(force = false) {
+    if (matrixJob.running) { state.matrixBusy = true; paint(); return matrixJob.promise; }
     if (state.matrixBusy) return;
-    try { matrixAbort?.abort(); } catch { /* прошлый запрос уже закрыт */ }
-    const controller = new AbortController();
-    matrixAbort = controller;
-    mounted.matrixAbort = controller;
-    state.matrixBusy = true;
     state.matrixError = "";
-    paint();
     const base = sanitizeWorkerUrl(prefs.workerUrl || DEFAULT_NEWS_WORKER_URL);
-    try {
-      if (!base) {
-        const fallback = matrixFromLegacyItems(state.items, Date.now());
-        if (fallback.length) state.matrixCards = fallback;
-        state.matrixSource = fallback.length ? "Локальный дайджест" : "";
-        state.matrixError = fallback.length ? "" : "Worker URL не задан: матрица 3 × 7 ждёт облачный источник.";
-        return;
-      }
-      const fetched = await Promise.all(NEWS_REGIONS.map(async region => {
-        const url = `${base}/matrix?region=${encodeURIComponent(region.id)}${force ? "&fresh=1" : ""}`;
-        try {
-          const payload = await fetchJson(url, 45000, controller.signal);
-          return { region, ...parseNewsMatrixPayload(payload, region.id) };
-        } catch { return { region, cards: [], poolScanned: 0, outlets: 0 }; }
-      }));
-      if (controller.signal.aborted) return;
-      const curated = await Promise.all(fetched.map((entry, index) => curateMatrixRegion(entry.region, entry.cards)));
-      if (controller.signal.aborted) return;
-      fetched.forEach((entry, index) => { entry.cards = curated[index]; });
-      let cards = fetched.flatMap(entry => entry.cards);
-      cards = selectMatrixTopStories(cards, { limit: 21 });
-      if (!cards.length) cards = matrixFromLegacyItems(state.items, Date.now());
-      if (cards.length) {
-        state.matrixCards = cards;
-        state.matrixPoolScanned = fetched.reduce((sum, entry) => sum + Math.max(0, Number(entry.poolScanned) || 0), 0);
-        const domains = new Set(cards.map(card => newsSourceDomain(card.url)).filter(Boolean));
-        state.matrixOutlets = Math.max(domains.size, ...fetched.map(entry => Math.max(0, Number(entry.outlets) || 0)));
-        state.matrixUpdatedAt = Date.now();
-        state.matrixSource = fetched.some(entry => entry.cards.length) ? "Google News · GDELT · Tier-1 RSS" : "Локальный дайджест";
-        state.matrixError = "";
-        try {
-          writeJson(NEWS_MATRIX_LS, {
-            cards, poolScanned: state.matrixPoolScanned, outlets: state.matrixOutlets,
-            updatedAt: state.matrixUpdatedAt, source: state.matrixSource
-          });
-        } catch { /* кэш матрицы не критичен */ }
-      } else {
-        state.matrixError = "Worker не вернул историй: проверьте адрес и деплой воркера.";
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        state.matrixBusy = false;
-        paint();
-      }
+    if (!base) {
+      const fallback = matrixFromLegacyItems(state.items, Date.now());
+      if (fallback.length) state.matrixCards = fallback;
+      state.matrixSource = fallback.length ? "Локальный дайджест" : "";
+      state.matrixError = fallback.length ? "" : "Worker URL не задан: матрица 3 × 7 ждёт облачный источник.";
+      paint();
+      return;
     }
+    state.matrixBusy = true;
+    const pending = startNewsMatrixJob({ base, force, ai: ctx.app?.aiTutor || ctx.hub?.ai, fallbackItems: [...state.items], notify });
+    paint();
+    return pending;
   }
 
   function matrixMetaText() {
@@ -4504,7 +4598,7 @@ export async function mount(container, ctx = {}) {
 
   paint();
   if (!state.matrixCards.length) {
-    setTimeout(() => { if (mounted?.root) void loadNewsMatrix(false); }, 700);
+    setTimeout(() => { if (mounted?.root === root) void loadNewsMatrix(false); }, 700);
   }
 
   return () => unmount();
@@ -4570,8 +4664,11 @@ export function unmount() {
   translateAbort = null;
   topicAbort?.abort();
   topicAbort = null;
-  try { mounted?.matrixAbort?.abort(); } catch { /* матрица уже закрыта */ }
-  if (mounted) mounted.matrixAbort = null;
+  /* v5.91: матрицу только отцепляем — запрос доживает и кладёт истории в кэш. */
+  if (mounted?.matrixDetach) {
+    try { mounted.matrixDetach(); } catch { /* отписка не критична */ }
+    mounted.matrixDetach = null;
+  }
   digestRunId += 1;
   if (!mounted) return;
   mounted.root.remove();

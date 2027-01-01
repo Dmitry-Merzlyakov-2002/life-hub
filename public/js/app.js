@@ -19,7 +19,7 @@ import { AudioEngine } from "./audio.js";
 import { installVisualViewportSupport, recordDiagEvent, installGlobalDiagHooks } from "./storage.js";
 import { Library } from "./library.js";
 import { Reader, formatChapterLabel, chapterBarLabel, sentenceAtOffset } from "./reader.js";
-import { installHub } from "./hub.js";
+import { installHub, syncThemeMetaColor } from "./hub.js";
 import { BackNavigator } from "./back_nav.js";
 import { createUiIcon } from "./ui_icons.js";
 import {
@@ -1128,7 +1128,8 @@ async function start() {
     const activeMode = document.documentElement.dataset.mode === "dark" ? "dark" : "light";
     const activeBg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
     document.documentElement.style.colorScheme = activeMode;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", activeBg || (activeMode === "dark" ? "#0b0c0f" : "#f6f4ef"));
+    /* v5.91: тот же путь, что у Хаба, — пересоздание тега и фон html/body по --bg. */
+    syncThemeMetaColor(activeBg || (activeMode === "dark" ? "#0b0c0f" : "#f6f4ef"));
     /* v5.41: декор рисуем в фактически активной теме — с учётом единой темы Хаба. */
     const effectiveTheme = look?.theme || settings.theme;
     if (decorTheme !== effectiveTheme) {

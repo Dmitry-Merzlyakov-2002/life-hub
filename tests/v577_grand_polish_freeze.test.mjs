@@ -12,18 +12,18 @@ const read = path => readFileSync(join(ROOT, path), "utf8");
 
 test("v5.77 VERSION: текущая версия и ear-shell-v580-1 синхронны без новых файлов", () => {
   for (const [path, needle] of [
-    ["public/js/profile.js", 'APP_VERSION = "5.90"'],
-    ["public/js/backup_usb.js", 'APP_VERSION = "5.90"'],
-    ["public/js/offline.js", 'APP_RELEASE = "5.90"'],
-    ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v590-1"'],
-    ["public/sw.js", 'SHELL_CACHE = "ear-shell-v590-1"'],
-    ["public/js/hub.js", 'MONOLITH v5.90'],
-    ["CURRENT_SPEC.md", '# CURRENT_SPEC — earApp v5.90'],
-    ["README.md", "## MONOLITH v5.90"],
-    [".github/workflows/pages.yml", "MONOLITH v5.90"],
-    [".github/workflows/pages.yml", 'APP_VERSION = "5.90"']
+    ["public/js/profile.js", 'APP_VERSION = "5.91"'],
+    ["public/js/backup_usb.js", 'APP_VERSION = "5.91"'],
+    ["public/js/offline.js", 'APP_RELEASE = "5.91"'],
+    ["public/js/offline.js", 'SHELL_CACHE = "ear-shell-v591-1"'],
+    ["public/sw.js", 'SHELL_CACHE = "ear-shell-v591-1"'],
+    ["public/js/hub.js", 'MONOLITH v5.91'],
+    ["CURRENT_SPEC.md", '# CURRENT_SPEC — earApp v5.91'],
+    ["README.md", "## MONOLITH v5.91"],
+    [".github/workflows/pages.yml", "MONOLITH v5.91"],
+    [".github/workflows/pages.yml", 'APP_VERSION = "5.91"']
   ]) assert.ok(read(path).includes(needle), path + " без " + needle);
-  assert.equal(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.90"), true);
+  assert.equal(read("CURRENT_SPEC.md").startsWith("# CURRENT_SPEC — earApp v5.91"), true);
   assert.ok(read("public/js/guide.js").includes("Что нового в v5.79"));
   assert.equal((read("public/js/guide.js").match(/^  \{ id: "/gm) || []).length, 5);
 });

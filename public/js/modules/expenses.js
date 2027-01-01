@@ -3569,12 +3569,14 @@ export async function mount(container, ctx = {}) {
       class: "expenses-row-card", "data-testid": "exp-row", "data-id": item.id,
       role: "button", tabindex: "0", "aria-label": `${cat.name}: ${formatMoney(item.amountCents, item.currency)}`
     });
+    /* v5.91: дата уже стоит в заголовке дня — в строке не повторяем, место достаётся комментарию. */
+    card.dataset.date = item.date;
     const badge = el("span", { class: "expenses-row-icon" });
     badge.append(svgIcon(resolveCategoryIcon(cat), { size: 21 }));
     const main = el("span", { class: "expenses-row-main" });
     main.append(
       el("span", { class: "expenses-row-title", text: cat.name }),
-      el("span", { class: "expenses-row-meta", text: [item.date, item.method === "cash" ? "наличные" : "карта", item.comment].filter(Boolean).join(" · ") })
+      el("span", { class: "expenses-row-meta", text: [item.method === "cash" ? "наличные" : "карта", item.comment].filter(Boolean).join(" · ") })
     );
     const amounts = el("span", { class: "expenses-row-amounts" });
     const amount = el("span", { class: "expenses-row-amount", text: formatMoney(item.amountCents, item.currency) });

@@ -311,4 +311,9 @@
   #ai-status-open[data-ai-state="off"] { display: none; }
 }
 
+/* ===== v5.91: капсула режимов строго по центру =====
+   Сама полоса скрыта с v3.3 (режим переключает .mode-pill в шапке); правила держат
+   симметрию для a11y/совместимости, если полосу когда-нибудь вернут. */
+.mode-strip { left: 0; right: 0; justify-content: center; padding-inline: 12px; box-sizing: border-box; }
+.mode-capsule { width: 100%; max-width: 360px; margin-inline: auto; }
 

@@ -1299,8 +1299,10 @@ html[data-news-toast="1"] .hub-toast {
   cursor: default;
 }
 @keyframes news-v566-spin { to { transform: rotate(360deg); } }
-.news-root .news-refresh-btn.is-loading {
+/* v5.91: крутится только значок — рамка кнопки стоит ровно. */
+.news-root .news-refresh-btn.is-loading svg {
   animation: news-v566-spin 1.1s linear infinite;
+  transform-origin: center;
 }
 .news-root .news-body {
   max-width: 1040px;
@@ -1538,7 +1540,7 @@ html[data-news-toast="1"] .hub-toast {
   .news-root .news-topic-input { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .news-root .news-refresh-btn.is-loading { animation: none; }
+  .news-root .news-refresh-btn.is-loading svg { animation: none; }
 }
 
 /* ===== v5.81: регионы по центру, 8 тем растянуты по ширине на планшете и ноутбуке ===== */
@@ -1743,3 +1745,29 @@ html[data-news-toast="1"] .hub-toast {
   overflow-wrap: anywhere;
 }
 .news-card-chat .news-chat-note { margin: 4px 0; }
+
+/* ===================== v5.91: шапка и правый край на телефоне ===================== */
+.news-root .news-top :is(.news-icon-btn, .news-back) {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-raised, var(--surface)) 76%, transparent);
+}
+.news-root .news-top .news-icon-btn:is(:hover, :focus-visible) { border-color: var(--border); }
+.news-root .news-top .news-icon-btn.is-active { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+@media (max-width: 719px) {
+  .news-root, .news-root .news-body { width: 100%; box-sizing: border-box; scrollbar-width: none; }
+  .news-root .news-body::-webkit-scrollbar { display: none; }
+  .news-root .news-body { padding-inline: 14px; }
+  .news-root .news-matrix-topics {
+    padding-right: 28px;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+}
+/* ===================== END v5.91: новости ===================== */
+
