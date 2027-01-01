@@ -774,7 +774,7 @@ test("v5.85 UI: тема без рекурсии, секретная «+ Зам�
   has("public/css/srs.css", /\.srs-root button\.srs-vocab-act-know \{[^}]*background: var\(--accent-fill, var\(--accent\)\)/);
 });
 
-/* ===================== Sprint v5.89: регрессии ===================== */
+/* ===================== Sprint v5.90: регрессии ===================== */
 
 const readRepo = rel => fs.readFileSync(repoPath(rel), "utf8");
 const KEYS_586 = Object.freeze({ geminiKey: "AIzaTestKey1234567890", groqKey: "gsk_testkey1234567890", openrouterKey: "sk-or-v1-testkey1234567890" });
@@ -899,7 +899,7 @@ test("v5.86 QUEUED: горизонт памяти и подсветка проп
   assert.deepEqual([...found.matchedCards.keys()], ["card:stage"]);
 });
 
-/* ===================== Sprint v5.89: регрессии полировки ===================== */
+/* ===================== Sprint v5.90: регрессии полировки ===================== */
 
 const src87 = rel => fs.readFileSync(repoPath(rel), "utf8");
 const has87 = rel => fs.existsSync(repoPath(rel));
@@ -1081,8 +1081,8 @@ test("v5.87 облако: отмена удаления сильнее уеха�
   assert.ok(!merged.deleted.omega);
 });
 
-/* ===================== BEGIN v5.89: RU Reader — аудио+текст, поверхности, диммер =====================
-   Спринт v5.89: двусторонняя синхронизация глав текста и .m4b, необязательная
+/* ===================== BEGIN v5.90: RU Reader — аудио+текст, поверхности, диммер =====================
+   Спринт v5.90: двусторонняя синхронизация глав текста и .m4b, необязательная
    автопрокрутка, мини-плеер со сворачиванием, четыре тёмные поверхности чтения
    и диммер яркости. Чистые хелперы исполняются из настоящего модуля, CSS и
    проводка проверяются по исходникам. */
@@ -1323,4 +1323,159 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
   assert.ok(paintMini > 0, "нет paintMini");
   assert.ok(ruSource.slice(paintMini, paintMini + 2600).includes("chapterShortLabel"), "мини-плеер без бейджа главы");
 });
-/* ===================== END v5.89: RU Reader — аудио+текст, поверхности, диммер ===================== */
+/* ===================== END v5.90: RU Reader — аудио+текст, поверхности, диммер ===================== */
+
+/* ===================== BEGIN v5.90: Variant B — атмосфера, глубина, гало ===================== */
+/* Проверяем только CSS-контракты: токены, проводку по селекторам и глобальные
+   инварианты. Ни один существующий тест не переписан — блок дописан в конец. */
+{
+  const atmosCss = {
+    themes: fs.readFileSync(repoPath("public/css/themes.css"), "utf8"),
+    hub: fs.readFileSync(repoPath("public/css/hub.css"), "utf8"),
+    layout: fs.readFileSync(repoPath("public/css/layout.css"), "utf8"),
+    srs: fs.readFileSync(repoPath("public/css/srs.css"), "utf8")
+  };
+  const atmosCount = (src, sub) => src.split(sub).length - 1;
+  const atmosRules = src => {
+    const out = [];
+    const clean = src.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const decls = {};
+      for (const kv of m[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) decls[kv[1]] = kv[2].trim();
+      out.push({ sel: m[1].trim(), body: m[2], decls });
+    }
+    return out;
+  };
+  const ATMOS_TOKENS = ["--atmos-shadow-card", "--atmos-shadow-tile", "--atmos-shadow-float", "--atmos-active-halo", "--atmos-cta-glow", "--atmos-module-fog"];
+  const THEMES12 = ["rammstein", "rusty-parchment", "rusty-lake", "midnight-glow", "editorial-light", "stalker-pda"];
+  const MODES12 = ["dark", "light"];
+
+  test("v5.90 themes: Variant B токены во всех 12 палитрах, ambient и WCAG целы", () => {
+    const { themes } = atmosCss;
+    assert.equal(atmosCount(themes, "--ambient-1: "), 12, "--ambient-1 должен остаться 12");
+    assert.equal(atmosCount(themes, "--ambient-2: "), 12, "--ambient-2 должен остаться 12");
+    assert.ok(themes.includes("--atmos-k: calc(var(--glow-intensity, 85) / 100)"), "атмосфера должна масштабироваться --glow-intensity");
+    const rules = atmosRules(themes);
+    const base = rules.filter(r => /^:root$/.test(r.sel));
+    const light = rules.filter(r => /^:root\[data-mode="light"\]$/.test(r.sel));
+    const defaults = {};
+    for (const r of rules) {
+      const m = r.sel.match(/^:root\[data-theme="([^"]+)"\]$/);
+      if (!m) continue;
+      const scheme = /color-scheme\s*:\s*(dark|light)/.exec(r.body);
+      const acc = defaults[m[1]] || { mode: "dark", decls: {} };
+      Object.assign(acc.decls, r.decls);
+      if (scheme) acc.mode = scheme[1];
+      defaults[m[1]] = acc;
+    }
+    const resolved = (theme, mode) => {
+      const acc = {};
+      for (const r of base) Object.assign(acc, r.decls);
+      if (mode === "light") for (const r of light) Object.assign(acc, r.decls);
+      if (defaults[theme] && defaults[theme].mode === mode) Object.assign(acc, defaults[theme].decls);
+      for (const r of rules) {
+        const m = r.sel.match(/^:root\[data-theme="([^"]+)"\]\[data-mode="([^"]+)"\]$/);
+        if (m && m[1] === theme && m[2] === mode) Object.assign(acc, r.decls);
+      }
+      return acc;
+    };
+    let pairs = 0;
+    for (const theme of THEMES12) for (const mode of MODES12) {
+      const tok = resolved(theme, mode);
+      for (const t of ATMOS_TOKENS) {
+        assert.ok(typeof tok[t] === "string" && tok[t].length > 0, `${theme}:${mode} без ${t}`);
+        assert.notEqual(tok[t], "none", `${theme}:${mode} ${t} не должен по умолчанию гаснуть`);
+      }
+      pairs++;
+    }
+    assert.equal(pairs, 12, "должно быть ровно 12 палитр");
+    // 12-палитровый WCAG-контракт не изменился: hex-пары текста на карточке.
+    const lum = hex => {
+      let h = hex.slice(1);
+      if (h.length === 3) h = h.split("").map(c => c + c).join("");
+      const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => { const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+    const isHex = v => /^#[0-9a-fA-F]{3,6}$/.test(v || "");
+    for (const theme of THEMES12) for (const mode of MODES12) {
+      const tok = resolved(theme, mode);
+      for (const [fg, bg, need] of [["--text", "--card-bg", 4.5], ["--muted", "--card-bg", 4.5], ["--text", "--bg", 7]]) {
+        assert.ok(isHex(tok[fg]) && isHex(tok[bg]), `${theme}:${mode}: ${fg}/${bg} не hex`);
+        const r = ratio(tok[fg], tok[bg]);
+        assert.ok(r >= need, `${theme}:${mode}: ${fg} на ${bg} = ${r.toFixed(2)} < ${need}`);
+      }
+    }
+  });
+
+  test("v5.90 hub: один туман Хаба, атмосферные плитки и туман всех 11 модулей", () => {
+    const { hub } = atmosCss;
+    const fogLines = hub.split("\n").filter(line => line.startsWith(".hub-root { background-image:"));
+    assert.equal(fogLines.length, 1, "туман Хаба по-прежнему объявлен ровно один раз");
+    assert.equal(atmosCount(hub, "var(--accent) 12%"), 0, "запрещённый паттерн var(--accent) 12% вернулся");
+    assert.ok(/\.hub-root \{ background-image:[^\n]*var\(--ambient-1/.test(fogLines[0]), "туман Хаба должен красить палитру");
+    const rules = atmosRules(hub);
+    const tileRule = rules.find(r => /\.hub-grid \.hub-tile(,|$)/.test(r.sel) && /\.hub-tile:hover/.test(r.sel));
+    assert.ok(tileRule && /box-shadow:\s*var\(--atmos-shadow-tile\)/.test(tileRule.body), "плитки Хаба без атмосферной тени");
+    assert.ok(hub.includes(".hub-tile-icon") && /\.hub-tile-icon\{?[\s\S]{0,220}box-shadow/.test(hub), "иконка плитки без блика");
+    const fogRules = rules.filter(r => r.sel.includes(".hub-module-view") && /background-image:\s*var\(--atmos-module-fog/.test(r.body));
+    assert.ok(fogRules.length >= 1, "нет правила тумана модулей");
+    const fogSel = fogRules.map(r => r.sel).join(" ");
+    for (const root of ["expenses-root", "habits-root", "insp-root", "news-root", "notes-root", "planner-root", "pron-root", "roadmap-root", "translator-root", "vault-root", "rur-root"]) {
+      assert.ok(fogSel.includes("." + root), "модуль без атмосферного тумана: " + root);
+    }
+    assert.ok(fogSel.includes(".rur-root:not([data-surface="), "RU-ридер не исключён из тумана модулей");
+    for (const surface of ["paper", "night", "oled", "amber"]) {
+      assert.ok(fogSel.includes(`:not([data-surface="${surface}"])`), "читальная поверхность не исключена: " + surface);
+    }
+    assert.ok(!fogSel.includes("vault-checkout-pass"), "чек-аут Сейфа не должен получать туман");
+    const dialogRule = rules.find(r => /dialog\[open\]:not\(\.vault-checkout-pass\)/.test(r.sel) && /var\(--atmos-shadow-float\)/.test(r.body));
+    assert.ok(dialogRule, "шиты модулей без парящей тени или без исключения чек-аута");
+    assert.ok(/\.hub-module-view :is\([^)]*news-primary[\s\S]{0,400}var\(--atmos-cta-glow/.test(hub), "первичные действия модулей без гало");
+  });
+
+  test("v5.90 layout+srs: глубина, гало и чистое отключение атмосферы", () => {
+    const { layout, srs, themes } = atmosCss;
+    for (const [name, src] of [["layout", layout], ["srs", srs]]) {
+      assert.ok(src.includes("var(--atmos-shadow-card"), name + ".css без атмосферной тени карточек");
+      assert.ok(src.includes("var(--atmos-cta-glow"), name + ".css без гало первичных действий");
+      assert.ok(src.includes(':root[data-glow="off"]') && src.includes("box-shadow: none"), name + ".css без отключения гало");
+      assert.ok(src.includes("@media (prefers-reduced-motion: reduce)"), name + ".css без reduced-motion");
+    }
+    assert.ok(layout.includes("var(--atmos-shadow-float"), "док/модалки без парящей тени");
+    assert.ok(srs.includes("var(--atmos-active-halo"), "активные вкладки SRS без гало");
+    assert.ok(layout.includes("-webkit-backdrop-filter: blur"), "док без frosted-стекла");
+    const hasCardBg = (source, selector) => {
+      for (const m of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const sels = m[1].split(",").map(s => s.trim());
+        if (sels.includes(selector) && /background:\s*var\(--card-bg\)/.test(m[2])) return true;
+      }
+      return false;
+    };
+    assert.ok(hasCardBg(layout, ".book-card"), ".book-card должен держать background: var(--card-bg)");
+    assert.ok(hasCardBg(srs, ".offline-panel"), ".offline-panel должен держать background: var(--card-bg)");
+    assert.ok(atmosCount(layout, "calc(var(--glow-intensity, 85) / 100)") >= 3, "нормализация glow-intensity в layout.css ослабла");
+    assert.ok(!/:root\s*\{\s*--glow-intensity:\s*1;/.test(layout), "нельзя возвращать --glow-intensity: 1");
+    assert.ok(/--atmos-module-fog:\s*none/.test(themes), "«Подсветка: Выкл» должна гасить туман модулей");
+    assert.ok(/--atmos-active-halo:\s*none/.test(themes) && /--atmos-cta-glow:\s*none/.test(themes), "«Подсветка: Выкл» должна гасить гало");
+    assert.ok(/@media \(prefers-reduced-motion: reduce\)[\s\S]{0,400}ambient-fog/.test(themes), "туман без статичного reduced-motion");
+  });
+
+  test("v5.90 CSS-инварианты: скобки, system-ui, accent-guard и пара webkit", () => {
+    for (const [name, src] of Object.entries(atmosCss)) {
+      assert.equal(atmosCount(src, "{"), atmosCount(src, "}"), `несбалансированные скобки: ${name}.css`);
+      assert.equal(atmosCount(src, "system-ui"), 0, `сырой system-ui в ${name}.css`);
+      const clean = src.replace(/\/\*[\s\S]*?\*\//g, "");
+      if (name !== "themes") assert.equal(atmosCount(clean, "accent-contrast"), 0, `accent-contrast в ${name}.css`);
+      for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/button|btn|tab|chip|pill/.test(m[1])) continue;
+        assert.ok(!/background(?:-color)?:\s*var\(--accent\)\s*;/.test(m[2]), `голый accent на контроле: ${m[1].trim().slice(0, 60)}`);
+        for (let i = m[2].indexOf("backdrop-filter:"); i !== -1; i = m[2].indexOf("backdrop-filter:", i + 1)) {
+          if (m[2].slice(Math.max(0, i - 8), i) === "-webkit-") continue;
+          assert.ok(m[2].slice(0, i).includes("-webkit-backdrop-filter:"), `backdrop-filter без -webkit в ${name}.css: ${m[1].trim().slice(0, 50)}`);
+        }
+      }
+    }
+  });
+}
+/* ===================== END v5.90: Variant B — атмосфера, глубина, гало ===================== */

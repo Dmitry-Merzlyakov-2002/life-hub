@@ -830,7 +830,7 @@ html[data-theme="editorial-light"] .hub-tile[data-state="active"] { background: 
 :root:root[data-mode] .hub-grid .hub-tile:hover {
   border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
   background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 4%, var(--surface-raised, var(--surface))) 0%, var(--surface) 100%);
-  box-shadow: none;
+  box-shadow: var(--atmos-shadow-tile);
 }
 :root:root[data-mode] .hub-grid .hub-tile[data-state="active"] {
   border-color: color-mix(in srgb, var(--text) 14%, transparent);
@@ -1736,8 +1736,8 @@ dialog.module-settings-sheet[open] { display: flex; flex-direction: column; }
 /* v5.45 (TASK 3): единственный авторитетный туман Хаба. Яркость и площадь целиком
    привязаны к --glow-intensity (0..100) и --glow-size (50..150); на светлых палитрах
    доля выше, чтобы туман читался, а не сливался с бумагой. */
-.hub-root { background-image: radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(52% * var(--glow-size, 115) / 100) at 16% -6%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(46% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(88% * var(--glow-size, 115) / 100) calc(46% * var(--glow-size, 115) / 100) at 86% 6%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(38% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(50% * var(--glow-size, 115) / 100) at 50% 106%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(40% * var(--glow-intensity, 85) / 100), transparent), transparent 76%); }
-:root[data-mode="light"] .hub-root { background-image: radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(54% * var(--glow-size, 115) / 100) at 16% -4%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(52% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(90% * var(--glow-size, 115) / 100) calc(48% * var(--glow-size, 115) / 100) at 88% 8%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(44% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(52% * var(--glow-size, 115) / 100) at 50% 105%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(46% * var(--glow-intensity, 85) / 100), transparent), transparent 76%); }
+.hub-root { background-image: radial-gradient(calc(104% * var(--glow-size, 115) / 100) calc(58% * var(--glow-size, 115) / 100) at 14% -8%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(52% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(94% * var(--glow-size, 115) / 100) calc(50% * var(--glow-size, 115) / 100) at 88% 4%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(44% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(100% * var(--glow-size, 115) / 100) calc(54% * var(--glow-size, 115) / 100) at 50% 108%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(42% * var(--glow-intensity, 85) / 100), transparent), transparent 76%), radial-gradient(calc(48% * var(--glow-size, 115) / 100) calc(122% * var(--glow-size, 115) / 100) at -6% 46%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(22% * var(--glow-intensity, 85) / 100), transparent), transparent 78%), radial-gradient(calc(46% * var(--glow-size, 115) / 100) calc(118% * var(--glow-size, 115) / 100) at 106% 52%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(20% * var(--glow-intensity, 85) / 100), transparent), transparent 80%); }
+:root[data-mode="light"] .hub-root { background-image: radial-gradient(calc(104% * var(--glow-size, 115) / 100) calc(60% * var(--glow-size, 115) / 100) at 14% -6%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(58% * var(--glow-intensity, 85) / 100), transparent), transparent 72%), radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(52% * var(--glow-size, 115) / 100) at 90% 6%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(50% * var(--glow-intensity, 85) / 100), transparent), transparent 74%), radial-gradient(calc(100% * var(--glow-size, 115) / 100) calc(56% * var(--glow-size, 115) / 100) at 50% 107%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(48% * var(--glow-intensity, 85) / 100), transparent), transparent 76%), radial-gradient(calc(48% * var(--glow-size, 115) / 100) calc(124% * var(--glow-size, 115) / 100) at -6% 48%, color-mix(in srgb, var(--ambient-1, var(--accent)) calc(26% * var(--glow-intensity, 85) / 100), transparent), transparent 78%), radial-gradient(calc(46% * var(--glow-size, 115) / 100) calc(120% * var(--glow-size, 115) / 100) at 106% 54%, color-mix(in srgb, var(--ambient-2, var(--accent)) calc(24% * var(--glow-intensity, 85) / 100), transparent), transparent 80%); }
 :root[data-glow="off"] .hub-root, :root[data-fx="off"] .hub-root, :root[data-glow="off"] .hub-sheet, :root[data-fx="off"] .hub-sheet { background-image: none; }
 
 /* v5.45 (TASK 2): внутри складки настроек нет «карточки в карточке». Правило бьёт
@@ -3185,3 +3185,83 @@ dialog.hub-weather-dialog:focus, dialog.hub-weather-dialog:focus-visible { outli
 :root:root[data-theme="editorial-light"][data-mode] .hub-grid .hub-tile:not(:active) { background-color: color-mix(in srgb, var(--bg) 92%, transparent); }
 :root:root[data-theme="rammstein"][data-mode] .hub-grid .hub-tile .hub-tile-sub,
 :root:root[data-theme="editorial-light"][data-mode] .hub-grid .hub-tile .hub-tile-sub { color: color-mix(in srgb, var(--text) 40%, var(--muted)); }
+
+/* ===== v5.90: Variant B — атмосфера Хаба и всех 11 модулей =====
+   Глубина и гало только через --atmos-* токены из themes.css, поэтому «Подсветка: Выкл»
+   и «Эффекты: Выкл» гасят их разом. Ни один селектор не получает голый accent-фон. */
+
+/* Плитки: спекулярный верхний рим, тематическая тень и гало на активной. */
+:root:root[data-mode] .hub-grid .hub-tile {
+  box-shadow: var(--atmos-shadow-tile);
+  background-image: linear-gradient(168deg, var(--atmos-rim-top) 0%, transparent 34%);
+}
+:root:root[data-mode] .hub-grid .hub-tile:hover {
+  box-shadow: var(--atmos-shadow-tile), var(--atmos-active-halo, 0 0 0 0 transparent);
+}
+:root:root[data-mode] .hub-grid .hub-tile:focus-visible,
+:root:root[data-mode] .hub-grid .hub-tile[data-state="active"] {
+  box-shadow: var(--atmos-shadow-tile), var(--atmos-active-halo);
+}
+
+/* Иконка плитки: внутренний блик и мягкая цветная тень. */
+.hub-tile-icon {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), 0 6px 16px -10px color-mix(in srgb, var(--accent) calc(52% * var(--glow-intensity, 85) / 100), transparent);
+}
+
+/* Крупные поверхности Хаба: цитата, пульс, ритм, наборы, шторки и диалоги. */
+.hub-root .hub-quote-card,
+.hub-pulse:not([hidden]),
+.hub-rhythm-btn,
+.hub-set-card {
+  box-shadow: var(--atmos-shadow-card);
+}
+.hub-weather-sheet,
+.hub-search-dialog,
+.hub-settings-dialog {
+  box-shadow: var(--atmos-shadow-float);
+}
+.hub-root .hub-quote-card {
+  background-image: linear-gradient(172deg, var(--atmos-rim-top) 0%, transparent 42%);
+}
+.hub-set-card {
+  background-image: linear-gradient(172deg, var(--atmos-rim-top) 0%, transparent 38%);
+}
+
+/* Все 11 модулей: единый палитро-окрашенный туман на корневой оболочке.
+   Специфичность (0,2,0) перекрывает (0,1,0) background модуля, не трогая его CSS.
+   Читальные поверхности RU-ридера (paper/night/oled/amber) туман не получают. */
+.hub-module-view,
+.hub-module-view :is(.expenses-root, .habits-root, .insp-root, .news-root, .notes-root, .planner-root, .pron-root, .roadmap-root, .translator-root, .vault-root, .rur-root:not([data-surface="paper"]):not([data-surface="night"]):not([data-surface="oled"]):not([data-surface="amber"])) {
+  background-image: var(--atmos-module-fog, none);
+  background-repeat: no-repeat;
+}
+:root[data-glow="off"] .hub-module-view,
+:root[data-fx="off"] .hub-module-view,
+:root[data-glow="off"] .hub-module-view :is(.expenses-root, .habits-root, .insp-root, .news-root, .notes-root, .planner-root, .pron-root, .roadmap-root, .translator-root, .vault-root, .rur-root),
+:root[data-fx="off"] .hub-module-view :is(.expenses-root, .habits-root, .insp-root, .news-root, .notes-root, .planner-root, .pron-root, .roadmap-root, .translator-root, .vault-root, .rur-root) {
+  background-image: none;
+}
+
+/* Карточки и панели модулей: слоистая высота + верхний блик. */
+:root .hub-module-view :is(.expenses-card, .expenses-ws-card, .expenses-row-card, .habits-card, .habits-heat-card, .habits-today-card, .habits-panel, .habit-archive-card, .insp-card, .news-card, .news-empty-card, .news-settings-card, .notes-card, .notes-ai-panel, .notes-secret-panel, .planner-roadmap-card, .planner-en-panel, .pron-panel, .pron-l1-panel, .pron-l1-card, .pron-compare-card, .pron-studio-panel, .pron-studio-tile, .pron-view-card, .roadmap-cal-panel, .roadmap-map-card, .rur-player, .rur-tool-panel, .tr-panel, .tr-online-card, .vault-panel, .vault-card, .vault-wallet-card, .vault-pass-card) {
+  box-shadow: var(--atmos-shadow-card, 0 0 0 0 transparent);
+}
+
+/* Модалки и шиты модулей: парящая глубина. Чек-аут Сейфа исключён —
+   штрих-коды остаются на чистой плоской белой подложке. */
+.hub-module-view dialog[open]:not(.vault-checkout-pass),
+dialog.hub-settings-dialog[open],
+dialog.hub-search-dialog[open],
+dialog.hub-weather-sheet[open] {
+  box-shadow: var(--atmos-shadow-float);
+}
+
+/* Первичные действия модулей: мягкое тематическое под-свечение. */
+:root[data-theme][data-mode] .hub-module-view :is(.news-primary, .notes-primary, .roadmap-primary, .vault-primary, .insp-primary, .expenses-primary, .habits-primary, .planner-primary, .pron-primary, .tr-primary, .rur-cta) {
+  box-shadow: var(--atmos-cta-glow, 0 0 0 0 transparent);
+}
+
+/* Активные вкладки и пилюли модулей: тонкое гало, без голого accent-фона. */
+:root[data-theme][data-mode] .hub-module-view :is([role="tab"][aria-selected="true"], .is-active[role="tab"], .hub-module-tab.is-active) {
+  box-shadow: var(--atmos-active-halo, 0 0 0 0 transparent);
+}

@@ -1236,3 +1236,52 @@
   .srs-vocab-row.is-leaving { transition: none; }
   .srs-vocab-row.is-entering { animation: none; }
 }
+
+/* ===== v5.90: Variant B — карточки и контролы SRS/Слов =====
+   Слоистая высота со спекулярным верхним римом и тематические гало на активных
+   контролах. --atmos-* приходят из themes.css; «Подсветка: Выкл» гасит гало.
+   .offline-panel не тронут — он по-прежнему держит background: var(--card-bg). */
+/* #app поднимает специфичность выше палитровых правил SRS в этом же файле —
+   иначе часть палитр оставляла карточки плоскими. */
+#app :is(.srs-hero, .srs-panel, .srs-list-card, .srs-study-card, .srs-vocab-panel,
+  .srs-vocab-row, .srs-ewa-tile, .srs-mode-tile, .srs-ielts-card, .srs-fold) {
+  box-shadow: var(--atmos-shadow-card, 0 0 0 0 transparent);
+}
+#app :is(.srs-hero, .srs-study-card, .srs-vocab-panel, .srs-ielts-card) {
+  background-image: linear-gradient(174deg, var(--atmos-rim-top) 0%, transparent 36%);
+}
+:root .srs-root .srs-cta,
+:root .srs-root .srs-primary,
+:root .srs-root button.srs-vocab-act-know {
+  box-shadow: var(--atmos-cta-glow, 0 0 0 0 transparent);
+}
+:root .srs-root .srs-seg.is-active,
+:root .srs-root .srs-vocab-tab[aria-selected="true"] {
+  box-shadow: var(--atmos-active-halo, 0 0 0 0 transparent);
+}
+:root[data-glow="off"] .srs-root .srs-cta,
+:root[data-fx="off"] .srs-root .srs-cta,
+:root[data-glow="off"] .srs-root .srs-primary,
+:root[data-fx="off"] .srs-root .srs-primary,
+:root[data-glow="off"] .srs-root button.srs-vocab-act-know,
+:root[data-fx="off"] .srs-root button.srs-vocab-act-know,
+:root[data-glow="off"] .srs-root .srs-seg.is-active,
+:root[data-fx="off"] .srs-root .srs-seg.is-active,
+:root[data-glow="off"] .srs-root .srs-vocab-tab[aria-selected="true"],
+:root[data-fx="off"] .srs-root .srs-vocab-tab[aria-selected="true"] {
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .srs-hero,
+  .srs-panel,
+  .srs-list-card,
+  .srs-study-card,
+  .srs-vocab-panel,
+  .srs-vocab-row,
+  .srs-ewa-tile,
+  .srs-mode-tile,
+  .srs-ielts-card,
+  .srs-fold {
+    transition: none;
+  }
+}

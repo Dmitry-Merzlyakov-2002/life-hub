@@ -1531,8 +1531,8 @@ body:has(#app[data-screen="library"]) #ambient-fog .ambient-fog-bottom { display
   display: block;
   padding: 0;
   background: transparent;
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 .ui-select-popover {
   position: fixed;
@@ -1762,3 +1762,54 @@ body.hub-open .topbar { display: none; }
 
 /* v5.87 (P2-18): все кнопки настроек Хаба — не ниже 44px. */
 #hub-settings-dialog button:not(.hub-switch):not(.music-switch) { min-height: 44px; }
+
+/* ===== v5.90: Variant B — оболочка, док, книжные карточки и модалки =====
+   Только глубина, блики и гало из --atmos-* (themes.css). Ни одна поверхность
+   не получает туман: читальный холст «Бумаги»/«Ночи» остаётся спокойным,
+   .pocket-dialog не затемняется и не тонируется. */
+.topbar {
+  -webkit-backdrop-filter: blur(16px) saturate(1.12);
+  backdrop-filter: blur(16px) saturate(1.12);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  box-shadow: var(--atmos-shadow-float), inset 0 -1px 0 var(--atmos-rim-accent);
+}
+.bottom-nav {
+  box-shadow: var(--dock-shadow), inset 0 1px 0 var(--atmos-rim-top);
+}
+.bottom-nav [aria-current="page"] {
+  box-shadow: var(--atmos-active-halo);
+}
+.bottom-sheet {
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
+  backdrop-filter: blur(18px) saturate(1.08);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow: var(--atmos-shadow-float);
+}
+.book-card {
+  box-shadow: var(--atmos-shadow-card);
+}
+.book-card .book-actions .cta,
+.cta {
+  box-shadow: var(--atmos-cta-glow, 0 0 0 0 transparent);
+}
+/* #app поднимает специфичность выше палитровых правил zone/ielts/dictionary,
+   чтобы атмосферная глубина не терялась в каскаде поздних файлов. */
+#app :is(.profile-card, .guide-card, .user-guide .guide-card, .zone-panel, .cabinet-card, .ielts-tile, .dictionary-card) {
+  box-shadow: var(--atmos-shadow-card, 0 0 0 0 transparent);
+}
+/* Читальный холст на бумаге и в ночи остаётся без тумана и тяжёлой тени:
+   layout.css здесь не добавляет #reader-content ни фона, ни тени. */
+:root[data-glow="off"] .cta,
+:root[data-fx="off"] .cta,
+:root[data-glow="off"] .bottom-nav [aria-current="page"],
+:root[data-fx="off"] .bottom-nav [aria-current="page"] {
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .topbar,
+  .bottom-nav,
+  .bottom-sheet {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

@@ -221,7 +221,7 @@ test("v5.79 рендерер: спрайт-переменные, © и отсу�
     assert.equal(img.style.props["--dc-scale"], "400%");
     assert.equal(img.style.props["--dc-tx"], "-75%");
     assert.equal(img.style.props["--dc-ty"], "-50%");
-    assert.equal(fig.children.filter(c => c.className === "pk-dual-credit").length, 0, "v5.89: на миниатюре нет кнопки ©, атрибуция — в увеличенном виде");
+    assert.equal(fig.children.filter(c => c.className === "pk-dual-credit").length, 0, "v5.90: на миниатюре нет кнопки ©, атрибуция — в увеличенном виде");
     const quiet = packs.createDualVisualNode(visual, { size: 96, showCredit: false });
     assert.equal(quiet.children.filter(c => c.className === "pk-dual-credit").length, 0, "внутри кнопки квиза © нет");
     for (const node of [fig, quiet]) for (const child of node.children) assert.ok(String(child.textContent ?? "") !== "pk-dual-credit");
@@ -294,18 +294,18 @@ test("v5.79 синтаксис и дубли ключей в изменённы�
 });
 
 test("v5.79 версия 5.79 и ear-shell-v580-1 во всех точках", () => {
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.89";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.89";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.89";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v589-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v589-1";'));
-  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.89"'));
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.90";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.90";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.90";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v590-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v590-1";'));
+  assert.ok(read("public/js/hub.js").includes('text: "MONOLITH v5.90"'));
   assert.ok(read("public/js/guide.js").includes("Что нового в v5.79"));
-  assert.ok(read("CURRENT_SPEC.md").trimStart().startsWith("# CURRENT_SPEC — earApp v5.89"));
-  assert.ok(read("CURRENT_SPEC.md").includes("SHELL_CACHE=ear-shell-v589-1"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.89"));
+  assert.ok(read("CURRENT_SPEC.md").trimStart().startsWith("# CURRENT_SPEC — earApp v5.90"));
+  assert.ok(read("CURRENT_SPEC.md").includes("SHELL_CACHE=ear-shell-v590-1"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.90"));
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("ear-shell-v589-1"));
-  assert.ok(pages.includes('APP_VERSION = "5.89"'));
-  assert.ok(pages.includes("MONOLITH v5.89"));
+  assert.ok(pages.includes("ear-shell-v590-1"));
+  assert.ok(pages.includes('APP_VERSION = "5.90"'));
+  assert.ok(pages.includes("MONOLITH v5.90"));
 });

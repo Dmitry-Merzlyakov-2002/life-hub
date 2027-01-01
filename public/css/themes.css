@@ -827,3 +827,253 @@
   border-width: 1.5px;
   border-color: var(--border-strong);
 }
+
+/* ===== v5.90: Variant B atmospheric tokens (12 palettes) =====
+   «Выраженная атмосфера»: многослойный палитро-окрашенный туман, слоистая высота
+   карточек со спекулярным верхним римом и мягкие тематические гало на активных
+   контролах. Все новые токены — только --atmos-*; существующие hex-палитры,
+   --ambient-1/--ambient-2 и их количество не тронуты. Всё масштабируется
+   --glow-intensity (0..100) и --glow-size (50..150); при 0% атмосфера гаснет. */
+:root {
+  --atmos-k: calc(var(--glow-intensity, 85) / 100);
+  --atmos-rim-top: rgb(255 255 255 / 9%);
+  --atmos-rim-accent: color-mix(in srgb, var(--ambient-1) calc(18% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-shadow-card: 0 12px 30px -10px rgb(0 0 0 / 62%), 0 2px 8px -2px rgb(0 0 0 / 42%), 0 0 22px -12px color-mix(in srgb, var(--ambient-1) calc(34% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 16px 38px -16px rgb(0 0 0 / 68%), 0 3px 10px -4px rgb(0 0 0 / 46%), 0 0 26px -14px color-mix(in srgb, var(--ambient-1) calc(38% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 26px 64px -20px rgb(0 0 0 / 74%), 0 8px 24px -10px rgb(0 0 0 / 50%), 0 0 36px -18px color-mix(in srgb, var(--ambient-2) calc(40% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 44%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--accent) calc(46% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 26px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 22%);
+  --atmos-module-fog:
+    radial-gradient(calc(118% * var(--glow-size, 115) / 100) calc(72% * var(--glow-size, 115) / 100) at 12% -10%, color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), transparent 74%),
+    radial-gradient(calc(104% * var(--glow-size, 115) / 100) calc(64% * var(--glow-size, 115) / 100) at 92% 2%, color-mix(in srgb, var(--ambient-2) calc(26% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(146% * var(--glow-size, 115) / 100) calc(74% * var(--glow-size, 115) / 100) at 50% 108%, color-mix(in srgb, var(--ambient-1) calc(22% * var(--glow-intensity, 85) / 100), transparent), transparent 78%);
+}
+:root[data-mode="light"] {
+  --atmos-rim-top: rgb(255 255 255 / 72%);
+  --atmos-rim-accent: color-mix(in srgb, var(--ambient-1) calc(22% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-shadow-card: 0 10px 26px -12px rgb(22 24 28 / 18%), 0 2px 6px -2px rgb(22 24 28 / 9%), 0 0 20px -12px color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 14px 32px -14px rgb(22 24 28 / 22%), 0 3px 8px -3px rgb(22 24 28 / 11%), 0 0 24px -14px color-mix(in srgb, var(--ambient-1) calc(34% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 22px 54px -20px rgb(22 24 28 / 26%), 0 8px 20px -10px rgb(22 24 28 / 14%), 0 0 30px -16px color-mix(in srgb, var(--ambient-2) calc(32% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 8px 20px -8px color-mix(in srgb, var(--accent) calc(38% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 24px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 62%);
+  --atmos-module-fog:
+    radial-gradient(calc(112% * var(--glow-size, 115) / 100) calc(66% * var(--glow-size, 115) / 100) at 14% -8%, color-mix(in srgb, var(--ambient-1) calc(17% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(100% * var(--glow-size, 115) / 100) calc(58% * var(--glow-size, 115) / 100) at 90% 4%, color-mix(in srgb, var(--ambient-2) calc(14% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(140% * var(--glow-size, 115) / 100) calc(68% * var(--glow-size, 115) / 100) at 50% 106%, color-mix(in srgb, var(--ambient-1) calc(12% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* Пепел и сталь · Ночь: угольная глубина, медно-эмберовый дым слева, стальной холод справа. */
+:root[data-theme="rammstein"][data-mode="dark"] {
+  --atmos-shadow-card: 0 12px 30px -10px rgb(0 0 0 / 66%), 0 2px 8px -2px rgb(0 0 0 / 46%), 0 0 24px -12px color-mix(in srgb, var(--ambient-1) calc(40% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 16px 38px -16px rgb(0 0 0 / 72%), 0 3px 10px -4px rgb(0 0 0 / 50%), 0 0 28px -14px color-mix(in srgb, var(--ambient-1) calc(44% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 26px 64px -20px rgb(0 0 0 / 78%), 0 8px 24px -10px rgb(0 0 0 / 54%), 0 0 38px -18px color-mix(in srgb, var(--ambient-2) calc(44% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--accent) calc(50% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 26px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 24%);
+  --atmos-module-fog:
+    radial-gradient(calc(124% * var(--glow-size, 115) / 100) calc(78% * var(--glow-size, 115) / 100) at 8% -6%, color-mix(in srgb, var(--ambient-1) calc(34% * var(--glow-intensity, 85) / 100), transparent), transparent 72%),
+    radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(62% * var(--glow-size, 115) / 100) at 96% 0%, color-mix(in srgb, var(--ambient-2) calc(26% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(150% * var(--glow-size, 115) / 100) calc(76% * var(--glow-size, 115) / 100) at 46% 110%, color-mix(in srgb, var(--ambient-1) calc(20% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* Пепел и сталь · День: сталь и медь, дым на треть тише — чтобы текст на бумаге дышал. */
+:root[data-theme="rammstein"][data-mode="light"] {
+  --atmos-shadow-card: 0 10px 26px -12px rgb(22 24 28 / 20%), 0 2px 6px -2px rgb(22 24 28 / 10%), 0 0 20px -12px color-mix(in srgb, var(--ambient-1) calc(32% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 14px 32px -14px rgb(22 24 28 / 24%), 0 3px 8px -3px rgb(22 24 28 / 12%), 0 0 24px -14px color-mix(in srgb, var(--ambient-1) calc(36% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 22px 54px -20px rgb(22 24 28 / 30%), 0 8px 20px -10px rgb(22 24 28 / 16%), 0 0 30px -16px color-mix(in srgb, var(--ambient-2) calc(34% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 8px 20px -8px color-mix(in srgb, var(--accent) calc(40% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 24px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 64%);
+  --atmos-module-fog:
+    radial-gradient(calc(114% * var(--glow-size, 115) / 100) calc(68% * var(--glow-size, 115) / 100) at 10% -6%, color-mix(in srgb, var(--ambient-1) calc(19% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(98% * var(--glow-size, 115) / 100) calc(58% * var(--glow-size, 115) / 100) at 94% 2%, color-mix(in srgb, var(--ambient-2) calc(14% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(142% * var(--glow-size, 115) / 100) calc(70% * var(--glow-size, 115) / 100) at 52% 108%, color-mix(in srgb, var(--ambient-1) calc(13% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* Архивный пергамент · Ночь: свечное золото слева, бордовый воск справа, архивная глубина снизу. */
+:root[data-theme="rusty-parchment"][data-mode="dark"] {
+  --atmos-shadow-card: 0 12px 30px -10px rgb(0 0 0 / 60%), 0 2px 8px -2px rgb(0 0 0 / 40%), 0 0 22px -12px color-mix(in srgb, var(--ambient-1) calc(32% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 16px 38px -16px rgb(0 0 0 / 66%), 0 3px 10px -4px rgb(0 0 0 / 44%), 0 0 26px -14px color-mix(in srgb, var(--ambient-1) calc(36% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 26px 64px -20px rgb(0 0 0 / 72%), 0 8px 24px -10px rgb(0 0 0 / 48%), 0 0 36px -18px color-mix(in srgb, var(--ambient-2) calc(38% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--accent) calc(44% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 26px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 20%);
+  --atmos-module-fog:
+    radial-gradient(calc(110% * var(--glow-size, 115) / 100) calc(70% * var(--glow-size, 115) / 100) at 16% 0%, color-mix(in srgb, var(--ambient-1) calc(28% * var(--glow-intensity, 85) / 100), transparent), transparent 74%),
+    radial-gradient(calc(102% * var(--glow-size, 115) / 100) calc(64% * var(--glow-size, 115) / 100) at 88% 8%, color-mix(in srgb, var(--ambient-2) calc(24% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(138% * var(--glow-size, 115) / 100) calc(72% * var(--glow-size, 115) / 100) at 44% 106%, color-mix(in srgb, var(--ambient-1) calc(18% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* Архивный пергамент · День: тёплая свеча и виньетка архива, дым самый деликатный. */
+:root[data-theme="rusty-parchment"][data-mode="light"] {
+  --atmos-shadow-card: 0 10px 26px -12px rgb(58 42 24 / 18%), 0 2px 6px -2px rgb(58 42 24 / 9%), 0 0 20px -12px color-mix(in srgb, var(--ambient-1) calc(26% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 14px 32px -14px rgb(58 42 24 / 22%), 0 3px 8px -3px rgb(58 42 24 / 11%), 0 0 22px -14px color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 22px 54px -20px rgb(58 42 24 / 26%), 0 8px 20px -10px rgb(58 42 24 / 13%), 0 0 28px -16px color-mix(in srgb, var(--ambient-2) calc(28% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent), 0 8px 18px -8px color-mix(in srgb, var(--accent) calc(34% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 22px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 58%);
+  --atmos-module-fog:
+    radial-gradient(calc(106% * var(--glow-size, 115) / 100) calc(64% * var(--glow-size, 115) / 100) at 18% 2%, color-mix(in srgb, var(--ambient-1) calc(15% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(96% * var(--glow-size, 115) / 100) calc(58% * var(--glow-size, 115) / 100) at 86% 10%, color-mix(in srgb, var(--ambient-2) calc(12% * var(--glow-intensity, 85) / 100), transparent), transparent 80%),
+    radial-gradient(calc(134% * var(--glow-size, 115) / 100) calc(66% * var(--glow-size, 115) / 100) at 46% 104%, color-mix(in srgb, var(--ambient-1) calc(11% * var(--glow-intensity, 85) / 100), transparent), transparent 82%);
+}
+
+/* Изумрудный омут · Ночь: зелёный туман воды по центру сверху, латунный рим справа. */
+:root[data-theme="rusty-lake"][data-mode="dark"] {
+  --atmos-shadow-card: 0 12px 30px -10px rgb(0 0 0 / 60%), 0 2px 8px -2px rgb(0 0 0 / 40%), 0 0 24px -12px color-mix(in srgb, var(--ambient-1) calc(36% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 16px 38px -16px rgb(0 0 0 / 66%), 0 3px 10px -4px rgb(0 0 0 / 44%), 0 0 28px -14px color-mix(in srgb, var(--ambient-1) calc(40% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 26px 64px -20px rgb(0 0 0 / 72%), 0 8px 24px -10px rgb(0 0 0 / 48%), 0 0 38px -18px color-mix(in srgb, var(--ambient-2) calc(40% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--accent) calc(48% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 26px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 22%);
+  --atmos-module-fog:
+    radial-gradient(calc(120% * var(--glow-size, 115) / 100) calc(76% * var(--glow-size, 115) / 100) at 46% -10%, color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), transparent 74%),
+    radial-gradient(calc(100% * var(--glow-size, 115) / 100) calc(62% * var(--glow-size, 115) / 100) at 94% 6%, color-mix(in srgb, var(--ambient-2) calc(24% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(144% * var(--glow-size, 115) / 100) calc(74% * var(--glow-size, 115) / 100) at 48% 108%, color-mix(in srgb, var(--ambient-1) calc(20% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* Изумрудный омут · День: прохладная вода и латунь, туман на уровне бумаги. */
+:root[data-theme="rusty-lake"][data-mode="light"] {
+  --atmos-shadow-card: 0 10px 26px -12px rgb(18 45 36 / 18%), 0 2px 6px -2px rgb(18 45 36 / 9%), 0 0 20px -12px color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 14px 32px -14px rgb(18 45 36 / 22%), 0 3px 8px -3px rgb(18 45 36 / 11%), 0 0 24px -14px color-mix(in srgb, var(--ambient-1) calc(34% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 22px 54px -20px rgb(18 45 36 / 26%), 0 8px 20px -10px rgb(18 45 36 / 14%), 0 0 30px -16px color-mix(in srgb, var(--ambient-2) calc(32% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 8px 20px -8px color-mix(in srgb, var(--accent) calc(38% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 24px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 60%);
+  --atmos-module-fog:
+    radial-gradient(calc(114% * var(--glow-size, 115) / 100) calc(68% * var(--glow-size, 115) / 100) at 40% -8%, color-mix(in srgb, var(--ambient-1) calc(17% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(94% * var(--glow-size, 115) / 100) calc(56% * var(--glow-size, 115) / 100) at 92% 6%, color-mix(in srgb, var(--ambient-2) calc(13% * var(--glow-intensity, 85) / 100), transparent), transparent 80%),
+    radial-gradient(calc(138% * var(--glow-size, 115) / 100) calc(68% * var(--glow-size, 115) / 100) at 50% 106%, color-mix(in srgb, var(--ambient-1) calc(12% * var(--glow-intensity, 85) / 100), transparent), transparent 82%);
+}
+
+/* Северное сияние · Ночь: бирюзово-фиолетовая аврора, люминесцентная стеклянная глубина. */
+:root[data-theme="midnight-glow"][data-mode="dark"] {
+  --atmos-shadow-card: 0 12px 32px -10px rgb(0 0 0 / 68%), 0 2px 8px -2px rgb(0 0 0 / 46%), 0 0 26px -12px color-mix(in srgb, var(--ambient-1) calc(46% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 16px 40px -16px rgb(0 0 0 / 74%), 0 3px 10px -4px rgb(0 0 0 / 50%), 0 0 30px -14px color-mix(in srgb, var(--ambient-1) calc(50% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 26px 68px -20px rgb(0 0 0 / 80%), 0 8px 24px -10px rgb(0 0 0 / 54%), 0 0 40px -18px color-mix(in srgb, var(--ambient-2) calc(48% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 8px 24px -8px color-mix(in srgb, var(--accent) calc(54% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 28px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 26%);
+  --atmos-module-fog:
+    radial-gradient(calc(126% * var(--glow-size, 115) / 100) calc(80% * var(--glow-size, 115) / 100) at 18% -12%, color-mix(in srgb, var(--ambient-1) calc(36% * var(--glow-intensity, 85) / 100), transparent), transparent 72%),
+    radial-gradient(calc(108% * var(--glow-size, 115) / 100) calc(68% * var(--glow-size, 115) / 100) at 88% -4%, color-mix(in srgb, var(--ambient-2) calc(32% * var(--glow-intensity, 85) / 100), transparent), transparent 74%),
+    radial-gradient(calc(150% * var(--glow-size, 115) / 100) calc(78% * var(--glow-size, 115) / 100) at 52% 110%, color-mix(in srgb, var(--ambient-2) calc(22% * var(--glow-intensity, 85) / 100), transparent), transparent 78%);
+}
+
+/* Северное сияние · День: светлая бирюза и индиго — мягкая дымка, не заливающая текст. */
+:root[data-theme="midnight-glow"][data-mode="light"] {
+  --atmos-shadow-card: 0 10px 26px -12px rgb(16 42 68 / 18%), 0 2px 6px -2px rgb(16 42 68 / 9%), 0 0 22px -12px color-mix(in srgb, var(--ambient-1) calc(32% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 14px 32px -14px rgb(16 42 68 / 22%), 0 3px 8px -3px rgb(16 42 68 / 11%), 0 0 26px -14px color-mix(in srgb, var(--ambient-1) calc(36% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 22px 56px -20px rgb(16 42 68 / 26%), 0 8px 20px -10px rgb(16 42 68 / 14%), 0 0 32px -16px color-mix(in srgb, var(--ambient-2) calc(34% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent), 0 8px 20px -8px color-mix(in srgb, var(--accent) calc(40% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 24px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 64%);
+  --atmos-module-fog:
+    radial-gradient(calc(118% * var(--glow-size, 115) / 100) calc(70% * var(--glow-size, 115) / 100) at 20% -10%, color-mix(in srgb, var(--ambient-1) calc(19% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(100% * var(--glow-size, 115) / 100) calc(60% * var(--glow-size, 115) / 100) at 88% -2%, color-mix(in srgb, var(--ambient-2) calc(15% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(142% * var(--glow-size, 115) / 100) calc(70% * var(--glow-size, 115) / 100) at 50% 108%, color-mix(in srgb, var(--ambient-2) calc(12% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* Журнальный лист · День: галерейное солнце справа сверху и чернильно-кобальтовая тень слева. */
+:root[data-theme="editorial-light"][data-mode="light"] {
+  --atmos-shadow-card: 0 10px 28px -12px rgb(24 26 32 / 20%), 0 2px 6px -2px rgb(24 26 32 / 9%), 0 0 20px -12px color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 14px 34px -14px rgb(24 26 32 / 24%), 0 3px 8px -3px rgb(24 26 32 / 11%), 0 0 24px -14px color-mix(in srgb, var(--ambient-1) calc(32% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 22px 56px -20px rgb(24 26 32 / 28%), 0 8px 20px -10px rgb(24 26 32 / 14%), 0 0 30px -16px color-mix(in srgb, var(--ambient-2) calc(30% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 8px 20px -8px color-mix(in srgb, var(--accent) calc(36% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 24px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 66%);
+  --atmos-module-fog:
+    radial-gradient(calc(116% * var(--glow-size, 115) / 100) calc(66% * var(--glow-size, 115) / 100) at 88% -6%, color-mix(in srgb, var(--ambient-1) calc(18% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(100% * var(--glow-size, 115) / 100) calc(62% * var(--glow-size, 115) / 100) at 4% 4%, color-mix(in srgb, var(--ambient-2) calc(13% * var(--glow-intensity, 85) / 100), transparent), transparent 80%),
+    radial-gradient(calc(136% * var(--glow-size, 115) / 100) calc(64% * var(--glow-size, 115) / 100) at 46% 106%, color-mix(in srgb, var(--ambient-2) calc(10% * var(--glow-intensity, 85) / 100), transparent), transparent 82%);
+}
+
+/* Журнальный лист · Ночь: янтарная лампа и кобальтовая тень, типографическая глубина. */
+:root[data-theme="editorial-light"][data-mode="dark"] {
+  --atmos-shadow-card: 0 12px 30px -10px rgb(0 0 0 / 62%), 0 2px 8px -2px rgb(0 0 0 / 42%), 0 0 22px -12px color-mix(in srgb, var(--ambient-1) calc(34% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 16px 38px -16px rgb(0 0 0 / 68%), 0 3px 10px -4px rgb(0 0 0 / 46%), 0 0 26px -14px color-mix(in srgb, var(--ambient-1) calc(38% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 26px 64px -20px rgb(0 0 0 / 74%), 0 8px 24px -10px rgb(0 0 0 / 50%), 0 0 36px -18px color-mix(in srgb, var(--ambient-2) calc(36% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 44%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--accent) calc(42% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 26px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 22%);
+  --atmos-module-fog:
+    radial-gradient(calc(120% * var(--glow-size, 115) / 100) calc(74% * var(--glow-size, 115) / 100) at 84% -8%, color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), transparent 74%),
+    radial-gradient(calc(102% * var(--glow-size, 115) / 100) calc(64% * var(--glow-size, 115) / 100) at 6% 2%, color-mix(in srgb, var(--ambient-2) calc(24% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(140% * var(--glow-size, 115) / 100) calc(72% * var(--glow-size, 115) / 100) at 50% 108%, color-mix(in srgb, var(--ambient-2) calc(18% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* КПК Зоны · Ночь: оливково-янтарная дымка радара и жёсткая инструментальная глубина. */
+:root[data-theme="stalker-pda"][data-mode="dark"] {
+  --atmos-shadow-card: 0 12px 28px -10px rgb(0 0 0 / 64%), 0 2px 7px -2px rgb(0 0 0 / 44%), 0 0 22px -12px color-mix(in srgb, var(--ambient-1) calc(38% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 15px 36px -16px rgb(0 0 0 / 70%), 0 3px 9px -4px rgb(0 0 0 / 48%), 0 0 26px -14px color-mix(in srgb, var(--ambient-1) calc(42% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 24px 60px -20px rgb(0 0 0 / 76%), 0 8px 22px -10px rgb(0 0 0 / 52%), 0 0 34px -18px color-mix(in srgb, var(--ambient-2) calc(40% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 46%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--accent) calc(46% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 24px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 20%);
+  --atmos-module-fog:
+    radial-gradient(calc(118% * var(--glow-size, 115) / 100) calc(72% * var(--glow-size, 115) / 100) at 24% -8%, color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), transparent 74%),
+    radial-gradient(calc(98% * var(--glow-size, 115) / 100) calc(60% * var(--glow-size, 115) / 100) at 90% 4%, color-mix(in srgb, var(--ambient-2) calc(26% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(146% * var(--glow-size, 115) / 100) calc(74% * var(--glow-size, 115) / 100) at 48% 108%, color-mix(in srgb, var(--ambient-1) calc(18% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+
+/* КПК Зоны · День: оливковая сетка и янтарная дымка, туман почти прозрачный. */
+:root[data-theme="stalker-pda"][data-mode="light"] {
+  --atmos-shadow-card: 0 10px 24px -12px rgb(26 38 28 / 18%), 0 2px 6px -2px rgb(26 38 28 / 9%), 0 0 20px -12px color-mix(in srgb, var(--ambient-1) calc(28% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-tile: 0 14px 30px -14px rgb(26 38 28 / 22%), 0 3px 8px -3px rgb(26 38 28 / 11%), 0 0 22px -14px color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-shadow-float: 0 20px 50px -20px rgb(26 38 28 / 26%), 0 8px 18px -10px rgb(26 38 28 / 13%), 0 0 28px -16px color-mix(in srgb, var(--ambient-2) calc(28% * var(--glow-intensity, 85) / 100), transparent), inset 0 1px 0 var(--atmos-rim-top);
+  --atmos-active-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), 0 8px 18px -8px color-mix(in srgb, var(--accent) calc(34% * var(--glow-intensity, 85) / 100), transparent);
+  --atmos-cta-glow: 0 10px 22px -10px var(--btn-glow, var(--glow)), inset 0 1px 0 rgb(255 255 255 / 58%);
+  --atmos-module-fog:
+    radial-gradient(calc(112% * var(--glow-size, 115) / 100) calc(66% * var(--glow-size, 115) / 100) at 22% -6%, color-mix(in srgb, var(--ambient-1) calc(15% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(92% * var(--glow-size, 115) / 100) calc(54% * var(--glow-size, 115) / 100) at 90% 6%, color-mix(in srgb, var(--ambient-2) calc(12% * var(--glow-intensity, 85) / 100), transparent), transparent 80%),
+    radial-gradient(calc(136% * var(--glow-size, 115) / 100) calc(66% * var(--glow-size, 115) / 100) at 48% 104%, color-mix(in srgb, var(--ambient-1) calc(10% * var(--glow-intensity, 85) / 100), transparent), transparent 82%);
+}
+
+/* ===== v5.90: живой туман Variant B — три центра + боковой bloom, чисто на GPU =====
+   Слои остаются transform/opacity-only; краски задаются один раз здесь.
+   Полностью выключены на «Бумаге», «Ночи», при «Подсветка: Выкл» и «Эффекты: Выкл»;
+   при reduced-motion — статичны (без animation). */
+#app::before {
+  background:
+    radial-gradient(calc(74% * var(--glow-size, 115) / 100) calc(42% * var(--glow-size, 115) / 100) at 16% -2%, color-mix(in srgb, var(--ambient-1) calc(var(--glow-a1) * var(--glow-intensity, 85) / 100 * 1%), transparent), transparent 70%),
+    radial-gradient(calc(68% * var(--glow-size, 115) / 100) calc(38% * var(--glow-size, 115) / 100) at 90% 6%, color-mix(in srgb, var(--ambient-2) calc(var(--glow-a2) * var(--glow-intensity, 85) / 100 * 1%), transparent), transparent 74%),
+    radial-gradient(calc(52% * var(--glow-size, 115) / 100) calc(30% * var(--glow-size, 115) / 100) at 52% 34%, color-mix(in srgb, var(--ambient-1) calc(9% * var(--glow-intensity, 85) / 100), transparent), transparent 80%);
+}
+#ambient-fog .ambient-fog-a {
+  background:
+    radial-gradient(calc(58% * var(--glow-size, 115) / 100) calc(46% * var(--glow-size, 115) / 100) at 22% 20%, color-mix(in srgb, var(--ambient-1) calc(30% * var(--glow-intensity, 85) / 100), transparent), transparent 72%),
+    radial-gradient(calc(42% * var(--glow-size, 115) / 100) calc(36% * var(--glow-size, 115) / 100) at 74% 10%, color-mix(in srgb, var(--ambient-2) calc(24% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(30% * var(--glow-size, 115) / 100) calc(26% * var(--glow-size, 115) / 100) at 50% 44%, color-mix(in srgb, var(--ambient-1) calc(14% * var(--glow-intensity, 85) / 100), transparent), transparent 82%);
+}
+#ambient-fog .ambient-fog-b {
+  background:
+    radial-gradient(calc(50% * var(--glow-size, 115) / 100) calc(42% * var(--glow-size, 115) / 100) at 78% 78%, color-mix(in srgb, var(--ambient-2) calc(26% * var(--glow-intensity, 85) / 100), transparent), transparent 74%),
+    radial-gradient(calc(38% * var(--glow-size, 115) / 100) calc(32% * var(--glow-size, 115) / 100) at 28% 86%, color-mix(in srgb, var(--ambient-1) calc(22% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(26% * var(--glow-size, 115) / 100) calc(22% * var(--glow-size, 115) / 100) at 54% 94%, color-mix(in srgb, var(--ambient-2) calc(12% * var(--glow-intensity, 85) / 100), transparent), transparent 84%);
+}
+#ambient-fog .ambient-fog-top {
+  background:
+    radial-gradient(calc(54% * var(--glow-size, 115) / 100) calc(42% * var(--glow-size, 115) / 100) at 50% -8%, color-mix(in srgb, var(--fog-a) calc(30% * var(--glow-intensity, 85) / 100), transparent), transparent 72%),
+    radial-gradient(calc(38% * var(--glow-size, 115) / 100) calc(30% * var(--glow-size, 115) / 100) at 14% 6%, color-mix(in srgb, var(--fog-b) calc(24% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(34% * var(--glow-size, 115) / 100) calc(26% * var(--glow-size, 115) / 100) at 88% 2%, color-mix(in srgb, var(--fog-a) calc(22% * var(--glow-intensity, 85) / 100), transparent), transparent 78%),
+    radial-gradient(calc(46% * var(--glow-size, 115) / 100) calc(22% * var(--glow-size, 115) / 100) at 64% 16%, color-mix(in srgb, var(--fog-b) calc(16% * var(--glow-intensity, 85) / 100), transparent), transparent 82%);
+}
+#ambient-fog .ambient-fog-bottom {
+  background:
+    radial-gradient(calc(60% * var(--glow-size, 115) / 100) calc(48% * var(--glow-size, 115) / 100) at 50% 108%, color-mix(in srgb, var(--fog-b) calc(26% * var(--glow-intensity, 85) / 100), transparent), transparent 76%),
+    radial-gradient(calc(34% * var(--glow-size, 115) / 100) calc(28% * var(--glow-size, 115) / 100) at 88% 96%, color-mix(in srgb, var(--fog-a) calc(18% * var(--glow-intensity, 85) / 100), transparent), transparent 80%),
+    radial-gradient(calc(30% * var(--glow-size, 115) / 100) calc(24% * var(--glow-size, 115) / 100) at 12% 92%, color-mix(in srgb, var(--fog-b) calc(14% * var(--glow-intensity, 85) / 100), transparent), transparent 82%);
+}
+
+/* v5.90: «Подсветка: Выкл» и «Эффекты: Выкл» гасят всю атмосферу разом —
+   и туман модулей, и гало, и CTA-свечение (включая палитровые переопределения). */
+:root[data-glow="off"][data-theme][data-mode],
+:root[data-fx="off"][data-theme][data-mode],
+:root[data-glow="off"][data-theme],
+:root[data-fx="off"][data-theme],
+:root[data-glow="off"],
+:root[data-fx="off"] {
+  --atmos-module-fog: none;
+  --atmos-active-halo: none;
+  --atmos-cta-glow: none;
+}
+:root[data-glow="off"] #app::before,
+:root[data-fx="off"] #app::before { display: none; }
+
+/* v5.90: reduced-motion — атмосфера статична, без анимаций и переходов. */
+@media (prefers-reduced-motion: reduce) {
+  #app::before { animation: none; transition: none; }
+  #ambient-fog .ambient-fog-a,
+  #ambient-fog .ambient-fog-b,
+  #ambient-fog .ambient-fog-top,
+  #ambient-fog .ambient-fog-bottom { animation: none; }
+}
