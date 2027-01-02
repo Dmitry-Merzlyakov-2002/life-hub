@@ -35,25 +35,35 @@ export const GDELT_TIMESPAN = "24h";
 export const GDELT_TIMEOUT_MS = 4000;
 
 export const NEWS_AUTHORITY_TIERS = Object.freeze({
+  /* v5.95 (4): первый эшелон — издания, которые сами проверяют факты.
+     Bloomberg, NYT, Guardian и Forbes подняты из второго эшелона; развлекательные
+     и справочные издания выведены в третий и в выборку по умолчанию не попадают. */
   tier1: Object.freeze([
     "reuters.com", "bbc.com", "bbc.co.uk", "apnews.com", "ft.com", "economist.com",
+    "bloomberg.com", "nytimes.com", "theguardian.com",
     "nature.com", "science.org", "quantamagazine.org", "technologyreview.com",
     "arstechnica.com", "wired.com", "statnews.com", "n1info.rs", "danas.rs", "rts.rs",
     "nova.rs", "balkaninsight.com", "politika.rs", "vreme.com", "kommersant.ru",
-    "rbc.ru", "vedomosti.ru", "interfax.ru", "tass.ru", "nplus1.ru", "habr.com",
+    "rbc.ru", "vedomosti.ru", "interfax.ru", "tass.ru", "forbes.ru", "nplus1.ru", "habr.com",
     "biomolecula.ru", "naked-science.ru", "meduza.io", "novayagazeta.eu", "themoscowtimes.com"
   ]),
   tier2: Object.freeze([
-    "theguardian.com", "nytimes.com", "washingtonpost.com", "npr.org", "cnn.com",
-    "aljazeera.com", "dw.com", "france24.com", "euronews.com", "bloomberg.com",
+    "washingtonpost.com", "npr.org", "cnn.com",
+    "aljazeera.com", "dw.com", "france24.com", "euronews.com",
     "cnbc.com", "theverge.com", "techcrunch.com", "sciencedaily.com", "newscientist.com",
     "phys.org", "space.com", "nasa.gov", "esa.int", "smithsonianmag.com",
-    "atlasobscura.com", "variety.com", "b92.net", "PC Press", "biznis.rs", "ekapija.com",
-    "nedeljnik.rs", "startit.rs", "netokracija.rs", "klima101.rs", "forbes.ru",
-    "cnews.ru", "vc.ru", "fontanka.ru", "lenta.ru", "dtf.ru", "blic.rs", "telegraf.rs",
-    "informer.rs", "kurir.rs", "sputnikportal.rs", "rt.com", "iz.ru", "rg.ru", "ria.ru"
+    "b92.net", "PC Press", "biznis.rs", "ekapija.com",
+    "nedeljnik.rs", "startit.rs", "netokracija.rs", "klima101.rs",
+    "cnews.ru", "vc.ru", "fontanka.ru", "lenta.ru",
+    "sputnikportal.rs", "rt.com", "iz.ru", "rg.ru", "ria.ru"
   ]),
-  weights: Object.freeze({ tier1: 1.65, tier2: 1.1, unknown: 0.7 })
+  /* v5.95 (4): третий эшелон — городская хроника и развлечения. Материалы
+     остаются доступны, но в утреннюю тройку и в выборку по умолчанию не идут. */
+  tier3: Object.freeze([
+    "atlasobscura.com", "variety.com", "dtf.ru",
+    "kurir.rs", "informer.rs", "blic.rs", "telegraf.rs", "style.rbc.ru"
+  ]),
+  weights: Object.freeze({ tier1: 2.35, tier2: 1.0, unknown: 0.35 })
 });
 
 const AUTHORITY_NAMES = Object.freeze({
@@ -110,8 +120,8 @@ export const NEWS_CURATED_FEEDS = Object.freeze([
   { name: "Space.com", url: "https://www.space.com/feeds/all", region: "world", tier: 2 },
   { name: "NASA", url: "https://www.nasa.gov/rss/dyn/breaking_news.rss", region: "world", tier: 2 },
   { name: "ESA", url: "https://www.esa.int/rssfeed/Our_Activities/Space_News", region: "world", tier: 2 },
-  { name: "Atlas Obscura", url: "https://www.atlasobscura.com/feeds/latest", region: "world", tier: 2 },
-  { name: "Variety", url: "https://variety.com/feed/", region: "world", tier: 2 },
+  { name: "Atlas Obscura", url: "https://www.atlasobscura.com/feeds/latest", region: "world", tier: 3 },
+  { name: "Variety", url: "https://variety.com/feed/", region: "world", tier: 3 },
   { name: "Reuters Technology", url: "https://feeds.reuters.com/reuters/technologyNews", region: "world", tier: 1 },
   /* Serbia — 24 */
   { name: "N1 Serbia", url: "https://n1info.rs/feed/", region: "serbia", tier: 1 },
@@ -123,10 +133,10 @@ export const NEWS_CURATED_FEEDS = Object.freeze([
   { name: "Vreme", url: "https://www.vreme.com/feed/", region: "serbia", tier: 1 },
   { name: "Benchmark.rs", url: "https://www.benchmark.rs/feed/", region: "serbia", tier: 2 },
   { name: "021.rs", url: "https://pcpress.rs/feed/", region: "serbia", tier: 2 },
-  { name: "Blic", url: "https://www.blic.rs/rss/vesti", region: "serbia", tier: 2 },
-  { name: "Telegraf", url: "https://www.telegraf.rs/rss/vesti", region: "serbia", tier: 2 },
+  { name: "Blic", url: "https://www.blic.rs/rss/vesti", region: "serbia", tier: 3 },
+  { name: "Telegraf", url: "https://www.telegraf.rs/rss/vesti", region: "serbia", tier: 3 },
   { name: "Astronomski magazin", url: "https://www.astronomija.org.rs/index.php?format=feed&type=rss", region: "serbia", tier: 2 },
-  { name: "Kurir", url: "https://www.kurir.rs/rss/vesti", region: "serbia", tier: 2 },
+  { name: "Kurir", url: "https://www.kurir.rs/rss/vesti", region: "serbia", tier: 3 },
   { name: "Biznis.rs", url: "https://biznis.rs/feed/", region: "serbia", tier: 2 },
   { name: "Elementarijum CPN", url: "https://elementarium.cpn.rs/feed/", region: "serbia", tier: 2 },
   { name: "Nedeljnik", url: "https://www.nedeljnik.rs/feed/", region: "serbia", tier: 2 },
@@ -156,13 +166,13 @@ export const NEWS_CURATED_FEEDS = Object.freeze([
   { name: "VC.ru", url: "https://vc.ru/rss", region: "russia", tier: 2 },
   { name: "Fontanka", url: "https://www.fontanka.ru/fontanka.rss", region: "russia", tier: 2 },
   { name: "Lenta", url: "https://lenta.ru/rss/news", region: "russia", tier: 2 },
-  { name: "DTF", url: "https://dtf.ru/rss", region: "russia", tier: 2 },
+  { name: "DTF", url: "https://dtf.ru/rss", region: "russia", tier: 3 },
   { name: "RT Russian", url: "https://russian.rt.com/rss", region: "russia", tier: 2 },
   { name: "Izvestia", url: "https://iz.ru/xml/rss/all.xml", region: "russia", tier: 2 },
   { name: "Rossiyskaya Gazeta", url: "https://rg.ru/xml/index.xml", region: "russia", tier: 2 },
   { name: "RIA Novosti", url: "https://ria.ru/export/rss2/archive/index.xml", region: "russia", tier: 2 },
   { name: "Kommersant Science", url: "https://www.kommersant.ru/RSS/section-science.xml", region: "russia", tier: 1 },
-  { name: "RBC Style", url: "https://style.rbc.ru/rss/", region: "russia", tier: 1 }
+  { name: "RBC Style", url: "https://style.rbc.ru/rss/", region: "russia", tier: 3 }
 ]);
 
 /* v5.86 (P1-19): /feed ходит только к известным изданиям — воркер не открытый ретранслятор.
@@ -228,7 +238,7 @@ export function checkNewsRateLimit(ip, now = Date.now(), store = newsRateHits) {
   return { ok: true, retryAfter: 0 };
 }
 
-export const NEWS_WORKER_VERSION = "5.94";
+export const NEWS_WORKER_VERSION = "5.95";
 
 const GOOGLE_TOPIC_QUERIES = Object.freeze({
   world: Object.freeze({
@@ -404,13 +414,24 @@ function newsMatrixTierFor(item) {
   if (inTier("tier2")) return { tier: "tier2", weight: NEWS_AUTHORITY_TIERS.weights.tier2 };
   return { tier: "unknown", weight: NEWS_AUTHORITY_TIERS.weights.unknown };
 }
-function newsMatrixQualityPenalty(title) {
+/* v5.95 (4): штраф знает домен. Гороскопы, аниме, светская хроника, «куда
+   сходить», обзоры гаджетов, промокоды и подборки гасятся до 0.12 и ниже. */
+export const NEWS_PENALIZED_DOMAINS = Object.freeze([
+  "atlasobscura.com", "variety.com", "dtf.ru",
+  "kurir.rs", "informer.rs", "blic.rs", "telegraf.rs", "style.rbc.ru"
+]);
+function newsMatrixQualityPenalty(title, domain = "") {
   const text = String(title || "").toLowerCase();
-  if (/гороскоп|horoscope/.test(text)) return 0.05;
-  if (/обзор\s+(смарт|телефон|ноутбук|наушник|проектор)|смарт-проектор|gadget\s+review|hands-on review/.test(text)) return 0.16;
-  if (/промокод|promo code|coupon|скидк|распродаж|best deals|deal of the day/.test(text)) return 0.28;
+  const host = newsMatrixDomain(domain) || String(domain || "").toLowerCase();
+  if (host && NEWS_PENALIZED_DOMAINS.some(base => host === base || host.endsWith(`.${base}`))) return 0.1;
+  if (/гороскоп|horoscope|астролог|знак зодиака/.test(text)) return 0.05;
+  if (/аниме|манга|отаку|косплей|anime|manga|otaku|viz media|voice actor|cosplay/.test(text)) return 0.06;
+  if (/селебрити|голливуд|реалити|reality show|kardashian|инстаграм|тикток|скандал\w*\s+звезд/.test(text)) return 0.08;
+  if (/достопримечательн|туристическ|куда сходить|путеводител|atlas obscura|travel guide/.test(text)) return 0.1;
+  if (/обзор\s+(смарт|телефон|ноутбук|наушник|проектор)|смарт-проектор|gadget\s+review|hands-on review/.test(text)) return 0.12;
+  if (/промокод|promo code|coupon|скидк|распродаж|best deals|deal of the day/.test(text)) return 0.12;
+  if (/top\s+\d+|best\s+\d+|лучшие\s+\d+|подборка|listicle|топ-\d+|топ \d+/.test(text)) return 0.12;
   if (/^(review|обзор)\s*:|\breview:/.test(text)) return 0.46;
-  if (/top\s+\d+|best\s+\d+|лучшие\s+\d+|подборка|listicle/.test(text)) return 0.55;
   return 1;
 }
 function newsMatrixRecency(publishedAt, now) {
@@ -495,9 +516,12 @@ export function scoreAndClusterNewsCandidates(candidates, { regionId = "world", 
     const coverageCount = Math.max(1, domainSet.length || group.length);
     const authorityScore = Math.max(...group.map(row => newsMatrixTierFor(row).weight));
     const recency = newsMatrixRecency(representative.publishedAt, stamp);
-    const qualityPenalty = Math.min(...group.map(row => newsMatrixQualityPenalty(row.title)));
+    const qualityPenalty = Math.min(...group.map(row => newsMatrixQualityPenalty(row.title, row.domain || row.source)));
     const coverageScore = 1 + Math.log2(Math.max(1, coverageCount));
-    const importanceScore = Number((coverageScore * authorityScore * recency.factor * qualityPenalty * 10).toFixed(3));
+    /* v5.95 (4): подтверждение двумя изданиями или флагманом первого эшелона
+       добавляет весу четверть — так сюжет обгоняет одиночные заметки. */
+    const corroborated = coverageCount >= 2 || authorityScore >= NEWS_AUTHORITY_TIERS.weights.tier1;
+    const importanceScore = Number((coverageScore * authorityScore * recency.factor * qualityPenalty * (corroborated ? 1.25 : 1) * 10).toFixed(3));
     const corroboratingSources = domainSet
       .filter(domain => domain !== representative.domain)
       .sort((a, b) => newsMatrixTierFor({ url: `https://${b}/` }).weight - newsMatrixTierFor({ url: `https://${a}/` }).weight || a.localeCompare(b))
@@ -758,13 +782,24 @@ function parseGdeltArticles(text, regionId) {
   }
   return out;
 }
+/* v5.95 (4): выборка сначала берёт первый эшелон и никогда не тянет третий.
+   Ротация по seed осталась, но только внутри равных по авторитету изданий. */
 function pickCuratedFeeds(regionId, limit, seed = 0) {
-  const pool = NEWS_CURATED_FEEDS.filter(feed => feed.region === regionId);
+  const pool = NEWS_CURATED_FEEDS.filter(feed => feed.region === regionId && Number(feed.tier || 2) !== 3);
   if (!pool.length || limit <= 0) return [];
-  const offset = Math.abs(Math.floor(Number(seed) || 0)) % pool.length;
-  const picked = [];
-  for (let i = 0; i < Math.min(limit, pool.length); i += 1) picked.push(pool[(offset + i) % pool.length]);
-  return picked;
+  const byTier = new Map();
+  for (const feed of pool) {
+    const tier = Number(feed.tier || 2);
+    if (!byTier.has(tier)) byTier.set(tier, []);
+    byTier.get(tier).push(feed);
+  }
+  const ordered = [];
+  for (const tier of [...byTier.keys()].sort((left, right) => left - right)) {
+    const group = byTier.get(tier);
+    const offset = Math.abs(Math.floor(Number(seed) || 0)) % group.length;
+    for (let i = 0; i < group.length; i += 1) ordered.push(group[(offset + i) % group.length]);
+  }
+  return ordered.slice(0, Math.min(limit, ordered.length));
 }
 function dedupeRawCandidates(items) {
   const seen = new Set();

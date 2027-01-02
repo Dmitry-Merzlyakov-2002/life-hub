@@ -47,6 +47,8 @@ export const LOYALTY_SYNC_SECTION = "loyalty_cards";
 export const CLOUD_SECTIONS = Object.freeze([...SYNC_SECTIONS, ...BOOK_SYNC_SECTIONS, LOYALTY_SYNC_SECTION]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
+/* v5.95 (1): при переполненной памяти ждать полный дебаунс нельзя. */
+export const SYNC_QUOTA_RETRY_MS = 150;
 export const SYNC_DB_NAME = "hub_cloud_v1";
 
 /* Поля, которым запрещено покидать устройство. Проверяются рекурсивно по ключу. */
@@ -816,6 +818,11 @@ export function createCloudSync(app) {
     if (!persist()) {
       lastWarning = "Хранилище устройства переполнено: очередь синхронизации не сохранена. Освободите место и повторите.";
       setState({ status: "error", message: lastWarning });
+      /* v5.95 (1): дебаунс в 2,5 с при полной памяти — это карта, которая
+         умирает вместе с вкладкой. Элемент остаётся в памяти очереди и уходит
+         на сервер первым же коротким флашем; сеть для этого не нужна диску. */
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = 0; void flush(); }, SYNC_QUOTA_RETRY_MS);
       return { ok: false, reason: "quota", message: lastWarning };
     }
     return { ok: true };

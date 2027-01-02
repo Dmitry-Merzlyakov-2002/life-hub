@@ -19,6 +19,9 @@
    не трогает DOM; разметка строится через createElement / createElementNS. */
 
 import { createUiIcon } from "../ui_icons.js";
+/* v5.95 (1): журнал диагностики нужен, чтобы «карта сохранилась без миниатюры»
+   было видно в техлоге, а не только в ощущениях. */
+import { recordDiagEvent } from "../storage.js";
 import { recognizeLoyaltyCardFromImage } from "../ai_tutor.js";
 
 import { sealWithPassword, openSealed, sealE2eEnvelope, openE2eEnvelope, mergeE2eRecords, E2E_DOC_IDS } from "../crypto_local.js";
@@ -585,26 +588,44 @@ async function findQrBox(bitmap) {
   } catch { return null; }
 }
 
-/* Компактный dataURL: webp, а где его не умеют кодировать (Safari) — png поменьше. */
+/* Компактный dataURL для localStorage: сторона не больше 320 px, вес — до 75 КБ.
+   v5.95 (1): прежний вырез весил 160–400 КБ и вместе с очередью облака выбивал
+   квоту устройства. Полное фото и так лежит в IndexedDB (hub_cards_db), а сам
+   QR рисуется вектором из card.code — миниатюре достаточно быть узнаваемой. */
+export const QR_PHOTO_MAX_SIDE = 320;
+export const QR_PHOTO_TARGET_BYTES = 75 * 1024;
+
 export async function buildQrPhoto(file) {
   if (!file || typeof createImageBitmap !== "function" || typeof document === "undefined") return "";
   let bitmap = null;
   try {
     bitmap = await createImageBitmap(file);
     const crop = qrCropGeometry(bitmap.width, bitmap.height, await findQrBox(bitmap));
-    for (const scale of [1, 0.75, 0.55]) {
+    const fit = Math.min(1, QR_PHOTO_MAX_SIDE / Math.max(1, crop.size));
+    const attempts = [
+      { scale: fit, type: "image/webp", quality: 0.82 },
+      { scale: fit * 0.8, type: "image/webp", quality: 0.72 },
+      { scale: fit * 0.62, type: "image/jpeg", quality: 0.72 }
+    ];
+    let fallback = "";
+    for (const attempt of attempts) {
       const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = Math.max(1, Math.round(crop.size * scale));
+      canvas.width = canvas.height = Math.max(1, Math.round(crop.size * attempt.scale));
       const context = canvas.getContext("2d");
       if (!context) return "";
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, canvas.width, canvas.height);
+      const scale = canvas.width / Math.max(1, crop.size);
       context.drawImage(bitmap, crop.sx, crop.sy, crop.side, crop.side, crop.inset * scale, crop.inset * scale, crop.draw * scale, crop.draw * scale);
-      let url = canvas.toDataURL("image/webp", 0.85);
-      if (!url.startsWith("data:image/webp")) url = canvas.toDataURL("image/png");
-      if (url.length <= 160000 || scale === 0.55) return cleanQrPhoto(url);
+      let url = canvas.toDataURL(attempt.type, attempt.quality);
+      /* Safari не умеет webp в canvas — честно падаем в png того же размера. */
+      if (attempt.type === "image/webp" && !url.startsWith("data:image/webp")) url = canvas.toDataURL("image/png");
+      const clean = cleanQrPhoto(url);
+      if (!clean) continue;
+      if (clean.length <= QR_PHOTO_TARGET_BYTES) return clean;
+      if (!fallback || clean.length < fallback.length) fallback = clean;
     }
-    return "";
+    return fallback;
   } catch { return ""; }
   finally { try { bitmap?.close?.(); } catch { /* уже закрыт */ } }
 }
@@ -735,6 +756,7 @@ export function normalizeCard(raw) {
   const title = String(raw.title || "").trim().slice(0, 80);
   if (!code || !title) return null;
   const format = CARD_FORMATS.includes(raw.format) ? raw.format : (/^\d{13}$/.test(code) ? "ean13" : "code128");
+  const createdAt = Number(raw.createdAt || 0) || Date.now();
   return {
     id: String(raw.id || `card_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`),
     title,
@@ -746,7 +768,11 @@ export function normalizeCard(raw) {
     accentColor: cardHex(raw.accentColor, "#d8b46a"),
     photo: Boolean(raw.photo),
     ...(format === "qr" && cleanQrPhoto(raw.qrPhoto) ? { qrPhoto: cleanQrPhoto(raw.qrPhoto) } : {}),
-    createdAt: Number(raw.createdAt || 0) || Date.now()
+    createdAt,
+    /* v5.95 (1): метка правки переживает каждое чтение и сохранение. Без неё
+       облачное слияние сравнивало только дату создания, и карта, добавленная
+       минуту назад, проигрывала старой копии с другого устройства. */
+    updatedAt: Math.max(createdAt, Number(raw.updatedAt || 0) || 0)
   };
 }
 
@@ -1379,6 +1405,17 @@ export async function mount(container, ctx = {}) {
   };
   if (typeof window !== "undefined") window.addEventListener("focus", onVaultFocus);
   state.cards = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
+  /* v5.95 (1): карты, которые приехали из облака, появляются в открытом Сейфе
+     без перезагрузки — pull происходит на возврате фокуса и после flush. */
+  const onCardsCloudSynced = () => {
+    try {
+      const stored = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
+      if (JSON.stringify(stored) === JSON.stringify(state.cards)) return;
+      state.cards = stored;
+      if (root.isConnected) paint();
+    } catch { /* перерисовка не критична — данные уже на диске */ }
+  };
+  if (typeof window !== "undefined") window.addEventListener("hub:cloud-synced", onCardsCloudSynced);
 
   const root = el("div", { class: "vault-root", "data-testid": "vault-root" });
   root.addEventListener("pointerdown", onVaultActivity);
@@ -1413,17 +1450,49 @@ export async function mount(container, ctx = {}) {
       if (typeof window !== "undefined") window.removeEventListener("focus", onVaultFocus);
       cashierDialogs.clear();
       void cashierWake.release();
+      /* v5.95 (1): подписка на облако живёт ровно столько же, сколько модуль. */
+      if (typeof window !== "undefined") window.removeEventListener("hub:cloud-synced", onCardsCloudSynced);
       /* v4.4: при уходе из модуля открытый сейф закрывается, пароль и документы стираются. */
       lockDocs();
     }
   };
 
-  function saveCards(next) {
-    state.cards = next;
-    if (!writeJson(VAULT_CARDS_LS, next)) notify("Не удалось сохранить карту.");
-    writeExpiryRadarHints(state.docs, next);
+  /* v5.95 (1): сохранение карт отвечает ДА или НЕТ. Раньше функция молча
+     глотала QuotaExceededError и возвращала undefined, а экран всё равно
+     показывал «Карта сохранена.» — карта исчезала после перезагрузки. */
+  function commitCards(cards) {
+    state.cards = cards;
+    writeExpiryRadarHints(state.docs, cards);
     notifyCardsSync();
     paint();
+  }
+  function saveCards(next) {
+    const cards = (Array.isArray(next) ? next : []).map(normalizeCard).filter(Boolean);
+    if (writeJson(VAULT_CARDS_LS, cards)) { commitCards(cards); return true; }
+    /* Квота: полное фото уже в IndexedDB, а QR рисуется из кода — жертвуем
+       миниатюрой, но не картой. Начинаем с самой тяжёлой. */
+    const stripped = cards.map(card => ({ ...card }));
+    while (stripped.some(card => card.qrPhoto)) {
+      let heaviest = -1;
+      let weight = -1;
+      stripped.forEach((card, index) => {
+        const size = card.qrPhoto ? card.qrPhoto.length : -1;
+        if (size > weight) { weight = size; heaviest = index; }
+      });
+      if (heaviest < 0) break;
+      delete stripped[heaviest].qrPhoto;
+      if (writeJson(VAULT_CARDS_LS, stripped)) {
+        try { recordDiagEvent("vault", "card_save", "stripped_qr"); } catch { /* журнал не критичен */ }
+        commitCards(stripped);
+        return true;
+      }
+    }
+    /* Память переполнена по-настоящему: возвращаем то, что реально лежит
+       на устройстве, и честно говорим об этом. */
+    state.cards = (readJson(VAULT_CARDS_LS, []) || []).map(normalizeCard).filter(Boolean);
+    notify("Память браузера переполнена — карта не сохранилась.");
+    paint();
+    return false;
   }
 
   async function persistDocs(next) {
@@ -2806,8 +2875,15 @@ export async function mount(container, ctx = {}) {
         draft.updatedAt = Date.now();
         const next = existing ? state.cards.map(item => item.id === draft.id ? draft : item) : [...state.cards, draft];
         clearCardTombstone(draft.id);
+        /* v5.95 (1): сначала честное сохранение, и только потом закрытие окна
+           и «Карта сохранена.». Если память отказала — окно остаётся открытым
+           с введёнными данными, чтобы человек не потерял труд. */
+        if (!saveCards(next)) {
+          error.textContent = "Память браузера переполнена — карта не сохранилась.";
+          error.hidden = false;
+          return;
+        }
         dialog.close();
-        saveCards(next);
         const warning = ean13Warning(draft.code, draft.format);
         notify(warning ? `Карта сохранена. ${warning}.` : "Карта сохранена.");
       })();

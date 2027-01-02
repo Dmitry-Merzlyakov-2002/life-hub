@@ -194,24 +194,34 @@ function isTopicRelevantForCell(article, topicId) {
 /* v5.65: прозрачные уровни авторитета. Домены без www; источник без URL
    сопоставляется по короткому имени в scoring-помощнике. */
 export const NEWS_AUTHORITY_TIERS = Object.freeze({
+  /* v5.95 (4): первый эшелон — только те, кто сам проверяет факты. Bloomberg,
+     NYT, Guardian и Forbes подняты сюда из второго; развлекательные и
+     справочные издания (Atlas Obscura, Variety, DTF) ушли из обоих эшелонов. */
   tier1: Object.freeze([
     "reuters.com", "bbc.com", "bbc.co.uk", "apnews.com", "ft.com", "economist.com",
+    "bloomberg.com", "nytimes.com", "theguardian.com",
     "nature.com", "science.org", "quantamagazine.org", "technologyreview.com",
     "arstechnica.com", "wired.com", "statnews.com", "n1info.rs", "danas.rs", "rts.rs",
     "nova.rs", "balkaninsight.com", "politika.rs", "vreme.com", "kommersant.ru",
-    "rbc.ru", "vedomosti.ru", "interfax.ru", "tass.ru", "nplus1.ru", "habr.com",
+    "rbc.ru", "vedomosti.ru", "interfax.ru", "tass.ru", "forbes.ru", "nplus1.ru", "habr.com",
     "biomolecula.ru", "naked-science.ru"
   ]),
   tier2: Object.freeze([
-    "theguardian.com", "nytimes.com", "washingtonpost.com", "npr.org", "cnn.com",
-    "aljazeera.com", "dw.com", "france24.com", "euronews.com", "bloomberg.com",
+    "washingtonpost.com", "npr.org", "cnn.com",
+    "aljazeera.com", "dw.com", "france24.com", "euronews.com",
     "cnbc.com", "theverge.com", "techcrunch.com", "sciencedaily.com", "newscientist.com",
     "phys.org", "space.com", "nasa.gov", "esa.int", "smithsonianmag.com",
-    "atlasobscura.com", "variety.com", "b92.net", "021.rs", "biznis.rs", "ekapija.com",
-    "nedeljnik.rs", "startit.rs", "netokracija.rs", "klima101.rs", "forbes.ru",
-    "cnews.ru", "vc.ru", "fontanka.ru", "lenta.ru", "dtf.ru"
+    "b92.net", "021.rs", "biznis.rs", "ekapija.com",
+    "nedeljnik.rs", "startit.rs", "netokracija.rs", "klima101.rs",
+    "cnews.ru", "vc.ru", "fontanka.ru", "lenta.ru"
   ]),
-  weights: Object.freeze({ tier1: 1.65, tier2: 1.1, unknown: 0.7 })
+  /* v5.95 (4): издания, которые не должны попадать в утреннюю тройку: их
+     материалы либо развлекательные, либо городская справочная мелочь. */
+  tier3: Object.freeze([
+    "atlasobscura.com", "variety.com", "dtf.ru",
+    "kurir.rs", "informer.rs", "blic.rs", "telegraf.rs", "style.rbc.ru"
+  ]),
+  weights: Object.freeze({ tier1: 2.35, tier2: 1.0, unknown: 0.35 })
 });
 
 
@@ -570,13 +580,25 @@ function newsMatrixTierFor(item) {
   if (inTier("tier2")) return { tier: "tier2", weight: NEWS_AUTHORITY_TIERS.weights.tier2 };
   return { tier: "unknown", weight: NEWS_AUTHORITY_TIERS.weights.unknown };
 }
-function newsMatrixQualityPenalty(title) {
+/* v5.95 (4): штраф теперь знает и домен. Гороскопы, аниме-новости, светская
+   хроника, «10 мест, куда сходить», обзоры гаджетов, промокоды и подборки
+   гасятся до 0.12 и ниже — в утреннюю тройку они не проходят. */
+export const NEWS_PENALIZED_DOMAINS = Object.freeze([
+  "atlasobscura.com", "variety.com", "dtf.ru",
+  "kurir.rs", "informer.rs", "blic.rs", "telegraf.rs", "style.rbc.ru"
+]);
+function newsMatrixQualityPenalty(title, domain = "") {
   const text = String(title || "").toLowerCase();
-  if (/гороскоп|horoscope/.test(text)) return 0.05;
-  if (/обзор\s+(смарт|телефон|ноутбук|наушник|проектор)|смарт-проектор|gadget\s+review|hands-on review/.test(text)) return 0.16;
-  if (/промокод|promo code|coupon|скидк|распродаж|best deals|deal of the day/.test(text)) return 0.28;
+  const host = newsMatrixDomain(domain) || String(domain || "").toLowerCase();
+  if (host && NEWS_PENALIZED_DOMAINS.some(base => host === base || host.endsWith(`.${base}`))) return 0.1;
+  if (/гороскоп|horoscope|астролог|знак зодиака/.test(text)) return 0.05;
+  if (/аниме|манга|отаку|косплей|anime|manga|otaku|viz media|voice actor|cosplay/.test(text)) return 0.06;
+  if (/селебрити|голливуд|реалити|reality show|kardashian|инстаграм|тикток|скандал\w*\s+звезд/.test(text)) return 0.08;
+  if (/достопримечательн|туристическ|куда сходить|путеводител|atlas obscura|travel guide/.test(text)) return 0.1;
+  if (/обзор\s+(смарт|телефон|ноутбук|наушник|проектор)|смарт-проектор|gadget\s+review|hands-on review/.test(text)) return 0.12;
+  if (/промокод|promo code|coupon|скидк|распродаж|best deals|deal of the day/.test(text)) return 0.12;
+  if (/top\s+\d+|best\s+\d+|лучшие\s+\d+|подборка|listicle|топ-\d+|топ \d+/.test(text)) return 0.12;
   if (/^(review|обзор)\s*:|\breview:/.test(text)) return 0.46;
-  if (/top\s+\d+|best\s+\d+|лучшие\s+\d+|подборка|listicle/.test(text)) return 0.55;
   return 1;
 }
 function newsMatrixRecency(publishedAt, now) {
@@ -658,9 +680,12 @@ export function scoreAndClusterNewsCandidates(candidates, { regionId = "world", 
     const coverageCount = Math.max(1, domainSet.length || group.length);
     const authorityScore = Math.max(...group.map(row => newsMatrixTierFor(row).weight));
     const recency = newsMatrixRecency(representative.publishedAt, stamp);
-    const qualityPenalty = Math.min(...group.map(row => newsMatrixQualityPenalty(row.title)));
+    const qualityPenalty = Math.min(...group.map(row => newsMatrixQualityPenalty(row.title, row.domain || row.source)));
     const coverageScore = 1 + Math.log2(Math.max(1, coverageCount));
-    const importanceScore = Number((coverageScore * authorityScore * recency.factor * qualityPenalty * 10).toFixed(3));
+    /* v5.95 (4): сюжет, который подтвердили два разных издания (или флагман
+       первого эшелона), получает честную надбавку к весу. */
+    const corroborated = coverageCount >= 2 || authorityScore >= NEWS_AUTHORITY_TIERS.weights.tier1;
+    const importanceScore = Number((coverageScore * authorityScore * recency.factor * qualityPenalty * (corroborated ? 1.25 : 1) * 10).toFixed(3));
     const corroboratingSources = domainSet
       .filter(domain => domain !== representative.domain)
       .sort((a, b) => newsMatrixTierFor({ url: `https://${b}/` }).weight - newsMatrixTierFor({ url: `https://${a}/` }).weight || a.localeCompare(b))
@@ -2550,6 +2575,8 @@ async function gatherNewsMatrix({ base, force, ai, fallbackItems, signal }) {
 /* v5.94 (5): «Утро» просит ровно три главные новости за сутки — без ИИ-курации,
    только матрица воркера, дедуп и разнообразие тем. Функция НИКОГДА не бросает. */
 export const MORNING_TOP_REGIONS = Object.freeze(["world", "serbia", "russia"]);
+/* v5.95 (4): порядок предпочтения для утренней тройки — мир, Россия, Сербия. */
+export const MORNING_REGION_PRIORITY = Object.freeze(["world", "russia", "serbia"]);
 
 export async function fetchMorningTopHeadlines({ limit = 3, timeoutMs = 9500, maxAgeHours = 24, signal = null } = {}) {
   const safeLimit = Math.max(1, Math.min(5, Math.floor(Number(limit) || 3)));
@@ -2557,7 +2584,9 @@ export async function fetchMorningTopHeadlines({ limit = 3, timeoutMs = 9500, ma
   const budget = Math.max(1500, Math.min(9500, Number(timeoutMs) || 9500));
   if (typeof fetch !== "function") return { ok: false, items: [], error: "no-fetch" };
   if (signal?.aborted) return { ok: false, items: [], error: "aborted" };
-  const base = sanitizeWorkerUrl(DEFAULT_NEWS_WORKER_URL);
+  /* v5.95 (4): адрес воркера берём из настроек Новостей, а не только из константы. */
+  const morningPrefs = readJson(NEWS_PREFS_LS, null);
+  const base = sanitizeWorkerUrl(morningPrefs?.workerUrl) || sanitizeWorkerUrl(DEFAULT_NEWS_WORKER_URL);
   const started = Date.now();
   let error = null;
   const collected = [];
@@ -2569,7 +2598,10 @@ export async function fetchMorningTopHeadlines({ limit = 3, timeoutMs = 9500, ma
   settled.forEach((entry, index) => {
     if (entry.status !== "fulfilled" || !entry.value) return;
     try {
-      const cards = parseNewsMatrixPayload(entry.value, MORNING_TOP_REGIONS[index]);
+      /* v5.95 (4): разбор отдаёт объект { cards, poolScanned, outlets }. Раньше
+         код перебирал сам объект как массив, падал и молча отдавал пустоту. */
+      const parsed = parseNewsMatrixPayload(entry.value, MORNING_TOP_REGIONS[index]);
+      const cards = Array.isArray(parsed?.cards) ? parsed.cards : [];
       for (const card of cards) collected.push(card);
     } catch { /* битый регион не ломает соседей */ }
   });
@@ -2580,39 +2612,52 @@ export async function fetchMorningTopHeadlines({ limit = 3, timeoutMs = 9500, ma
   for (const card of collected) {
     if (!card || !card.title || !card.url) continue;
     if (!isFreshNews(card.publishedAt, Math.max(1, ageMs / 3600000), now)) continue;
+    /* v5.95 (4): мусор отсекается до сортировки — гороскопы, аниме, светская
+       хроника и «куда сходить» не имеют шанса попасть в три строки утра. */
+    const quality = Number.isFinite(Number(card.qualityPenalty)) ? Number(card.qualityPenalty) : newsMatrixQualityPenalty(card.title, card.source || card.url);
+    if (quality < 0.5) continue;
+    const tierWeight = newsMatrixTierFor(card).weight;
+    const coverage = Math.max(1, Math.floor(Number(card.coverageCount) || 1));
+    const topicId = String(card.topicId || "");
+    if ((topicId === "unexpected" || topicId === "culture") && coverage < 2 && tierWeight < NEWS_AUTHORITY_TIERS.weights.tier1) continue;
     const titleKey = String(card.title).toLocaleLowerCase("ru").replace(/\s+/g, " ").trim();
     const urlKey = String(card.url).replace(/[#?].*$/, "").replace(/\/$/, "");
     if (seenTitles.has(titleKey) || seenUrls.has(urlKey)) continue;
     seenTitles.add(titleKey);
     seenUrls.add(urlKey);
-    fresh.push(card);
+    fresh.push({ card, quality, tierWeight, coverage });
   }
   if (!fresh.length && !collected.length) error = "empty";
-  fresh.sort((left, right) => (Number(right.importanceScore) || 0) - (Number(left.importanceScore) || 0));
-  /* Разнообразие: сначала по одной истории на тему, потом добираем остальные. */
+  /* v5.95 (4): вес, затем подтверждение, затем авторитет издания, затем свежесть. */
+  fresh.sort((left, right) =>
+    (Number(right.card.importanceScore) || 0) - (Number(left.card.importanceScore) || 0)
+    || right.coverage - left.coverage
+    || right.tierWeight - left.tierWeight
+    || (newsParseTime(right.card.publishedAt) || 0) - (newsParseTime(left.card.publishedAt) || 0));
+  /* Сначала по одной истории из каждого региона (мир → Россия → Сербия),
+     потом добираем лучшие из оставшихся. */
   const picked = [];
-  const usedTopics = new Set();
-  for (const card of fresh) {
+  for (const regionId of MORNING_REGION_PRIORITY) {
     if (picked.length >= safeLimit) break;
-    const topicId = String(card.topicId || "world");
-    if (usedTopics.has(topicId)) continue;
-    usedTopics.add(topicId);
-    picked.push(card);
+    const found = fresh.find(entry => !picked.includes(entry) && String(entry.card.regionId || "") === regionId);
+    if (!found) continue;
+    picked.push(found);
   }
-  for (const card of fresh) {
+  for (const entry of fresh) {
     if (picked.length >= safeLimit) break;
-    if (picked.includes(card)) continue;
-    const topicId = String(card.topicId || "world");
-    if (picked.filter(item => String(item.topicId || "world") === topicId).length >= 2) continue;
-    picked.push(card);
+    if (picked.includes(entry)) continue;
+    picked.push(entry);
   }
-  const items = picked.map(card => ({
+  const items = picked.map(({ card, coverage, tierWeight }) => ({
     id: String(card.id || card.url || card.title).slice(0, 120),
     title: String(card.title).slice(0, 180),
     sphere: (NEWS_REGIONS.find(region => region.id === card.regionId) || {}).title || card.sphereLabel || "Мир",
     subLabel: NEWS_SPHERE_SHORT[card.topicId] || "",
     url: card.url,
     publishedAt: card.publishedAt,
+    source: String(card.source || "").slice(0, 80),
+    coverageCount: coverage,
+    authorityScore: Number(card.authorityScore) || tierWeight,
     importanceScore: Number(card.importanceScore) || 0,
     topicId: String(card.topicId || ""),
     regionId: String(card.regionId || "")

@@ -967,26 +967,55 @@ export async function mount(container, ctx = {}) {
   function attachTabScrollEdges(nodes) {
     for (const node of nodes) {
       if (!node || typeof node.addEventListener !== "function") continue;
-      const update = () => {
+      /* v5.95 (3): «ResizeObserver loop completed with undelivered notifications»
+         возникал потому, что наблюдатель писал data-атрибут прямо в обработчике
+         и тем самым менял раскладку внутри цикла наблюдения. Теперь запись
+         происходит только при реальной смене значения и всегда в следующем кадре. */
+      let pendingFrame = 0;
+      let pendingIsFrame = false;
+      const applyEdges = () => {
+        pendingFrame = 0;
+        if (!node.isConnected) return;
+        let next = "";
         try {
-          node.dataset.scrollEdges = computeTabScrollEdges({
+          next = computeTabScrollEdges({
             scrollLeft: node.scrollLeft || 0,
             clientWidth: node.clientWidth || 0,
             scrollWidth: node.scrollWidth || 0
           });
-        } catch { /* измерение недоступно */ }
+        } catch { return; /* измерение недоступно */ }
+        if (node.dataset.scrollEdges === next) return;
+        try { node.dataset.scrollEdges = next; } catch { /* узел уже убран */ }
       };
-      update();
-      node.addEventListener("scroll", update, { passive: true });
+      const schedule = () => {
+        if (pendingFrame) return;
+        if (typeof requestAnimationFrame === "function") {
+          pendingIsFrame = true;
+          pendingFrame = requestAnimationFrame(applyEdges);
+          return;
+        }
+        pendingIsFrame = false;
+        pendingFrame = setTimeout(applyEdges, 16);
+      };
+      const cancelPending = () => {
+        if (!pendingFrame) return;
+        if (pendingIsFrame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(pendingFrame);
+        else clearTimeout(pendingFrame);
+        pendingFrame = 0;
+        pendingIsFrame = false;
+      };
+      applyEdges();
+      node.addEventListener("scroll", schedule, { passive: true });
       let observer = null;
       try {
         if (typeof ResizeObserver === "function") {
-          observer = new ResizeObserver(update);
+          observer = new ResizeObserver(schedule);
           observer.observe(node);
         }
       } catch { observer = null; }
       tabEdgeCleanups.push(() => {
-        node.removeEventListener("scroll", update);
+        node.removeEventListener("scroll", schedule);
+        cancelPending();
         try { observer?.disconnect(); } catch { /* уже отключён */ }
       });
     }

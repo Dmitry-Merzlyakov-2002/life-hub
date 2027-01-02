@@ -702,6 +702,20 @@ export function morningSphereLabelRu(value) {
   return label || raw;
 }
 
+/* v5.95 (5): подпись источника под заголовком — «РБК · 3 издания».
+   Только факты, без простыни текста и без служебных слаг-имён. */
+export function morningSourceLabel(item) {
+  const source = String(item?.source || "").trim();
+  const count = Math.max(1, Math.floor(Number(item?.coverageCount) || 1));
+  const parts = [];
+  if (source) parts.push(source);
+  if (count >= 2) {
+    const tail = count % 10 === 1 && count % 100 !== 11 ? "издание" : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? "издания" : "изданий";
+    parts.push(`${count} ${tail}`);
+  }
+  return parts.join(" · ");
+}
+
 /* Время публикации в мс: ISO-строка важнее служебного createdAt. */
 function morningHeadlineStamp(item) {
   const published = Date.parse(String(item?.publishedAt || ""));
@@ -710,9 +724,23 @@ function morningHeadlineStamp(item) {
   return Number.isFinite(at) && at > 0 ? at : null;
 }
 
+/* v5.95 (5): у утренней тройки есть вес. Серьёзные темы получают надбавку,
+   развлечения без подтверждения — понижение, а ImportanceScore воркера
+   остаётся главным слагаемым. */
+const MORNING_SERIOUS_TOPICS = Object.freeze(["economy", "world", "russia", "serbia", "ai", "tech", "science", "biotech"]);
+export function morningHeadlineWeight(item) {
+  const base = Number(item?.importanceScore) || 0;
+  const topic = String(item?.topicId || "").toLowerCase();
+  const coverage = Math.max(1, Math.floor(Number(item?.coverageCount) || 1));
+  let factor = 1;
+  if (MORNING_SERIOUS_TOPICS.includes(topic)) factor = 1.15;
+  else if (topic === "unexpected" || topic === "culture") factor = coverage >= 2 ? 1 : 0.6;
+  return base * factor;
+}
+
 export function buildMorningBriefing({
   weatherCache = null, tasks = [], habits = [], newsDigest = [], dueBills = [], expiryRadar = [],
-  now = new Date(), maxHeadlineAgeMs = MORNING_HEADLINE_MAX_AGE_MS
+  now = new Date(), maxHeadlineAgeMs = MORNING_HEADLINE_MAX_AGE_MS, maxHeadlines = 3
 } = {}) {
   const date = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
   const todayIso = localDayKeyFor(date);
@@ -786,13 +814,23 @@ export function buildMorningBriefing({
       title: rhythmText(item.title || item.headline, 160),
       sphere: rhythmText(morningSphereLabelRu(item.sphereLabel || item.sphereTitle || item.sphere || item.sphereId), 40),
       url: rhythmText(item.url, 300),
+      source: rhythmText(item.source || item.publisher || "", 60),
       publishedAt: String(item.publishedAt || item.date || ""),
-      at: Number(item.createdAt || 0) || 0
+      at: Number(item.createdAt || 0) || 0,
+      topicId: String(item.topicId || item.sphereId || "").toLowerCase(),
+      coverageCount: Math.max(1, Math.floor(Number(item.coverageCount) || 1)),
+      importanceScore: Number(item.importanceScore) || 0
     }))
     .filter(item => item.title)
-    .sort((left, right) => String(right.publishedAt).localeCompare(String(left.publishedAt)) || right.at - left.at)
+    /* v5.95 (5): сначала вес и подтверждение, и только потом свежесть — иначе
+       вчерашняя аналитика проигрывала бы случайной заметке, опубликованной час назад. */
+    .sort((left, right) => (morningHeadlineWeight(right) - morningHeadlineWeight(left))
+      || (right.coverageCount - left.coverageCount)
+      || String(right.publishedAt).localeCompare(String(left.publishedAt))
+      || right.at - left.at)
     .filter((item, index, list) => list.findIndex(other => other.title.toLocaleLowerCase("ru") === item.title.toLocaleLowerCase("ru")) === index)
-    .slice(0, 5);
+    /* v5.95 (5): три строки — это утро за 60 секунд, а не лента. */
+    .slice(0, Math.max(1, Math.min(5, Math.floor(Number(maxHeadlines) || 3))));
 
   const bills = rhythmList(dueBills).filter(bill => {
     if (!bill || typeof bill !== "object" || !bill.id) return false;
@@ -2587,6 +2625,9 @@ export function installHub(app, options = {}) {
       const payload = await collectLocalSection("loyalty_cards");
       if (!payload) return;
       cloud.enqueue("loyalty_cards", payload);
+      /* v5.95 (1): не ждём двухсекундный дебаунс. Карта уходит в облако
+         почти сразу — вкладку закрывают быстрее, чем тикает таймер. */
+      setTimeout(() => { void cloud.flush?.(); }, 150);
     } catch (error) { console.warn("loyalty cards not queued", error); }
   }
   window.addEventListener("hub:loyalty-cards", () => { void enqueueLoyaltyCards(); }, globalOpts());
@@ -3062,23 +3103,27 @@ export function installHub(app, options = {}) {
     });
     const refreshBg = el("button", {
       type: "button", class: "hub-rhythm-link", "data-testid": "morning-refresh-bg",
-      text: "Обновить новости 3×7 в фоне"
+      text: "Обновить 3×7 в фоне"
     });
-    const newsLink = el("button", { type: "button", class: "hub-rhythm-link", "data-testid": "morning-news-link", text: "Новости →" });
+    const newsLink = el("button", { type: "button", class: "hub-rhythm-link", "data-testid": "morning-news-link", text: "Все новости →" });
     const paintHeadlines = (items) => {
       headlinesList.replaceChildren();
       for (const item of (Array.isArray(items) ? items : []).slice(0, 5)) {
         const row = el("div", { class: "hub-rhythm-item hub-rhythm-news" });
-        const text = el("span", { class: "hub-rhythm-item-text", text: item.title });
+        /* v5.95 (5): заголовок и подпись источника — одна колонка, тема — справа.
+           Никакой стены подчёркнутого текста: ссылка читается как заголовок. */
+        const main = el("div", { class: "hub-rhythm-news-main" });
         if (item.url) {
-          const link = el("a", {
+          main.append(el("a", {
             class: "hub-rhythm-item-text hub-rhythm-news-link", href: String(item.url),
             target: "_blank", rel: "noopener noreferrer", text: item.title
-          });
-          row.append(link);
+          }));
         } else {
-          row.append(text);
+          main.append(el("span", { class: "hub-rhythm-item-text", text: item.title }));
         }
+        const sourceLine = morningSourceLabel(item);
+        if (sourceLine) main.append(el("span", { class: "hub-rhythm-news-source", text: sourceLine }));
+        row.append(main);
         const sphere = morningSphereLabelRu(item.sphere);
         if (sphere) row.append(el("span", { class: "hub-rhythm-badge", text: sphere }));
         headlinesList.append(row);
@@ -3129,7 +3174,7 @@ export function installHub(app, options = {}) {
           notify("Не удалось запустить сбор новостей — попробуйте позже.");
         } finally {
           refreshBg.disabled = false;
-          refreshBg.textContent = label || "Обновить новости 3×7 в фоне";
+          refreshBg.textContent = label || "Обновить 3×7 в фоне";
         }
       })();
     });
@@ -4614,8 +4659,12 @@ export function installHub(app, options = {}) {
   }
 
   function buildLauncher() {
-    const header = el("div", { class: "hub-header" });
+    const header = el("div", { class: "hub-header hub-header-capsule" });
     const titleRow = el("div", { class: "hub-title-row" });
+    /* v5.95 (2) «Капсула-док»: MONOLITH и приветствие собраны в левом
+       бренд-стеке с акцентной чертой, погода — справа, шесть иконок — парящей
+       пилюлей под ними. */
+    const brandStack = el("div", { class: "hub-brand-stack" });
     const wordmark = el("button", { type: "button", class: "hub-wordmark", "data-testid": "hub-wordmark", "aria-label": "MONOLITH", text: "MONOLITH" });
     /* v5.94: погода переехала в первую строку рядом с MONOLITH, приветствие и дата —
        компактной одной строкой ПОД шестью иконками. Пустых полос больше нет. */
@@ -4707,9 +4756,12 @@ export function installHub(app, options = {}) {
     headActions.append(quickTrigger, searchTrigger, chestBtn, syncBtn, modeBtn, settingsBtn);
     const titleEl = el("h1", { class: "hub-title" }, wordmark);
     /* v5.94: строка 1 — MONOLITH слева и компактная погода справа; строка 2 — шесть
-       осязаемых иконок во всю ширину; строка 3 — приветствие и дата одной строкой. */
-    titleRow.append(titleEl, buildWeatherPill());
+       осязаемых иконок во всю ширину; строка 3 — приветствие и дата одной строкой.
+       v5.95 (2): порядок рядов сохранён как контракт, но приветствие живёт внутри
+       бренд-стека — поэтому сразу после сборки шапки оно переезжает туда, к слову. */
+    titleRow.append(brandStack, buildWeatherPill());
     header.append(titleRow, headActions, greetingRow);
+    brandStack.append(titleEl, greetingRow);
 
     const groups = el("div", { class: "hub-groups" });
     for (const group of HUB_GROUPS) {
@@ -4748,7 +4800,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.94" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.95" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );

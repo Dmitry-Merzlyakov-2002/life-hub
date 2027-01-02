@@ -1687,7 +1687,7 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
 }
 /* ===================== END v5.91: UX-фиксы ===================== */
 
-/* ===================== Sprint v5.94: читалка и произношение ===================== */
+/* ===================== Sprint v5.95: читалка и произношение ===================== */
 {
   const src92 = rel => fs.readFileSync(repoPath(rel), "utf8");
   const load92 = rel => import(new URL("../" + rel, import.meta.url).href);
@@ -1901,8 +1901,8 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
     }
   });
 }
-/* ===================== END v5.94: читалка и произношение ===================== */
-/* ===================== Sprint v5.94: полировка восьми задач ===================== */
+/* ===================== END v5.95: читалка и произношение ===================== */
+/* ===================== Sprint v5.95: полировка восьми задач ===================== */
 {
   const src94 = rel => fs.readFileSync(repoPath(rel), "utf8");
   const bare94 = css => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -1916,7 +1916,7 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
   const px94 = (body, prop) => [...String(body).matchAll(new RegExp(`(?:^|[;{\\s])${prop}:\\s*([^;]+)`, "g"))].at(-1)?.[1].trim() || "";
   /* Модули приложения тянут десятки файлов; в сниппете их нет. Поэтому сначала
      пробуем настоящий импорт, а при неудаче исполняем тот же исходник с
-     отрезанными импортами — ровно так уже делает блок v5.94 для srs.js. */
+     отрезанными импортами — ровно так уже делает блок v5.95 для srs.js. */
   const prep94 = raw => {
     const stubNames = new Set();
     for (const match of raw.matchAll(/^import\s+([\s\S]*?)\s+from\s*"[^"]+";?/gm)) {
@@ -2218,9 +2218,9 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
   });
 
   test("v5.94 инварианты: версия, XSS, Safari, CSS, акцент и шесть иконок", () => {
-    assert.ok(src94("public/js/profile.js").includes('export const APP_VERSION = "5.94";'));
-    assert.ok(src94("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v594-1";'));
-    assert.ok(src94("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v594-1";'));
+    assert.ok(src94("public/js/profile.js").includes('export const APP_VERSION = "5.95";'));
+    assert.ok(src94("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v595-1";'));
+    assert.ok(src94("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v595-1";'));
     const hub = src94("public/js/hub.js");
     assert.ok(!hub.includes("soon"), "в hub.js появился soon");
     assert.doesNotMatch(hub, /^import[^\n]*\.\/modules\//m);
@@ -2257,4 +2257,209 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
     assert.ok(has94(hubCss, ".hub-tile-title", /font-size:\s*16px/), "кегль .hub-tile-title изменился");
   });
 }
-/* ===================== END v5.94: полировка восьми задач ===================== */
+/* ===================== END v5.95: полировка восьми задач ===================== */
+
+/* ===================== v5.95: пять точечных починок и апгрейдов =====================
+   Блок только дописывается в конец файла: ни один существующий тест не меняется.
+   Помощники повторяют технику блока v5.95 — файлы читаются с диска, модули
+   исполняются как есть, а при нехватке пакетов в сниппете импорты отрезаются. */
+const src95 = rel => fs.readFileSync(repoPath(rel), "utf8");
+const bare95 = css => css.replace(/\/\*[\s\S]*?\*\//g, "");
+const blocks95 = (css, selector) => [...bare95(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .filter(match => match[1].split(",").map(part => part.trim()).includes(selector))
+  .map(match => match[2]);
+const has95 = (css, selector, source) => blocks95(css, selector).some(block => source.test(block));
+const rule95 = (css, selector) => blocks95(css, selector).join(";");
+const prep95 = raw => {
+  const stubNames = new Set();
+  for (const match of raw.matchAll(/^import\s+([\s\S]*?)\s+from\s*"[^"]+";?/gm)) {
+    const clause = match[1].replace(/^type\s+/, "");
+    const braced = clause.match(/\{([\s\S]*)\}/);
+    if (braced) {
+      for (const part of braced[1].split(",")) {
+        const name = part.trim().split(/\s+as\s+/).pop()?.trim();
+        if (name && /^[A-Za-z_$][\w$]*$/.test(name)) stubNames.add(name);
+      }
+    }
+    const plain = clause.replace(/\{[\s\S]*\}/, "").replace(/,/g, " ").trim();
+    for (const name of plain.split(/\s+/)) if (/^[A-Za-z_$][\w$]*$/.test(name) && name !== "type") stubNames.add(name);
+  }
+  let text = raw
+    .replace(/^import\s+[\s\S]*?from\s*"[^"]+";?[ \t]*\r?\n/gm, "")
+    .replace(/^export\s+[\s\S]*?from\s*"[^"]+";?[ \t]*\r?\n/gm, "")
+    .replace(/^import\s*"[^"]+";?[ \t]*\r?\n/gm, "");
+  const declared = new Set([...text.matchAll(/\b(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)/g)].map(match => match[1]));
+  text = text.replace(/^export\s*\{([^}]*)\};?[ \t]*$/gm, (line, inner) => {
+    const keep = inner.split(",").map(part => part.trim()).filter(Boolean)
+      .filter(name => declared.has(name.split(/\s+as\s+/)[0].trim()));
+    return keep.length ? `export { ${keep.join(", ")} };` : "";
+  });
+  const stubs = [...stubNames].filter(name => !declared.has(name)).map(name => `const ${name} = undefined;`).join("\n");
+  return stubs ? stubs + "\n" + text : text;
+};
+const load95 = async rel => {
+  try { return await import(new URL("../" + rel, import.meta.url).href); }
+  catch {
+    const source = prep95(src95(rel));
+    return await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+  }
+};
+
+/* ---------- 1. Сейф: метка правки, лёгкий QR, честное сохранение ---------- */
+test("v5.95 задача 1: карты переживают перезагрузку и квоту", async () => {
+  const vault = src95("public/js/modules/vault.js");
+  const merge = await load95("public/js/sync_merge.js");
+  const now = 1_800_000_000_000;
+  const dm = merge.normalizeLoyaltyCard({ id: "dm", title: "Dm", number: "4600000000017", format: "code128", createdAt: now - 5000, updatedAt: now });
+  assert.equal(dm.updatedAt, now, "updatedAt потерян при нормализации");
+  const merged = merge.mergeLoyaltyCards(
+    [{ id: "dm", title: "Dm", code: "4600000000017", format: "code128", createdAt: now - 5000, updatedAt: now }],
+    [{ id: "maxi", title: "Maxi", number: "111", format: "code128", createdAt: now - 9000, updatedAt: now - 9000 },
+     { id: "lidl", title: "Lidl", number: "222", format: "code128", createdAt: now - 8000, updatedAt: now - 8000 }],
+    [], [], now
+  );
+  assert.deepEqual(merged.cards.map(card => card.id).sort(), ["dm", "lidl", "maxi"], "локальная карта Dm не пережила слияние");
+  assert.match(vault, /updatedAt:\s*Math\.max\(createdAt, Number\(raw\.updatedAt \|\| 0\) \|\| 0\)/, "normalizeCard не хранит updatedAt");
+  assert.match(vault, /QR_PHOTO_TARGET_BYTES = 75 \* 1024/, "потолок миниатюры не 75 КБ");
+  assert.match(vault, /QR_PHOTO_MAX_SIDE = 320/, "сторона миниатюры не 320");
+  assert.match(vault, /while \(stripped\.some\(card => card\.qrPhoto\)\)/, "нет запаса прочности по квоте");
+  assert.match(vault, /recordDiagEvent\("vault", "card_save", "stripped_qr"\)/, "нет записи в журнал о снятии миниатюры");
+  assert.match(vault, /if \(!saveCards\(next\)\) \{[\s\S]{0,220}?Память браузера переполнена — карта не сохранилась\./, "диалог не проверяет результат сохранения");
+  assert.ok(vault.indexOf("if (!saveCards(next))") < vault.indexOf('notify(warning ? `Карта сохранена.'), "«Карта сохранена» звучит раньше проверки");
+  assert.match(vault, /window\.addEventListener\("hub:cloud-synced", onCardsCloudSynced\)/, "нет подписки на облако");
+  assert.match(vault, /window\.removeEventListener\("hub:cloud-synced", onCardsCloudSynced\)/, "подписка не снимается");
+  const hubJs = src95("public/js/hub.js");
+  assert.match(hubJs, /cloud\.enqueue\("loyalty_cards", payload\);[\s\S]{0,200}?cloud\.flush\?\.\(\)/, "карты не уходят в облако сразу");
+  const cloud = src95("public/js/cloud_sync.js");
+  assert.match(cloud, /SYNC_QUOTA_RETRY_MS = 150/, "нет короткого повтора при квоте");
+  assert.match(cloud, /reason: "quota"[\s\S]{0,80}|\}, SYNC_QUOTA_RETRY_MS\);/, "очередь не перепланируется");
+});
+
+/* ---------- 2. Шапка «Капсула-док» ---------- */
+test("v5.95 задача 2: шапка Variant 3 — капсула-док", () => {
+  const js = src95("public/js/hub.js");
+  assert.match(js, /class: "hub-header hub-header-capsule"/);
+  assert.match(js, /class: "hub-brand-stack"/);
+  assert.match(js, /brandStack\.append\(titleEl, greetingRow\)/, "приветствие не в бренд-стеке");
+  assert.match(js, /titleRow\.append\(brandStack, buildWeatherPill\(\)\)/, "погода не в первой строке");
+  assert.match(js, /class: "hub-greeting-row hub-greet-meta-row"/);
+  assert.match(js, /class: "hub-weather-pill", "data-testid": "hub-weather-pill"/);
+  assert.match(js, /class: "hub-wordmark", "data-testid": "hub-wordmark"/);
+  const css = src95("public/css/hub.css");
+  assert.ok(has95(css, ".hub-header.hub-header-capsule", /-webkit-backdrop-filter:\s*blur\(14px\)/), "нет webkit-блюра");
+  assert.ok(has95(css, ".hub-header.hub-header-capsule", /backdrop-filter:\s*blur\(14px\)/), "нет блюра");
+  assert.ok(has95(css, ".hub-header.hub-header-capsule", /border-radius:\s*22px/), "карточка шапки не 22px");
+  assert.ok(has95(css, ".hub-header.hub-header-capsule .hub-brand-stack", /border-left:\s*3px solid var\(--accent-fill, var\(--accent\)\)/), "нет акцентной черты 3px");
+  assert.ok(has95(css, ".hub-header.hub-header-capsule .hub-head-actions", /border-radius:\s*999px/), "док не капсула");
+  const btn = rule95(css, ".hub-header.hub-header-capsule .hub-head-actions .hub-icon-btn");
+  assert.match(btn, /width:\s*44px/);
+  assert.match(btn, /height:\s*44px/);
+  assert.match(btn, /border-radius:\s*999px/);
+  assert.match(btn, /background:\s*transparent/);
+  /* контракты v5.57 и v5.95 остаются нетронутыми */
+  const pill = rule95(css, ".hub-weather-pill");
+  assert.match(pill, /min-height:\s*44px/);
+  assert.match(pill, /border-radius:\s*999px/);
+  assert.match(pill, /padding:\s*6px 12px/);
+  assert.match(pill, /font:\s*500 13px\//);
+  assert.ok(has95(css, ".hub-header .hub-title-row", /gap:\s*10px/), "контракт v5.95 сломан");
+  assert.match(js, /header\.append\(titleRow, headActions, greetingRow\)/);
+});
+
+/* ---------- 3. Произношение: троттлинг наблюдателя ---------- */
+test("v5.95 задача 3: ResizeObserver без петли", () => {
+  const js = src95("public/js/modules/pronunciation.js");
+  assert.match(js, /if \(node\.dataset\.scrollEdges === next\) return;/, "нет защиты от лишней записи");
+  assert.match(js, /requestAnimationFrame\(applyEdges\)/, "обновление не в кадре");
+  assert.match(js, /if \(!node\.isConnected\) return;/, "нет проверки живого узла");
+  assert.match(js, /cancelPending\(\);/, "ожидающий кадр не отменяется");
+  assert.match(js, /observer = new ResizeObserver\(schedule\)/, "наблюдатель пишет напрямую");
+  assert.doesNotMatch(js, /new ResizeObserver\(update\)/, "старый прямой обработчик остался");
+});
+
+/* ---------- 4. Новости: авторитет и починка утренней выборки ---------- */
+test("v5.95 задача 4: авторитетные новости важнее кликбейта", async () => {
+  const worker = await load95("workers/monolith-news-worker.js");
+  assert.ok(worker.NEWS_AUTHORITY_TIERS.weights.tier1 >= 2, "вес первого эшелона ниже 2");
+  assert.equal(worker.NEWS_AUTHORITY_TIERS.weights.tier3 === undefined, true);
+  for (const host of ["bloomberg.com", "nytimes.com", "theguardian.com", "forbes.ru"]) {
+    assert.ok(worker.NEWS_AUTHORITY_TIERS.tier1.includes(host), host + " не в первом эшелоне");
+  }
+  for (const host of ["atlasobscura.com", "variety.com", "dtf.ru", "kurir.rs", "informer.rs", "blic.rs", "telegraf.rs", "style.rbc.ru"]) {
+    assert.ok(!worker.NEWS_AUTHORITY_TIERS.tier1.includes(host) && !worker.NEWS_AUTHORITY_TIERS.tier2.includes(host), host + " остался в эшелоне");
+    assert.ok(worker.NEWS_AUTHORITY_TIERS.tier3.includes(host), host + " не в третьем эшелоне");
+  }
+  const news = src95("public/js/modules/news.js");
+  assert.match(news, /weights: Object\.freeze\(\{ tier1: 2\.35, tier2: 1\.0, unknown: 0\.35 \}\)/, "веса не обновлены");
+  assert.match(news, /const parsed = parseNewsMatrixPayload\(entry\.value, MORNING_TOP_REGIONS\[index\]\);/, "разбор ответа не починен");
+  assert.match(news, /const cards = Array\.isArray\(parsed\?\.cards\) \? parsed\.cards : \[\];/, "нет извлечения .cards");
+  assert.match(news, /const base = sanitizeWorkerUrl\(morningPrefs\?\.workerUrl\) \|\| sanitizeWorkerUrl\(DEFAULT_NEWS_WORKER_URL\)/, "адрес воркера не из настроек");
+  assert.match(news, /if \(quality < 0\.5\) continue;/, "мусор не отсекается");
+  assert.match(news, /export async function fetchMorningTopHeadlines\(\{ limit = 3, timeoutMs = 9500, maxAgeHours = 24, signal = null \} = \{\}\)/, "сигнатура утренней выборки изменилась");
+  /* сюжет, подтверждённый двумя изданиями и флагманом, обгоняет одиночную заметку */
+  const rows = [
+    { title: "Центробанк повысил ключевую ставку", url: "https://www.rbc.ru/econ/1", domain: "rbc.ru", source: "РБК", publishedAt: "2027-01-02T09:00:00Z", regionId: "russia", topicId: "economy" },
+    { title: "Центробанк повысил ключевую ставку", url: "https://www.reuters.com/econ/1", domain: "reuters.com", source: "Reuters", publishedAt: "2027-01-02T09:10:00Z", regionId: "russia", topicId: "economy" },
+    { title: "Аниме-фестиваль собрал косплееров", url: "https://example.com/anime", domain: "example.com", source: "Blog", publishedAt: "2027-01-02T11:00:00Z", regionId: "russia", topicId: "culture" }
+  ];
+  const ranked = worker.scoreAndClusterNewsCandidates(rows, { regionId: "russia", topicId: "economy", now: Date.parse("2027-01-02T12:00:00Z") });
+  assert.ok(ranked.length >= 1);
+  assert.equal(ranked[0].authorityScore, worker.NEWS_AUTHORITY_TIERS.weights.tier1);
+  const fluff = ranked.find(item => /Аниме/.test(item.title));
+  assert.ok(!fluff || fluff.importanceScore < ranked[0].importanceScore, "аниме обогнало экономику");
+});
+
+test("v5.95 задача 4: утренняя тройка собирается из .cards без TypeError", async () => {
+  const news = await load95("public/js/modules/news.js");
+  const story = (title, url, regionId, topicId, extra = {}) => ({
+    title, url, regionId, topicId, publishedAt: new Date().toISOString(), coverageCount: 3,
+    importanceScore: 40, qualityPenalty: 1, source: "РБК", ...extra
+  });
+  const payload = {
+    cells: [
+      { regionId: "world", topicId: "economy", stories: [story("Мир: ставки выросли", "https://www.reuters.com/a", "world", "economy", { importanceScore: 55, source: "Reuters" })] },
+      { regionId: "russia", topicId: "economy", stories: [story("Россия: ставки выросли", "https://www.rbc.ru/b", "russia", "economy", { importanceScore: 50, source: "РБК" })] },
+      { regionId: "serbia", topicId: "economy", stories: [story("Сербия: ставки выросли", "https://n1info.rs/c", "serbia", "economy", { importanceScore: 45, source: "N1" })] },
+      { regionId: "russia", topicId: "culture", stories: [story("Аниме-фестиваль в Москве", "https://example.com/anime", "russia", "culture", { importanceScore: 90, qualityPenalty: 0.06, coverageCount: 1, source: "Blog" })] },
+      { regionId: "world", topicId: "unexpected", stories: [story("Atlas Obscura: тайны улочек", "https://www.atlasobscura.com/x", "world", "unexpected", { importanceScore: 80, qualityPenalty: 0.1, coverageCount: 1, source: "Atlas Obscura" })] }
+    ]
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) });
+  try {
+    const result = await news.fetchMorningTopHeadlines({ limit: 3, timeoutMs: 2000 });
+    assert.equal(result.ok, true, "утренняя выборка пуста");
+    assert.ok(result.items.length <= 3, "больше трёх заголовков");
+    assert.ok(result.items.length >= 1);
+    for (const item of result.items) {
+      assert.doesNotMatch(item.title, /Аниме|Atlas Obscura/, "мусор в утренней тройке: " + item.title);
+    }
+    assert.match(result.items[0].title, /Мир|Россия|Сербия/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+/* ---------- 5. Утренний брифинг: серьёзное выше свежего мусора ---------- */
+test("v5.95 задача 5: утро ранжирует смысл выше аниме", async () => {
+  const hub = await load95("public/js/hub.js");
+  const now = new Date("2027-01-02T12:00:00Z");
+  const brief = hub.buildMorningBriefing({
+    newsDigest: [
+      { title: "Свежайшее аниме-шоу", sphere: "culture", topicId: "culture", importanceScore: 6, coverageCount: 1, publishedAt: "2027-01-02T11:40:00Z" },
+      { title: "Экономика: ставка выросла", sphere: "economy", topicId: "economy", importanceScore: 42, coverageCount: 3, publishedAt: "2027-01-02T06:00:00Z" },
+      { title: "Россия: новые меры", sphere: "russia", topicId: "russia", importanceScore: 38, coverageCount: 2, publishedAt: "2027-01-02T07:00:00Z" },
+      { title: "Четвёртая новость", sphere: "world", topicId: "world", importanceScore: 10, coverageCount: 1, publishedAt: "2027-01-02T08:00:00Z" }
+    ],
+    now
+  });
+  assert.ok(brief.headlines.items.length <= 3, "утро показывает больше трёх строк");
+  assert.equal(brief.headlines.items[0].sphere, "Экономика");
+  assert.equal(brief.headlines.items[1].sphere, "Россия");
+  assert.ok(!brief.headlines.items.some(item => /аниме/i.test(item.title)), "аниме попало в утро");
+  assert.equal(brief.headlines.total, brief.headlines.items.length);
+  const css = src95("public/css/hub.css");
+  const link = rule95(css, ".hub-rhythm-news .hub-rhythm-news-link");
+  assert.match(link, /text-decoration:\s*none/, "подчёркивание вернулось");
+  assert.ok(has95(css, ".hub-rhythm-news .hub-rhythm-item", /padding:\s*10px 0/), "строки без отступа");
+  assert.ok(has95(css, ".hub-rhythm-headline-actions .hub-rhythm-link", /min-height:\s*44px/), "кнопки подвала ниже 44px");
+  assert.ok(has95(css, ".hub-rhythm-headline-actions .hub-rhythm-link", /border-radius:\s*999px/), "кнопки подвала не пилюли");
+});
