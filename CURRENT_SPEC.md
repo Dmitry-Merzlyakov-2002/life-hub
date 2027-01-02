@@ -1,4 +1,8 @@
-# CURRENT_SPEC — earApp v5.95
+# CURRENT_SPEC — earApp v5.96
+
+## v5.96 — Фоновый Web Push через Cloudflare Worker (VAPID + RFC 8291 + Cron) для уведомлений на заблокированном телефоне и Mi Band
+
+- Версии: `APP_VERSION=APP_RELEASE=5.96`, `SHELL_CACHE=ear-shell-v596-1` (119 путей); `SHELL_PATHS` идентичен в `sw.js` и `offline.js`, `./data/library.json` последним; иконки, данные, аудио, шрифты и `daily_phrases.js` не изменялись.
 
 ## v5.95 — Фикс сохранения и облака скидочных карт, шапка Хаба «Капсула-док», приоритет авторитетных СМИ в Новостях и чистый топ-3 в «Утре · 60 с»
 

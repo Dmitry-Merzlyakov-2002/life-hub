@@ -17,7 +17,7 @@
 
 "use strict";
 
-const SHELL_CACHE = "ear-shell-v595-1";
+const SHELL_CACHE = "ear-shell-v596-1";
 /* v4.5: записи природы кешируются лениво, отдельно от оболочки — в SHELL_PATHS их нет. */
 const AMBIENCE_CACHE = "ear-ambience-v1";
 /* v5.23: 30 студийных лупов + 2 synth-only канала — отдельный ленивый кэш; в SHELL_PATHS аудио нет. */
@@ -592,6 +592,73 @@ function reminderLaunchURL(reminder, action) {
   params.set("reminderTime", String(reminder.time || ""));
   return "./?" + params.toString();
 }
+
+/* v5.96: push с сервера. Браузер сам расшифровывает полезную нагрузку (RFC 8291),
+   приложение при этом может быть закрыто или экран заблокирован. */
+function readPushPayload(event) {
+  try {
+    const data = event && event.data;
+    if (data && typeof data.json === "function") {
+      try {
+        const parsed = data.json();
+        if (parsed && typeof parsed === "object") return parsed;
+      } catch { /* битый JSON — пробуем текст */ }
+    }
+    if (data && typeof data.text === "function") {
+      const text = String(data.text() || "").trim();
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed === "object") return parsed;
+        } catch { return { body: text }; }
+      }
+    }
+  } catch { /* повреждённые данные — уходим в спокойный дефолт */ }
+  return { title: "MONOLITH", body: "Новое напоминание" };
+}
+
+function pushNotificationOptions(payload) {
+  const kind = payload && REMINDER_MODULES[payload.kind] ? payload.kind : "";
+  const key = String((payload && payload.key) || "");
+  return {
+    body: String((payload && payload.body) || ""),
+    tag: key || "monolith-push",
+    icon: "./icons/icon-192.png",
+    badge: "./icons/icon-192.png",
+    silent: false,
+    vibrate: [200, 100, 200],
+    renotify: true,
+    timestamp: Date.now(),
+    data: {
+      kind,
+      id: String((payload && payload.id) || ""),
+      key,
+      time: String((payload && payload.time) || ""),
+      url: String((payload && payload.url) || "")
+    },
+    actions: kind === "english"
+      ? [{ action: "open", title: "Открыть" }, { action: "snooze", title: "+15 мин" }]
+      : [{ action: "done", title: "Готово" }, { action: "snooze", title: "+15 мин" }]
+  };
+}
+
+self.addEventListener("push", event => {
+  const payload = readPushPayload(event);
+  const title = String((payload && payload.title) || "MONOLITH");
+  const options = pushNotificationOptions(payload);
+  event.waitUntil((async () => {
+    try {
+      await self.registration.showNotification(title, options);
+    } catch { /* нет разрешения — молчим, как и с локальными напоминаниями */ }
+    if (!options.data.key) return;
+    try {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) {
+        try { client.postMessage({ type: "PUSH_FIRED", key: options.data.key }); } catch { /* окно уже закрыто */ }
+      }
+    } catch { /* клиентов нет — это не ошибка */ }
+  })());
+});
 
 self.addEventListener("notificationclick", event => {
   event.notification?.close?.();

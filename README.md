@@ -143,6 +143,10 @@ Paper Mode, Night reading surface, AWL-приоритет, IELTS Speaking 4-3-2,
 
 
 
+## MONOLITH v5.96
+
+Фоновый Web Push через Cloudflare Worker (VAPID + RFC 8291 + Cron) для уведомлений на заблокированном телефоне и Mi Band
+
 ## MONOLITH v5.95
 
 Фикс сохранения и облака скидочных карт, шапка Хаба «Капсула-док», приоритет авторитетных СМИ в Новостях и чистый топ-3 в «Утре · 60 с»

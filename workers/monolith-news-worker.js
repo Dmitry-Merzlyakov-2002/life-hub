@@ -238,7 +238,7 @@ export function checkNewsRateLimit(ip, now = Date.now(), store = newsRateHits) {
   return { ok: true, retryAfter: 0 };
 }
 
-export const NEWS_WORKER_VERSION = "5.95";
+export const NEWS_WORKER_VERSION = "5.96";
 
 const GOOGLE_TOPIC_QUERIES = Object.freeze({
   world: Object.freeze({
@@ -1041,12 +1041,497 @@ async function handleTopic(request, url) {
   });
 }
 
-async function routeNewsRequest(request, env) {
+/* ===================== v5.96: Web Push на чистом Web Crypto =====================
+   VAPID (RFC 8292, ES256 JWT) и шифрование полезной нагрузки RFC 8291 aes128gcm.
+   Никаких npm-зависимостей: только crypto.subtle и crypto.getRandomValues, поэтому
+   код одинаково работает на Cloudflare Workers и в Node.js >= 20. */
+
+export const PUSH_DEFAULT_VAPID_SUBJECT = "mailto:monolith@example.com";
+export const PUSH_DEVICES_KEY = "push:devices";
+export const PUSH_MAX_DEVICES = 20;
+export const PUSH_MAX_REMINDERS = 40;
+export const PUSH_SUB_TTL_SECONDS = 90 * 86400;
+export const PUSH_FIRED_TTL_MS = 7 * 86400 * 1000;
+export const PUSH_DUE_WINDOW_MIN = 15;
+export const PUSH_CONTENT_ENCODING = "aes128gcm";
+/* Белый список служб доставки: всё остальное — SSRF, даже если https. */
+export const PUSH_ALLOWED_HOSTS = Object.freeze([
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "updates.push.services.mozilla.com",
+  "web.push.apple.com",
+  "notify.windows.com"
+]);
+export const PUSH_ALLOWED_SUFFIXES = Object.freeze([
+  ".push.apple.com",
+  ".notify.windows.com",
+  ".push.services.mozilla.com"
+]);
+export const PUSH_REMINDER_KINDS = Object.freeze(["task", "habit", "english", "vault"]);
+export const PUSH_MODULE_BY_KIND = Object.freeze({ task: "planner", habit: "habits", english: "english_studio", vault: "vault" });
+
+const PUSH_UTF8 = new TextEncoder();
+
+function pushUtf8(value) { return PUSH_UTF8.encode(String(value == null ? "" : value)); }
+
+function pushConcat(parts) {
+  let size = 0;
+  for (const part of parts) size += part.length;
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+}
+
+export function b64urlEncode(value) {
+  const bytes = value instanceof Uint8Array ? value : new Uint8Array(value || new ArrayBuffer(0));
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function b64urlDecode(value) {
+  const text = String(value || "").trim().replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  if (!text) return new Uint8Array(0);
+  const padded = text + "=".repeat((4 - (text.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/* SSRF-защита: только https, без учётных данных, без localhost и без сырых IP,
+   и только известные службы доставки push. */
+export function isAllowedPushEndpoint(value) {
+  let url;
+  try { url = new URL(String(value || "").trim()); } catch { return false; }
+  if (url.protocol !== "https:") return false;
+  if (url.username || url.password) return false;
+  const host = String(url.hostname || "").toLowerCase();
+  if (!host) return false;
+  if (host === "localhost" || host.endsWith(".localhost")) return false;
+  if (host.startsWith("[") || host.includes(":")) return false;
+  if (/^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/.test(host)) return false;
+  if (PUSH_ALLOWED_HOSTS.includes(host)) return true;
+  return PUSH_ALLOWED_SUFFIXES.some(suffix => host.endsWith(suffix));
+}
+
+async function hmacSha256(keyBytes, dataBytes) {
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", key, dataBytes);
+  return new Uint8Array(signature);
+}
+
+export async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", pushUtf8(value));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/* VAPID (RFC 8292): ES256 JWT, подпись — raw r||s, ровно как ждёт push-служба. */
+export async function buildVapidAuthHeader({ endpoint, subject, publicKeyB64, privateJwkJson, expSec = 43200, nowSec } = {}) {
+  const audience = new URL(String(endpoint || "")).origin;
+  const issued = Number.isFinite(Number(nowSec)) ? Math.floor(Number(nowSec)) : Math.floor(Date.now() / 1000);
+  const lifetime = Number.isFinite(Number(expSec)) ? Math.max(1, Math.floor(Number(expSec))) : 43200;
+  const header = { typ: "JWT", alg: "ES256" };
+  const payload = {
+    aud: audience,
+    exp: issued + lifetime,
+    sub: String(subject || PUSH_DEFAULT_VAPID_SUBJECT)
+  };
+  const signingInput = `${b64urlEncode(pushUtf8(JSON.stringify(header)))}.${b64urlEncode(pushUtf8(JSON.stringify(payload)))}`;
+  const jwk = typeof privateJwkJson === "string" ? JSON.parse(privateJwkJson) : privateJwkJson;
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, pushUtf8(signingInput));
+  return `vapid t=${signingInput}.${b64urlEncode(new Uint8Array(signature))}, k=${String(publicKeyB64 || "")}`;
+}
+
+/* RFC 8291 aes128gcm: ECDH P-256 + HKDF-SHA256 + AES-128-GCM.
+   Тело записи — RFC 8188: salt(16) || rs(4, BE) || idlen(1) || as_public(65) || ciphertext. */
+export async function encryptWebPushPayload(plaintext, { p256dh, auth } = {}) {
+  const uaPublic = b64urlDecode(p256dh);
+  if (uaPublic.length !== 65 || uaPublic[0] !== 0x04) throw new Error("invalid p256dh");
+  const authSecret = b64urlDecode(auth);
+  if (authSecret.length !== 16) throw new Error("invalid auth secret");
+  const ephemeral = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const sharedBits = await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, ephemeral.privateKey, 256);
+  const sharedSecret = new Uint8Array(sharedBits);
+  /* HKDF-Expand(auth_secret, ecdh_secret) -> PRK_key */
+  const prkKey = await hmacSha256(authSecret, sharedSecret);
+  const keyInfo = pushConcat([pushUtf8("WebPush: info\u0000"), uaPublic, asPublic]);
+  const ikm = await hmacSha256(prkKey, pushConcat([keyInfo, new Uint8Array([0x01])]));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const prk = await hmacSha256(salt, ikm);
+  const cek = (await hmacSha256(prk, pushConcat([pushUtf8("Content-Encoding: aes128gcm\u0000"), new Uint8Array([0x01])]))).slice(0, 16);
+  const nonce = (await hmacSha256(prk, pushConcat([pushUtf8("Content-Encoding: nonce\u0000"), new Uint8Array([0x01])]))).slice(0, 12);
+  const padded = pushConcat([pushUtf8(plaintext), new Uint8Array([0x02])]);
+  const aesKey = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, tagLength: 128 }, aesKey, padded));
+  const recordSize = new Uint8Array([0x00, 0x00, 0x10, 0x00]);
+  return pushConcat([salt, recordSize, new Uint8Array([asPublic.length]), asPublic, ciphertext]);
+}
+
+export function normalizePushSubscription(value) {
+  const endpoint = String(value?.endpoint || "").trim();
+  if (!isAllowedPushEndpoint(endpoint)) return null;
+  const p256dh = String(value?.keys?.p256dh || "").trim();
+  const auth = String(value?.keys?.auth || "").trim();
+  if (b64urlDecode(p256dh).length !== 65) return null;
+  if (b64urlDecode(auth).length !== 16) return null;
+  return { endpoint, keys: { p256dh, auth } };
+}
+
+export function normalizePushReminder(value) {
+  const kind = PUSH_REMINDER_KINDS.includes(String(value?.kind || "")) ? String(value.kind) : "";
+  if (!kind) return null;
+  const date = String(value?.date || "").trim();
+  const time = String(value?.time || "").trim();
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)) return null;
+  if (!/^[0-9]{2}:[0-9]{2}$/.test(time)) return null;
+  const key = String(value?.key || "").slice(0, 160);
+  if (!key) return null;
+  return {
+    kind,
+    id: String(value?.id || "").slice(0, 64),
+    key,
+    title: String(value?.title || "").slice(0, 120),
+    date,
+    time
+  };
+}
+
+export function sanitizePushReminders(list) {
+  const out = [];
+  const seen = new Set();
+  for (const item of (Array.isArray(list) ? list : [])) {
+    const reminder = normalizePushReminder(item);
+    if (!reminder || seen.has(reminder.key)) continue;
+    seen.add(reminder.key);
+    out.push(reminder);
+    if (out.length >= PUSH_MAX_REMINDERS) break;
+  }
+  return out;
+}
+
+export function pushPayloadForReminder(reminder) {
+  const heading = reminder.kind === "task" ? "Дело" : reminder.kind === "habit" ? "Привычка" : reminder.kind === "english" ? "Английский" : "MONOLITH";
+  const moduleId = PUSH_MODULE_BY_KIND[reminder.kind] || "hub";
+  const url = reminder.kind === "vault" ? `./?module=${moduleId}&tab=docs` : `./?module=${moduleId}`;
+  return {
+    title: heading,
+    body: String(reminder.title || "") + (reminder.time ? " · " + reminder.time : ""),
+    kind: reminder.kind,
+    id: reminder.id || "",
+    key: reminder.key,
+    time: reminder.time || "",
+    url
+  };
+}
+
+export async function sendWebPush(subscription, payloadObj, env = {}, { ttl = 3600, urgency = "high", fetchImpl = fetch } = {}) {
+  const endpoint = String(subscription?.endpoint || "");
+  if (!isAllowedPushEndpoint(endpoint)) return { ok: false, status: 0, expired: false, error: "endpoint not allowed" };
+  const publicKeyB64 = String(env?.VAPID_PUBLIC_KEY || "").trim();
+  const privateJwkJson = String(env?.VAPID_PRIVATE_JWK || "").trim();
+  const subject = String(env?.VAPID_SUBJECT || PUSH_DEFAULT_VAPID_SUBJECT).trim() || PUSH_DEFAULT_VAPID_SUBJECT;
+  if (!publicKeyB64 || !privateJwkJson) return { ok: false, status: 0, expired: false, error: "vapid not configured" };
+  let body;
+  try {
+    body = await encryptWebPushPayload(JSON.stringify(payloadObj == null ? {} : payloadObj), subscription.keys || {});
+  } catch {
+    return { ok: false, status: 0, expired: false, error: "encrypt failed" };
+  }
+  let authorization = "";
+  try {
+    authorization = await buildVapidAuthHeader({ endpoint, subject, publicKeyB64, privateJwkJson });
+  } catch {
+    return { ok: false, status: 0, expired: false, error: "vapid sign failed" };
+  }
+  let response;
+  try {
+    response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers: {
+        authorization,
+        "content-type": "application/octet-stream",
+        "content-encoding": PUSH_CONTENT_ENCODING,
+        ttl: String(ttl),
+        urgency
+      },
+      body
+    });
+  } catch {
+    return { ok: false, status: 0, expired: false, error: "network error" };
+  }
+  const status = Number(response?.status) || 0;
+  return { ok: status >= 200 && status < 300, status, expired: status === 404 || status === 410 };
+}
+
+/* Время в часовом поясе подписчика: дата + минуты от полуночи, с учётом DST. */
+export function formatLocalDateTimeInTz(nowMs, timezone) {
+  const zone = String(timezone || "UTC");
+  let parts = null;
+  try {
+    parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false
+    }).formatToParts(new Date(Number(nowMs) || Date.now()));
+  } catch {
+    parts = null;
+  }
+  if (!parts) {
+    const fallback = new Date(Number(nowMs) || Date.now());
+    const iso = fallback.toISOString();
+    return { dateIso: iso.slice(0, 10), minutes: fallback.getUTCHours() * 60 + fallback.getUTCMinutes() };
+  }
+  const map = {};
+  for (const part of parts) if (part.type !== "literal") map[part.type] = part.value;
+  const hour = Number(map.hour) % 24;
+  return {
+    dateIso: `${map.year}-${map.month}-${map.day}`,
+    minutes: (Number.isFinite(hour) ? hour : 0) * 60 + (Number(map.minute) || 0)
+  };
+}
+
+function reminderMinutes(value) {
+  const match = /^([0-9]{2}):([0-9]{2})$/.exec(String(value || ""));
+  if (!match) return -1;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/* Чистая проверка «что уже пора отправить»: без сети и без KV. */
+export function findDuePushReminders(record, nowMs = Date.now()) {
+  if (!record || record.quiet) return [];
+  const local = formatLocalDateTimeInTz(nowMs, record.timezone || "UTC");
+  const fired = record.firedKeys && typeof record.firedKeys === "object" ? record.firedKeys : {};
+  const out = [];
+  for (const reminder of (Array.isArray(record.reminders) ? record.reminders : [])) {
+    if (!reminder || reminder.date !== local.dateIso) continue;
+    const dueMin = reminderMinutes(reminder.time);
+    if (dueMin < 0) continue;
+    if (dueMin > local.minutes) continue;
+    if (local.minutes - dueMin > PUSH_DUE_WINDOW_MIN) continue;
+    if (fired[reminder.key]) continue;
+    out.push(reminder);
+  }
+  return out;
+}
+
+export function pruneFiredKeys(fired, nowMs = Date.now()) {
+  const floor = Number(nowMs) - PUSH_FIRED_TTL_MS;
+  const out = {};
+  for (const [key, stamp] of Object.entries(fired && typeof fired === "object" ? fired : {})) {
+    if (Number(stamp) > floor) out[key] = Number(stamp);
+  }
+  return out;
+}
+
+async function kvGetJson(env, key) {
+  if (!env?.PUSH_KV || typeof env.PUSH_KV.get !== "function") return null;
+  try {
+    const raw = await env.PUSH_KV.get(key);
+    if (!raw) return null;
+    return typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch { return null; }
+}
+
+async function kvPutJson(env, key, value, options) {
+  if (!env?.PUSH_KV || typeof env.PUSH_KV.put !== "function") return false;
+  try {
+    await env.PUSH_KV.put(key, JSON.stringify(value), options || {});
+    return true;
+  } catch { return false; }
+}
+
+async function kvDeleteKey(env, key) {
+  if (!env?.PUSH_KV || typeof env.PUSH_KV.delete !== "function") return false;
+  try { await env.PUSH_KV.delete(key); return true; } catch { return false; }
+}
+
+async function readPushDevices(env) {
+  const stored = await kvGetJson(env, PUSH_DEVICES_KEY);
+  return Array.isArray(stored) ? stored.filter(id => typeof id === "string" && id).slice(0, PUSH_MAX_DEVICES) : [];
+}
+
+async function writePushDevices(env, ids) {
+  const unique = [];
+  for (const id of (Array.isArray(ids) ? ids : [])) {
+    if (typeof id === "string" && id && !unique.includes(id)) unique.push(id);
+    if (unique.length >= PUSH_MAX_DEVICES) break;
+  }
+  return kvPutJson(env, PUSH_DEVICES_KEY, unique);
+}
+
+async function dropPushDevice(env, deviceId) {
+  const ids = await readPushDevices(env);
+  if (ids.includes(deviceId)) await writePushDevices(env, ids.filter(id => id !== deviceId));
+}
+
+async function readJsonBody(request) {
+  try {
+    const text = await request.text();
+    if (!text) return {};
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch { return null; }
+}
+
+function pushResponse(data, status = 200) {
+  return jsonResponse(data, status, { "cache-control": "no-store" });
+}
+
+async function handlePushVapidKey(env = {}) {
+  return pushResponse({
+    ok: true,
+    enabled: Boolean(env.PUSH_KV && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_JWK),
+    publicKey: String(env.VAPID_PUBLIC_KEY || "")
+  });
+}
+
+async function handlePushSync(request, env = {}) {
+  if (!env.PUSH_KV) return pushResponse({ ok: false, error: "push not configured" }, 503);
+  const body = await readJsonBody(request);
+  if (!body) return pushResponse({ ok: false, error: "invalid json" }, 400);
+  const deviceId = String(body.deviceId || "").trim();
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceId)) return pushResponse({ ok: false, error: "invalid device" }, 400);
+  const token = String(body.token || "");
+  if (token.length < 16 || token.length > 128) return pushResponse({ ok: false, error: "invalid token" }, 400);
+  const subscription = normalizePushSubscription(body.subscription);
+  if (!subscription) return pushResponse({ ok: false, error: "invalid subscription" }, 400);
+  const reminders = sanitizePushReminders(body.reminders);
+  const timezone = typeof body.timezone === "string" && body.timezone.trim() && body.timezone.length <= 64 ? body.timezone.trim() : "UTC";
+  const quiet = Boolean(body.quiet);
+  const tokenHash = await sha256Hex(token);
+  const key = `sub:${deviceId}`;
+  const existing = await kvGetJson(env, key);
+  if (existing && existing.tokenHash && existing.tokenHash !== tokenHash) return pushResponse({ ok: false, error: "forbidden" }, 403);
+  const firedKeys = pruneFiredKeys(existing?.firedKeys || {}, Date.now());
+  const record = {
+    deviceId,
+    tokenHash,
+    subscription,
+    timezone,
+    quiet,
+    reminders,
+    firedKeys,
+    createdAt: Number(existing?.createdAt) || Date.now(),
+    updatedAt: Date.now()
+  };
+  const stored = await kvPutJson(env, key, record, { expirationTtl: PUSH_SUB_TTL_SECONDS });
+  if (!stored) return pushResponse({ ok: false, error: "storage failed" }, 503);
+  const ids = await readPushDevices(env);
+  if (!ids.includes(deviceId)) await writePushDevices(env, [...ids, deviceId]);
+  return pushResponse({ ok: true, stored: reminders.length });
+}
+
+async function handlePushUnsubscribe(request, env = {}) {
+  if (!env.PUSH_KV) return pushResponse({ ok: false, error: "push not configured" }, 503);
+  const body = await readJsonBody(request);
+  if (!body) return pushResponse({ ok: false, error: "invalid json" }, 400);
+  const deviceId = String(body.deviceId || "").trim();
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceId)) return pushResponse({ ok: false, error: "invalid device" }, 400);
+  const token = String(body.token || "");
+  if (token.length < 16 || token.length > 128) return pushResponse({ ok: false, error: "invalid token" }, 400);
+  const tokenHash = await sha256Hex(token);
+  const record = await kvGetJson(env, `sub:${deviceId}`);
+  if (record && record.tokenHash && record.tokenHash !== tokenHash) return pushResponse({ ok: false, error: "forbidden" }, 403);
+  await kvDeleteKey(env, `sub:${deviceId}`);
+  await dropPushDevice(env, deviceId);
+  return pushResponse({ ok: true });
+}
+
+async function handlePushTest(request, env = {}, ctx = {}) {
+  if (!env.PUSH_KV) return pushResponse({ ok: false, error: "push not configured" }, 503);
+  const body = await readJsonBody(request);
+  if (!body) return pushResponse({ ok: false, error: "invalid json" }, 400);
+  const deviceId = String(body.deviceId || "").trim();
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceId)) return pushResponse({ ok: false, error: "invalid device" }, 400);
+  const token = String(body.token || "");
+  if (token.length < 16 || token.length > 128) return pushResponse({ ok: false, error: "invalid token" }, 400);
+  const tokenHash = await sha256Hex(token);
+  const record = await kvGetJson(env, `sub:${deviceId}`);
+  let subscription = null;
+  if (record) {
+    if (record.tokenHash && record.tokenHash !== tokenHash) return pushResponse({ ok: false, error: "forbidden" }, 403);
+    subscription = record.subscription || null;
+  }
+  if (!subscription) subscription = normalizePushSubscription(body.subscription);
+  if (!subscription) return pushResponse({ ok: false, error: "subscription required" }, 400);
+  const delayRaw = Number(body.delaySec);
+  const delaySec = Number.isFinite(delayRaw) ? Math.min(10, Math.max(0, Math.round(delayRaw))) : 5;
+  const payload = {
+    title: "MONOLITH · Проверка Push",
+    body: "Фоновые уведомления работают — звук и Mi Band активны.",
+    kind: "english",
+    id: "push-test",
+    key: "test:" + Date.now(),
+    time: "",
+    url: "./?module=english_studio"
+  };
+  if (delaySec > 0 && typeof ctx?.waitUntil === "function") {
+    ctx.waitUntil(new Promise(resolve => setTimeout(resolve, delaySec * 1000)).then(() => sendWebPush(subscription, payload, env)));
+    return pushResponse({ ok: true, scheduledInSec: delaySec });
+  }
+  const result = await sendWebPush(subscription, payload, env);
+  return pushResponse({ ok: Boolean(result.ok), status: result.status });
+}
+
+/* Cron: раз в минуту проверяем, у кого наступило локальное время напоминания.
+   Отсутствие KV или секретов — не повод падать. */
+export async function runPushCron(env = {}, { now = Date.now(), fetchImpl = fetch } = {}) {
+  const summary = { checked: 0, due: 0, sent: 0, failed: 0, pruned: 0 };
+  if (!env?.PUSH_KV) return summary;
+  const ids = await readPushDevices(env);
+  for (const deviceId of ids) {
+    const key = `sub:${deviceId}`;
+    const record = await kvGetJson(env, key);
+    if (!record || !record.subscription) continue;
+    summary.checked += 1;
+    const due = findDuePushReminders(record, now);
+    if (!due.length) continue;
+    summary.due += due.length;
+    let prunedDevice = false;
+    for (const reminder of due) {
+      const result = await sendWebPush(record.subscription, pushPayloadForReminder(reminder), env, { ttl: 3600, urgency: "high", fetchImpl });
+      if (result.ok) {
+        summary.sent += 1;
+        record.firedKeys = pruneFiredKeys({ ...(record.firedKeys || {}), [reminder.key]: now }, now);
+      } else if (result.expired) {
+        summary.pruned += 1;
+        await kvDeleteKey(env, key);
+        await dropPushDevice(env, deviceId);
+        prunedDevice = true;
+        break;
+      } else {
+        summary.failed += 1;
+      }
+    }
+    if (!prunedDevice && summary.sent) {
+      await kvPutJson(env, key, record, { expirationTtl: PUSH_SUB_TTL_SECONDS });
+    }
+  }
+  return summary;
+}
+/* ===================== конец v5.96: Web Push ===================== */
+
+async function routeNewsRequest(request, env, ctx = {}) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-methods": "GET, POST, OPTIONS", "access-control-allow-headers": "content-type" } });
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (path === "/feed") {
     try { return await handleFeed(request, url, env); } catch { return jsonResponse({ error: "feed failed", items: [] }, 500); }
+  }
+  /* v5.96: Web Push — до общей проверки метода, потому что здесь нужен POST. */
+  if (path === "/push/vapid-key") {
+    if (!["GET", "HEAD"].includes(request.method)) return jsonResponse({ error: "method not allowed" }, 405);
+    return await handlePushVapidKey(env);
+  }
+  if (path === "/push/sync" || path === "/push/unsubscribe" || path === "/push/test") {
+    if (request.method !== "POST") return jsonResponse({ error: "method not allowed" }, 405);
+    if (path === "/push/sync") return await handlePushSync(request, env);
+    if (path === "/push/unsubscribe") return await handlePushUnsubscribe(request, env);
+    return await handlePushTest(request, env, ctx);
   }
   if (!["GET", "HEAD"].includes(request.method)) return jsonResponse({ error: "method not allowed" }, 405);
   try {
@@ -1084,6 +1569,11 @@ export default {
       const rate = checkNewsRateLimit(request.headers.get("cf-connecting-ip"));
       if (!rate.ok) return withCors(jsonResponse({ error: "rate limit exceeded" }, 429, { "retry-after": String(rate.retryAfter) }), origin);
     }
-    return withCors(await routeNewsRequest(request, env), origin);
+    return withCors(await routeNewsRequest(request, env, ctx), origin);
+  },
+  /* v5.96: cron каждую минуту шлёт созревшие напоминания; без KV просто выходит. */
+  async scheduled(event, env = {}, ctx = {}) {
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(runPushCron(env));
+    else await runPushCron(env);
   }
 };

@@ -154,22 +154,22 @@ test("v5.77 СЕЙФ: строка «Файл: …» больше не обре�
 });
 
 test("v5.77 ГИГИЕНА: версии, оболочка, документация и CI-маркеры", () => {
-  assert.ok(profileJs.includes('export const APP_VERSION = "5.95";'));
-  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.95";'));
-  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v595-1";'));
-  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v595-1";'));
-  assert.ok(backupJs.includes('export const APP_VERSION = "5.95";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.95"'));
+  assert.ok(profileJs.includes('export const APP_VERSION = "5.96";'));
+  assert.ok(offlineJs.includes('export const APP_RELEASE = "5.96";'));
+  assert.ok(offlineJs.includes('export const SHELL_CACHE = "ear-shell-v596-1";'));
+  assert.ok(swJs.includes('const SHELL_CACHE = "ear-shell-v596-1";'));
+  assert.ok(backupJs.includes('export const APP_VERSION = "5.96";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.96"'));
   assert.ok(guideJs.includes("Что нового в v5.79"));
   assert.equal((guideJs.match(/^ {2}\{ id: "/gm) || []).length, 5, "в руководстве должно остаться ровно 5 вкладок");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.95"), "CURRENT_SPEC.md начинается с заголовка v5.77");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v595-1"));
-  assert.ok(spec.includes("APP_RELEASE=5.95"));
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.96"), "CURRENT_SPEC.md начинается с заголовка v5.77");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v596-1"));
+  assert.ok(spec.includes("APP_RELEASE=5.96"));
   assert.ok(spec.includes("tests/v570_english_studio_vocab_funnel.test.mjs"));
-  assert.ok(readme.includes("## MONOLITH v5.95"));
+  assert.ok(readme.includes("## MONOLITH v5.96"));
   assert.ok(readme.includes("## MONOLITH v5.69"), "история v5.69 должна остаться");
-  assert.ok(pages.includes("MONOLITH v5.95"));
-  assert.ok(pages.includes("ear-shell-v595-1"));
+  assert.ok(pages.includes("MONOLITH v5.96"));
+  assert.ok(pages.includes("ear-shell-v596-1"));
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   /* Ровно 119 путей оболочки, ./data/library.json последним. */
   for (const file of ["public/sw.js", "public/js/offline.js"]) {

@@ -2564,6 +2564,8 @@ export function installHub(app, options = {}) {
   const cloudSeen = new Map();
   /* v5.41 (P0): фоновый синк живёт и вне лаунчера — таймеру достаточно видимой вкладки. */
   async function enqueueLocalSections({ force = false } = {}) {
+    /* v5.96: любая локальная запись обновляет и расписание фонового Push. */
+    schedulePushSync();
     if (!cloud.uid || cloud.isPaused?.()) return;
     if (!force && document.hidden) return;
     /* v5.12: только непустые секции и только при изменившейся подписи.
@@ -4021,6 +4023,9 @@ export function installHub(app, options = {}) {
       icon: "./icons/icon-192.png",
       badge: "./icons/icon-192.png",
       tag: "monolith-vault-expiry",
+      silent: false,
+      vibrate: [200, 100, 200],
+      renotify: true,
       data: { kind: "vault", url: "./?module=vault&tab=docs" }
     };
     const registration = await readyServiceWorkerRegistration();
@@ -4800,7 +4805,7 @@ export function installHub(app, options = {}) {
     }
     /* v5.11 (POL-03): минимальный люксовый подвал из трёх строк; дисклеймер убран из DOM (логика офлайна не тронута). */
     const legal = el("div", { class: "hub-legal", "data-testid": "hub-legal" },
-      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.95" }),
+      el("p", { class: "hub-legal-version", "data-testid": "hub-legal-version", text: "MONOLITH v5.96" }),
       el("p", { class: "hub-legal-line", "data-testid": "hub-legal-copyright", text: "© 2026 Дмитрий Мерзляков" }),
       el("p", { class: "hub-legal-rights", "data-testid": "hub-legal-rights", text: "Все права защищены" })
     );
@@ -5500,6 +5505,7 @@ export function installHub(app, options = {}) {
             await registration.showNotification("MONOLITH · Проверка", {
               body: "Уведомления работают.", tag: "monolith-test",
               icon: "./icons/icon-192.png", badge: "./icons/icon-192.png",
+              silent: false, vibrate: [200, 100, 200], renotify: true,
               data: { url: "./?module=english_studio", kind: "english", id: "test", key: "" }
             });
             sent = true;
@@ -5509,7 +5515,45 @@ export function installHub(app, options = {}) {
           : "Разрешение есть, но service worker ещё не готов — обновите страницу и повторите.";
       })();
     });
-    const honestNote = el("p", { class: "hub-muted hub-set-help", "data-testid": "hub-reminder-note", text: "Напоминания приходят, пока приложение открыто или свёрнуто и не выгружено системой. Календарь (.ics) напомнит и в режиме Android Doze." });
+    /* v5.96: фоновый Web Push — единственный путь, который будит телефон и Mi Band
+       при заблокированном экране. Разрешение спрашиваем только по касанию тумблера. */
+    const webPushStatusLabel = () => {
+      if (!webPushSupported()) return "Браузер не поддерживает фоновые уведомления";
+      return webPushEnabled() ? "Подключён · работает при выключенном экране" : "Выключен";
+    };
+    const pushToggle = switchEl("hub-webpush-toggle", "Фоновый Push (телефон и Mi Band)");
+    pushToggle.checked = webPushEnabled();
+    const pushStatus = el("p", { class: "hub-muted hub-set-help", "data-testid": "hub-webpush-status", text: webPushStatusLabel() });
+    pushToggle.addEventListener("change", () => {
+      void (async () => {
+        if (!pushToggle.checked) {
+          pushStatus.textContent = "Отключаем…";
+          await disableWebPush();
+          pushToggle.checked = false;
+          pushStatus.textContent = webPushStatusLabel();
+          return;
+        }
+        pushStatus.textContent = "Подключаем…";
+        const result = await enableWebPush();
+        pushToggle.checked = Boolean(result?.ok);
+        if (result?.ok) pushStatus.textContent = webPushStatusLabel();
+        else if (result?.reason === "server") pushStatus.textContent = "Сервер Push ещё не настроен";
+        else if (result?.reason === "unsupported") pushStatus.textContent = "Браузер не поддерживает фоновые уведомления";
+        else pushStatus.textContent = "Не удалось подключить. Проверьте разрешение на уведомления.";
+      })();
+    });
+    const pushTestStatus = el("p", { class: "hub-muted hub-set-help", "data-testid": "hub-push-test-status", text: "Проверка идёт через сервер: уведомление придёт при заблокированном экране." });
+    const pushTestButton = wideRow("Тест Push через 5 с (можно выключить экран)", "hub-push-test-5s", () => {
+      void (async () => {
+        if (!webPushEnabled()) { pushTestStatus.textContent = "Сначала включите фоновый Push."; return; }
+        pushTestStatus.textContent = "Отправляем запрос…";
+        const result = await requestPushTest(5);
+        pushTestStatus.textContent = result.ok
+          ? "Запрос отправлен — заблокируйте экран, уведомление придёт через 5 секунд."
+          : "Сервер Push ещё не настроен или недоступен.";
+      })();
+    });
+    const honestNote = el("p", { class: "hub-muted hub-set-help", "data-testid": "hub-reminder-note", text: "При включённом фоновом Push напоминания приходят даже на заблокированный экран. Для Mi Band включите MONOLITH (или Chrome) в Mi Fitness / Zepp Life → Уведомления приложений." });
     const icsButton = wideRow("В календарь (.ics)", "hub-english-ics", () => {
       const text = buildEnglishIcs(readEnglishTimes());
       if (!text) { notify("Сначала выберите время утреннего или вечернего английского."); return; }
@@ -5521,7 +5565,10 @@ export function installHub(app, options = {}) {
       el("p", { class: "hub-muted hub-set-help", text: "Молчат напоминания Сейфа, дел, привычек и английского." }),
       row("Утренний английский (SRS + Roadmap)", morningInput),
       row("Вечерний английский (2 мин Active Recall)", eveningInput),
-      testButton, testStatus, honestNote, icsButton
+      testButton, testStatus,
+      row("Фоновый Push (телефон и Mi Band)", pushToggle), pushStatus,
+      pushTestButton, pushTestStatus,
+      honestNote, icsButton
     );
 
     /* 2. Звук */
@@ -6540,6 +6587,10 @@ export function reminderNotification(reminder) {
       tag: reminder.key,
       icon: "./icons/icon-192.png",
       badge: "./icons/icon-192.png",
+      /* v5.96: звук и вибрация — иначе Mi Band молчит. */
+      silent: false,
+      vibrate: [200, 100, 200],
+      renotify: true,
       data,
       actions: reminder.kind === "english"
         ? [{ action: "open", title: "Открыть" }, { action: "snooze", title: "+15 мин" }]
@@ -6547,6 +6598,293 @@ export function reminderNotification(reminder) {
     }
   };
 }
+
+/* ===== v5.96: фоновый Web Push — телефон и Mi Band будят даже с выключенным экраном =====
+   Сервер (Cloudflare Worker) шлёт push по расписанию каждую минуту; здесь мы только
+   собираем расписание, подписываемся один раз и держим подписку в актуальном виде. */
+export const HUB_WEBPUSH_DEVICE_LS = "hub_webpush_device_v1";
+export const HUB_WEBPUSH_TOKEN_LS = "hub_webpush_token_v1";
+export const HUB_WEBPUSH_ON_LS = "hub_webpush_enabled_v1";
+export const HUB_PUSH_FIRED_LS = "hub_reminder_fired_v1";
+export const HUB_PUSH_WORKER_FALLBACK = "https://monolith-news.dima007r.workers.dev";
+export const HUB_PUSH_MAX_REMINDERS = 40;
+export const HUB_PUSH_DAYS_AHEAD = 3;
+export const HUB_PUSH_SYNC_DEBOUNCE_MS = 2000;
+
+/* Padding-free base64url из VAPID-ключа сервера -> байты для applicationServerKey. */
+export function urlBase64ToUint8Array(base64String) {
+  const text = String(base64String || "").trim().replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  if (!text) return new Uint8Array(0);
+  const padded = text + "=".repeat((4 - (text.length % 4)) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function pushRandomId(bytes) {
+  const values = new Uint8Array(bytes);
+  try { globalThis.crypto.getRandomValues(values); } catch { /* без крипто остаёмся на нулях */ }
+  return [...values].map(value => value.toString(16).padStart(2, "0")).join("");
+}
+
+/* Расписание для сервера: сегодня и ещё три дня вперёд, без удалённого и выполненного.
+   Чистая функция: всё состояние приходит из storage, поэтому её легко проверять. */
+export function buildWebPushSchedule({ storage, now = Date.now(), daysAhead = HUB_PUSH_DAYS_AHEAD } = {}) {
+  const readList = key => {
+    const value = reminderStoredJson(storage, key, []);
+    return Array.isArray(value) ? value : [];
+  };
+  const logs = {};
+  for (const record of readList("hub_habits_cache_logs")) {
+    if (!record || !record.habitId || !record.date || record.deleted) continue;
+    if (!logs[record.habitId]) logs[record.habitId] = {};
+    logs[record.habitId][record.date] = Number(record.count) || 0;
+  }
+  const quiet = (() => { try { return storage?.getItem?.(HUB_QUIET_MODE_LS) === "1"; } catch { return false; } })();
+  const timezone = (() => {
+    try {
+      const zone = String(Intl.DateTimeFormat().resolvedOptions().timeZone || "");
+      return zone || "UTC";
+    } catch { return "UTC"; }
+  })();
+  const english = normalizeEnglishReminders(reminderStoredJson(storage, HUB_ENGLISH_REMINDERS_LS, null));
+  let eveningDoneDate = "";
+  try { eveningDoneDate = String(storage?.getItem?.(HUB_EVENING_DONE_LS) || ""); } catch { /* нет хранилища */ }
+  /* Надгробия приходят из sync_merge; без них список дел всё равно usable. */
+  let tasks = readList("hub_planner_mirror_v1");
+  try { tasks = filterTombstoned(tasks, readTaskTombstones(storage)); } catch { /* показываем как есть */ }
+  const habits = readList("hub_habits_cache_habits");
+  const span = Math.max(0, Math.min(7, Math.round(Number(daysAhead) || 0)));
+  const base = new Date(Number(now) || Date.now());
+  const out = [];
+  for (let offset = 0; offset <= span; offset += 1) {
+    const day = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+    const dateISO = reminderDayKey(day);
+    for (const task of tasks) {
+      if (!task || task.deleted || task.done) continue;
+      if (String(task.date || "") !== dateISO) continue;
+      const time = String(task.reminderTime || "");
+      if (reminderMinutes(time) < 0) continue;
+      out.push({
+        kind: "task", id: String(task.id || ""), key: reminderFireKey("task", task.id, dateISO, time),
+        title: String(task.title || "Дело").slice(0, 120), date: dateISO, time
+      });
+    }
+    for (const habit of habits) {
+      if (!habit || habit.deleted || habit.archived) continue;
+      const time = String(habit.reminderTime || "");
+      if (reminderMinutes(time) < 0) continue;
+      if (!isHabitReminderDay(habit, dateISO, logs)) continue;
+      const done = Number(logs?.[habit.id]?.[dateISO] || 0);
+      if (done >= Math.max(1, Number(habit.goal) || 1)) continue;
+      out.push({
+        kind: "habit", id: String(habit.id || ""), key: reminderFireKey("habit", habit.id, dateISO, time),
+        title: String(habit.name || "Привычка").slice(0, 120), date: dateISO, time
+      });
+    }
+    if (english.morning) {
+      out.push({
+        kind: "english", id: "morning", key: reminderFireKey("english", "morning", dateISO, english.morning),
+        title: "Утренний английский (SRS + Roadmap)", date: dateISO, time: english.morning
+      });
+    }
+    if (english.evening && eveningDoneDate !== dateISO) {
+      out.push({
+        kind: "english", id: "evening", key: reminderFireKey("english", "evening", dateISO, english.evening),
+        title: "Вечерний английский (2 мин Active Recall)", date: dateISO, time: english.evening
+      });
+    }
+  }
+  out.sort((a, b) => String(a.date).localeCompare(String(b.date)) || reminderMinutes(a.time) - reminderMinutes(b.time) || a.title.localeCompare(b.title, "ru"));
+  return { quiet, timezone, reminders: out.slice(0, HUB_PUSH_MAX_REMINDERS) };
+}
+
+function readPushText(storage, key) {
+  try { return String(storage?.getItem?.(key) || ""); } catch { return ""; }
+}
+
+function writePushText(storage, key, value) {
+  try { storage?.setItem?.(key, String(value)); return true; } catch { return false; }
+}
+
+export function getOrCreatePushDevice(storage = globalThis.localStorage) {
+  const storedId = readPushText(storage, HUB_WEBPUSH_DEVICE_LS);
+  const storedToken = readPushText(storage, HUB_WEBPUSH_TOKEN_LS);
+  const idOk = /^[A-Za-z0-9_-]{8,64}$/.test(storedId);
+  const tokenOk = storedToken.length >= 16 && storedToken.length <= 128;
+  if (idOk && tokenOk) return { deviceId: storedId, token: storedToken };
+  const deviceId = ("dev_" + pushRandomId(12)).slice(0, 32);
+  const token = pushRandomId(24) + pushRandomId(4);
+  writePushText(storage, HUB_WEBPUSH_DEVICE_LS, deviceId);
+  writePushText(storage, HUB_WEBPUSH_TOKEN_LS, token);
+  return { deviceId, token };
+}
+
+export function webPushEnabled(storage = globalThis.localStorage) {
+  return readPushText(storage, HUB_WEBPUSH_ON_LS) === "1";
+}
+
+export function webPushSupported(scope = globalThis) {
+  try {
+    return Boolean(scope?.navigator?.serviceWorker) && typeof scope?.Notification === "function";
+  } catch { return false; }
+}
+
+/* Адрес воркера берём из настроек Новостей: отдельного статического импорта нет. */
+export function pushWorkerBase(storage = globalThis.localStorage) {
+  try {
+    const prefs = JSON.parse(storage?.getItem?.("hub_news_prefs_v1") || "null");
+    const value = String(prefs?.workerUrl || "").trim().replace(/\/+$/, "");
+    if (/^https:\/\/[^\s]+$/i.test(value)) return value;
+  } catch { /* настроек нет — идём на публичный адрес */ }
+  return HUB_PUSH_WORKER_FALLBACK;
+}
+
+function currentPushSubscription(registration) {
+  try {
+    const subscription = registration?.pushManager?.getSubscription ? registration.pushManager.getSubscription() : null;
+    return subscription && typeof subscription.then === "function" ? subscription : Promise.resolve(subscription || null);
+  } catch { return Promise.resolve(null); }
+}
+
+function subscriptionJson(subscription) {
+  if (!subscription) return null;
+  try {
+    if (typeof subscription.toJSON === "function") {
+      const json = subscription.toJSON();
+      if (json?.endpoint && json?.keys?.p256dh && json?.keys?.auth) return json;
+    }
+  } catch { /* ниже ручная сборка */ }
+  try {
+    const p256dh = subscription.getKey ? subscription.getKey("p256dh") : null;
+    const auth = subscription.getKey ? subscription.getKey("auth") : null;
+    if (!subscription.endpoint || !p256dh || !auth) return null;
+    const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return { endpoint: String(subscription.endpoint), keys: { p256dh: encode(p256dh), auth: encode(auth) } };
+  } catch { return null; }
+}
+
+async function postPushJson(path, body, storage = globalThis.localStorage) {
+  try {
+    const response = await fetch(pushWorkerBase(storage) + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    let data = null;
+    try { data = await response.json(); } catch { data = null; }
+    return { ok: Boolean(response.ok && data?.ok), status: response.status, data };
+  } catch { return { ok: false, status: 0, data: null }; }
+}
+
+export async function enableWebPush({ storage = globalThis.localStorage, nav = globalThis.navigator } = {}) {
+  if (!webPushSupported({ navigator: nav, Notification: globalThis.Notification })) return { ok: false, reason: "unsupported" };
+  const registration = await readyServiceWorkerRegistration(nav);
+  if (!registration?.pushManager?.subscribe) return { ok: false, reason: "unsupported" };
+  let key = "";
+  try {
+    const response = await fetch(pushWorkerBase(storage) + "/push/vapid-key", { headers: { accept: "application/json" } });
+    const data = await response.json();
+    if (!data?.enabled || !data.publicKey) return { ok: false, reason: "server" };
+    key = String(data.publicKey);
+  } catch { return { ok: false, reason: "server" }; }
+  const applicationServerKey = urlBase64ToUint8Array(key);
+  if (applicationServerKey.length !== 65) return { ok: false, reason: "server" };
+  let subscription = await currentPushSubscription(registration);
+  if (!subscription) {
+    try {
+      subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+    } catch { return { ok: false, reason: "denied" }; }
+  }
+  if (!subscriptionJson(subscription)) return { ok: false, reason: "denied" };
+  writePushText(storage, HUB_WEBPUSH_ON_LS, "1");
+  const sync = await syncWebPushSchedule({ storage, force: true });
+  if (!sync?.ok) { writePushText(storage, HUB_WEBPUSH_ON_LS, "0"); return { ok: false, reason: "server" }; }
+  return { ok: true };
+}
+
+export async function disableWebPush({ storage = globalThis.localStorage, nav = globalThis.navigator } = {}) {
+  const device = getOrCreatePushDevice(storage);
+  const registration = await readyServiceWorkerRegistration(nav);
+  const subscription = await currentPushSubscription(registration);
+  try { if (subscription?.unsubscribe) await subscription.unsubscribe(); } catch { /* подписка уже недействительна */ }
+  const result = await postPushJson("/push/unsubscribe", { deviceId: device.deviceId, token: device.token }, storage);
+  writePushText(storage, HUB_WEBPUSH_ON_LS, "0");
+  return { ok: Boolean(result.ok) };
+}
+
+let pushSyncSignature = "";
+let pushSyncTimer = 0;
+
+export async function syncWebPushSchedule({ storage = globalThis.localStorage, now = Date.now(), force = false, nav = globalThis.navigator } = {}) {
+  if (!webPushEnabled(storage)) return { ok: false, skipped: true };
+  const registration = await readyServiceWorkerRegistration(nav);
+  const subscription = await currentPushSubscription(registration);
+  const payloadSubscription = subscriptionJson(subscription);
+  if (!payloadSubscription) return { ok: false, skipped: true };
+  const device = getOrCreatePushDevice(storage);
+  const schedule = buildWebPushSchedule({ storage, now });
+  const body = {
+    deviceId: device.deviceId,
+    token: device.token,
+    subscription: payloadSubscription,
+    timezone: schedule.timezone,
+    quiet: schedule.quiet,
+    reminders: schedule.reminders
+  };
+  const signature = JSON.stringify(body);
+  if (!force && signature === pushSyncSignature) return { ok: true, skipped: true };
+  const result = await postPushJson("/push/sync", body, storage);
+  if (result.ok) pushSyncSignature = signature;
+  return { ok: result.ok, status: result.status };
+}
+
+/* 2 секунды склейки: правка расписания не должна слать запрос на каждое касание. */
+export function schedulePushSync(delayMs = HUB_PUSH_SYNC_DEBOUNCE_MS) {
+  try {
+    if (!webPushEnabled()) return;
+    if (typeof setTimeout !== "function") return;
+    if (pushSyncTimer) clearTimeout(pushSyncTimer);
+    pushSyncTimer = setTimeout(() => { pushSyncTimer = 0; void syncWebPushSchedule(); }, Math.max(0, Number(delayMs) || 0));
+  } catch { /* без таймера живём дальше */ }
+}
+
+export async function requestPushTest(delaySec = 5, { storage = globalThis.localStorage } = {}) {
+  const device = getOrCreatePushDevice(storage);
+  const result = await postPushJson("/push/test", { deviceId: device.deviceId, token: device.token, delaySec }, storage);
+  return { ok: Boolean(result.ok), status: result.status };
+}
+
+/* Отметка о доставленном push: локальный планировщик не должен повторить то же самое. */
+export function recordPushFired(key, storage = globalThis.localStorage, now = Date.now()) {
+  const value = String(key || "");
+  if (!value) return false;
+  try {
+    const fired = reminderStoredJson(storage, HUB_PUSH_FIRED_LS, {});
+    fired[value] = Number(now) || Date.now();
+    storage?.setItem?.(HUB_PUSH_FIRED_LS, JSON.stringify(fired));
+    return true;
+  } catch { return false; }
+}
+
+/* Слушатели ставим только в браузере: при импорте в тестах window и navigator не нужны. */
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("hub:activity", () => schedulePushSync());
+  try {
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") schedulePushSync(0); });
+  } catch { /* document может быть недоступен */ }
+}
+try {
+  const container = typeof navigator !== "undefined" ? navigator.serviceWorker : null;
+  if (container && typeof container.addEventListener === "function") {
+    container.addEventListener("message", event => {
+      const data = event?.data;
+      if (!data || data.type !== "PUSH_FIRED") return;
+      recordPushFired(data.key);
+    });
+  }
+} catch { /* service worker ещё не поднялся */ }
 
 /* ready без активного service worker не завершается никогда — ждём ограниченно. */
 export async function readyServiceWorkerRegistration(nav = globalThis.navigator, timeoutMs = 4000) {

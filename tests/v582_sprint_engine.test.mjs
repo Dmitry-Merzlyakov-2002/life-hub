@@ -1687,7 +1687,7 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
 }
 /* ===================== END v5.91: UX-фиксы ===================== */
 
-/* ===================== Sprint v5.95: читалка и произношение ===================== */
+/* ===================== Sprint v5.96: читалка и произношение ===================== */
 {
   const src92 = rel => fs.readFileSync(repoPath(rel), "utf8");
   const load92 = rel => import(new URL("../" + rel, import.meta.url).href);
@@ -1901,8 +1901,8 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
     }
   });
 }
-/* ===================== END v5.95: читалка и произношение ===================== */
-/* ===================== Sprint v5.95: полировка восьми задач ===================== */
+/* ===================== END v5.96: читалка и произношение ===================== */
+/* ===================== Sprint v5.96: полировка восьми задач ===================== */
 {
   const src94 = rel => fs.readFileSync(repoPath(rel), "utf8");
   const bare94 = css => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -1916,7 +1916,7 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
   const px94 = (body, prop) => [...String(body).matchAll(new RegExp(`(?:^|[;{\\s])${prop}:\\s*([^;]+)`, "g"))].at(-1)?.[1].trim() || "";
   /* Модули приложения тянут десятки файлов; в сниппете их нет. Поэтому сначала
      пробуем настоящий импорт, а при неудаче исполняем тот же исходник с
-     отрезанными импортами — ровно так уже делает блок v5.95 для srs.js. */
+     отрезанными импортами — ровно так уже делает блок v5.96 для srs.js. */
   const prep94 = raw => {
     const stubNames = new Set();
     for (const match of raw.matchAll(/^import\s+([\s\S]*?)\s+from\s*"[^"]+";?/gm)) {
@@ -2218,9 +2218,9 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
   });
 
   test("v5.94 инварианты: версия, XSS, Safari, CSS, акцент и шесть иконок", () => {
-    assert.ok(src94("public/js/profile.js").includes('export const APP_VERSION = "5.95";'));
-    assert.ok(src94("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v595-1";'));
-    assert.ok(src94("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v595-1";'));
+    assert.ok(src94("public/js/profile.js").includes('export const APP_VERSION = "5.96";'));
+    assert.ok(src94("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v596-1";'));
+    assert.ok(src94("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v596-1";'));
     const hub = src94("public/js/hub.js");
     assert.ok(!hub.includes("soon"), "в hub.js появился soon");
     assert.doesNotMatch(hub, /^import[^\n]*\.\/modules\//m);
@@ -2257,11 +2257,11 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
     assert.ok(has94(hubCss, ".hub-tile-title", /font-size:\s*16px/), "кегль .hub-tile-title изменился");
   });
 }
-/* ===================== END v5.95: полировка восьми задач ===================== */
+/* ===================== END v5.96: полировка восьми задач ===================== */
 
-/* ===================== v5.95: пять точечных починок и апгрейдов =====================
+/* ===================== v5.96: пять точечных починок и апгрейдов =====================
    Блок только дописывается в конец файла: ни один существующий тест не меняется.
-   Помощники повторяют технику блока v5.95 — файлы читаются с диска, модули
+   Помощники повторяют технику блока v5.96 — файлы читаются с диска, модули
    исполняются как есть, а при нехватке пакетов в сниппете импорты отрезаются. */
 const src95 = rel => fs.readFileSync(repoPath(rel), "utf8");
 const bare95 = css => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -2356,13 +2356,13 @@ test("v5.95 задача 2: шапка Variant 3 — капсула-док", () 
   assert.match(btn, /height:\s*44px/);
   assert.match(btn, /border-radius:\s*999px/);
   assert.match(btn, /background:\s*transparent/);
-  /* контракты v5.57 и v5.95 остаются нетронутыми */
+  /* контракты v5.57 и v5.96 остаются нетронутыми */
   const pill = rule95(css, ".hub-weather-pill");
   assert.match(pill, /min-height:\s*44px/);
   assert.match(pill, /border-radius:\s*999px/);
   assert.match(pill, /padding:\s*6px 12px/);
   assert.match(pill, /font:\s*500 13px\//);
-  assert.ok(has95(css, ".hub-header .hub-title-row", /gap:\s*10px/), "контракт v5.95 сломан");
+  assert.ok(has95(css, ".hub-header .hub-title-row", /gap:\s*10px/), "контракт v5.96 сломан");
   assert.match(js, /header\.append\(titleRow, headActions, greetingRow\)/);
 });
 
@@ -2463,3 +2463,405 @@ test("v5.95 задача 5: утро ранжирует смысл выше ан
   assert.ok(has95(css, ".hub-rhythm-headline-actions .hub-rhythm-link", /min-height:\s*44px/), "кнопки подвала ниже 44px");
   assert.ok(has95(css, ".hub-rhythm-headline-actions .hub-rhythm-link", /border-radius:\s*999px/), "кнопки подвала не пилюли");
 });
+
+/* ===================== v5.96: фоновый Web Push =====================
+   Блок только дописывается в конец файла. Здесь проверяется настоящая криптография:
+   расшифровка RFC 8291 обратно, проверка подписи ES256, отсечение SSRF, поведение
+   cron при 404/410 и обработчик push в песочнице service worker. */
+const src96 = rel => fs.readFileSync(repoPath(rel), "utf8");
+const b64u96 = bytes => Buffer.from(bytes).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u96 = value => new Uint8Array(Buffer.from(String(value).replace(/-/g, "+").replace(/_/g, "/"), "base64"));
+const cat96 = parts => {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) { out.set(part, offset); offset += part.length; }
+  return out;
+};
+const hmac96 = async (keyBytes, dataBytes) => {
+  const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, dataBytes));
+};
+const utf896 = value => new TextEncoder().encode(value);
+
+/* Настоящая подписка: ключи генерируются здесь же, поэтому расшифровка честная. */
+async function subscriber96() {
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const uaPublic = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  return { pair, uaPublic, auth, keys: { p256dh: b64u96(uaPublic), auth: b64u96(auth) } };
+}
+
+/* Расшифровка RFC 8291 / RFC 8188 — независимая от кода воркера реализация. */
+async function decrypt96(record, { pair, uaPublic, auth }) {
+  const salt = record.slice(0, 16);
+  const keyIdLength = record[20];
+  const asPublic = record.slice(21, 21 + keyIdLength);
+  const ciphertext = record.slice(21 + keyIdLength);
+  const asKey = await crypto.subtle.importKey("raw", asPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: asKey }, pair.privateKey, 256));
+  const prkKey = await hmac96(auth, shared);
+  const ikm = await hmac96(prkKey, cat96([utf896("WebPush: info\u0000"), uaPublic, asPublic, new Uint8Array([0x01])]));
+  const prk = await hmac96(salt, ikm);
+  const cek = (await hmac96(prk, cat96([utf896("Content-Encoding: aes128gcm\u0000"), new Uint8Array([0x01])]))).slice(0, 16);
+  const nonce = (await hmac96(prk, cat96([utf896("Content-Encoding: nonce\u0000"), new Uint8Array([0x01])]))).slice(0, 12);
+  const aesKey = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["decrypt"]);
+  const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: nonce, tagLength: 128 }, aesKey, ciphertext));
+  return { plain, salt, keyIdLength, asPublic };
+}
+
+/* Настоящая VAPID-пара: приватный JWK и публичный ключ в base64url. */
+async function vapid96() {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const publicRaw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  return { pair, publicRaw, publicKeyB64: b64u96(publicRaw), privateJwkJson: JSON.stringify(privateJwk) };
+}
+
+/* KV в памяти: ровно те операции, которые использует воркер. */
+function fakeKv96(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  const calls = [];
+  return {
+    map, calls,
+    async get(key) { return map.has(key) ? map.get(key) : null; },
+    async put(key, value, options) { calls.push({ type: "put", key, options }); map.set(key, String(value)); },
+    async delete(key) { calls.push({ type: "delete", key }); map.delete(key); }
+  };
+}
+
+const ALLOWED_ORIGIN96 = "https://dmitry-merzlyakov-2002.github.io";
+const pushRequest96 = (path, body, method = "POST") => new Request("https://worker.test" + path, {
+  method,
+  headers: { "content-type": "application/json", origin: ALLOWED_ORIGIN96 },
+  body: body ? JSON.stringify(body) : undefined
+});
+
+/* ---------- 1. RFC 8291: шифруем и расшифровываем обратно ---------- */
+test("v5.96 задача 1: RFC 8291 aes128gcm расшифровывается обратно до байта", async () => {
+  const push = await load95("workers/monolith-news-worker.js");
+  const subscriber = await subscriber96();
+  const payload = { title: "Дело", body: "Врач · 10:00" };
+  const record = await push.encryptWebPushPayload(JSON.stringify(payload), subscriber.keys);
+  assert.ok(record instanceof Uint8Array, "тело записи не Uint8Array");
+  assert.equal(record[20], 65, "длина ключа сервера в записи не 65");
+  assert.deepEqual([...record.slice(16, 20)], [0, 0, 16, 0], "record size не 4096");
+  const decrypted = await decrypt96(record, subscriber);
+  assert.equal(decrypted.asPublic.length, 65, "эфемерный ключ не 65 байт");
+  assert.equal(decrypted.asPublic[0], 4, "эфемерный ключ не несжатая точка");
+  assert.equal(decrypted.salt.length, 16);
+  assert.equal(decrypted.plain[decrypted.plain.length - 1], 2, "нет маркера паддинга 0x02");
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(decrypted.plain.slice(0, -1))), payload, "полезная нагрузка искажена");
+});
+
+test("v5.96 задача 1: base64url без паддинга и обратно", async () => {
+  const push = await load95("workers/monolith-news-worker.js");
+  const bytes = crypto.getRandomValues(new Uint8Array(65));
+  const encoded = push.b64urlEncode(bytes);
+  assert.doesNotMatch(encoded, /[+/=]/, "в base64url остались запрещённые символы");
+  assert.deepEqual([...push.b64urlDecode(encoded)], [...bytes], "кодирование необратимо");
+  assert.equal(push.b64urlDecode("").length, 0, "пустая строка не даёт пустые байты");
+});
+
+/* ---------- 2. VAPID: подпись ES256 проверяется публичным ключом ---------- */
+test("v5.96 задача 1: VAPID JWT подписан ES256 и проверяется", async () => {
+  const push = await load95("workers/monolith-news-worker.js");
+  const vapid = await vapid96();
+  const nowSec = 1767000000;
+  const header = await push.buildVapidAuthHeader({
+    endpoint: "https://fcm.googleapis.com/wp/token",
+    subject: "mailto:tester@example.com",
+    publicKeyB64: vapid.publicKeyB64,
+    privateJwkJson: vapid.privateJwkJson,
+    nowSec
+  });
+  const match = /^vapid t=([^,]+), k=(.+)$/.exec(header);
+  assert.ok(match, "заголовок Authorization не в формате VAPID");
+  assert.equal(match[2], vapid.publicKeyB64, "k= не совпадает с публичным ключом");
+  const [rawHeader, rawPayload, rawSignature] = match[1].split(".");
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(unb64u96(rawHeader))), { typ: "JWT", alg: "ES256" });
+  const claims = JSON.parse(new TextDecoder().decode(unb64u96(rawPayload)));
+  assert.equal(claims.aud, "https://fcm.googleapis.com", "aud не origin подписки");
+  assert.equal(claims.exp, nowSec + 43200, "exp не now + 43200");
+  assert.equal(claims.sub, "mailto:tester@example.com");
+  const verifyKey = await crypto.subtle.importKey("raw", vapid.publicRaw, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, verifyKey, unb64u96(rawSignature), utf896(rawHeader + "." + rawPayload));
+  assert.equal(valid, true, "подпись VAPID не прошла проверку");
+  assert.equal(unb64u96(rawSignature).length, 64, "подпись не raw r||s из 64 байт");
+});
+
+/* ---------- 3. SSRF и токен ---------- */
+test("v5.96 задача 1: push-эндпоинты проходят только из белого списка", async () => {
+  const push = await load95("workers/monolith-news-worker.js");
+  for (const good of [
+    "https://fcm.googleapis.com/wp/abc",
+    "https://android.googleapis.com/gcm/send/abc",
+    "https://updates.push.services.mozilla.com/wpush/v2/abc",
+    "https://web.push.apple.com/QG/abc",
+    "https://wns2-par02p.notify.windows.com/w/?token=abc"
+  ]) assert.equal(push.isAllowedPushEndpoint(good), true, "отклонён рабочий эндпоинт: " + good);
+  for (const bad of [
+    "http://fcm.googleapis.com/wp/abc",
+    "https://127.0.0.1/wp/abc",
+    "https://169.254.169.254/latest",
+    "https://evil.com/wp/abc",
+    "https://fcm.googleapis.com.evil.com/wp/abc",
+    "https://user:pass@fcm.googleapis.com/wp/abc",
+    "https://localhost/wp/abc"
+  ]) assert.equal(push.isAllowedPushEndpoint(bad), false, "пропущен опасный эндпоинт: " + bad);
+});
+
+test("v5.96 задача 2: /push/sync хранит подписку и отбивает чужой токен", async () => {
+  const push = await load95("workers/monolith-news-worker.js");
+  const vapid = await vapid96();
+  const subscriber = await subscriber96();
+  const kv = fakeKv96();
+  const env = { PUSH_KV: kv, VAPID_PUBLIC_KEY: vapid.publicKeyB64, VAPID_PRIVATE_JWK: vapid.privateJwkJson };
+  const body = {
+    deviceId: "dev_abcdefgh",
+    token: "t".repeat(24),
+    subscription: { endpoint: "https://fcm.googleapis.com/wp/token", keys: subscriber.keys },
+    timezone: "Europe/Belgrade",
+    quiet: false,
+    reminders: [{ kind: "task", id: "t1", key: "task:t1:2027-01-02:10:00", title: "Врач", date: "2027-01-02", time: "10:00" }]
+  };
+  const ok = await push.default.fetch(pushRequest96("/push/sync", body), env, {});
+  assert.equal(ok.status, 200, "sync не принял корректную подписку");
+  const okBody = await ok.json();
+  assert.equal(okBody.stored, 1);
+  assert.ok(kv.map.has("sub:dev_abcdefgh"), "запись устройства не сохранена");
+  assert.equal(JSON.parse(kv.map.get("push:devices")).length, 1, "индекс устройств пуст");
+
+  const denied = await push.default.fetch(pushRequest96("/push/sync", { ...body, token: "u".repeat(24) }), env, {});
+  assert.equal(denied.status, 403, "чужой токен не отбит");
+  const ssrf = await push.default.fetch(pushRequest96("/push/sync", {
+    ...body, subscription: { endpoint: "https://169.254.169.254/latest", keys: subscriber.keys }
+  }), env, {});
+  assert.equal(ssrf.status, 400, "SSRF-эндпоинт не отбит");
+
+  const key = await push.default.fetch(pushRequest96("/push/vapid-key", null, "GET"), env, {});
+  const keyBody = await key.json();
+  assert.equal(keyBody.enabled, true);
+  assert.equal(keyBody.publicKey, vapid.publicKeyB64);
+  const noEnv = await push.default.fetch(pushRequest96("/push/vapid-key", null, "GET"), {}, {});
+  assert.deepEqual(await noEnv.json(), { ok: true, enabled: false, publicKey: "" }, "без KV ключ отдаётся как включённый");
+});
+
+test("v5.96 задача 2: cron отправляет созревшее и не повторяет в ту же минуту", async () => {
+  const push = await load95("workers/monolith-news-worker.js");
+  const vapid = await vapid96();
+  const subscriber = await subscriber96();
+  /* 09:00 UTC = 10:00 в Европе/Белграде (CET, +01:00). */
+  const now = Date.parse("2027-01-02T09:00:00Z");
+  const record = {
+    deviceId: "dev_abcdefgh",
+    tokenHash: "hash",
+    subscription: { endpoint: "https://fcm.googleapis.com/wp/token", keys: subscriber.keys },
+    timezone: "Europe/Belgrade",
+    quiet: false,
+    reminders: [
+      { kind: "task", id: "t1", key: "task:t1:2027-01-02:10:00", title: "Врач", date: "2027-01-02", time: "10:00" },
+      { kind: "task", id: "t2", key: "task:t2:2027-01-02:10:07", title: "Позже", date: "2027-01-02", time: "10:07" }
+    ],
+    firedKeys: {}
+  };
+  const kv = fakeKv96({ "sub:dev_abcdefgh": JSON.stringify(record), "push:devices": JSON.stringify(["dev_abcdefgh"]) });
+  const env = { PUSH_KV: kv, VAPID_PUBLIC_KEY: vapid.publicKeyB64, VAPID_PRIVATE_JWK: vapid.privateJwkJson, VAPID_SUBJECT: "mailto:tester@example.com" };
+  const calls = [];
+  const fetchImpl = async (url, init) => { calls.push({ url, init }); return { status: 201, ok: true }; };
+  const first = await push.runPushCron(env, { now, fetchImpl });
+  assert.equal(first.sent, 1, "созревшее напоминание не отправлено");
+  assert.equal(calls.length, 1, "отправлено не одно уведомление");
+  assert.match(String(calls[0].init.headers.authorization), /^vapid t=/, "нет VAPID-заголовка");
+  assert.equal(calls[0].init.headers["content-encoding"], "aes128gcm");
+  assert.equal(calls[0].init.headers.ttl, "3600");
+  assert.equal(calls[0].init.headers.urgency, "high");
+  const stored = JSON.parse(kv.map.get("sub:dev_abcdefgh"));
+  assert.ok(stored.firedKeys["task:t1:2027-01-02:10:00"], "ключ не помечен отправленным");
+  assert.equal(stored.firedKeys["task:t2:2027-01-02:10:07"], undefined, "будущее напоминание отправлено раньше времени");
+  const second = await push.runPushCron(env, { now, fetchImpl });
+  assert.equal(second.sent, 0, "то же напоминание отправлено дважды");
+  assert.equal(calls.length, 1, "повторный запуск сходил в сеть");
+  /* 410 Gone: подписка мертва, её надо убрать из KV и индекса. */
+  const goneKv = fakeKv96({ "sub:dev_abcdefgh": JSON.stringify(record), "push:devices": JSON.stringify(["dev_abcdefgh"]) });
+  const gone = await push.runPushCron({ ...env, PUSH_KV: goneKv }, { now, fetchImpl: async () => ({ status: 410, ok: false }) });
+  assert.equal(gone.pruned, 1, "мёртвая подписка не учтена");
+  assert.equal(goneKv.map.has("sub:dev_abcdefgh"), false, "мёртвая подписка осталась в KV");
+  assert.deepEqual(JSON.parse(goneKv.map.get("push:devices")), [], "мёртвая подписка осталась в индексе");
+});
+
+test("v5.96 задача 2: пустой env не ломает ни health, ни scheduled", async () => {
+  const push = await load95("workers/monolith-news-worker.js");
+  const health = await push.default.fetch(new Request("https://worker.test/health"), {}, {});
+  assert.equal(health.status, 200, "health без env не работает");
+  const summary = await push.default.scheduled({}, {}, { waitUntil: promise => { promise.catch(() => {}); } });
+  assert.equal(summary, undefined, "scheduled вернул неожиданное значение");
+  const cron = await push.runPushCron({}, {});
+  assert.deepEqual(cron, { checked: 0, due: 0, sent: 0, failed: 0, pruned: 0 }, "cron без KV не пуст");
+});
+
+/* ---------- 4. Service worker: push показывает уведомление и будит приложение ---------- */
+async function runPush96(data) {
+  const vm = await import("node:vm");
+  const listeners = {};
+  const shown = [];
+  const windows = [];
+  const self = {
+    registration: {
+      scope: "https://app.test/hub/",
+      showNotification: async (title, options) => { shown.push({ title, options }); }
+    },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    clients: {
+      matchAll: async () => windows,
+      openWindow: async () => {}
+    },
+    skipWaiting() {}
+  };
+  vm.runInNewContext(src96("public/sw.js"), {
+    self, URL, URLSearchParams, Response, Request, Headers,
+    fetch: async () => { throw new Error("offline"); }, caches: {}, setTimeout, clearTimeout, console
+  });
+  let pending;
+  listeners.push({ data, waitUntil: promise => { pending = promise; } });
+  await pending;
+  return { shown, windows };
+}
+
+test("v5.96 задача 3: push показывает уведомление со звуком и вибрацией", async () => {
+  const client = { url: "https://app.test/hub/", posted: [], postMessage(message) { this.posted.push(message); } };
+  const payload = { title: "Дело", body: "Врач · 10:00", kind: "task", id: "t1", key: "task:t1:2027-01-02:10:00", time: "10:00", url: "./?module=planner" };
+  const vm = await import("node:vm");
+  const listeners = {};
+  const shown = [];
+  const self = {
+    registration: { scope: "https://app.test/hub/", showNotification: async (title, options) => { shown.push({ title, options }); } },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    clients: { matchAll: async () => [client], openWindow: async () => {} },
+    skipWaiting() {}
+  };
+  vm.runInNewContext(src96("public/sw.js"), {
+    self, URL, URLSearchParams, Response, Request, Headers,
+    fetch: async () => { throw new Error("offline"); }, caches: {}, setTimeout, clearTimeout, console
+  });
+  let pending;
+  listeners.push({ data: { json: () => payload }, waitUntil: promise => { pending = promise; } });
+  await pending;
+  assert.equal(shown.length, 1, "уведомление не показано");
+  assert.equal(shown[0].title, "Дело");
+  assert.equal(shown[0].options.silent, false, "звук выключен");
+  assert.deepEqual([...shown[0].options.vibrate], [200, 100, 200], "нет вибрации для Mi Band");
+  assert.equal(shown[0].options.renotify, true, "нет повторного сигнала");
+  assert.equal(shown[0].options.tag, "task:t1:2027-01-02:10:00");
+  assert.equal(shown[0].options.data.kind, "task");
+  assert.equal([...shown[0].options.actions].map(action => action.action).join(","), "done,snooze", "нет кнопок Готово / +15 мин");
+  assert.equal(client.posted.length, 1, "приложение не получило PUSH_FIRED");
+  assert.equal(client.posted[0].type, "PUSH_FIRED");
+  assert.equal(client.posted[0].key, "task:t1:2027-01-02:10:00");
+});
+
+test("v5.96 задача 3: битые данные push не роняют обработчик", async () => {
+  const broken = await runPush96({ json: () => { throw new Error("битый json"); }, text: () => { throw new Error("битый текст"); } });
+  assert.equal(broken.shown.length, 1, "уведомление не показано при битых данных");
+  assert.equal(broken.shown[0].title, "MONOLITH", "нет спокойного заголовка по умолчанию");
+  assert.equal(broken.shown[0].options.body, "Новое напоминание");
+  const textOnly = await runPush96({ text: () => "просто строка" });
+  assert.equal(textOnly.shown[0].options.body, "просто строка", "текстовый фолбэк не сработал");
+});
+
+/* ---------- 5. Клиент: расписание и настройки ---------- */
+function memoryStorage96(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: key => (map.has(String(key)) ? map.get(String(key)) : null),
+    setItem: (key, value) => { map.set(String(key), String(value)); },
+    removeItem: key => { map.delete(String(key)); },
+    dump: () => Object.fromEntries(map)
+  };
+}
+
+test("v5.96 задача 4: клиент собирает расписание на сегодня и три дня вперёд", async () => {
+  const hub = await load95("public/js/hub.js");
+  const day = offset => {
+    const base = new Date(2027, 0, 2, 9, 0, 0);
+    base.setDate(base.getDate() + offset);
+    return base.getFullYear() + "-" + String(base.getMonth() + 1).padStart(2, "0") + "-" + String(base.getDate()).padStart(2, "0");
+  };
+  const storage = memoryStorage96({
+    hub_planner_mirror_v1: JSON.stringify([
+      { id: "t1", title: "Врач", date: day(0), reminderTime: "10:00" },
+      { id: "t2", title: "Удалено", date: day(0), reminderTime: "11:00", deleted: true },
+      { id: "t3", title: "Сделано", date: day(0), reminderTime: "12:00", done: true },
+      { id: "t4", title: "Послезавтра", date: day(2), reminderTime: "08:30" },
+      { id: "t5", title: "Слишком далеко", date: day(9), reminderTime: "08:30" }
+    ]),
+    hub_habits_cache_habits: JSON.stringify([{ id: "h1", name: "Зарядка", reminderTime: "07:00" }]),
+    hub_habits_cache_logs: JSON.stringify([{ habitId: "h1", date: day(0), count: 1 }]),
+    hub_english_reminders_v1: JSON.stringify({ morning: "08:00", evening: "20:00" }),
+    hub_evening_done_v1: day(0),
+    hub_quiet_mode_v1: "0"
+  });
+  const schedule = hub.buildWebPushSchedule({ storage, now: new Date(2027, 0, 2, 9, 0, 0).getTime(), daysAhead: 3 });
+  assert.equal(schedule.quiet, false, "тихий режим потерян");
+  assert.equal(typeof schedule.timezone, "string");
+  assert.ok(schedule.reminders.length > 0, "расписание пусто");
+  assert.ok(schedule.reminders.length <= 40, "расписание не ограничено сорока");
+  const keys = schedule.reminders.map(reminder => reminder.key);
+  assert.ok(keys.includes("task:t1:" + day(0) + ":10:00"), "сегодняшнее дело не попало");
+  assert.ok(keys.includes("task:t4:" + day(2) + ":08:30"), "дело послезавтра не попало");
+  assert.ok(!keys.some(key => key.startsWith("task:t2:")), "удалённое дело попало в расписание");
+  assert.ok(!keys.some(key => key.startsWith("task:t3:")), "выполненное дело попало в расписание");
+  assert.ok(!keys.some(key => key.startsWith("task:t5:")), "дело за пределами трёх дней попало");
+  assert.ok(!keys.some(key => key.startsWith("habit:h1:" + day(0))), "привычка уже закрыта сегодня");
+  assert.ok(keys.includes("habit:h1:" + day(1) + ":07:00"), "привычка не попала на завтра");
+  assert.ok(keys.includes("english:morning:" + day(3) + ":08:00"), "утренний английский не дошёл до третьего дня");
+  assert.ok(!keys.includes("english:evening:" + day(0) + ":20:00"), "вечерний английский уже закрыт");
+  assert.ok(keys.includes("english:evening:" + day(1) + ":20:00"), "вечерний английский не попал на завтра");
+  const sorted = [...schedule.reminders].sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
+  assert.deepEqual(schedule.reminders.map(reminder => reminder.key), sorted.map(reminder => reminder.key), "расписание не по порядку");
+  for (const reminder of schedule.reminders) {
+    assert.ok(["task", "habit", "english", "vault"].includes(reminder.kind), "неизвестный вид напоминания");
+    assert.match(reminder.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.match(reminder.time, /^\d{2}:\d{2}$/);
+    assert.ok(String(reminder.title).length <= 120, "слишком длинный заголовок");
+  }
+  const quiet = hub.buildWebPushSchedule({ storage: memoryStorage96({ hub_quiet_mode_v1: "1" }), now: Date.now() });
+  assert.equal(quiet.quiet, true, "тихий режим не прочитан");
+  assert.deepEqual(quiet.reminders, [], "в тихом режиме расписание не пусто");
+});
+
+test("v5.96 задача 4: ключ VAPID разбирается в 65 байт, настройки на месте", async () => {
+  const hub = await load95("public/js/hub.js");
+  const raw = crypto.getRandomValues(new Uint8Array(65));
+  raw[0] = 4;
+  const decoded = hub.urlBase64ToUint8Array(b64u96(raw));
+  assert.equal(decoded.length, 65, "ключ не 65 байт");
+  assert.deepEqual([...decoded], [...raw], "ключ искажён");
+  assert.equal(hub.HUB_WEBPUSH_DEVICE_LS, "hub_webpush_device_v1");
+  const device = hub.getOrCreatePushDevice(memoryStorage96());
+  assert.match(device.deviceId, /^[A-Za-z0-9_-]{8,64}$/, "идентификатор устройства не по формату");
+  assert.ok(device.token.length >= 16 && device.token.length <= 128, "токен вне допустимой длины");
+
+  const source = src96("public/js/hub.js");
+  for (const testId of ["hub-webpush-toggle", "hub-webpush-status", "hub-push-test-5s", "hub-reminder-note", "hub-reminder-test", "hub-quiet-toggle", "hub-english-ics"]) {
+    assert.ok(source.includes(testId), "в hub.js нет " + testId);
+  }
+  assert.ok(source.includes("Тест Push через 5 с (можно выключить экран)"), "нет кнопки теста через 5 секунд");
+  assert.ok(source.includes("Запрос отправлен — заблокируйте экран, уведомление придёт через 5 секунд."), "нет честного статуса теста");
+  assert.ok(source.includes("Mi Fitness / Zepp Life"), "нет подсказки для Mi Band");
+  assert.ok(source.includes("silent: false"), "уведомления без звука");
+  assert.ok(source.includes("vibrate: [200, 100, 200]"), "уведомления без вибрации");
+  assert.ok(source.includes("renotify: true"), "нет повторного сигнала");
+  assert.ok(!/^\s*import\s+[^;]*\.\/modules\//m.test(source), "появился статический импорт модуля");
+  assert.ok(!source.includes("soon"), "в hub.js появилось слово soon");
+  assert.ok(!/\bnew\s+Notification\s*\(/.test(source), "появился прямой new Notification");
+  assert.ok(!source.includes("(?<"), "появился Safari-несовместимый lookbehind");
+
+  const css = src96("public/css/hub.css");
+  assert.equal((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length, "нарушен баланс скобок CSS");
+  assert.ok(has95(css, '.hub-set-card .hub-set-wide[data-testid="hub-push-test-5s"]', /min-height:\s*48px/), "кнопка теста ниже 44px");
+  assert.ok(css.includes('data-testid="hub-webpush-status"'), "статус Push не оформлен");
+  assert.ok(!css.includes("system-ui"), "system-ui вернулся");
+  assert.ok(!css.includes("accent-contrast"), "accent-contrast вернулся");
+});
+/* ===================== END v5.96: фоновый Web Push ===================== */

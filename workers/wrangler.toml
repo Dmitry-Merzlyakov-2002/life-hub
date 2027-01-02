@@ -5,3 +5,13 @@ workers_dev = true
 
 [observability]
 enabled = true
+
+# v5.96: фоновые напоминания — cron каждую минуту. Воркер сам решает, кому пора.
+[triggers]
+crons = ["* * * * *"]
+
+# v5.96: хранилище подписок и расписаний. Раскомментируйте и подставьте свой id:
+# один namespace на все устройства, ключи sub:<deviceId> и индекс push:devices.
+[[kv_namespaces]]
+binding = "PUSH_KV"
+id = "9a4e9e1531c643b39888a065ebfe0f41"
