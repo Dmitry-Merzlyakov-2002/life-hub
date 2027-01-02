@@ -39,6 +39,45 @@ export function plannerPastelFor(id = "") {
   for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619) >>> 0;
   return PLANNER_PASTELS[hash % PLANNER_PASTELS.length];
 }
+/* v5.94 (7): четыре оттенка на сферу — цвет дела стабилен и различим, но
+   остаётся внутри палитры своей категории. */
+export const PLANNER_CAT_SHADES = Object.freeze({
+  personal: Object.freeze(["#9B86F5", "#E07AA8", "#6EA8E8", "#D9945E"]),
+  work: Object.freeze(["#3E8FE0", "#3CA3B8", "#5A7BE6", "#4F9A8A"]),
+  study: Object.freeze(["#D9962B", "#E07A48", "#B89A34", "#C9755C"]),
+  home: Object.freeze(["#2FA67C", "#52A868", "#359E9A", "#78A64E"]),
+  shop: Object.freeze(["#E0597F", "#D9754E", "#C46AC9", "#E0874B"])
+});
+/* v5.94 (7): десять цветов привычек — по одному на устойчивый хеш привычки. */
+export const PLANNER_HABIT_PALETTE = Object.freeze([
+  "#2FA67C", "#3E8FE0", "#D9962B", "#E06C75", "#2A9D9F",
+  "#E08B4F", "#68A357", "#D46A9E", "#BFA038", "#5686D6"
+]);
+
+function plannerHash(text) {
+  const value = String(text || "");
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619) >>> 0;
+  return hash;
+}
+
+/* Цвет дела: оттенок категории по хешу id (или названия, если id ещё нет). */
+export function plannerColorForTask(task) {
+  const text = String(task?.id || task?.title || "");
+  const category = PLANNER_CAT[String(task?.tag || "")] || "";
+  if (!category) return plannerPastelFor(text);
+  const shades = PLANNER_CAT_SHADES[category] || PLANNER_CAT_SHADES.personal;
+  return shades[plannerHash(text || category) % shades.length];
+}
+
+/* Цвет привычки: явный пользовательский цвет важнее, дефолтный фиолетовый — нет. */
+export function plannerColorForHabit(projection) {
+  const explicit = String(projection?.color || "").trim();
+  if (/^#[0-9a-f]{6}$/i.test(explicit) && explicit.toUpperCase() !== "#8E7CF5") return explicit;
+  const text = String(projection?.habitId || projection?.id || projection?.title || "");
+  return PLANNER_HABIT_PALETTE[plannerHash(text) % PLANNER_HABIT_PALETTE.length];
+}
+
 export const PLANNER_DB_NAME = "hub_planner_db";
 export const PLANNER_STORE = "tasks";
 export const PLANNER_MIRROR_LS = "hub_planner_mirror_v1";
@@ -1612,7 +1651,10 @@ export async function mount(container, ctx = {}) {
       "data-partial": String(projection.count > 0 && projection.count < projection.goal),
       "aria-label": (projection.done ? "Привычка выполнена: " : "Привычка: ") + projection.title + ". Удерживайте 3 секунды, чтобы отметить шаг"
     });
-    if (!projection.color && !PLANNER_CAT[projection.tag]) button.style.setProperty("--pl-c", plannerPastelFor(projection.habitId || projection.id || projection.title));
+    /* v5.94 (7): привычки получают цвет из своей палитры, явный выбор не перебиваем. */
+    const habitColor = plannerColorForHabit(projection);
+    button.style.setProperty("--pl-c", habitColor);
+    button.style.setProperty("--habit-color", habitColor);
     const orb = el("span", { class: "planner-sphere-orb" });
     const body = el("span", { class: "planner-sphere-body" });
     body.append(el("span", { class: "planner-sphere-title", text: projection.title }));
@@ -1953,7 +1995,9 @@ export async function mount(container, ctx = {}) {
       "data-shape": "circle",
       "data-cat": PLANNER_CAT[task.tag] || "personal"
     });
-    if (!PLANNER_CAT[task.tag]) button.style.setProperty("--pl-c", plannerPastelFor(task.id || task.title));
+    /* v5.94 (7): свой оттенок категории у каждого дела — «Сферы» перестали быть монохромными. */
+    const taskColor = plannerColorForTask(task);
+    button.style.setProperty("--pl-c", taskColor);
     button.dataset.magnetic = "true";
     const orb = el("span", { class: "planner-sphere-orb" });
     const body = el("span", { class: "planner-sphere-body" });

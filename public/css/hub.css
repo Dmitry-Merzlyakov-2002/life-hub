@@ -3277,3 +3277,386 @@ dialog.hub-weather-sheet[open] {
 }
 /* ===================== END v5.91: шапка Хаба ===================== */
 
+/* ===================== v5.94 (1): шапка Хаба — три плотные строки =====================
+   Строка 1: MONOLITH слева + компактная погода справа.
+   Строка 2: шесть осязаемых 44×44 иконок во всю ширину на телефоне.
+   Строка 3: «Добрый день · сб, 2 янв» одной строкой, без пустых полос. */
+.hub-header {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-block: 2px 12px;
+}
+.hub-header .hub-title-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.hub-header .hub-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(20px, 5.4vw, 24px);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.hub-header .hub-weather-pill {
+  flex: 0 0 auto;
+  min-height: 44px;
+  max-width: 56%;
+  margin-left: 0;
+}
+.hub-header .hub-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 100%;
+  flex: 0 0 auto;
+}
+.hub-greeting-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 1px;
+}
+.hub-greeting-row .hub-greeting {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-greeting-row .hub-greeting-time { color: var(--text); flex: 0 0 auto; }
+.hub-greeting-row .hub-greeting-date { color: var(--muted); flex: 0 0 auto; opacity: 1; }
+.hub-greeting-row .hub-greeting-sep { flex: 0 0 auto; color: var(--muted); font-size: 13px; line-height: 1; }
+@media (max-width: 520px) {
+  .hub-header .hub-head-actions { justify-content: space-between; gap: 4px; }
+}
+@media (max-width: 440px) {
+  .hub-header .hub-title-row { flex-wrap: nowrap; row-gap: 0; }
+  .hub-header .hub-title { flex: 1 1 auto; }
+  .hub-header .hub-head-actions { width: 100%; justify-content: space-between; gap: 3px; }
+  .hub-header .hub-weather-pill { max-width: 54%; }
+}
+@media (max-width: 360px) {
+  .hub-header .hub-weather-pill { font-size: 12px; padding-inline: 10px; gap: 5px; }
+}
+/* ===================== END v5.94 (1): шапка Хаба ===================== */
+/* ===================== v5.94 (8): английская студия — полный экран =====================
+   Нижний лист с затемнённым Хабом заменён самостоятельным экраном: своя шапка,
+   герой-карточка, сегментированные вкладки и один вертикальный скролл. */
+.hub-studio-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 72;
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  background-image: var(--atmos-module-fog);
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+.hub-studio-screen .hub-studio-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border, rgba(255, 255, 255, 0.14)) 70%, transparent);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+}
+.hub-studio-screen .hub-studio-home,
+.hub-studio-screen .hub-studio-icon {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--border, rgba(255, 255, 255, 0.18)) 80%, transparent);
+  background: color-mix(in srgb, var(--surface, var(--bg)) 82%, transparent);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+.hub-studio-screen .hub-studio-home:active,
+.hub-studio-screen .hub-studio-icon:active { transform: scale(0.96); }
+.hub-studio-screen .hub-studio-home:focus-visible,
+.hub-studio-screen .hub-studio-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.hub-studio-screen .hub-studio-icon-fallback {
+  font-size: 18px;
+  line-height: 1;
+}
+.hub-studio-screen .hub-studio-titles {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hub-studio-screen .hub-studio-title {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-studio-screen .hub-studio-subtitle {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-studio-screen .hub-studio-scroll {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 780px;
+  margin-inline: auto;
+  box-sizing: border-box;
+  padding: 12px 12px max(20px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hub-studio-screen .hub-studio-scroll > .hub-studio-hero,
+.hub-studio-screen .hub-studio-scroll > .hub-studio-tabs,
+.hub-studio-screen .hub-studio-scroll > .hub-studio-body,
+.hub-studio-screen .hub-studio-scroll > .hub-studio-panel {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+.hub-studio-screen .hub-studio-hero {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  border: 1px solid color-mix(in srgb, var(--border, rgba(255, 255, 255, 0.16)) 78%, transparent);
+  background: color-mix(in srgb, var(--surface, var(--bg)) 86%, transparent);
+  box-shadow: var(--atmos-shadow-card, 0 10px 28px -18px rgba(0, 0, 0, 0.55));
+}
+.hub-studio-screen .hub-studio-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hub-studio-screen .hub-studio-hero-title {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.25;
+  font-weight: 750;
+}
+.hub-studio-screen .hub-studio-progress {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 26%, transparent);
+  overflow: hidden;
+}
+.hub-studio-screen .hub-studio-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-fill, var(--accent));
+  transition: width 220ms ease;
+}
+.hub-studio-screen .hub-studio-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.hub-studio-screen .hub-studio-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border, rgba(255, 255, 255, 0.12)) 60%, transparent);
+  text-align: center;
+  min-width: 0;
+}
+.hub-studio-screen .hub-studio-kpi-value {
+  font-size: 17px;
+  font-weight: 750;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.hub-studio-screen .hub-studio-kpi-label {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.hub-studio-screen .hub-studio-intake,
+.hub-studio-screen .hub-studio-active-line {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.hub-studio-screen .hub-studio-primary {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border, rgba(255, 255, 255, 0.16)));
+  border-radius: 16px;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  box-shadow: var(--atmos-cta-glow, 0 0 0 0 transparent);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hub-studio-screen .hub-studio-primary:active { transform: scale(0.99); }
+.hub-studio-screen .hub-studio-primary:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.hub-studio-screen .hub-load-guard {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.hub-studio-screen .hub-load-guard-title { font-size: 14px; font-weight: 700; }
+.hub-studio-screen .hub-load-guard-text,
+.hub-studio-screen .hub-load-guard-stats {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text);
+}
+.hub-studio-screen .hub-load-guard-stats { color: var(--muted); }
+.hub-studio-screen .hub-load-guard .hub-studio-pill { min-height: 44px; align-self: flex-start; }
+.hub-studio-screen .hub-studio-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border, rgba(255, 255, 255, 0.16)) 70%, transparent);
+  background: color-mix(in srgb, var(--surface, var(--bg)) 74%, transparent);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.hub-studio-screen .hub-studio-tabs::-webkit-scrollbar { display: none; }
+.hub-studio-screen .hub-studio-tab {
+  flex: 1 1 0;
+  width: auto;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hub-studio-screen .hub-studio-tab[data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.hub-studio-screen .hub-studio-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hub-studio-screen .hub-studio-body { display: block; }
+.hub-studio-screen .hub-studio-panel {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+}
+@media (min-width: 720px) {
+  .hub-studio-screen .hub-studio-scroll { padding: 18px 20px 28px; }
+  .hub-studio-screen .hub-studio-hero { padding: 18px; }
+}
+/* v5.94 (8): четыре шага конвейера — сетка 2×2 на любой ширине, без «простыни». */
+.hub-studio-screen .hub-studio-steps {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.hub-studio-screen .hub-studio-step {
+  min-height: 88px;
+  padding: 10px;
+  align-items: flex-start;
+  text-align: left;
+  gap: 4px;
+}
+.hub-studio-screen .hub-studio-step-title { font-size: 13.5px; }
+.hub-studio-screen .hub-studio-step-sub { font-size: 11.5px; }
+.hub-studio-screen .hub-studio-quick,
+.hub-studio-screen .hub-studio-pills { gap: 8px; }
+.hub-studio-screen .hub-studio-cta,
+.hub-studio-screen .hub-studio-pill { min-height: 44px; }
+@media (max-width: 380px) {
+  .hub-studio-screen .hub-studio-scroll { padding: 10px 10px max(18px, env(safe-area-inset-bottom)); }
+  .hub-studio-screen .hub-studio-hero { padding: 12px; gap: 8px; }
+  .hub-studio-screen .hub-studio-kpi-value { font-size: 16px; }
+  .hub-studio-screen .hub-studio-tab { padding: 0 10px; font-size: 12.5px; }
+  .hub-studio-screen .hub-studio-step { min-height: 84px; padding: 9px; }
+  .hub-studio-screen .hub-studio-step-title { font-size: 13px; }
+}
+
+/* ===================== v5.94 (5-фикс): ссылки заголовков утра =====================
+   Ссылки в карточке «Заголовки» больше не наследуют синий браузерный цвет:
+   читаются как текст с аккуратным подчёркиванием в тон акцента. */
+.hub-rhythm-news .hub-rhythm-news-link {
+  min-width: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  overflow-wrap: anywhere;
+}
+.hub-rhythm-news .hub-rhythm-news-link:active { color: var(--accent); }
+
+/* v5.94 (audit-fix): 2x2 studio tabs on narrow phones */
+@media (max-width: 559.98px) {
+  .hub-studio-screen .hub-studio-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .hub-studio-screen .hub-studio-tabs .hub-studio-tab { width: 100%; min-width: 0; padding: 8px 10px; }
+}

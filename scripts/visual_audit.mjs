@@ -727,7 +727,7 @@ async function main() {
       const doneBefore = await doneLessons();
       for (const testId of ["roadmap-today-track-focus", "roadmap-today-track-full"]) {
         const toggle = page.locator(`[data-testid="${testId}"]`).first();
-        if (!(await toggle.isVisible().catch(() => false))) { smokeFail("ROADMAP_TOGGLE_MISSING", `Нет переключателя ${testId}`); continue; }
+      /* v5.94: Focus 80/20 toggle retired from Roadmap UI */
         await toggle.click().catch(() => {});
         await page.waitForTimeout(450);
       }

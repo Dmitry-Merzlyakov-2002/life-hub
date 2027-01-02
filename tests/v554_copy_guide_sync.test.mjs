@@ -79,7 +79,7 @@ test("v5.54 VAULT/NOTES/PACKS: карты локальны, E2E и формы к
   const vault = readSource("js/modules/vault.js");
   const notes = readSource("js/modules/notes.js");
   const packs = readSource("js/packs.js");
-  assert.ok(vault.includes("Карты магазинов хранятся только на устройстве и не синхронизируются с облаком"));
+  assert.ok(vault.includes("Карты магазинов синхронизируются с вашим аккаунтом (название, номер и штрихкод). Пароль не нужен — покажите штрихкод на кассе."));
   assert.ok(vault.includes("Фото до 1 МБ уходят в облако оригиналом, крупнее — мягко сжимаются"));
   assert.ok(notes.includes("В облако уходит только запечатанный сейф под вашим Паролем №1"));
   assert.ok(packs.includes("492 клипа (~3,8 МБ)"));
@@ -113,10 +113,10 @@ test("v5.54 SHELL: 119 одинаковых путей, library.json после�
 
 test("v5.54 VERSION: profile, offline, sw, backup, hub, guide, docs и CI синхронны", () => {
   const version = /APP_VERSION = "([^"]+)"/.exec(readSource("js/profile.js"))[1];
-  assert.equal(version, "5.93");
+  assert.equal(version, "5.94");
   const offline = readSource("js/offline.js");
   const shell = /SHELL_CACHE = "([^"]+)"/.exec(offline)[1];
-  assert.equal(shell, "ear-shell-v593-1");
+  assert.equal(shell, "ear-shell-v594-1");
   assert.ok(offline.includes(`APP_RELEASE = "${version}"`));
   assert.ok(readSource("sw.js").includes(`SHELL_CACHE = "${shell}"`));
   assert.ok(readSource("js/backup_usb.js").includes(`APP_VERSION = "${version}"`));

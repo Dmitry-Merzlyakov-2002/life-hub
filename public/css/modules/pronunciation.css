@@ -1168,3 +1168,32 @@
 .pron-combo.is-playing { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent); }
 .pron-studio-word { min-height: 44px; }
 
+
+/* ===================== v5.94 (3): честные края полосы вкладок =====================
+   Затухание показывается только там, где реально есть скрытый контент.
+   Считает computeTabScrollEdges(), а CSS лишь отражает data-scroll-edges. */
+.pron-tabs[data-scroll-edges="none"],
+.pron-studio-filters[data-scroll-edges="none"] {
+  -webkit-mask-image: none;
+  mask-image: none;
+  padding-right: 3px;
+}
+.pron-tabs[data-scroll-edges="right"],
+.pron-studio-filters[data-scroll-edges="right"] {
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%);
+}
+.pron-tabs[data-scroll-edges="left"],
+.pron-studio-filters[data-scroll-edges="left"] {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 100%);
+}
+.pron-tabs[data-scroll-edges="both"],
+.pron-studio-filters[data-scroll-edges="both"] {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
+@media (max-width: 380px) {
+  .pron-tabs { padding-inline: 6px; scroll-padding-inline: 8px; gap: 3px; }
+  .pron-tab { padding-inline: 9px; font-size: 12.5px; }
+}

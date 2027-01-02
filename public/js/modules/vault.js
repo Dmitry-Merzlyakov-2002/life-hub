@@ -363,6 +363,44 @@ export function createCashierWakeLock(nav = globalThis.navigator) {
 }
 
 export const VAULT_CARDS_LS = "hub_vault_cards_v1";
+/* v5.94 (2): карты магазинов синхронизируются с аккаунтом без пароля.
+   Удаления живут надгробиями, чтобы карта не воскресала с другого устройства. */
+export const VAULT_CARDS_TOMBSTONES_LS = "hub_vault_cards_tombstones_v1";
+export const CARD_TOMBSTONE_TTL_MS = 90 * 24 * 3600 * 1000;
+
+function readCardTombstones() {
+  const raw = readJson(VAULT_CARDS_TOMBSTONES_LS, []);
+  if (!Array.isArray(raw)) return [];
+  const now = Date.now();
+  return raw
+    .filter(item => item && typeof item === "object")
+    .map(item => ({ id: String(item.id || ""), deletedAt: Math.max(0, Number(item.deletedAt) || 0) }))
+    .filter(item => item.id && item.deletedAt && now - item.deletedAt <= CARD_TOMBSTONE_TTL_MS);
+}
+
+function recordCardTombstone(id, now = Date.now()) {
+  const key = String(id || "").trim();
+  if (!key) return;
+  const stamps = new Map(readCardTombstones().map(item => [item.id, item.deletedAt]));
+  stamps.set(key, Math.max(now, stamps.get(key) || 0));
+  writeJson(VAULT_CARDS_TOMBSTONES_LS, [...stamps].map(([cardId, deletedAt]) => ({ id: cardId, deletedAt })));
+}
+
+function clearCardTombstone(id) {
+  const key = String(id || "").trim();
+  if (!key) return;
+  const kept = readCardTombstones().filter(item => item.id !== key);
+  writeJson(VAULT_CARDS_TOMBSTONES_LS, kept);
+}
+
+/* Живой сигнал облаку: правка карт не ждёт двадцатисекундного таймера. */
+function notifyCardsSync() {
+  try {
+    const stored = readJson(VAULT_CARDS_LS, []);
+    const count = Array.isArray(stored) ? stored.length : 0;
+    globalThis.dispatchEvent?.(new CustomEvent("hub:loyalty-cards", { detail: { count } }));
+  } catch { /* шина недоступна — сработает периодический синк */ }
+}
 export const VAULT_BACKUP_ID = "vault_docs";
 /* v5.13 (B-05): карты и фото — отдельная несекретная секция бэкапа. */
 export const VAULT_CARDS_BACKUP_ID = "vault_cards";
@@ -1384,6 +1422,7 @@ export async function mount(container, ctx = {}) {
     state.cards = next;
     if (!writeJson(VAULT_CARDS_LS, next)) notify("Не удалось сохранить карту.");
     writeExpiryRadarHints(state.docs, next);
+    notifyCardsSync();
     paint();
   }
 
@@ -1959,6 +1998,7 @@ export async function mount(container, ctx = {}) {
     remove.addEventListener("click", () => {
       dialog.close();
       void deleteCardImage(card.id);
+      recordCardTombstone(card.id);
       saveCards(state.cards.filter(entry => entry.id !== card.id));
       notify("Карта удалена.");
     });
@@ -1986,7 +2026,7 @@ export async function mount(container, ctx = {}) {
 
   function cardsView() {
     const wrap = el("div", { class: "vault-panel" });
-    wrap.append(el("p", { class: "vault-hint", text: "Карты магазинов хранятся только на устройстве и не синхронизируются с облаком. Пароль не нужен — покажите штрихкод на кассе." }));
+    wrap.append(el("p", { class: "vault-hint", "data-testid": "vault-cards-sync-note", text: "Карты магазинов синхронизируются с вашим аккаунтом (название, номер и штрихкод). Пароль не нужен — покажите штрихкод на кассе." }));
     const search = el("input", { type: "search", class: "vault-card-search", placeholder: "Поиск карты по названию", "aria-label": "Поиск карты по названию", "data-testid": "vault-card-search", autocomplete: "off" });
     wrap.append(search);
     const add = el("button", { type: "button", class: "vault-primary", text: "＋ Карта", "data-testid": "vault-add-card" });
@@ -2762,7 +2802,10 @@ export async function mount(container, ctx = {}) {
             draft.photo = true;
           } else if (dropPhoto) await deleteCardImage(draft.id);
         } catch (failure) { notify(String(failure?.message || "Не удалось сохранить фото карты.")); }
+        /* v5.94 (2): каждая правка получает метку — по ней облако решает, чья версия свежее. */
+        draft.updatedAt = Date.now();
         const next = existing ? state.cards.map(item => item.id === draft.id ? draft : item) : [...state.cards, draft];
+        clearCardTombstone(draft.id);
         dialog.close();
         saveCards(next);
         const warning = ean13Warning(draft.code, draft.format);

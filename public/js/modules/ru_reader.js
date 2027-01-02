@@ -357,6 +357,33 @@ export function chapterShortLabel(title, index = 0, lang = "ru") {
   return prefix + String(Number(index) + 1 || 1);
 }
 
+/* v5.94 (4): две шапки ридера на выбор. C2 — сверхкомпактная одна строка,
+   C3 — редакционная в две строки с полным названием главы и подзаголовком. */
+export const RU_HEADER_VARIANTS = Object.freeze(["c2", "c3"]);
+export const RU_HEADER_DEFAULT = "c3";
+
+/* Разбор названия главы на крупную часть и подзаголовок:
+   «Глава 1. Салон Анны Павловны» → { label: "Глава 1", subtitle: "Салон Анны Павловны" }. */
+export function ruChapterHeaderParts(title, index = 0) {
+  const raw = String(title ?? "").replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  if (!raw) {
+    const fallback = "Глава " + String(Number(index) + 1 || 1);
+    return { label: fallback, subtitle: "", short: chapterShortLabel(raw, index) };
+  }
+  const split = raw.match(/^((?:глава|гл\.?|часть|chapter|part)\s*[0-9]{1,3}(?:\.[0-9]{1,3})?\.?)\s*[.:—–-]?\s*(.+)$/i)
+    || raw.match(/^((?:глава|гл\.?|часть)\s+[а-яё]+)\.?\s*[.:—–-]?\s*(.+)$/i);
+  if (split && split[2]) {
+    const label = split[1].trim().replace(/[.:]$/, "");
+    return { label, subtitle: split[2].trim(), short: chapterShortLabel(raw, index) };
+  }
+  if (/^(пролог|эпилог|prologue|epilogue)(?![a-zа-яё])/i.test(raw)) {
+    const head = raw.split(/[.:—–-]\s*/)[0];
+    const rest = raw.slice(head.length).replace(/^[.:—–-]\s*/, "").trim();
+    return { label: head, subtitle: rest, short: chapterShortLabel(raw, index) };
+  }
+  return { label: raw, subtitle: "", short: chapterShortLabel(raw, index) };
+}
+
 /* Единый формат времени RU-плеера: часы не растворяются в минутах.
    11:28:22 остаётся 11:28:22, а не 688:22. */
 export function formatTime(seconds) {
@@ -1015,7 +1042,9 @@ function readPrefs() {
     audioChapterSync: prefs.audioChapterSync !== false,
     audioAutoScroll: prefs.audioAutoScroll === true,
     brightness: clampRuBrightness(prefs.brightness),
-    miniCollapsed: prefs.miniCollapsed === true
+    miniCollapsed: prefs.miniCollapsed === true,
+    /* v5.94 (4): выбранная шапка ридера. C3 по умолчанию, C2 — по желанию. */
+    headerVariant: RU_HEADER_VARIANTS.includes(prefs.headerVariant) ? prefs.headerVariant : RU_HEADER_DEFAULT
   };
 }
 
@@ -2190,11 +2219,30 @@ export async function mount(container, ctx = {}) {
   }
 
   function header() {
-    const bar = el("header", { class: "rur-top" });
+    /* v5.94 (4): две равноправные шапки. C2 — всё в одну строку, C3 — редакционная
+       в две строки с полным названием главы. Выбор хранится в prefs.headerVariant. */
+    const variant = prefs.headerVariant === "c2" ? "c2" : "c3";
+    const bar = el("header", { class: "rur-top", "data-testid": "rur-top", "data-header": variant });
     /* v4.8: кнопка «домой» — 44×44 с центрированной иконкой вместо текста «← Хаб». */
     const back = iconButton("home", "На главный экран MONOLITH", { class: "rur-back" });
     back.addEventListener("click", () => { if (typeof ctx.close === "function") ctx.close(); });
-    const toc = el("button", { type: "button", class: "rur-btn rur-chapter-label", "data-testid": "rur-chapter", text: chapterShortLabel(chapter().title, chapterIndex) + " ▾", "aria-label": "Оглавление книги: " + (chapter().title || "") });
+    const chapterTitle = chapter().title || "";
+    const parts = ruChapterHeaderParts(chapterTitle, chapterIndex);
+    const tocChildren = variant === "c2"
+      ? []
+      : [
+        el("span", { class: "rur-chapter-main", text: parts.label + " ▾" }),
+        parts.subtitle ? el("span", { class: "rur-chapter-sub", text: parts.subtitle }) : null
+      ].filter(Boolean);
+    const toc = variant === "c2"
+      ? el("button", {
+        type: "button", class: "rur-btn rur-chapter-label rur-chapter-compact", "data-testid": "rur-chapter",
+        text: parts.short + " ▾", "aria-label": "Оглавление книги: " + chapterTitle
+      })
+      : el("button", {
+        type: "button", class: "rur-btn rur-chapter-editorial", "data-testid": "rur-chapter",
+        "aria-label": "Оглавление книги: " + chapterTitle
+      }, ...tocChildren);
     toc.addEventListener("click", openToc);
     const modes = el("div", { class: "rur-modes", role: "radiogroup", "aria-label": "Режим чтения" });
     for (const [id, iconName, label, short] of [["read", "book_open", "Читать текст", "Читать"], ["listen", "headphones", "Слушать аудио", "Слушать"]]) {
@@ -2261,9 +2309,99 @@ export async function mount(container, ctx = {}) {
       touchedQuote = "";
       openItems(quote ? "ask" : "factcheck", quote);
     });
-    const topRow = el("div", { class: "rur-top-bar" }, back, toc, el("div", { class: "rur-top-actions" }, aiBtn, searchBtn, settings));
-    bar.append(topRow, modes);
+    const actions = el("div", { class: "rur-top-actions" }, aiBtn, searchBtn, settings);
+    if (variant === "c2") {
+      /* C2: одна строка — домой, номер главы, режимы иконками, сервисные кнопки. */
+      bar.append(el("div", { class: "rur-top-compact" }, back, toc, modes, actions));
+    } else {
+      /* C3: редакционная строка с полным названием главы и слим-пилюля режимов. */
+      bar.append(el("div", { class: "rur-top-bar" }, back, toc, actions), modes);
+    }
     return bar;
+  }
+
+  /* v5.94 (4): аудиокнига без текста — карточка с двумя честными действиями. */
+  function audioOnlyCard() {
+    const card = el("section", { class: "rur-audio-only-card", "data-testid": "rur-audio-only-card" });
+    card.append(
+      el("h2", { class: "rur-audio-only-title", text: "У этой аудиокниги пока нет текста" }),
+      el("p", { class: "rur-audio-only-hint", text: "Привяжите .fb2, .epub или .txt — главы будут идти синхронно с аудио." })
+    );
+    const listen = el("button", {
+      type: "button", class: "rur-btn rur-audio-only-primary", "data-testid": "rur-go-listen",
+      text: "Перейти в «Слушать»"
+    });
+    listen.addEventListener("click", () => {
+      if (isAudioRuBook(book)) { audioBook = book; audioChapterIndex = chapterIndex; }
+      view = "listen";
+      prefs = writePrefs({ mode: "listen" });
+      paint();
+    });
+    const link = el("button", {
+      type: "button", class: "rur-btn rur-audio-only-secondary", "data-testid": "rur-link-text-book",
+      text: "Привязать текст (.fb2/.epub)"
+    });
+    link.addEventListener("click", () => openLinkTextBookPicker(book));
+    card.append(listen, link);
+    return card;
+  }
+
+  /* Выбор существующей текстовой книги или импорт нового файла — без ухода с экрана. */
+  function openLinkTextBookPicker(audioBookRef) {
+    const dialog = el("dialog", { class: "rur-dialog", "aria-label": "Привязать текст к аудиокниге" });
+    const head = el("div", { class: "rur-dialog-head" });
+    const close = el("button", { type: "button", text: "Закрыть" });
+    close.addEventListener("click", () => dialog.close());
+    head.append(el("h2", { text: "Привязать текст" }), close);
+    const body = el("div", { class: "rur-settings" });
+    body.append(el("p", {
+      class: "rur-muted",
+      text: "Выберите книгу с текстом на полке или добавьте новый файл — главы пойдут синхронно с аудио."
+    }));
+    const list = el("div", { class: "rur-link-list", "data-testid": "rur-link-text-list" });
+    const textBooks = shelf.filter(item => !isAudioRuBook(item) && String(item.id) !== "ru-demo");
+    for (const candidate of textBooks.slice(0, 40)) {
+      const option = el("button", {
+        type: "button", class: "rur-btn rur-link-option",
+        "data-testid": "rur-link-text-" + String(candidate.id),
+        text: prettyRuTitle(candidate.title) || "Без названия"
+      });
+      option.addEventListener("click", () => {
+        candidate.linkedAudioBookId = String(audioBookRef.id);
+        writeShelf(shelf);
+        book = candidate;
+        view = "read";
+        chapterIndex = 0;
+        prefs = writePrefs({ mode: "read" });
+        dialog.close();
+        paint();
+        void hydrateBookText(candidate).then(changed => { if (changed && root.isConnected) paint(); });
+        notify("Текст привязан к аудиокниге.");
+      });
+      list.append(option);
+    }
+    if (!textBooks.length) {
+      list.append(el("p", { class: "rur-muted", text: "На полке пока нет книг с текстом — добавьте .fb2, .epub или .txt." }));
+    }
+    body.append(list);
+    const fileInput = el("input", { type: "file", accept: ".txt,.fb2,.epub", hidden: true, "data-testid": "rur-link-text-file" });
+    const importBtn = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-link-text-import", text: "＋ Добавить файл текста" });
+    importBtn.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      await importTextBook(file, dialog);
+      if (!isAudioRuBook(book)) {
+        book.linkedAudioBookId = String(audioBookRef.id);
+        writeShelf(shelf);
+        paint();
+      }
+    });
+    body.append(importBtn, fileInput);
+    dialog.append(head, body);
+    document.body.append(dialog);
+    dialog.addEventListener("close", () => dialog.remove());
+    dialog.showModal();
   }
 
   function readView() {
@@ -2274,6 +2412,11 @@ export async function mount(container, ctx = {}) {
       el("p", { class: "rur-book-meta", text: (prettyRuTitle(book.author) || "") + " · " + genreLabel(book.genre) })
     );
     wrap.append(head);
+    /* v5.94 (4): в «Читать» аудиокнига без текста показывает карточку, а не пустоту. */
+    if (isAudioRuBook(book)) {
+      wrap.append(audioOnlyCard());
+      return wrap;
+    }
 
     /* v4.8: чистое полотно чтения — поиск, закладки и «Во Вдохновение» живут в компактной панели. */
     const tools = el("div", { class: "rur-tool-panel", id: "rur-tool-panel", hidden: true });
@@ -3440,6 +3583,24 @@ export async function mount(container, ctx = {}) {
     indentInput.addEventListener("change", () => { prefs = writePrefs({ indent: indentInput.checked }); applyPrefs(); });
     indentRow.append(indentInput, el("span", { class: "rur-settings-label", text: "Красная строка" }));
     body.append(el("h3", { class: "settings-section-title", "data-testid": "rur-settings-behaviour", text: "Поведение" }), indentRow);
+
+    /* v5.94 (4): переключатель шапки — C2 «Компактная» / C3 «Редакционная». */
+    const headerRow = el("div", { class: "rur-settings-row" });
+    headerRow.append(el("span", { class: "rur-settings-label", text: "Шапка ридера" }));
+    const headerChips = el("div", { class: "rur-chips", "data-testid": "rur-header-variant" });
+    for (const [id, label] of [["c2", "Компактная"], ["c3", "Редакционная"]]) {
+      const testId = "rur-header-" + id;
+      const chip = el("button", { type: "button", class: "rur-chip", "data-testid": testId, text: label });
+      if (prefs.headerVariant === id) chip.classList.add("is-active");
+      chip.addEventListener("click", () => {
+        prefs = writePrefs({ headerVariant: id });
+        refreshActive(headerChips, testId);
+        paint();
+      });
+      headerChips.append(chip);
+    }
+    headerRow.append(headerChips);
+    body.append(headerRow);
 
     /* v5.43 (AUDIT-W3): компенсация задержки Bluetooth-наушников — раньше prefs
        существовали, но выбрать смещение было негде. */

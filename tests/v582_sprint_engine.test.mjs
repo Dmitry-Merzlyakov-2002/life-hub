@@ -1687,7 +1687,7 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
 }
 /* ===================== END v5.91: UX-фиксы ===================== */
 
-/* ===================== Sprint v5.93: читалка и произношение ===================== */
+/* ===================== Sprint v5.94: читалка и произношение ===================== */
 {
   const src92 = rel => fs.readFileSync(repoPath(rel), "utf8");
   const load92 = rel => import(new URL("../" + rel, import.meta.url).href);
@@ -1901,4 +1901,360 @@ test("v5.88 UI: диммер, синхронизация, сворачивани
     }
   });
 }
-/* ===================== END v5.93: читалка и произношение ===================== */
+/* ===================== END v5.94: читалка и произношение ===================== */
+/* ===================== Sprint v5.94: полировка восьми задач ===================== */
+{
+  const src94 = rel => fs.readFileSync(repoPath(rel), "utf8");
+  const bare94 = css => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const blocks94 = (css, selector) => [...bare94(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(match => match[1].split(",").map(part => part.trim()).includes(selector))
+    .map(match => match[2]);
+  /* Правило могло быть переопределено медиазапросом: проверяем, что свойство
+     есть хотя бы в одном блоке этого селектора. */
+  const has94 = (css, selector, source) => blocks94(css, selector).some(block => source.test(block));
+  const rule94 = (css, selector) => blocks94(css, selector).join(";");
+  const px94 = (body, prop) => [...String(body).matchAll(new RegExp(`(?:^|[;{\\s])${prop}:\\s*([^;]+)`, "g"))].at(-1)?.[1].trim() || "";
+  /* Модули приложения тянут десятки файлов; в сниппете их нет. Поэтому сначала
+     пробуем настоящий импорт, а при неудаче исполняем тот же исходник с
+     отрезанными импортами — ровно так уже делает блок v5.94 для srs.js. */
+  const prep94 = raw => {
+    const stubNames = new Set();
+    for (const match of raw.matchAll(/^import\s+([\s\S]*?)\s+from\s*"[^"]+";?/gm)) {
+      const clause = match[1].replace(/^type\s+/, "");
+      const braced = clause.match(/\{([\s\S]*)\}/);
+      if (braced) {
+        for (const part of braced[1].split(",")) {
+          const name = part.trim().split(/\s+as\s+/).pop()?.trim();
+          if (name && /^[A-Za-z_$][\w$]*$/.test(name)) stubNames.add(name);
+        }
+      }
+      const plain = clause.replace(/\{[\s\S]*\}/, "").replace(/,/g, " ").trim();
+      for (const name of plain.split(/\s+/)) if (/^[A-Za-z_$][\w$]*$/.test(name) && name !== "type") stubNames.add(name);
+    }
+    let text = raw
+      .replace(/^import\s+[\s\S]*?from\s*"[^"]+";?[ \t]*\r?\n/gm, "")
+      .replace(/^export\s+[\s\S]*?from\s*"[^"]+";?[ \t]*\r?\n/gm, "")
+      .replace(/^import\s*"[^"]+";?[ \t]*\r?\n/gm, "");
+    const declared = new Set([...text.matchAll(/\b(?:function|const|let|var|class)\s+([A-Za-z_$][\w$]*)/g)].map(match => match[1]));
+    text = text.replace(/^export\s*\{([^}]*)\};?[ \t]*$/gm, (line, inner) => {
+      const keep = inner.split(",").map(part => part.trim()).filter(Boolean)
+        .filter(name => declared.has(name.split(/\s+as\s+/)[0].trim()));
+      return keep.length ? `export { ${keep.join(", ")} };` : "";
+    });
+    const stubs = [...stubNames].filter(name => !declared.has(name)).map(name => `const ${name} = undefined;`).join("\n");
+    return stubs + "\n" + text;
+  };
+  const load94 = async rel => {
+    try { return await import(new URL("../" + rel, import.meta.url).href); }
+    catch {
+      const source = prep94(src94(rel));
+      return await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
+    }
+  };
+
+  test("v5.94 ЗАДАЧА 1: шапка Хаба — вордмарк+погода, шесть иконок, приветствие под ними", () => {
+    const js = src94("public/js/hub.js");
+    assert.match(js, /hub-title-row/);
+    assert.match(js, /hub-greeting-row/);
+    assert.match(js, /header\.append\(titleRow, headActions, greetingRow\)/, "порядок рядов шапки другой");
+    assert.ok(js.indexOf("const greetingRow") > js.indexOf("const titleRow"), "приветствие должно собираться после вордмарка");
+    const css = src94("public/css/hub.css");
+    const title = rule94(css, ".hub-header .hub-title-row");
+    assert.match(title, /justify-content:\s*space-between/);
+    assert.match(title, /align-items:\s*center/);
+    assert.match(title, /gap:\s*10px/);
+    assert.ok(parseFloat(px94(rule94(css, ".hub-header .hub-weather-pill"), "min-height")) >= 44, "погода ниже 44px");
+    assert.ok(has94(css, ".hub-greeting-row", /display:\s*flex/), "приветствие не flex");
+    assert.ok(has94(css, ".hub-greeting-row", /align-items:\s*baseline/), "приветствие не по базовой линии");
+    assert.ok(has94(css, ".hub-greeting-row", /gap:\s*6px/), "зазор приветствия не 6px");
+    assert.ok(has94(css, ".hub-greeting-row .hub-greeting-date", /opacity:\s*1/), "дата снова полупрозрачная");
+    assert.match(css, /@media \(max-width: 520px\)[\s\S]{0,220}?\.hub-header \.hub-head-actions \{[^}]*justify-content:\s*space-between/);
+    assert.match(js, /hub-greeting-sep/);
+  });
+
+  test("v5.94 ЗАДАЧА 2: скидочные карты — отдельная облачная секция без пароля", async () => {
+    const cloud = src94("public/js/cloud_sync.js");
+    assert.match(cloud, /export const LOYALTY_SYNC_SECTION = "loyalty_cards";/);
+    assert.match(cloud, /CLOUD_SECTIONS = Object\.freeze\(\[\.\.\.SYNC_SECTIONS, \.\.\.BOOK_SYNC_SECTIONS, LOYALTY_SYNC_SECTION\]\)/);
+    assert.match(cloud, /loyalty_cards: \["cards", "tombstones", "updatedAt", "deviceId"\]/);
+    const merge = await load94("public/js/sync_merge.js");
+    for (const name of ["mergeLoyaltyCards", "collectLoyaltyCardsPayload", "applyLoyaltyCardsPayload"]) {
+      assert.equal(typeof merge[name], "function", name);
+    }
+    assert.equal(merge.VAULT_CARDS_LS, "hub_vault_cards_v1");
+    assert.equal(merge.VAULT_CARDS_TOMBSTONES_LS, "hub_vault_cards_tombstones_v1");
+    const now = Date.parse("2027-01-02T10:00:00Z");
+    const local = [{ id: "c1", title: "Старое", number: "111", format: "code128", createdAt: now - 9000, updatedAt: now - 1000 }];
+    const remote = [{ id: "c1", title: "Новое", number: "111", format: "code128", createdAt: now - 9000, updatedAt: now }];
+    const merged = merge.mergeLoyaltyCards(local, remote, [], [], now);
+    assert.equal(merged.cards.length, 1, "дубль карты после слияния");
+    assert.equal(merged.cards[0].title, "Новое", "LWW не выбрал свежую правку");
+    const dead = merge.mergeLoyaltyCards(local, [], [{ id: "c1", deletedAt: now - 10 }], [], now);
+    assert.equal(dead.cards.length, 0, "удалённая карта воскресла");
+    assert.equal(dead.tombstones.length, 1);
+    const revived = merge.mergeLoyaltyCards([{ id: "c1", title: "Живая", number: "1", createdAt: now - 500, updatedAt: now }], [], [{ id: "c1", deletedAt: now - 100 }], [], now);
+    assert.equal(revived.cards.length, 1, "правка после удаления не вернула карту");
+    assert.equal(revived.tombstones.length, 0);
+    const pruned = merge.mergeLoyaltyCards([], [], [{ id: "old", deletedAt: now - 91 * 24 * 3600 * 1000 }], [], now);
+    assert.equal(pruned.tombstones.length, 0, "надгробие старше 90 дней не вычищено");
+    const mem = new Map();
+    const storage = {
+      getItem: key => (mem.has(key) ? mem.get(key) : null),
+      setItem: (key, value) => { mem.set(key, String(value)); },
+      removeItem: key => { mem.delete(key); }
+    };
+    mem.set("hub_vault_cards_v1", JSON.stringify([{ id: "c1", title: "Магнит", code: "4600123456789", format: "ean13", createdAt: now, updatedAt: now }]));
+    const payload = merge.collectLoyaltyCardsPayload(storage, now);
+    assert.deepEqual(Object.keys(payload).sort(), ["cards", "tombstones", "updatedAt"]);
+    assert.equal(payload.cards[0].number, "4600123456789");
+    const serialized = JSON.stringify(payload);
+    for (const forbidden of ["vault_cards", "hub_vault_cards_v1", "hub_cards_db", "discount_cards", "notesSecret"]) {
+      assert.ok(!serialized.includes(forbidden), "в облако утекло " + forbidden);
+    }
+    const mem2 = new Map();
+    const storage2 = {
+      getItem: key => (mem2.has(key) ? mem2.get(key) : null),
+      setItem: (key, value) => { mem2.set(key, String(value)); },
+      removeItem: key => { mem2.delete(key); }
+    };
+    assert.equal(merge.applyLoyaltyCardsPayload(storage2, payload, now), true);
+    const landed = JSON.parse(mem2.get("hub_vault_cards_v1"));
+    assert.equal(landed[0].code, "4600123456789", "номер карты не вернулся в локальный вид");
+    const vault = src94("public/js/modules/vault.js");
+    assert.ok(vault.includes("Карты магазинов синхронизируются с вашим аккаунтом (название, номер и штрихкод). Пароль не нужен — покажите штрихкод на кассе."));
+    assert.ok(vault.includes('data-testid": "vault-cards-sync-note"') || vault.includes("\"vault-cards-sync-note\""));
+    assert.ok(src94("public/js/guide.js").includes("Карты магазинов синхронизируются с вашим аккаунтом"));
+  });
+
+  test("v5.94 ЗАДАЧА 3: крайние градиенты вкладок произношения считаются честно", async () => {
+    const pron = await load94("public/js/modules/pronunciation.js");
+    assert.equal(typeof pron.computeTabScrollEdges, "function");
+    const edges = pron.computeTabScrollEdges;
+    assert.equal(edges({ scrollLeft: 0, clientWidth: 300, scrollWidth: 300 }), "none");
+    assert.equal(edges({ scrollLeft: 0, clientWidth: 300, scrollWidth: 301 }), "none");
+    assert.equal(edges({ scrollLeft: 0, clientWidth: 300, scrollWidth: 600 }), "right");
+    assert.equal(edges({ scrollLeft: 300, clientWidth: 300, scrollWidth: 600 }), "left");
+    assert.equal(edges({ scrollLeft: 120, clientWidth: 300, scrollWidth: 600 }), "both");
+    assert.equal(edges(), "none");
+    assert.equal(edges({ scrollLeft: 500, clientWidth: 300, scrollWidth: 600 }), "left", "перескролл должен считаться правым концом");
+    const js = src94("public/js/modules/pronunciation.js");
+    assert.match(js, /dataset\.scrollEdges/);
+    assert.match(js, /ResizeObserver/);
+    assert.match(js, /\{ passive: true \}/);
+    const css = src94("public/css/modules/pronunciation.css");
+    for (const state of ["none", "left", "right", "both"]) {
+      assert.ok(css.includes(`[data-scroll-edges="${state}"]`), "нет состояния " + state);
+    }
+    assert.ok(css.includes("mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 24px), transparent 100%)"), "базовая маска v5.44 потеряна");
+    assert.ok(css.includes("-webkit-mask-image:"), "нет webkit-маски");
+    assert.ok(css.includes("padding: 3px 26px 3px 3px"), "базовый отступ вкладок потерян");
+  });
+
+  test("v5.94 ЗАДАЧА 4: две шапки ридера (C2/C3) и карточка аудиокниги без текста", async () => {
+    const reader = await load94("public/js/modules/ru_reader.js");
+    assert.deepEqual([...reader.RU_HEADER_VARIANTS], ["c2", "c3"]);
+    assert.equal(typeof reader.ruChapterHeaderParts, "function");
+    const parts = reader.ruChapterHeaderParts("Глава 1. Салон Анны Павловны", 0);
+    assert.equal(parts.label, "Глава 1");
+    assert.equal(parts.subtitle, "Салон Анны Павловны");
+    assert.equal(parts.short, "Гл. 1");
+    assert.equal(reader.ruChapterHeaderParts("Пролог. Первый вечер", 0).label, "Пролог");
+    assert.equal(reader.ruChapterHeaderParts("", 4).label, "Глава 5");
+    const js = src94("public/js/modules/ru_reader.js");
+    assert.match(js, /data-header/, "у шапки нет переключателя вариантов");
+    assert.ok(js.includes('"rur-header-" +'), "нет чипов переключения шапки");
+    assert.ok(js.includes('"data-testid": "rur-header-variant"'), "нет контейнера переключателя шапки");
+    for (const marker of ["rur-audio-only-card", "rur-go-listen", "rur-link-text-book"]) {
+      assert.ok(js.includes(marker), "нет " + marker);
+    }
+    assert.ok(js.includes("У этой аудиокниги пока нет текста"));
+    assert.ok(js.includes("Привяжите .fb2, .epub или .txt — главы будут идти синхронно с аудио."));
+    assert.ok(js.includes("Перейти в «Слушать»"));
+    assert.ok(js.includes("Привязать текст (.fb2/.epub)"));
+    const css = src94("public/css/modules/ru_reader.css");
+    assert.match(css, /\.rur-top\[data-header="c3"\]/);
+    assert.match(css, /\.rur-top\[data-header="c2"\]/);
+    assert.match(css, /\.rur-top\[data-header="c3"\] \.rur-modes \{[^}]*width:\s*min\(100%, 236px\)/);
+    assert.match(css, /\.rur-top\[data-header="c3"\] \.rur-mode \{[^}]*min-height:\s*44px/);
+    assert.match(css, /\.rur-audio-only-card \{/);
+    assert.ok(css.includes("--rur-dim-opacity"), "потерян --rur-dim-opacity");
+    assert.ok(!/filter:\s*brightness/.test(bare94(css)), "вернулся filter: brightness");
+    assert.match(css, /\.rur-root\.paper|\.rur-root\[data-surface="paper"\]|data-surface="night"/);
+    assert.match(css, /prefers-reduced-motion/);
+  });
+
+  test("v5.94 ЗАДАЧА 5: утренний брифинг — свежие заголовки, русские сферы, честные состояния", async () => {
+    const hub = await load94("public/js/hub.js");
+    assert.equal(hub.MORNING_HEADLINE_MAX_AGE_MS, 12 * 3600 * 1000);
+    assert.equal(hub.MORNING_SPHERE_LABELS_RU.world, "Мир");
+    assert.equal(hub.MORNING_SPHERE_LABELS_RU.serbia, "Сербия");
+    assert.equal(hub.MORNING_SPHERE_LABELS_RU.unexpected, "Неожид.");
+    assert.equal(hub.morningSphereLabelRu("world"), "Мир");
+    assert.equal(hub.morningSphereLabelRu("Техно"), "Техно");
+    const now = new Date("2026-12-26T12:00:00Z");
+    const fresh = hub.buildMorningBriefing({
+      newsDigest: [
+        { title: "Свежая новость", sphere: "world", publishedAt: "2026-12-26T10:00:00Z" },
+        { title: "Вчерашняя новость", sphere: "tech", publishedAt: "2026-12-24T10:00:00Z" },
+        { title: "Без метки", sphere: "ai" }
+      ],
+      now
+    });
+    assert.equal(fresh.headlines.total, 2);
+    assert.equal(fresh.headlines.items.length, 2, " stale-заголовок не отфильтрован");
+    assert.equal(fresh.headlines.items[0].sphere, "Мир");
+    assert.equal(fresh.headlines.fresh, true);
+    assert.equal(fresh.headlines.staleCount, 1);
+    assert.ok(fresh.headlines.items.some(item => item.title === "Без метки"), "заголовок без метки времени потерян");
+    const stale = hub.buildMorningBriefing({
+      newsDigest: [{ title: "Очень старое", sphere: "world", publishedAt: "2026-12-20T10:00:00Z" }],
+      now
+    });
+    assert.equal(stale.headlines.items.length, 0);
+    assert.equal(stale.headlines.fresh, false);
+    assert.equal(stale.headlines.total, 0);
+    assert.equal(stale.headlines.staleCount, 1);
+    const v563 = hub.buildMorningBriefing({
+      newsDigest: [
+        { title: "Первая", sphere: "world", publishedAt: "2026-12-26T08:00:00Z" },
+        { title: "Вторая", sphere: "serbia", publishedAt: "2026-12-26T07:00:00Z" }
+      ],
+      now
+    });
+    assert.equal(v563.headlines.total, 2);
+    assert.equal(v563.headlines.items[0].sphere, "Мир");
+    const news = await load94("public/js/modules/news.js");
+    assert.equal(typeof news.fetchMorningTopHeadlines, "function");
+    const js = src94("public/js/hub.js");
+    for (const marker of ["morning-refresh-top3", "morning-refresh-bg", "morningController", "Подбираю 3 главные новости за сутки…", "Свежих заголовков за последние 12 ч пока нет.", "Сбор 21 новости запущен в фоне — можно спокойно пользоваться MONOLITH."]) {
+      assert.ok(js.includes(marker), "нет " + marker);
+    }
+    const newsJs = src94("public/js/modules/news.js");
+    assert.match(newsJs, /export async function fetchMorningTopHeadlines\(\{ limit = 3, timeoutMs = 9500, maxAgeHours = 24, signal = null \} = \{\}\)/);
+    assert.match(newsJs, /\/matrix/);
+  });
+
+  test("v5.94 ЗАДАЧА 6: Roadmap — прямые ссылки уроков, чистый Band, без Фокуса 80/20", async () => {
+    const roadmap = await load94("public/js/modules/roadmap.js");
+    assert.equal(typeof roadmap.hydrateRoadmapLessonUrls, "function");
+    assert.equal(roadmap.stripRoadmapBand("IELTS · Band 7.5 · 13 недель"), "IELTS · 13 недель");
+    assert.equal(roadmap.stripRoadmapBand("План без метки"), "План без метки");
+    assert.equal(roadmap.ROADMAP_LESSON_COUNT, 129);
+    const legacy = {
+      title: "IELTS · Band 7.5 · 13 недель",
+      target: "Band 7.5",
+      days: [{
+        tasks: [
+          { id: "t1", title: "Listening - Are you ready?", section: "L", done: true, completedAt: "2026-12-02", note: "Listening · 60 мин", url: "" },
+          { id: "t2", title: "Своё дело", section: "", url: "", done: false }
+        ]
+      }]
+    };
+    const enriched = roadmap.hydrateRoadmapLessonUrls(legacy);
+    assert.match(enriched.days[0].tasks[0].url, /^https:\/\/pellacademy\.mykajabi\.com\//, "ссылку урока не подставили");
+    assert.equal(enriched.days[0].tasks[0].done, true, "потеряна отметка выполнения");
+    assert.equal(enriched.days[0].tasks[0].completedAt, "2026-12-02");
+    assert.equal(enriched.days[0].tasks[0].note, "Listening · 60 мин");
+    assert.equal(enriched.days[0].tasks[1].url, "", "чужая задача получила ссылку урока");
+    assert.equal(enriched.title, "IELTS · 13 недель");
+    assert.equal(enriched.target, "Band 7.5".replace("Band 7.5", ""), "Band остался в цели");
+    assert.match(roadmap.ROADMAP_EXAM_LATE_NOTE, /Нагон/);
+    assert.ok(!roadmap.ROADMAP_EXAM_LATE_NOTE.includes("Фокус 80/20"));
+    assert.equal(typeof roadmap.focusRoadmapView, "function", "потерян чистый focus8020-хелпер");
+    assert.equal(roadmap.filterRoadmapLessons(roadmap.ROADMAP_LESSONS, "full").length, 129);
+  });
+
+  test("v5.94 ЗАДАЧА 7: палитра планировщика — четыре оттенка категории и десять цветов привычек", async () => {
+    const planner = await load94("public/js/modules/planner.js");
+    assert.equal(planner.PLANNER_PASTELS.length, 8);
+    assert.deepEqual(Object.keys(planner.PLANNER_CAT_SHADES).sort(), ["home", "personal", "shop", "study", "work"]);
+    for (const [category, shades] of Object.entries(planner.PLANNER_CAT_SHADES)) {
+      assert.equal(shades.length, 4, category);
+      for (const hex of shades) assert.match(hex, /^#[0-9A-F]{6}$/i, category + " " + hex);
+      assert.equal(new Set(shades).size, 4, "повтор оттенка в " + category);
+    }
+    assert.deepEqual([...planner.PLANNER_CAT_SHADES.shop], ["#E0597F", "#D9754E", "#C46AC9", "#E0874B"]);
+    assert.equal(planner.PLANNER_HABIT_PALETTE.length, 10);
+    assert.equal(new Set(planner.PLANNER_HABIT_PALETTE).size, 10);
+    const task = { id: "pl_1", title: "Молоко", tag: "Покупки" };
+    const color = planner.plannerColorForTask(task);
+    assert.ok(planner.PLANNER_CAT_SHADES.shop.includes(color), "цвет дела вне палитры категории");
+    assert.equal(color, planner.plannerColorForTask({ ...task }), "цвет дела не детерминирован");
+    assert.ok(planner.PLANNER_PASTELS.includes(planner.plannerColorForTask({ id: "x", title: "Без тега" })));
+    const habitColor = planner.plannerColorForHabit({ habitId: "h1", title: "Вода" });
+    assert.ok(planner.PLANNER_HABIT_PALETTE.includes(habitColor));
+    assert.equal(habitColor, planner.plannerColorForHabit({ habitId: "h1" }));
+    assert.equal(planner.plannerColorForHabit({ habitId: "h1", color: "#123456" }), "#123456");
+    assert.equal(planner.plannerColorForHabit({ habitId: "h1", color: "#8E7CF5" }), habitColor, "дефолтный фиолетовый перебил палитру");
+    const js = src94("public/js/modules/planner.js");
+    assert.match(js, /plannerColorForTask\(task\)/);
+    assert.match(js, /plannerColorForHabit\(projection\)/);
+    assert.match(js, /setProperty\("--habit-color"/);
+  });
+
+  test("v5.94 ЗАДАЧА 8: английская студия — полный экран, а не нижний лист", () => {
+    const js = src94("public/js/hub.js");
+    assert.ok(js.includes("hub-studio-screen hub-studio"), "нет полноэкранного класса");
+    assert.ok(js.includes("hub-studio-close"));
+    assert.ok(js.includes("На главный экран MONOLITH"), "нет доступной подписи домика");
+    assert.ok(js.includes("createUiIcon(name, 20)"), "иконки студии не 20px");
+    assert.ok(js.includes('studioIcon("home"'), "нет домика в шапке студии");
+    assert.ok(js.includes("english-studio-reminders"));
+    assert.ok(js.includes('"english-studio-tab-" + key'), "вкладки студии потеряли data-testid");
+    for (const key of ["plan", "funnel", "srs", "ielts"]) assert.ok(js.includes(`"${key}"`), "нет вкладки " + key);
+    for (const testId of ["english-studio", "english-studio-plan", "english-studio-funnel", "english-studio-srs", "english-studio-ielts", "english-studio-active", "daily-pipeline-progress", "englishActiveToday", "openVocabFunnel", "english-studio-ielts-open", "openIeltsLab", "open-error-ledger", "openErrorLedger"]) {
+      assert.ok(js.includes(testId), "потерян " + testId);
+    }
+    assert.ok(js.includes("hub-studio-scroll"));
+    assert.ok(js.includes("B2 → C1 · Ежедневная студия"));
+    const css = src94("public/css/hub.css");
+    const screen = rule94(css, ".hub-studio-screen");
+    assert.match(screen, /position:\s*fixed/);
+    assert.match(screen, /inset:\s*0/);
+    assert.match(screen, /z-index:\s*72/);
+    assert.match(screen, /height:\s*100dvh/);
+    assert.match(screen, /overflow:\s*hidden/);
+    assert.match(css, /\.hub-studio-scroll[^{]*\{[^}]*max-width:\s*780px/);
+  });
+
+  test("v5.94 инварианты: версия, XSS, Safari, CSS, акцент и шесть иконок", () => {
+    assert.ok(src94("public/js/profile.js").includes('export const APP_VERSION = "5.94";'));
+    assert.ok(src94("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v594-1";'));
+    assert.ok(src94("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v594-1";'));
+    const hub = src94("public/js/hub.js");
+    assert.ok(!hub.includes("soon"), "в hub.js появился soon");
+    assert.doesNotMatch(hub, /^import[^\n]*\.\/modules\//m);
+    assert.ok(hub.includes("hub-greeting-time") && hub.includes("hub-greeting-date"));
+    for (const testId of ["hub-weather-pill", "hub-wordmark"]) assert.ok(hub.includes(testId), testId);
+    const files = [
+      "public/js/hub.js", "public/js/cloud_sync.js", "public/js/sync_merge.js", "public/js/guide.js",
+      "public/js/modules/vault.js", "public/js/modules/pronunciation.js", "public/js/modules/ru_reader.js",
+      "public/js/modules/roadmap.js", "public/js/modules/planner.js", "public/js/modules/news.js"
+    ];
+    for (const rel of files) {
+      const text = src94(rel);
+      assert.doesNotMatch(text, /innerHTML|outerHTML|insertAdjacentHTML|\beval\(|new Function|document\.write/, rel);
+      assert.doesNotMatch(text, /\(\?<[=!]/, rel + ": lookbehind");
+    }
+    const cssFiles = [
+      "public/css/hub.css", "public/css/modules/vault.css", "public/css/modules/pronunciation.css",
+      "public/css/modules/ru_reader.css", "public/css/modules/roadmap.css", "public/css/modules/planner.css"
+    ];
+    for (const rel of cssFiles) {
+      const css = bare94(src94(rel));
+      assert.equal(css.split("{").length, css.split("}").length, rel + ": скобки");
+      assert.doesNotMatch(css, /system-ui|accent-contrast/, rel);
+      assert.equal((css.match(/(?<![\w-])backdrop-filter\s*:/g) || []).length, (css.match(/-webkit-backdrop-filter\s*:/g) || []).length, rel + ": backdrop пары");
+      for (const [, selector, block] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (/btn|button|tab|chip|pill|mode|icon/.test(selector)) {
+          assert.doesNotMatch(block, /background:\s*var\(--accent\)\s*[;}!]|background:\s*var\(--accent\)\s*$/, rel + " " + selector.trim());
+        }
+      }
+    }
+    const hubCss = src94("public/css/hub.css");
+    assert.equal(hubCss.split("\n").filter(line => line.startsWith(".hub-root { background-image:")).length, 1, "строк .hub-root background-image не одна");
+    assert.ok(!hubCss.includes("var(--accent) 12%"), "вернулся var(--accent) 12%");
+    assert.ok(has94(hubCss, ".hub-tile-title", /font-size:\s*16px/), "кегль .hub-tile-title изменился");
+  });
+}
+/* ===================== END v5.94: полировка восьми задач ===================== */

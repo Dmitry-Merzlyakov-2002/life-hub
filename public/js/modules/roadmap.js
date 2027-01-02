@@ -405,10 +405,11 @@ export function roadmapAnchorLabel(anchor) {
 export function readRoadmapForProjection() {
   try {
     const raw = localStorage.getItem(ROADMAP_LS);
-    if (!raw) return buildIeltsRoadmap();
+    /* v5.94 (6): проекция тоже видит прямые ссылки Kajabi и чистый заголовок. */
+    if (!raw) return hydrateRoadmapLessonUrls(buildIeltsRoadmap());
     const saved = normalizeRoadmap(JSON.parse(raw));
-    return isUntouchedBuiltInRoadmap(saved) ? buildIeltsRoadmap() : saved;
-  } catch { return buildIeltsRoadmap(); }
+    return hydrateRoadmapLessonUrls(isUntouchedBuiltInRoadmap(saved) ? buildIeltsRoadmap() : saved);
+  } catch { return hydrateRoadmapLessonUrls(buildIeltsRoadmap()); }
 }
 
 /* v5.20: недельная база 1/2/2/2/2/1/0 и нагон +1 каждый день. */
@@ -701,7 +702,7 @@ export function roadmapRemainPhraseRu(count) {
 }
 
 export const ROADMAP_EXAM_PASSED_NOTE = "Дата экзамена прошла — можно обновить дату в настройках";
-export const ROADMAP_EXAM_LATE_NOTE = "При текущем темпе финиш позже экзамена — включите «Фокус 80/20»";
+export const ROADMAP_EXAM_LATE_NOTE = "При текущем темпе финиш позже экзамена — включите режим «Нагон»";
 
 /* v5.80: одна честная строка, если экзамен прошёл или финиш плана позже него. */
 export function roadmapExamWarning({ todayIso, examIso, finishIso = "", focusActive = false } = {}) {
@@ -1962,6 +1963,65 @@ function roadmapDisplayTitle(lesson) {
   return title;
 }
 
+/* v5.94 (6): «числового балла» — метка уровня, а не часть названия маршрута.
+   Убираем её из title/subtitle/target и подчищаем оставшиеся разделители. */
+export function stripRoadmapBand(value) {
+  const raw = String(value ?? "");
+  if (!/band\s*\d/i.test(raw)) return raw;
+  let out = raw.replace(/\s*band\s*\d+(?:[.,]\d+)?\s*/gi, " ");
+  out = out.replace(/\s+/g, " ").replace(/·\s*·/g, "·");
+  out = out.replace(/^[\s·\-—]+|[\s·\-—]+$/g, "").replace(/\s{2,}/g, " ").trim();
+  return out;
+}
+
+/* v5.94 (6): у уроков в старых сохранениях пустой url — подставляем прямую ссылку
+   Kajabi из канона (сначала по навыку и названию, затем только по названию).
+   Отметки done/completedAt/note/свои задачи не трогаем никогда. */
+export function hydrateRoadmapLessonUrls(roadmap, canonicalLessons = ROADMAP_LESSONS) {
+  if (!roadmap || typeof roadmap !== "object") return roadmap;
+  if (typeof roadmap.title === "string") roadmap.title = stripRoadmapBand(roadmap.title);
+  if (typeof roadmap.subtitle === "string") roadmap.subtitle = stripRoadmapBand(roadmap.subtitle);
+  if (typeof roadmap.target === "string") roadmap.target = stripRoadmapBand(roadmap.target);
+  const lessons = Array.isArray(canonicalLessons) ? canonicalLessons : [];
+  const bySkillTitle = new Map();
+  const byTitle = new Map();
+  const remember = (map, key, url) => { if (key && url && !map.has(key)) map.set(key, url); };
+  for (const lesson of lessons) {
+    const url = safeHttpUrl(lesson?.url);
+    if (!url) continue;
+    const skill = normalizeRoadmapSkill(roadmapLessonSection(lesson) || lesson.skill);
+    const canonicalTitle = normalizeRoadmapTitle(lesson.title);
+    const displayTitle = normalizeRoadmapTitle(roadmapDisplayTitle(lesson));
+    remember(bySkillTitle, skill + "|" + canonicalTitle, url);
+    remember(bySkillTitle, skill + "|" + displayTitle, url);
+    remember(byTitle, canonicalTitle, url);
+    remember(byTitle, displayTitle, url);
+  }
+  for (const day of Array.isArray(roadmap.days) ? roadmap.days : []) {
+    for (const task of Array.isArray(day?.tasks) ? day.tasks : []) {
+      if (!task || typeof task !== "object") continue;
+      if (safeHttpUrl(task.url)) continue;
+      const title = normalizeRoadmapTitle(task.title);
+      if (!title) continue;
+      const skill = normalizeRoadmapSkill(task.section);
+      const url = bySkillTitle.get(skill + "|" + title) || byTitle.get(title) || "";
+      if (url) task.url = url;
+    }
+  }
+  return roadmap;
+}
+
+/* Сколько задач без ссылки — чтобы понять, нужно ли переписывать хранилище. */
+function countMissingLessonUrls(roadmap) {
+  let missing = 0;
+  for (const day of Array.isArray(roadmap?.days) ? roadmap.days : []) {
+    for (const task of Array.isArray(day?.tasks) ? day.tasks : []) {
+      if (task && typeof task === "object" && !safeHttpUrl(task.url)) missing += 1;
+    }
+  }
+  return missing;
+}
+
 export function buildIeltsRoadmap(previous = null) {
   /* v5.76 (P0-5): канонический список 129 уроков — единственный источник правды.
      Фокус 80/20 влияет только на показ и статистику; сохраняются ВСЕ 129 уроков
@@ -2221,7 +2281,12 @@ let mounted = null;
 export async function mount(container, ctx = {}) {
   unmount();
   const root = el("div", { class: "roadmap-root" });
+  /* v5.94 (6): «Фокус 80/20» убран из интерфейса — старый выбор мягко
+     возвращается к полному плану, все отметки сохраняются. */
+  if (roadmapTrackMode() === "focus8020") setRoadmapTrackMode("full");
   let roadmap = readRoadmap();
+  const missingUrlsBefore = countMissingLessonUrls(roadmap);
+  roadmap = hydrateRoadmapLessonUrls(roadmap);
   let mapFilter = "all";
   const mapOpenState = new Map();
   let mapScrolled = false;
@@ -2249,6 +2314,8 @@ export async function mount(container, ctx = {}) {
     return true;
   };
   const rerender = () => { if (mounted) paint(); };
+  /* v5.94 (6): обогащённые ссылки фиксируем в хранилище, чтобы они не терялись. */
+  if (countMissingLessonUrls(roadmap) < missingUrlsBefore) save();
   const shownRoadmap = () => focusRoadmapView(roadmap, roadmapTrackMode());
 
   const header = () => {
@@ -2554,16 +2621,7 @@ export async function mount(container, ctx = {}) {
     const card = el("section", { class: "roadmap-focus", "aria-label": "Задачи на сегодня" });
     card.append(el("p", { class: "roadmap-kicker", text: `Сегодня · ${formatRuDate(today)}` }));
     card.append(paceBar());
-    /* v5.77: режим плана виден прямо в Today, а не только на карте маршрута. */
-    const todayTrack = roadmapTrackMode();
-    const trackRow = el("div", { class: "roadmap-focus-track", role: "group", "aria-label": "Режим плана" });
-    for (const [id, label, testId] of [["full", "Полный план (129)", "roadmap-today-track-full"], ["focus8020", "Фокус 80/20 (~39 ч)", "roadmap-today-track-focus"]]) {
-      const btn = el("button", { type: "button", class: "roadmap-focus-track-btn", text: label, "data-testid": testId, "aria-pressed": String(todayTrack === id) });
-      if (todayTrack === id) btn.classList.add("is-active");
-      btn.addEventListener("click", () => { if (roadmapTrackMode() === id) return; setRoadmapTrackMode(id); save(); rerender(); });
-      trackRow.append(btn);
-    }
-    card.append(trackRow);
+    /* v5.94 (6): переключателя «полный план / фокус 80/20» больше нет. */
     const habitChip = linkedHabitChip();
     if (habitChip) card.append(habitChip);
     card.append(el("h2", { class: "roadmap-focus-day", "data-testid": "roadmap-today-headline", text: roadmapTodayLabel(queue.visible.length) }));
@@ -2655,29 +2713,14 @@ export async function mount(container, ctx = {}) {
       paceSwitch.append(btn);
     }
     text.append(paceSwitch);
-    /* v5.74: переключатель «полный план / фокус 80-20». Ссылки Kajabi одинаковы в обоих режимах. */
-    const track = roadmapTrackMode();
-    const trackSwitch = el("div", { class: "roadmap-map-track-switch", role: "group", "aria-label": "Режим плана", "data-testid": "roadmap-track-switch" });
-    for (const [id, label, testId] of [["full", "Полный план (129)", "roadmap-track-full"], ["focus8020", "Фокус 80/20 (~39 ч)", "roadmap-track-focus"]]) {
-      const btn = el("button", { type: "button", class: "roadmap-map-pace-btn", text: label, "data-testid": testId, "aria-pressed": String(track === id) });
-      if (track === id) btn.classList.add("is-active");
-      btn.addEventListener("click", () => {
-        if (roadmapTrackMode() === id) return;
-        setRoadmapTrackMode(id);
-        /* Полный план уже в памяти и в хранилище — режим меняет только показ. */
-        save();
-        rerender();
-      });
-      trackSwitch.append(btn);
-    }
-    text.append(trackSwitch);
+    /* v5.94 (6): режим плана один — полный; переключатель из UI убран. */
     let remainingMinutes = 0;
     for (const day of shownRoadmap()?.days || []) for (const task of day.tasks || []) {
       if (!task.done && Number(task.minutes)) remainingMinutes += Number(task.minutes);
     }
     text.append(el("p", { class: "roadmap-map-remaining", "data-testid": "roadmap-track-remaining", text: `Осталось: ${Math.round(remainingMinutes / 60)} ч` }));
     const examWarning = roadmap?.kind === "ielts" || roadmap?.examDate
-      ? roadmapExamWarning({ todayIso: journey.todayIso, examIso: journey.examIso, finishIso: journey.finishIso, focusActive: track === "focus8020" })
+      ? roadmapExamWarning({ todayIso: journey.todayIso, examIso: journey.examIso, finishIso: journey.finishIso, focusActive: false })
       : "";
     const catchText = !examWarning && journey.catchUpDays > 0 ? ` · нагон ${journey.catchUpDays} дн.` : "";
     const finishText = `Финиш: ${journey.finishIso ? formatRoadmapDate(journey.finishIso) : "—"}${catchText}`;

@@ -42,6 +42,8 @@ export const SYNC_LABELS = Object.freeze({
   news: "Новости",
   /* v5.50: знакомые слова и очередь незнакомых — личная учебная база. */
   vocab_triage: "Слова: разбор текста",
+  /* v5.94 (2): скидочные карты — название, номер и штрихкод. Без пароля. */
+  loyalty_cards: "Скидочные карты",
   /* v5.76 (P0-6): журналы, черновики и режимы обучения. */
   learning_progress: "Учебный прогресс"
 });
@@ -1637,6 +1639,155 @@ function mergeClayden(local, remote, now) {
 export const TASK_TOMBSTONES_LS = "hub_task_tombstones_v1";
 export const HABIT_TOMBSTONES_LS = "hub_habit_tombstones_v1";
 
+/* ===================== v5.94 (2): скидочные карты в облаке =====================
+   Отдельная облачная секция «loyalty_cards»: в облако уходят только название,
+   номер и штрихкод. Пароль Сейфа не нужен и никогда не спрашивается.
+   Слияние — LWW по id+updatedAt, удаления живут надгробиями и не воскресают. */
+export const VAULT_CARDS_LS = "hub_vault_cards_v1";
+export const VAULT_CARDS_TOMBSTONES_LS = "hub_vault_cards_tombstones_v1";
+export const LOYALTY_CARD_FORMATS = Object.freeze(["ean13", "code128", "qr"]);
+export const LOYALTY_TOMBSTONE_TTL_MS = 90 * 24 * 3600 * 1000;
+export const LOYALTY_QR_MAX_BYTES = 120 * 1024;
+export const LOYALTY_PAYLOAD_MAX_BYTES = 850 * 1024;
+
+const loyaltyHex = (value, fallback) => {
+  const match = String(value || "").trim().match(/^#?([0-9a-f]{6})$/i);
+  return match ? `#${match[1].toLowerCase()}` : fallback;
+};
+const loyaltyText = (value, max) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const loyaltyStampOf = value => Math.max(0, Number(value?.updatedAt) || 0, Number(value?.createdAt) || 0);
+
+/* Разрешённая миниатюра QR: только компактный dataURL до 120 КБ. */
+export function loyaltyQrPhotoOk(value) {
+  const raw = String(value || "");
+  if (!raw || raw.length > LOYALTY_QR_MAX_BYTES) return "";
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,[a-z0-9+/=]+$/i.test(raw)) return "";
+  return raw;
+}
+
+/* Канонический вид карты в облаке: id, название, номер, формат, цвет,
+   срок, метки времени и (по желанию) миниатюра QR. Ничего секретного. */
+export function normalizeLoyaltyCard(raw, now = Date.now()) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = loyaltyText(raw.id, 80);
+  const title = loyaltyText(raw.title, 80);
+  const number = String(raw.number ?? raw.code ?? "").replace(/\s+/g, "").slice(0, 40);
+  if (!id || !title || !number) return null;
+  const format = LOYALTY_CARD_FORMATS.includes(raw.format) ? raw.format : (/^\d{13}$/.test(number) ? "ean13" : "code128");
+  const expiresRaw = String(raw.expiresAt ?? raw.expires ?? "");
+  const expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(expiresRaw) ? expiresRaw : "";
+  const createdAt = Math.max(0, Number(raw.createdAt) || 0) || now;
+  const updatedAt = Math.max(createdAt, Number(raw.updatedAt) || 0);
+  const card = {
+    id,
+    title,
+    number,
+    format,
+    color: loyaltyHex(raw.color, "#4d5565"),
+    expiresAt,
+    createdAt,
+    updatedAt
+  };
+  const qrPhoto = format === "qr" ? loyaltyQrPhotoOk(raw.qrPhoto) : "";
+  if (qrPhoto) card.qrPhoto = qrPhoto;
+  return card;
+}
+
+/* Слияние карт и надгробий: свежая правка побеждает, удаление не воскресает,
+   а карта, отредактированная ПОСЛЕ удаления, честно возвращается. */
+export function mergeLoyaltyCards(localCards = [], remoteCards = [], localTombstones = [], remoteTombstones = [], now = Date.now()) {
+  const tombBy = new Map();
+  for (const raw of [...list(localTombstones), ...list(remoteTombstones)]) {
+    const id = String(raw?.id || "").trim();
+    const deletedAt = Math.max(0, Number(raw?.deletedAt) || 0);
+    if (!id || !deletedAt) continue;
+    tombBy.set(id, Math.max(deletedAt, tombBy.get(id) || 0));
+  }
+  const byId = new Map();
+  for (const raw of list(localCards)) {
+    const card = normalizeLoyaltyCard(raw, now);
+    if (!card) continue;
+    const previous = byId.get(card.id);
+    if (!previous || loyaltyStampOf(card) > loyaltyStampOf(previous)) byId.set(card.id, card);
+  }
+  for (const raw of list(remoteCards)) {
+    const card = normalizeLoyaltyCard(raw, now);
+    if (!card) continue;
+    const previous = byId.get(card.id);
+    if (!previous || loyaltyStampOf(card) >= loyaltyStampOf(previous)) byId.set(card.id, card);
+  }
+  /* Надгробие сильнее любой не более новой версии карты. */
+  const tombstones = [];
+  for (const [id, deletedAt] of tombBy) {
+    if (now - deletedAt > LOYALTY_TOMBSTONE_TTL_MS) continue;
+    const card = byId.get(id);
+    if (card && loyaltyStampOf(card) > deletedAt) continue;
+    byId.delete(id);
+    tombstones.push({ id, deletedAt });
+  }
+  const cards = [...byId.values()].sort((left, right) =>
+    (left.createdAt - right.createdAt) || String(left.id).localeCompare(String(right.id)));
+  return { cards, tombstones };
+}
+
+/* Сборка секции: карты уже без пароля, с жёстким потолком 850 КБ. */
+export function collectLoyaltyCardsPayload(storage = null, now = Date.now()) {
+  const store = storage || safeStorage(globalThis);
+  if (!store) return null;
+  const rawCards = list(readLS(store, VAULT_CARDS_LS, []));
+  const rawTombstones = list(readLS(store, VAULT_CARDS_TOMBSTONES_LS, []));
+  const merged = mergeLoyaltyCards(rawCards, [], rawTombstones, [], now);
+  if (!merged.cards.length && !merged.tombstones.length) return null;
+  const cards = merged.cards.map(card => ({ ...card }));
+  const trimToLimit = () => {
+    let guard = 0;
+    while (cards.some(card => card.qrPhoto) && byteLengthUtf8(cards) > LOYALTY_PAYLOAD_MAX_BYTES && guard < cards.length + 1) {
+      let biggest = -1;
+      let biggestSize = -1;
+      cards.forEach((card, index) => {
+        const size = card.qrPhoto ? card.qrPhoto.length : -1;
+        if (size > biggestSize) { biggestSize = size; biggest = index; }
+      });
+      if (biggest < 0) break;
+      delete cards[biggest].qrPhoto;
+      guard += 1;
+    }
+    return cards;
+  };
+  const safeCards = trimToLimit();
+  return { cards: safeCards, tombstones: merged.tombstones, updatedAt: now };
+}
+
+/* Запись объединённого результата локально — в родном для Сейфа виде карты. */
+export function applyLoyaltyCardsPayload(storage, payload, now = Date.now()) {
+  const store = storage || safeStorage(globalThis);
+  if (!store || !payload || typeof payload !== "object") return false;
+  const localCards = list(readLS(store, VAULT_CARDS_LS, []));
+  const localTombstones = list(readLS(store, VAULT_CARDS_TOMBSTONES_LS, []));
+  const merged = mergeLoyaltyCards(localCards, payload.cards, localTombstones, payload.tombstones, now);
+  const previousById = new Map(localCards
+    .filter(card => card && card.id)
+    .map(card => [String(card.id), card]));
+  const next = merged.cards.map(card => {
+    const previous = previousById.get(card.id) || {};
+    const local = {
+      ...previous,
+      id: card.id,
+      title: card.title,
+      code: card.number,
+      format: card.format,
+      color: card.color,
+      expires: card.expiresAt,
+      createdAt: card.createdAt,
+      updatedAt: card.updatedAt
+    };
+    if (card.qrPhoto) local.qrPhoto = card.qrPhoto;
+    else if (previous.qrPhoto && card.format !== "qr") delete local.qrPhoto;
+    return local;
+  });
+  return writeLS(store, VAULT_CARDS_LS, next) && writeLS(store, VAULT_CARDS_TOMBSTONES_LS, merged.tombstones);
+}
+
 export function makeTombstone(id, now = Date.now()) {
   const key = String(id ?? "").trim();
   if (!key) return null;
@@ -1929,6 +2080,19 @@ export function mergeSyncPayload(section, localPayload, remotePayload, now = Dat
   else if (section === "hub_prefs") merged = mergeHubPrefs(localPayload, remotePayload);
   else if (section === "math") merged = mergeMath(localPayload, remotePayload, now);
   else if (section === "clayden") merged = mergeClayden(localPayload, remotePayload, now);
+  else if (section === "loyalty_cards") {
+    /* v5.94 (2): карты сливаются LWW по id+updatedAt, надгробия не воскресают. */
+    const mergedCards = mergeLoyaltyCards(
+      localPayload.cards, remotePayload.cards,
+      localPayload.tombstones, remotePayload.tombstones, now
+    );
+    merged = {
+      ...localPayload, ...remotePayload,
+      cards: mergedCards.cards,
+      tombstones: mergedCards.tombstones,
+      updatedAt: Math.max(timeOf(localPayload), timeOf(remotePayload), now)
+    };
+  }
   else if (section === "learning_progress") merged = mergeLearningProgress(localPayload, remotePayload, now, {
     prefer: timeOf(remotePayload) >= timeOf(localPayload) ? "remote" : "local"
   }) || mergeValue(localPayload, remotePayload);
@@ -2196,6 +2360,9 @@ export async function applyPulledSections(pulled = {}, { now = Date.now(), stora
         mark(wrote);
       } else if (section === "clayden") {
         mark(applyClaydenSection(store, merged, now));
+      } else if (section === "loyalty_cards") {
+        /* v5.94 (2): облачные карты ложатся в тот же локальный ключ, что и Сейф. */
+        mark(applyLoyaltyCardsPayload(store, merged, now));
       }
     } catch { ok = false; }
     if (soft) degraded.push(section);
@@ -2215,6 +2382,7 @@ export async function collectLocalSection(section, { storage = null } = {}) {
     return value;
   };
   if (section === "clayden") return collectClaydenSection(store);
+  if (section === "loyalty_cards") return collectLoyaltyCardsPayload(store);
   if (section === "learning_progress") return collectLearningProgress({ storage: store });
   if (section === "planner") {
     const spec = IDB_DB.planner, db = await openLocalDb(spec);

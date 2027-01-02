@@ -41,7 +41,10 @@ export const SYNC_SECTIONS = Object.freeze(["reading_state", "srs_summary", "roa
 /* v5.76 (P0-6): учебный прогресс синхронизируется тем же конвейером, но не
    раздувает исторический список SYNC_SECTIONS из 12 секций. */
 export const BOOK_SYNC_SECTIONS = Object.freeze(["clayden", "learning_progress"]);
-export const CLOUD_SECTIONS = Object.freeze([...SYNC_SECTIONS, ...BOOK_SYNC_SECTIONS]);
+/* v5.94 (2): скидочные карты — самостоятельная облачная секция ровно по тому же
+   конвейеру, что «clayden» и «learning_progress». SYNC_SECTIONS остаётся из 12. */
+export const LOYALTY_SYNC_SECTION = "loyalty_cards";
+export const CLOUD_SECTIONS = Object.freeze([...SYNC_SECTIONS, ...BOOK_SYNC_SECTIONS, LOYALTY_SYNC_SECTION]);
 export const SYNC_SCHEMA = 1;
 export const SYNC_DEBOUNCE_MS = 2500;
 export const SYNC_DB_NAME = "hub_cloud_v1";
@@ -161,6 +164,8 @@ export const SECTION_FIELDS = Object.freeze({
   math: ["progress", "updatedAt", "deviceId"],
   /* v5.67: журнал изменений Clayden одной строкой — закладки, заметки, позиция. */
   clayden: ["progress", "updatedAt", "deviceId"],
+  /* v5.94 (2): только карты магазинов, их надгробия и метки. Никаких паролей. */
+  loyalty_cards: ["cards", "tombstones", "updatedAt", "deviceId"],
   notes: ["notes", "folders", "tombstones", "updatedAt", "deviceId"],
   pronunciation: ["progress", "accent", "updatedAt", "deviceId"],
   /* v4.7: шаблоны авто-подписок расходов — только личные, НЕ в workspaces/{wsId}. */

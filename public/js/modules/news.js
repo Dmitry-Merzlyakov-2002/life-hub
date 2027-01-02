@@ -2547,6 +2547,79 @@ async function gatherNewsMatrix({ base, force, ai, fallbackItems, signal }) {
   };
 }
 
+/* v5.94 (5): «Утро» просит ровно три главные новости за сутки — без ИИ-курации,
+   только матрица воркера, дедуп и разнообразие тем. Функция НИКОГДА не бросает. */
+export const MORNING_TOP_REGIONS = Object.freeze(["world", "serbia", "russia"]);
+
+export async function fetchMorningTopHeadlines({ limit = 3, timeoutMs = 9500, maxAgeHours = 24, signal = null } = {}) {
+  const safeLimit = Math.max(1, Math.min(5, Math.floor(Number(limit) || 3)));
+  const ageMs = Math.max(1, Number(maxAgeHours) || 24) * 3600000;
+  const budget = Math.max(1500, Math.min(9500, Number(timeoutMs) || 9500));
+  if (typeof fetch !== "function") return { ok: false, items: [], error: "no-fetch" };
+  if (signal?.aborted) return { ok: false, items: [], error: "aborted" };
+  const base = sanitizeWorkerUrl(DEFAULT_NEWS_WORKER_URL);
+  const started = Date.now();
+  let error = null;
+  const collected = [];
+  const settled = await Promise.allSettled(MORNING_TOP_REGIONS.map(regionId => newsJobFetchJson(
+    `${base}/matrix?region=${encodeURIComponent(regionId)}&horizon=24h`,
+    budget,
+    signal
+  )));
+  settled.forEach((entry, index) => {
+    if (entry.status !== "fulfilled" || !entry.value) return;
+    try {
+      const cards = parseNewsMatrixPayload(entry.value, MORNING_TOP_REGIONS[index]);
+      for (const card of cards) collected.push(card);
+    } catch { /* битый регион не ломает соседей */ }
+  });
+  const now = Date.now();
+  const seenTitles = new Set();
+  const seenUrls = new Set();
+  const fresh = [];
+  for (const card of collected) {
+    if (!card || !card.title || !card.url) continue;
+    if (!isFreshNews(card.publishedAt, Math.max(1, ageMs / 3600000), now)) continue;
+    const titleKey = String(card.title).toLocaleLowerCase("ru").replace(/\s+/g, " ").trim();
+    const urlKey = String(card.url).replace(/[#?].*$/, "").replace(/\/$/, "");
+    if (seenTitles.has(titleKey) || seenUrls.has(urlKey)) continue;
+    seenTitles.add(titleKey);
+    seenUrls.add(urlKey);
+    fresh.push(card);
+  }
+  if (!fresh.length && !collected.length) error = "empty";
+  fresh.sort((left, right) => (Number(right.importanceScore) || 0) - (Number(left.importanceScore) || 0));
+  /* Разнообразие: сначала по одной истории на тему, потом добираем остальные. */
+  const picked = [];
+  const usedTopics = new Set();
+  for (const card of fresh) {
+    if (picked.length >= safeLimit) break;
+    const topicId = String(card.topicId || "world");
+    if (usedTopics.has(topicId)) continue;
+    usedTopics.add(topicId);
+    picked.push(card);
+  }
+  for (const card of fresh) {
+    if (picked.length >= safeLimit) break;
+    if (picked.includes(card)) continue;
+    const topicId = String(card.topicId || "world");
+    if (picked.filter(item => String(item.topicId || "world") === topicId).length >= 2) continue;
+    picked.push(card);
+  }
+  const items = picked.map(card => ({
+    id: String(card.id || card.url || card.title).slice(0, 120),
+    title: String(card.title).slice(0, 180),
+    sphere: (NEWS_REGIONS.find(region => region.id === card.regionId) || {}).title || card.sphereLabel || "Мир",
+    subLabel: NEWS_SPHERE_SHORT[card.topicId] || "",
+    url: card.url,
+    publishedAt: card.publishedAt,
+    importanceScore: Number(card.importanceScore) || 0,
+    topicId: String(card.topicId || ""),
+    regionId: String(card.regionId || "")
+  }));
+  return { ok: items.length > 0, items, error: items.length ? null : (error || "stale"), ms: Date.now() - started };
+}
+
 export function startNewsMatrixJob({ base, force = false, ai = null, fallbackItems = [], notify = null } = {}) {
   if (matrixJob.running) return matrixJob.promise;
   matrixJob.token += 1;

@@ -224,29 +224,30 @@ test("v5.77 UI-МАРКЕРЫ: Writing Loop, Банк ошибок и перек
   assert.ok(hub.includes('"open-error-ledger"'), "в English Studio нет карточки банка ошибок");
   assert.ok(hub.includes("openErrorLedger"), "hub не открывает банк ошибок");
   const roadmap = read("public/js/modules/roadmap.js");
-  assert.ok(roadmap.includes('"roadmap-track-focus"') && roadmap.includes('"roadmap-track-full"'), "нет переключателя треков");
-  assert.ok(roadmap.includes("Полный план (129)") && roadmap.includes("Фокус 80/20"), "нет подписей треков");
+  /* v5.94: переключатель «Фокус 80/20» убран из UI — чистые хелперы остались. */
+  assert.ok(!roadmap.includes('"roadmap-track-focus"') && !roadmap.includes('"roadmap-today-track-focus"'), "переключатель треков вернулся в UI");
+  assert.ok(roadmap.includes("export const ROADMAP_TRACK_MODES") && roadmap.includes("export function filterRoadmapLessons"), "потеряны чистые хелперы треков");
   assert.ok(roadmap.includes("Осталось:"), "нет остатка часов");
 });
 
 test("v5.77 ВЕРСИИ И CI: 5.77 / ear-shell-v577-1, 119 путей, Zero-XSS, CSS, анти-акцент", () => {
   const hubJs = read("public/js/hub.js");
-  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.93";'));
-  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.93";'));
-  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v593-1";'));
-  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v593-1";'));
-  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.93";'));
-  assert.ok(hubJs.includes('text: "MONOLITH v5.93"'), "подпись версии в Хабе не 5.77");
+  assert.ok(read("public/js/profile.js").includes('export const APP_VERSION = "5.94";'));
+  assert.ok(read("public/js/offline.js").includes('export const APP_RELEASE = "5.94";'));
+  assert.ok(read("public/js/offline.js").includes('export const SHELL_CACHE = "ear-shell-v594-1";'));
+  assert.ok(read("public/sw.js").includes('const SHELL_CACHE = "ear-shell-v594-1";'));
+  assert.ok(read("public/js/backup_usb.js").includes('export const APP_VERSION = "5.94";'));
+  assert.ok(hubJs.includes('text: "MONOLITH v5.94"'), "подпись версии в Хабе не 5.77");
   assert.ok(read("public/js/guide.js").includes("Что нового в v5.79"), "нет записи в справке");
   assert.equal((read("public/js/guide.js").match(/^  \{ id: "/gm) || []).length, 5, "в справке не 5 вкладок");
   const spec = read("CURRENT_SPEC.md");
-  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.93"), "CURRENT_SPEC.md начинается не с v5.77");
-  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v593-1"));
-  assert.ok(read("README.md").includes("## MONOLITH v5.93"), "в README нет v5.77");
+  assert.ok(spec.startsWith("# CURRENT_SPEC — earApp v5.94"), "CURRENT_SPEC.md начинается не с v5.77");
+  assert.ok(spec.includes("SHELL_CACHE=ear-shell-v594-1"));
+  assert.ok(read("README.md").includes("## MONOLITH v5.94"), "в README нет v5.77");
   const pages = read(".github/workflows/pages.yml");
-  assert.ok(pages.includes("MONOLITH v5.93"), "CI не знает подпись версии");
-  assert.ok(pages.includes("ear-shell-v593-1"), "CI не знает версию оболочки");
-  assert.ok(pages.includes('APP_VERSION = "5.93"'), "CI не проверяет APP_VERSION");
+  assert.ok(pages.includes("MONOLITH v5.94"), "CI не знает подпись версии");
+  assert.ok(pages.includes("ear-shell-v594-1"), "CI не знает версию оболочки");
+  assert.ok(pages.includes('APP_VERSION = "5.94"'), "CI не проверяет APP_VERSION");
   assert.ok(pages.includes("sleep 20"), "CI-пауза sleep 20 пропала");
   for (const file of ["public/sw.js", "public/js/offline.js"]) {
     const source = read(file);

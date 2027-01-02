@@ -953,3 +953,237 @@
 .rur-ai-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .rur-ai-send { min-height: 44px; border-color: transparent; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font-weight: 600; }
 .rur-ai-error { margin: 0; padding-left: 10px; border-left: 3px solid #c98a12; font-size: 13px; line-height: 1.5; color: var(--text); }
+
+/* ===== v5.94 (4): две шапки ридера — C2 компактная, C3 редакционная ===== */
+.rur-top[data-header="c3"] {
+  gap: 4px;
+}
+.rur-top[data-header="c3"] .rur-top-bar {
+  gap: 2px;
+}
+.rur-top[data-header="c3"] .rur-back {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+/* Редакционная шапка: название главы без рамки — главный визуальный якорь. */
+.rur-top[data-header="c3"] .rur-chapter-editorial {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.rur-top[data-header="c3"] .rur-chapter-editorial:active {
+  background: var(--active);
+}
+.rur-chapter-main {
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rur-chapter-sub {
+  max-width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.15;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Слим-пилюля «Читать | Слушать»: 44px высоты, 220–248px ширины, по центру. */
+.rur-top[data-header="c3"] .rur-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  width: min(100%, 236px);
+  min-height: 44px;
+  margin-inline: auto;
+  padding: 0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.rur-top[data-header="c3"] .rur-mode {
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.rur-top[data-header="c3"] .rur-mode.is-active {
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  box-shadow: var(--atmos-cta-glow, 0 0 0 0 transparent);
+}
+/* На узких экранах подпись главы уступает место названию: без обрезанных слов. */
+@media (max-width: 400px) {
+  .rur-top[data-header="c3"] .rur-chapter-sub { display: none; }
+  .rur-top[data-header="c3"] .rur-chapter-main { font-size: 13.5px; }
+}
+
+/* C2: одна строка — всё, что нужно, без второго ряда. */
+.rur-top[data-header="c2"] {
+  gap: 0;
+  padding-bottom: 6px;
+}
+.rur-top-compact {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+.rur-top[data-header="c2"] .rur-back {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+.rur-top[data-header="c2"] .rur-chapter-compact {
+  flex: 0 1 auto;
+  max-width: 86px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rur-top[data-header="c2"] .rur-chapter-compact:active {
+  background: var(--active);
+}
+.rur-top[data-header="c2"] .rur-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 1 1 auto;
+  gap: 2px;
+  width: auto;
+  min-width: 0;
+  margin-inline: 0;
+  padding: 2px;
+  border-radius: 12px;
+}
+.rur-top[data-header="c2"] .rur-mode {
+  min-height: 40px;
+  padding: 0;
+  gap: 0;
+}
+.rur-top[data-header="c2"] .rur-mode-label {
+  display: none;
+}
+.rur-top[data-header="c2"] .rur-mode svg {
+  width: 20px;
+  height: 20px;
+}
+.rur-top[data-header="c2"] .rur-top-actions {
+  gap: 2px;
+}
+.rur-top[data-header="c2"] .rur-icon-btn {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+}
+@media (min-width: 401px) {
+  .rur-top[data-header="c2"] .rur-icon-btn,
+  .rur-top[data-header="c2"] .rur-mode {
+    flex-basis: 44px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+  .rur-top[data-header="c2"] .rur-chapter-compact {
+    max-width: 120px;
+  }
+}
+
+/* ===== v5.94 (4): аудиокнига без текста ===== */
+.rur-audio-only-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 14px 0 18px;
+  padding: 18px 16px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 100% at 0% 0%, color-mix(in srgb, var(--accent) 9%, transparent) 0%, transparent 62%),
+    var(--surface);
+}
+.rur-audio-only-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.rur-audio-only-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rur-audio-only-primary {
+  min-height: 44px;
+  border-color: transparent;
+  background: var(--accent-fill, var(--accent));
+  color: var(--on-accent, #111);
+  font-weight: 650;
+  box-shadow: var(--atmos-cta-glow, 0 0 0 0 transparent);
+}
+.rur-audio-only-secondary {
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.rur-link-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 46vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rur-link-option {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 380px) {
+  .rur-audio-only-card {
+    padding: 14px 12px;
+  }
+}

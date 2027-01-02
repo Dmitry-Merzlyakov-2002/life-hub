@@ -60,6 +60,25 @@ export const PRON_MODES = Object.freeze([
 ]);
 
 /* ---------- v5.7: 60-секундная слепая тренировка минимальных пар (офлайн, студийный пакет Kokoro) ---------- */
+/* v5.94 (3): честные края горизонтальной полосы вкладок. «none» — всё влезло,
+   «right» — есть скрытое справа, «left» — скрытое слева, «both» — полоса в середине. */
+export function computeTabScrollEdges(options = {}) {
+  const { scrollLeft = 0, clientWidth = 0, scrollWidth = 0, tolerance = 2 } = options || {};
+  const left = Number.isFinite(Number(scrollLeft)) ? Number(scrollLeft) : 0;
+  const client = Number.isFinite(Number(clientWidth)) ? Number(clientWidth) : 0;
+  const total = Number.isFinite(Number(scrollWidth)) ? Number(scrollWidth) : 0;
+  const slack = Number.isFinite(Number(tolerance)) && Number(tolerance) >= 0 ? Number(tolerance) : 2;
+  if (client <= 0 || total <= 0) return "none";
+  if (total <= client + slack) return "none";
+  const maxScroll = total - client;
+  const atStart = left <= slack;
+  const atEnd = left >= maxScroll - slack;
+  if (atStart && atEnd) return "none";
+  if (atStart) return "right";
+  if (atEnd) return "left";
+  return "both";
+}
+
 export const BLIND_PAIR_SECONDS = 60;
 export const BLIND_PAIR_CONTRASTS = Object.freeze([
   {
@@ -935,6 +954,42 @@ export async function mount(container, ctx = {}) {
     const active = tabs && typeof tabs.querySelector === "function" ? tabs.querySelector(".pron-tab.is-active") : null;
     if (!active || typeof active.scrollIntoView !== "function") return;
     try { active.scrollIntoView({ behavior: "smooth", inline: "nearest", block: "nearest" }); } catch { /* прокрутка необязательна */ }
+  }
+
+  /* v5.94 (3): затухание у краёв полосы вкладок — только когда есть скрытое. */
+  let tabEdgeCleanups = [];
+  function detachTabScrollEdges() {
+    for (const cleanup of tabEdgeCleanups) {
+      try { cleanup(); } catch { /* узел уже удалён */ }
+    }
+    tabEdgeCleanups = [];
+  }
+  function attachTabScrollEdges(nodes) {
+    for (const node of nodes) {
+      if (!node || typeof node.addEventListener !== "function") continue;
+      const update = () => {
+        try {
+          node.dataset.scrollEdges = computeTabScrollEdges({
+            scrollLeft: node.scrollLeft || 0,
+            clientWidth: node.clientWidth || 0,
+            scrollWidth: node.scrollWidth || 0
+          });
+        } catch { /* измерение недоступно */ }
+      };
+      update();
+      node.addEventListener("scroll", update, { passive: true });
+      let observer = null;
+      try {
+        if (typeof ResizeObserver === "function") {
+          observer = new ResizeObserver(update);
+          observer.observe(node);
+        }
+      } catch { observer = null; }
+      tabEdgeCleanups.push(() => {
+        node.removeEventListener("scroll", update);
+        try { observer?.disconnect(); } catch { /* уже отключён */ }
+      });
+    }
   }
 
   function modeTabs() {
@@ -2568,9 +2623,14 @@ export async function mount(container, ctx = {}) {
     const studioNote = studioChecked && !pronManifest
       ? el("p", { class: "pron-muted pron-studio-note", "data-testid": "pron-studio-note", role: "status", text: "Студийные эталоны пока не установлены — слова озвучивает системный голос устройства. Всё остальное работает как обычно." })
       : null;
+    detachTabScrollEdges();
     const tabs = modeTabs();
     root.replaceChildren(...[header(), tabs, bridgeBanner, studioNote, body, extra].filter(Boolean));
     revealActiveModeTab(tabs);
+    /* v5.94 (3): слушаем только реальные полосы — вкладки режимов и фильтры студии. */
+    try {
+      attachTabScrollEdges([tabs, ...root.querySelectorAll(".pron-studio-filters")]);
+    } catch { /* полосы может не быть в этом режиме */ }
   }
 
   paint();
@@ -2592,6 +2652,7 @@ export async function mount(container, ctx = {}) {
     if (earCompareTimer) { clearTimeout(earCompareTimer); earCompareTimer = 0; }
     if (earState?.timer) { clearInterval(earState.timer); earState.timer = 0; }
     cleanupScope(paintVoiceScope); paintVoiceScope = [];
+    detachTabScrollEdges();
     closePhonemeSheet(); releaseStudioAudio(); stopRecording(); stopClip();
     try { playbackAudio?.pause(); } catch { /* ok */ }
     /* v5.43 (AUDIT-W3): blob:-URL последней записи больше не утекает. */
