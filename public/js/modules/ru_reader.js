@@ -194,6 +194,138 @@ export function buildRuFunFactsPrompt(genre, bookTitle, chapterTitle, excerpt) {
   };
 }
 
+/* v5.92: иммерсивное чтение — чистое решение «прятать или показывать панели». */
+export function nextImmersiveChromeState({ hidden = false, scrollTop = 0, prevScrollTop = 0, nearTopPx = 48, hideDeltaPx = 28, showDeltaPx = 18 } = {}) {
+  if (!Number.isFinite(scrollTop) || scrollTop <= nearTopPx) return false;
+  const delta = scrollTop - prevScrollTop;
+  if (delta >= hideDeltaPx) return true;
+  if (delta <= -showDeltaPx) return false;
+  return Boolean(hidden);
+}
+
+/* ---------- v5.92: ИИ-компаньон книги без спойлеров ---------- */
+export const RU_COMPANION_MODES = Object.freeze(["factcheck", "characters", "recap", "ask"]);
+export const RU_COMPANION_MODE_LABELS = Object.freeze({
+  factcheck: "Правда / вымысел", characters: "Персонажи", recap: "До этой главы", ask: "Спросить"
+});
+export const RU_COMPANION_TAGS = Object.freeze({
+  "Факт": "fact", "Вымысел": "fiction", "Спорно": "disputed", "Контекст": "context", "Персонаж": "person", "Этап": "stage"
+});
+
+const RU_ANTI_SPOILER = [
+  "ЖЁСТКОЕ ПРАВИЛО БЕЗ СПОЙЛЕРОВ: читатель дошёл только до текущей главы.",
+  "НИКОГДА не раскрывай сюжетные повороты, смерти, развязки, тайны и судьбы героев из событий после текущей главы, даже если знаешь эту книгу, и не намекай на них.",
+  "Если ответ требует дальнейшего сюжета, напиши: «Дальше без спойлеров не рассказать»."
+].join(" ");
+
+const ruClip = (value, limit) => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, limit);
+
+/* Краткий контекст прошлых глав: начало и конец каждой, ближайшие главы важнее. */
+export function ruEarlierExcerpt(chapters, index, limit = 1100) {
+  const list = Array.isArray(chapters) ? chapters : [];
+  const parts = [];
+  let used = 0;
+  for (let i = Math.min(list.length, Math.trunc(Number(index) || 0)) - 1; i >= 0; i -= 1) {
+    const text = String(list[i]?.text ?? "").replace(/\s+/g, " ").trim();
+    const body = text.length > 360 ? text.slice(0, 200) + " … " + text.slice(-150) : text;
+    const piece = `«${ruClip(list[i]?.title, 80) || "Глава " + (i + 1)}»: ${body || "нет текста"}`;
+    if (used + piece.length > limit) {
+      if (!parts.length) parts.push(piece.slice(0, limit));
+      break;
+    }
+    parts.push(piece);
+    used += piece.length + 1;
+  }
+  return parts.reverse().join("\n");
+}
+
+/* Фрагмент вокруг выделенной цитаты; без цитаты — начало главы. */
+export function ruExcerptAround(text, needle, size = 2200) {
+  const full = String(text ?? "").replace(/\s+/g, " ").trim();
+  const quote = ruClip(needle, 80);
+  const at = quote ? full.indexOf(quote) : -1;
+  if (at < 0) return full.slice(0, size);
+  const start = Math.max(0, Math.min(at - Math.floor(size / 2), full.length - size));
+  return full.slice(start, start + size);
+}
+
+export function buildRuCompanionPrompt(mode, { genre, bookTitle, chapterTitle, excerpt, earlierExcerpt, question, quote, history } = {}) {
+  const kind = RU_COMPANION_MODES.includes(mode) ? mode : "factcheck";
+  const id = normalizeGenre(genre);
+  const meta = wrapAiData(`Книга: ${ruClip(bookTitle, 160) || "Без названия"}\nГлава: ${ruClip(chapterTitle, 160) || "Глава"}`);
+  const sizes = { factcheck: 3200, characters: 2400, recap: 2000, ask: 2200 };
+  const earlierSizes = { characters: 1100, recap: 1700 };
+  const user = [meta, "Фрагмент текущей главы:", wrapAiData(ruClip(excerpt, sizes[kind]))];
+  const earlier = earlierSizes[kind] ? String(earlierExcerpt ?? "").trim().slice(0, earlierSizes[kind]) : "";
+  if (earlier) user.push("Кратко о предыдущих главах:", wrapAiData(earlier));
+  if (kind === "ask") {
+    if (ruClip(history, 500)) user.push("Предыдущий вопрос и ответ:", wrapAiData(ruClip(history, 500)));
+    if (ruClip(quote, 500)) user.push("Выделенная читателем цитата:", wrapAiData(ruClip(quote, 500)));
+    user.push("Вопрос читателя:", wrapAiData(ruClip(question, 500) || "Объясни этот фрагмент."));
+  }
+  const format = tags => `Верни СТРОГО JSON вида {"items":[{"tag":"${tags}","title":"...","body":"..."}]} без markdown и пояснений.`;
+  const tasks = {
+    factcheck: [
+      "Раздел «Правда / вымысел»: проверь по фрагменту исторические события, научные утверждения, реальные места, культурные и литературные отсылки.",
+      "Для каждого пункта укажи метку: Факт, Вымысел, Спорно или Контекст. Не уверен — ставь «Спорно» и скажи, что стоит проверить. От 3 до 6 пунктов.",
+      format("Факт|Вымысел|Спорно|Контекст")
+    ],
+    characters: [
+      "Раздел «Персонажи»: кто есть кто и как связаны — строго по именам и событиям из фрагмента и кратких сведений о прошлых главах.",
+      "Не добавляй персонажей и связи из собственной памяти о книге. Метка всегда «Персонаж», до 8 пунктов. Если персонажей нет, верни пустой список.",
+      format("Персонаж")
+    ],
+    recap: [
+      "Раздел «До этой главы»: от 3 до 5 коротких пунктов о том, что произошло к этому моменту, только по переданным фрагментам.",
+      "Если данных мало, так и скажи и ничего не додумывай. Метка всегда «Этап».",
+      format("Этап")
+    ],
+    ask: [
+      "Раздел «Спросить»: ответь на вопрос читателя о главе или цитате простым русским языком, кратко (до 6 предложений), обычным текстом без markdown и без JSON."
+    ]
+  };
+  const system = [
+    "Ты ИИ-компаньон читателя русской книги. Пиши по-русски, спокойно и по делу, без выдуманных фактов.",
+    `Жанр книги: ${genreLabel(id)}.`,
+    RU_ANTI_SPOILER,
+    ...tasks[kind],
+    AI_DATA_GUARD_TAIL
+  ].join(" ");
+  return { mode: kind, genre: id, system, user: user.join("\n") };
+}
+
+/* Разбор ответа компаньона: {items}, старый {facts} или обычный текст. Никогда не бросает. */
+export function parseRuCompanionPayload(raw) {
+  try {
+    let data = raw;
+    if (typeof data === "string") {
+      const text = data.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+      if (!text) return [];
+      const plain = [{ tag: "", title: "", body: text.slice(0, 2400) }];
+      const looksJson = /^[[{]/.test(text);
+      const from = text.indexOf("{");
+      const to = text.lastIndexOf("}");
+      data = null;
+      for (const candidate of [text, from >= 0 && to > from ? text.slice(from, to + 1) : ""]) {
+        if (!candidate) continue;
+        try { data = JSON.parse(candidate); break; } catch { /* не JSON — пробуем дальше */ }
+      }
+      if (!data || typeof data !== "object") return looksJson ? [] : plain;
+    }
+    const list = Array.isArray(data?.items) ? data.items : Array.isArray(data?.facts) ? data.facts : Array.isArray(data) ? data : [];
+    return list
+      .map(item => ({
+        tag: typeof item?.tag === "string" ? item.tag.trim().slice(0, 24) : "",
+        title: typeof item?.title === "string" ? item.title.trim().slice(0, 200) : "",
+        body: typeof item?.body === "string" ? item.body.trim().slice(0, 900) : ""
+      }))
+      .filter(item => item.title || item.body)
+      .slice(0, 10);
+  } catch {
+    return [];
+  }
+}
+
 /* «Гл. 2 ▾» — компактный ярлык главы для тесной шапки. */
 const RU_NUMERAL_WORDS = Object.freeze({
   "первая": 1, "второй": 2, "вторая": 2, "третья": 3, "четвёртая": 4, "четвертая": 4, "пятая": 5,
@@ -1406,6 +1538,39 @@ export async function mount(container, ctx = {}) {
   unmount();
   const notify = typeof ctx.notify === "function" ? ctx.notify : () => {};
   const root = el("div", { class: "rur-root" });
+  /* v5.92: иммерсивное чтение. Панели прячутся прокруткой вниз или коротким тапом по тексту.
+     Меняется только data-атрибут: ни перерисовки, ни касания playerAudio. */
+  let chromeHidden = false;
+  let chromeAnchor = 0;
+  let chromeKey = "";
+  function toolsOpen() {
+    const panel = root.querySelector("#rur-tool-panel");
+    return Boolean(panel && !panel.hidden);
+  }
+  function setChromeHidden(next) {
+    chromeHidden = Boolean(next) && view === "read" && !toolsOpen();
+    root.dataset.chromeHidden = chromeHidden ? "true" : "false";
+    chromeAnchor = root.scrollTop || 0;
+  }
+  const onImmersiveScroll = () => {
+    const top = root.scrollTop;
+    /* Тики автопрокрутки под аудио — не жест читателя. */
+    const programmatic = Date.now() - lastAutoScrollAt < 700 && lastUserScrollAt <= lastAutoScrollAt;
+    if (programmatic || view !== "read" || toolsOpen()) { chromeAnchor = top; return; }
+    /* Копим путь от крайней точки: медленный палец тоже прячет и открывает панели. */
+    chromeAnchor = chromeHidden ? Math.max(chromeAnchor, top) : Math.min(chromeAnchor, top);
+    const next = nextImmersiveChromeState({ hidden: chromeHidden, scrollTop: top, prevScrollTop: chromeAnchor });
+    if (next !== chromeHidden) setChromeHidden(next);
+  };
+  const onChromeFocus = event => {
+    if (chromeHidden && event.target?.closest?.(".rur-top, .rur-mini-player")) setChromeHidden(false);
+  };
+  root.addEventListener("scroll", onImmersiveScroll, { passive: true });
+  root.addEventListener("focusin", onChromeFocus);
+  const detachImmersive = () => {
+    root.removeEventListener("scroll", onImmersiveScroll);
+    root.removeEventListener("focusin", onChromeFocus);
+  };
   /* v5.88: ручной скролл сильнее автопрокрутки — запоминаем время касания/колеса. */
   const markUserScroll = () => { lastUserScrollAt = Date.now(); };
   const detachScrollWatch = () => {
@@ -1770,6 +1935,7 @@ export async function mount(container, ctx = {}) {
       label.setAttribute("aria-label", "Оглавление книги: " + (chapter().title || ""));
     }
     root.scrollTop = 0;
+    setChromeHidden(false);
     playerTick?.();
     return true;
   }
@@ -2017,6 +2183,7 @@ export async function mount(container, ctx = {}) {
     if (!panel) return;
     const open = typeof force === "boolean" ? force : panel.hidden;
     panel.hidden = !open;
+    if (open) setChromeHidden(false);
     const btn = root.querySelector('[data-testid="rur-tools-toggle"]');
     btn?.setAttribute("aria-expanded", String(open));
     if (open) { try { panel.querySelector(".rur-search")?.focus?.({ preventScroll: true }); } catch { /* не критично */ } }
@@ -2030,10 +2197,11 @@ export async function mount(container, ctx = {}) {
     const toc = el("button", { type: "button", class: "rur-btn rur-chapter-label", "data-testid": "rur-chapter", text: chapterShortLabel(chapter().title, chapterIndex) + " ▾", "aria-label": "Оглавление книги: " + (chapter().title || "") });
     toc.addEventListener("click", openToc);
     const modes = el("div", { class: "rur-modes", role: "radiogroup", "aria-label": "Режим чтения" });
-    for (const [id, iconName, label] of [["read", "book_open", "Читать текст"], ["listen", "headphones", "Слушать аудио"]]) {
+    for (const [id, iconName, label, short] of [["read", "book_open", "Читать текст", "Читать"], ["listen", "headphones", "Слушать аудио", "Слушать"]]) {
       const btn = el("button", { type: "button", class: "rur-mode", role: "radio", "aria-checked": String(view === id), "aria-label": label, title: label, "data-testid": "rur-mode-" + id });
       const icon = createUiIcon(iconName, 20);
       if (icon) btn.append(icon);
+      btn.append(el("span", { class: "rur-mode-label", text: short }));
       if (view === id) btn.classList.add("is-active");
       btn.addEventListener("click", () => {
         if (id === view) return;
@@ -2084,7 +2252,17 @@ export async function mount(container, ctx = {}) {
     const settings = iconButton("settings", "Настройки чтения", { attrs: { "data-testid": "rur-settings" } });
     settings.addEventListener("click", openSettings);
     searchBtn.addEventListener("click", () => toggleTools(searchBtn));
-    bar.append(back, toc, modes, searchBtn, settings);
+    /* v5.92: ИИ-компаньон в одно касание; выделение запоминаем до того, как тап его снимет. */
+    const aiBtn = iconButton("sparkle", "ИИ-компаньон книги", { class: "rur-ai-btn", attrs: { "data-testid": "rur-ai-btn" } });
+    let touchedQuote = "";
+    aiBtn.addEventListener("pointerdown", () => { touchedQuote = selectedBookText(); });
+    aiBtn.addEventListener("click", () => {
+      const quote = selectedBookText() || touchedQuote;
+      touchedQuote = "";
+      openItems(quote ? "ask" : "factcheck", quote);
+    });
+    const topRow = el("div", { class: "rur-top-bar" }, back, toc, el("div", { class: "rur-top-actions" }, aiBtn, searchBtn, settings));
+    bar.append(topRow, modes);
     return bar;
   }
 
@@ -2126,7 +2304,7 @@ export async function mount(container, ctx = {}) {
       Promise.resolve(detail.promise).then(card => notify(card ? "Сохранено во Вдохновение (★ Мои)." : "Вдохновение недоступно.")).catch(() => notify("Вдохновение недоступно."));
     });
     const facts = iconButton("sparkle", "Fun Facts о главе", { class: "rur-facts", attrs: { "data-testid": "rur-facts" } });
-    facts.addEventListener("click", openItems);
+    facts.addEventListener("click", () => { const quote = selectedBookText(); openItems(quote ? "ask" : "factcheck", quote); });
     const closeTools = el("button", { type: "button", class: "rur-btn rur-tools-close", text: "Скрыть", "aria-label": "Скрыть панель инструментов" });
     closeTools.addEventListener("click", () => toggleTools(null, false));
     tools.append(search, mark, inspire, facts, closeTools);
@@ -2136,6 +2314,19 @@ export async function mount(container, ctx = {}) {
     body.id = "rur-text-body";
     /* Долгий тап/двойной клик по абзацу открывает панель инструментов. */
     body.addEventListener("dblclick", () => toggleTools(null, true));
+    /* v5.92: чистый короткий тап по тексту прячет или возвращает панели. */
+    let tap = null;
+    body.addEventListener("pointerdown", event => {
+      tap = { x: event.clientX, y: event.clientY, time: Date.now(), selected: Boolean(selectedText()) };
+    });
+    body.addEventListener("click", event => {
+      const start = tap;
+      tap = null;
+      if (!start || start.selected || selectedText()) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10 || Date.now() - start.time > 600) return;
+      if (event.target?.closest?.("button, a, input, select, textarea, summary")) return;
+      setChromeHidden(!chromeHidden);
+    });
     wrap.append(body);
     paintText(body);
 
@@ -2263,7 +2454,24 @@ export async function mount(container, ctx = {}) {
     playing = false;
     const audio = await loadChapterAudio();
     if (audio) { try { await audio.play(); } catch { notify("Аудио не воспроизвелось."); } }
-    if (root.isConnected) paint();
+    if (root.isConnected) {
+      paint();
+      /* v5.92: только что включили звук — мини-плеер должен быть на виду. */
+      setChromeHidden(false);
+    }
+  }
+
+  function selectedText() {
+    try { return String(window.getSelection?.()?.toString() || "").trim(); } catch { return ""; }
+  }
+
+  /* Цитата для компаньона — только из текста книги. */
+  function selectedBookText() {
+    const text = selectedText();
+    if (!text) return "";
+    const anchor = window.getSelection?.()?.anchorNode;
+    const body = root.querySelector("#rur-text-body");
+    return body && anchor && body.contains(anchor) ? text.slice(0, 500) : "";
   }
 
   function paintText(target) {
@@ -2739,8 +2947,12 @@ export async function mount(container, ctx = {}) {
 
   function paint() {
     applyPrefs();
-    if (!book) { root.replaceChildren(emptyShelfView()); return; }
+    /* v5.92: смена режима, книги или главы всегда возвращает панели. */
+    const key = `${view}:${book?.id || ""}:${chapterIndex}`;
+    if (key !== chromeKey) { chromeKey = key; chromeHidden = false; }
+    if (!book) { setChromeHidden(false); root.replaceChildren(emptyShelfView()); return; }
     root.replaceChildren(header(), view === "listen" ? listenView() : readView());
+    setChromeHidden(chromeHidden);
   }
 
   function openToc() {
@@ -3361,67 +3573,264 @@ export async function mount(container, ctx = {}) {
     }
   }
 
-  function openItems() {
-    const dialog = el("dialog", { class: "rur-dialog", "aria-label": "Fun Facts" });
-    const head = el("div", { class: "rur-dialog-head" });
-    const close = el("button", { type: "button", text: "Закрыть" });
-    close.addEventListener("click", () => dialog.close());
-    head.append(el("h2", { text: "✦ Fun Facts" }), close);
-    const body = el("div", { class: "rur-facts", "data-testid": "rur-facts-panel" });
-    body.append(
-      el("p", { class: "rur-facts-genre", text: "Жанр: " + genreLabel(book.genre) }),
-      el("p", { class: "rur-muted", text: book.genre === "fiction"
-        ? "Для художественной книги карта персонажей строится только по прочитанному фрагменту — без спойлеров."
-        : "Факты собираются по содержанию главы и проверяются по источникам." })
-    );
-    const fast = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-facts-fast", text: "Быстро" });
-    const deep = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-facts-deep", text: "✦ Глубоко" });
-    const run = profile => {
-      const prompt = buildRuFunFactsPrompt(book.genre, book.title, chapter().title, chapter().text.slice(0, 1200));
-      void callFacts(prompt, profile, body);
-    };
-    fast.addEventListener("click", () => run("fast"));
-    deep.addEventListener("click", () => run("deep"));
-    dialog.append(head, body, el("div", { class: "rur-chips" }, fast, deep));
-    document.body.append(dialog);
-    dialog.addEventListener("close", () => dialog.remove());
-    dialog.showModal();
+  const factsCache = new Map();
+  const askThreads = new Map();
+  let closeCompanion = null;
+
+  /* Отмена и таймаут срабатывают, даже если провайдер сам не слушает signal. */
+  function abortable(promise, signal) {
+    return new Promise((resolve, reject) => {
+      const fail = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+      if (signal.aborted) { fail(); return; }
+      signal.addEventListener("abort", fail, { once: true });
+      Promise.resolve(promise).then(resolve, reject).finally(() => signal.removeEventListener("abort", fail));
+    });
   }
 
-  const factsCache = new Map();
-  async function callFacts(prompt, profile, host) {
-    const note = el("p", { class: "rur-muted", text: "Собираю факты…" });
-    host.append(note);
-    /* v4.4 (P1-4): строгий JSON, отмена по таймауту и кэш по bookId+chapterId+genre. */
-    const cacheKey = `${book?.id || ""}:${chapter().id || chapterIndex}:${book?.genre || "fiction"}`;
-    const cached = factsCache.get(cacheKey);
-    if (cached) {
-      note.remove();
-      host.append(el("p", { class: "rur-facts-text", text: cached }));
-      return;
-    }
+  async function callCompanion(prompt, profile, controllers) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 30000);
+    controllers.add(controller);
     try {
       const ai = ctx.app?.aiTutor;
-      if (!ai || typeof ai.callJson !== "function") throw new Error("ИИ-слой ещё не загружен.");
-      const strict = prompt.user + "\n\nВерни СТРОГО JSON вида {\"facts\":[{\"title\":\"...\",\"body\":\"...\"}]} без markdown и пояснений.";
-      const { data } = await ai.callJson({ system: prompt.system, user: strict, maxTokens: 1600, thinking: "fast", profile, signal: controller.signal, timeoutMs: 30000 });
-      const list = parseFactsPayload(data);
-      const body = list.length
-        ? list.slice(0, 6).map(item => `• ${String(item?.title || "Факт").slice(0, 120)} — ${String(item?.body || "").slice(0, 400)}`).join("\n")
-        /* v5.43 (AUDIT-W3): здесь был undefined `parsed` — Fun Facts падали. */
-        : String(typeof data === "string" ? data : data?.text || "").slice(0, 2000);
-      const text = body || "Пустой ответ ИИ.";
-      factsCache.set(cacheKey, text);
-      note.remove();
-      host.append(el("p", { class: "rur-facts-text", text }));
+      const plain = prompt.mode === "ask";
+      const request = { system: prompt.system, user: prompt.user, maxTokens: profile === "deep" ? 3000 : 1800, thinking: profile === "deep" ? undefined : "fast", profile, signal: controller.signal, timeoutMs: 30000 };
+      if (typeof ai?.callText === "function") {
+        const answer = await abortable(ai.callText({ ...request, plain }), controller.signal);
+        return parseRuCompanionPayload(String(answer?.text ?? ""));
+      }
+      if (typeof ai?.callJson === "function") {
+        const user = plain ? prompt.user + '\n\nВерни JSON {"items":[{"tag":"","title":"","body":"ответ"}]}.' : prompt.user;
+        const answer = await abortable(ai.callJson({ ...request, user }), controller.signal);
+        return parseRuCompanionPayload(answer?.data ?? "");
+      }
+      throw new Error("ИИ-слой ещё не загружен.");
     } catch (error) {
-      const reason = error?.name === "AbortError" ? "ИИ не ответил за 30 секунд" : (error?.message || "нет сети или ключа");
-      note.textContent = "Fun Facts недоступны: " + reason;
+      if (timedOut) throw new Error("ИИ не ответил за 30 секунд.");
+      throw error;
     } finally {
       clearTimeout(timeout);
+      controllers.delete(controller);
     }
+  }
+
+  function openItems(initialMode = "factcheck", quoteText = "") {
+    closeCompanion?.();
+    const target = book;
+    const index = chapterIndex;
+    const current = { ...chapter() };
+    const chapterText = String(current.text || "").trim();
+    let genre = normalizeGenre(target.genre);
+    let active = RU_COMPANION_MODES.includes(initialMode) ? initialMode : "factcheck";
+    let quote = String(quoteText || "").trim().slice(0, 500);
+    const controllers = new Set();
+    const threadKey = `${target.id}:${index}`;
+
+    const dialog = el("dialog", { class: "rur-dialog rur-companion-dialog", "aria-label": "ИИ-компаньон" });
+    const head = el("div", { class: "rur-dialog-head" });
+    const close = el("button", { type: "button", "data-testid": "rur-ai-close", text: "Закрыть" });
+    head.append(el("h2", { text: "✦ ИИ-компаньон" }), close);
+    const context = el("p", { class: "rur-ai-context", text: prettyRuTitle(target.title) + " · " + chapterShortLabel(current.title, index) });
+
+    const tabs = el("div", { class: "rur-ai-tabs", role: "tablist", "aria-label": "Режим компаньона" });
+    const genres = el("div", { class: "rur-ai-genres", role: "radiogroup", "aria-label": "Жанр книги" });
+    const badge = el("p", { class: "rur-ai-badge", text: "Без спойлеров дальше текущей главы" });
+    const host = el("div", { class: "rur-ai-host", "data-testid": "rur-facts-panel" });
+    const panels = new Map();
+    const tabButtons = new Map();
+
+    const shutdown = () => {
+      for (const controller of controllers) controller.abort();
+      controllers.clear();
+      if (closeCompanion === shutdown) closeCompanion = null;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+    };
+    close.addEventListener("click", shutdown);
+    dialog.addEventListener("close", shutdown);
+
+    function showError(box, error) {
+      const reason = String(error?.message || "нет сети или ключа ИИ.");
+      const settingsBtn = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-ai-settings", text: "Настройки ИИ" });
+      settingsBtn.addEventListener("click", () => {
+        shutdown();
+        window.dispatchEvent(new CustomEvent("hub:open-settings", { detail: { section: "hub-sec-ai" } }));
+      });
+      box.replaceChildren(el("p", { class: "rur-ai-error", role: "alert", text: "Компаньон сейчас недоступен: " + reason + " Проверьте сеть и ключ ИИ." }), settingsBtn);
+    }
+
+    function cards(items) {
+      const list = el("ul", { class: "rur-ai-cards" });
+      for (const item of items) {
+        const card = el("li", { class: "rur-ai-card" });
+        if (item.tag) card.append(el("span", { class: "rur-ai-tag is-" + (RU_COMPANION_TAGS[item.tag] || "context"), text: item.tag }));
+        if (item.title) card.append(el("strong", { class: "rur-ai-card-title", text: item.title }));
+        if (item.body) card.append(el("p", { class: "rur-ai-card-body", text: item.body }));
+        list.append(card);
+      }
+      return list;
+    }
+
+    function promptFor(mode, extra = {}) {
+      return buildRuCompanionPrompt(mode, {
+        genre, bookTitle: target.title, chapterTitle: current.title,
+        excerpt: mode === "ask" ? ruExcerptAround(chapterText, extra.quote) : chapterText,
+        earlierExcerpt: ruEarlierExcerpt(target.chapters, index), ...extra
+      });
+    }
+
+    function itemsPanel(mode) {
+      const panel = el("div", { class: "rur-ai-panel", role: "tabpanel", "data-mode": mode });
+      const hints = {
+        factcheck: "Проверка событий, мест, научных утверждений и отсылок по началу главы.",
+        characters: "Кто есть кто — по этой главе и фрагментам предыдущих.",
+        recap: "Сводка по фрагментам предыдущих глав и началу текущей, это не полный пересказ."
+      };
+      const fast = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-facts-fast", text: "Быстро" });
+      const deep = el("button", { type: "button", class: "rur-btn", "data-testid": "rur-facts-deep", text: "✦ Глубоко" });
+      const result = el("div", { class: "rur-ai-result", "aria-live": "polite" });
+      const keyFor = profile => `${target.id}:${index}:${mode}:${genre}:${profile}`;
+      const ready = factsCache.get(keyFor("deep")) || factsCache.get(keyFor("fast"));
+      if (ready) result.append(cards(ready));
+      const run = async profile => {
+        if (!chapterText) {
+          result.replaceChildren(el("p", { class: "rur-ai-error", role: "alert", text: "В этой главе нет текста для разбора. Откройте текстовую книгу или другую главу." }));
+          return;
+        }
+        const key = keyFor(profile);
+        const cached = factsCache.get(key);
+        if (cached) { result.replaceChildren(cards(cached)); return; }
+        fast.disabled = deep.disabled = true;
+        result.replaceChildren(el("p", { class: "rur-muted", text: "Собираю ответ…" }));
+        try {
+          const items = await callCompanion(promptFor(mode), profile, controllers);
+          if (items.length) { factsCache.set(key, items); result.replaceChildren(cards(items)); }
+          else result.replaceChildren(el("p", { class: "rur-muted", text: mode === "characters" ? "В этом фрагменте персонажи не названы." : "ИИ вернул пустой ответ. Попробуйте ещё раз." }));
+        } catch (error) {
+          if (dialog.isConnected) showError(result, error);
+        } finally {
+          fast.disabled = deep.disabled = false;
+        }
+      };
+      fast.addEventListener("click", () => void run("fast"));
+      deep.addEventListener("click", () => void run("deep"));
+      panel.append(el("p", { class: "rur-muted", text: hints[mode] }), el("div", { class: "rur-ai-actions" }, fast, deep), result);
+      return panel;
+    }
+
+    function askPanel() {
+      const panel = el("div", { class: "rur-ai-panel", role: "tabpanel", "data-mode": "ask" });
+      const quoteBox = el("div", { class: "rur-ai-quote", "data-testid": "rur-ai-quote" });
+      if (quote) {
+        const drop = el("button", { type: "button", class: "rur-ai-quote-drop", "aria-label": "Убрать цитату", text: "×" });
+        drop.addEventListener("click", () => { quote = ""; quoteBox.remove(); });
+        quoteBox.append(el("blockquote", { text: quote }), drop);
+        panel.append(quoteBox);
+      }
+      const thread = el("div", { class: "rur-ai-thread", "aria-live": "polite" });
+      const history = askThreads.get(threadKey) || [];
+      askThreads.set(threadKey, history);
+      const entry = (question, items) => {
+        const answer = items.map(item => [item.title, item.body].filter(Boolean).join(": ")).join("\n\n");
+        return el("div", { class: "rur-ai-turn" },
+          el("p", { class: "rur-ai-q", text: question }),
+          el("p", { class: "rur-ai-a", text: answer }));
+      };
+      for (const turn of history) thread.append(entry(turn.question, turn.items));
+      const input = el("textarea", { class: "rur-ai-question", "data-testid": "rur-ai-question", rows: "3", maxlength: "500", placeholder: "Спросите о термине, эпохе, отсылке или сцене…", "aria-label": "Вопрос по главе" });
+      const chips = el("div", { class: "rur-ai-quick" });
+      for (const [label, text] of [
+        ["Объясни термин", "Объясни непонятный термин из этого фрагмента."],
+        ["Исторический контекст", "Какой исторический контекст у этой сцены?"],
+        ["Скрытые отсылки", "Есть ли здесь скрытые отсылки или цитаты?"]
+      ]) {
+        const chip = el("button", { type: "button", class: "rur-chip", text: label });
+        chip.addEventListener("click", () => { input.value = text; input.focus(); });
+        chips.append(chip);
+      }
+      const send = el("button", { type: "button", class: "rur-btn rur-ai-send", "data-testid": "rur-ai-send", text: "Спросить" });
+      const status = el("div", { class: "rur-ai-result", "aria-live": "polite" });
+      send.addEventListener("click", async () => {
+        const question = input.value.trim() || (quote ? "Объясни эту цитату." : "");
+        if (!question) { status.replaceChildren(el("p", { class: "rur-muted", text: "Напишите вопрос или выберите подсказку." })); input.focus(); return; }
+        if (!chapterText) {
+          status.replaceChildren(el("p", { class: "rur-ai-error", role: "alert", text: "В этой главе нет текста для разбора. Откройте текстовую книгу или другую главу." }));
+          return;
+        }
+        send.disabled = true;
+        status.replaceChildren(el("p", { class: "rur-muted", text: "Думаю над ответом…" }));
+        const last = history[history.length - 1];
+        const previous = last ? `${last.question} — ${last.items.map(item => item.body || item.title).join(" ")}` : "";
+        try {
+          const items = await callCompanion(promptFor("ask", { question, quote, history: previous }), "fast", controllers);
+          if (!items.length) { status.replaceChildren(el("p", { class: "rur-muted", text: "ИИ вернул пустой ответ. Попробуйте ещё раз." })); return; }
+          history.push({ question, items });
+          thread.append(entry(question, items));
+          input.value = "";
+          status.replaceChildren();
+        } catch (error) {
+          if (dialog.isConnected) showError(status, error);
+        } finally {
+          send.disabled = false;
+        }
+      });
+      panel.append(thread, input, chips, send, status);
+      return panel;
+    }
+
+    function selectTab(mode) {
+      active = mode;
+      for (const [id, btn] of tabButtons) {
+        btn.setAttribute("aria-selected", String(id === mode));
+        btn.classList.toggle("is-active", id === mode);
+      }
+      if (!panels.has(mode)) {
+        const panel = mode === "ask" ? askPanel() : itemsPanel(mode);
+        panels.set(mode, panel);
+        host.append(panel);
+      }
+      for (const [id, panel] of panels) panel.hidden = id !== mode;
+    }
+
+    for (const mode of RU_COMPANION_MODES) {
+      const btn = el("button", { type: "button", class: "rur-ai-tab", role: "tab", "data-testid": "rur-ai-tab-" + mode, text: RU_COMPANION_MODE_LABELS[mode] });
+      btn.addEventListener("click", () => selectTab(mode));
+      tabButtons.set(mode, btn);
+      tabs.append(btn);
+    }
+
+    const genreButtons = [];
+    for (const [id, label] of [["fiction", "Художественная"], ["nonfiction", "Научпоп"], ["history", "История"]]) {
+      const btn = el("button", { type: "button", class: "rur-chip", role: "radio", "data-testid": "rur-ai-genre-" + id, "aria-checked": String(genre === id), text: label });
+      if (genre === id) btn.classList.add("is-active");
+      btn.addEventListener("click", () => {
+        if (genre === id) return;
+        genre = id;
+        target.genre = id;
+        writeShelf(shelf);
+        const meta = root.querySelector(".rur-book-meta");
+        if (meta) meta.textContent = (prettyRuTitle(target.author) || "") + " · " + genreLabel(id);
+        for (const other of genreButtons) {
+          const on = other === btn;
+          other.classList.toggle("is-active", on);
+          other.setAttribute("aria-checked", String(on));
+        }
+        /* Ответы зависят от жанра: панели пересобираются из кэша нового жанра. */
+        for (const controller of controllers) controller.abort();
+        for (const panel of panels.values()) panel.remove();
+        panels.clear();
+        selectTab(active);
+      });
+      genreButtons.push(btn);
+      genres.append(btn);
+    }
+
+    dialog.append(head, context, tabs, genres, badge, host);
+    document.body.append(dialog);
+    closeCompanion = shutdown;
+    selectTab(active);
+    dialog.showModal();
   }
 
   paint();
@@ -3433,6 +3842,8 @@ export async function mount(container, ctx = {}) {
       savePosition(true);
       detachLifecycle();
       detachScrollWatch();
+      detachImmersive();
+      closeCompanion?.();
       clearSleep();
       playback.notifyPlaying("ru_book", false);
       unsubscribeSleepEnd();

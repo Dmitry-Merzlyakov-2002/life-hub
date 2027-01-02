@@ -1140,13 +1140,20 @@ export async function mount(container, ctx = {}) {
       el("p", { class: "pron-studio-guide-text", text: phoneme.guideRu }),
       el("p", { class: "pron-studio-mistake", text: "Частая ошибка: " + phoneme.mistakeRu })
     );
-    const anatomy = el("div", { class: "pron-studio-anatomy" });
-    for (const [label, value] of [["Язык", phoneme.tonguePose], ["Губы", phoneme.lipShape], ["Поток", airflowRuFor(phoneme)], ["Точка", phoneme.contactPoint]]) {
-      const row = el("div", { class: "pron-studio-anatomy-row" });
-      row.append(el("span", { class: "pron-studio-anatomy-label", text: label }), el("span", { class: "pron-studio-anatomy-value", text: value }));
-      anatomy.append(row);
+    /* v5.92: вместо сухой таблицы — четыре шага, которые можно проверить у зеркала. */
+    const steps = phoneme.checklist || [];
+    const checklist = steps.length ? el("section", { class: "pron-checklist", "data-testid": "pron-checklist" }) : null;
+    if (checklist) {
+      const list = el("ol", { class: "pron-checklist-list" });
+      steps.forEach((row, index) => {
+        const item = el("li", { class: "pron-checklist-step" });
+        const body = el("div", { class: "pron-checklist-body" });
+        body.append(el("span", { class: "pron-checklist-label", text: row.step }), el("p", { class: "pron-checklist-text", text: row.text }));
+        item.append(el("span", { class: "pron-checklist-num", "aria-hidden": "true", text: String(index + 1) }), body);
+        list.append(item);
+      });
+      checklist.append(el("h3", { class: "pron-studio-h3", text: "Как поставить звук" }), list);
     }
-    guide.append(anatomy);
     const relatedTraps = L1_RUSSIAN_TRAPS.filter(trap => trap.phonemeIds.includes(phoneme.id));
     const l1Notes = relatedTraps.length ? el("section", { class: "pron-l1-callout", "data-testid": "pron-l1-callout" }) : null;
     if (l1Notes) {
@@ -1164,6 +1171,19 @@ export async function mount(container, ctx = {}) {
       el("h3", { class: "pron-studio-h3", text: "Сравнить с эталоном" }),
       buildVoiceCompareWidget({ word: focusWord || phoneme.anchorWord, soundId: phoneme.id, scope: sheetVoiceScope })
     );
+    /* v5.92: слоги и сочетания озвучиваются без сети: студийный клип, кэш или голос устройства. */
+    const comboRows = phoneme.combos || [];
+    const combos = comboRows.length ? el("section", { class: "pron-combos", "data-testid": "pron-combos" }) : null;
+    if (combos) {
+      const grid = el("div", { class: "pron-combo-grid" });
+      for (const combo of comboRows) {
+        const chip = el("button", { type: "button", class: "pron-combo", "data-testid": "pron-combo-" + combo.word, "aria-label": `Прослушать: ${combo.word} (${combo.cluster})` });
+        chip.append(el("span", { class: "pron-combo-cluster", lang: "en", text: combo.cluster }), el("span", { class: "pron-combo-word", lang: "en", text: combo.word }));
+        chip.addEventListener("click", () => void playStudioWord(combo.word, chip, badge, { offline: true }));
+        grid.append(chip);
+      }
+      combos.append(el("h3", { class: "pron-studio-h3", text: "Слоги и сочетания" }), grid);
+    }
     const words = el("section", { class: "pron-studio-words" });
     words.append(el("h3", { class: "pron-studio-h3", text: "Слова для тренировки" }));
     const wordRow = el("div", { class: "pron-studio-word-row" });
@@ -1193,7 +1213,7 @@ export async function mount(container, ctx = {}) {
       diagText = phoneme.sentence || phoneme.anchorWord || diagText;
       closePhonemeSheet(); mode = "diag"; lastFeedback = null; paint(); notify("Открыта диагностика: прочитайте фразу вслух.");
     });
-    body.append(...[focusCard, art, guide, l1Notes, compare, words, pairs, phrase, drill].filter(Boolean));
+    body.append(...[focusCard, art, checklist, guide, l1Notes, compare, combos, words, pairs, phrase, drill].filter(Boolean));
     panel.append(head, body);
     sheet.append(panel);
     sheet.tabIndex = -1;
@@ -1469,7 +1489,7 @@ export async function mount(container, ctx = {}) {
     } catch { return speakBritish(phrase, badge, 0.88 * rate); }
   }
 
-  async function playStudioWord(word, button = null, badge = studioBadge) {
+  async function playStudioWord(word, button = null, badge = studioBadge, { offline = false } = {}) {
     const clean = String(word || "").trim();
     if (!clean) return false;
     playback.claimFocus("pronunciation");
@@ -1483,7 +1503,7 @@ export async function mount(container, ctx = {}) {
       }
       const cached = await readCachedPronBlob(clean);
       if (cached && await playPronBlob(cached, badge)) return true;
-      const found = /\s/.test(clean) ? {} : await fetchDictionaryWordAudio(clean);
+      const found = offline || /\s/.test(clean) ? {} : await fetchDictionaryWordAudio(clean);
       if (found.blob && await playPronBlob(found.blob, badge)) return true;
       if (found.url) {
         releaseStudioAudio();

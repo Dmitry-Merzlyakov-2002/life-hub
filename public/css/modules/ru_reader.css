@@ -843,3 +843,113 @@
 }
 .rur-sync-auto { min-width: 44px; min-height: 44px; padding: 8px 12px; font-size: 13px; }
 .rur-sync-preview { margin: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+
+/* ===== v5.92: симметричная шапка в два ряда ===== */
+.rur-top {
+  position: sticky;
+  /* .rur-root имеет внутренние поля: вытягиваем шапку до краёв, чтобы текст не просвечивал над ней. */
+  top: calc(-1 * max(8px, env(safe-area-inset-top, 0px)));
+  z-index: 25;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  flex: 0 0 auto;
+  margin: calc(-1 * max(8px, env(safe-area-inset-top, 0px))) -16px 0;
+  padding: max(8px, env(safe-area-inset-top, 0px)) 16px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition: transform 220ms ease, opacity 180ms ease;
+}
+.rur-top-bar { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.rur-top-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.rur-top .rur-icon-btn { flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+.rur-top .rur-chapter-label {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  height: 44px;
+  padding: 0 8px;
+  line-height: 42px;
+  font-size: 13px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rur-ai-btn { color: var(--accent-ink, var(--accent)); }
+.rur-modes { margin-inline: auto; }
+.rur-top .rur-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  width: min(100%, 264px);
+  margin-inline: auto;
+  padding: 2px;
+}
+.rur-top .rur-mode { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; font-size: 13px; font-weight: 600; }
+.rur-top .rur-mode svg { flex: 0 0 auto; width: 18px; height: 18px; }
+.rur-top .rur-mode.is-active { background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); }
+.rur-mode-label { line-height: 1.2; }
+
+/* ===== v5.92: иммерсивное чтение — только transform и opacity ===== */
+.rur-mini-player { transition: transform 220ms ease, opacity 180ms ease; }
+.rur-root[data-chrome-hidden="true"] .rur-top { transform: translateY(calc(-100% - 16px)); opacity: 0; pointer-events: none; }
+.rur-root[data-chrome-hidden="true"] .rur-mini-player { transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none; }
+.rur-text { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+@media (prefers-reduced-motion: reduce) {
+  .rur-root .rur-top, .rur-root .rur-mini-player { transition: none; }
+}
+
+/* ===== v5.92: ИИ-компаньон ===== */
+.rur-companion-dialog { width: min(560px, calc(100vw - 16px)); padding: 12px; overflow-x: hidden; }
+.rur-companion-dialog .rur-dialog-head button { min-height: 44px; }
+.rur-ai-context { margin: 0 0 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.rur-ai-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.rur-ai-tab {
+  min-width: 0; min-height: 44px; padding: 4px 8px;
+  border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text);
+  font: inherit; font-size: 13px; cursor: pointer; touch-action: manipulation;
+}
+.rur-ai-tab.is-active { border-color: transparent; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font-weight: 600; }
+.rur-ai-genres { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.rur-ai-genres .rur-chip, .rur-ai-quick .rur-chip { min-height: 44px; }
+.rur-ai-badge { margin: 10px 0; padding: 6px 10px; border: 1px dashed var(--border); border-radius: 10px; font-size: 12px; color: var(--muted); text-align: center; }
+.rur-ai-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.rur-ai-panel[hidden] { display: none; }
+.rur-ai-panel > .rur-muted { margin: 0; font-size: 13px; }
+.rur-ai-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.rur-ai-result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.rur-ai-result:empty, .rur-ai-thread:empty { display: none; }
+.rur-ai-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rur-ai-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
+.rur-ai-tag { display: inline-block; margin: 0 8px 4px 0; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: 11px; font-weight: 700; color: var(--text); }
+.rur-ai-tag.is-fact { background: color-mix(in srgb, #2e9e6a 24%, transparent); border-color: #2e9e6a; }
+.rur-ai-tag.is-fiction { background: color-mix(in srgb, #a566d0 24%, transparent); border-color: #a566d0; }
+.rur-ai-tag.is-disputed { background: color-mix(in srgb, #c98a12 24%, transparent); border-color: #c98a12; }
+.rur-ai-tag.is-context { background: color-mix(in srgb, #3c82c8 24%, transparent); border-color: #3c82c8; }
+.rur-ai-tag.is-person { background: color-mix(in srgb, #d1607a 24%, transparent); border-color: #d1607a; }
+.rur-ai-tag.is-stage { background: color-mix(in srgb, #6b7fd6 24%, transparent); border-color: #6b7fd6; }
+.rur-ai-card-title { display: block; font-size: 14px; line-height: 1.35; }
+.rur-ai-card-body { margin: 4px 0 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
+.rur-ai-quote { display: flex; align-items: flex-start; gap: 8px; }
+.rur-ai-quote blockquote { flex: 1 1 auto; min-width: 0; max-height: 96px; margin: 0; padding: 6px 10px; overflow-y: auto; border-left: 3px solid var(--accent); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.rur-ai-quote-drop { flex: 0 0 44px; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 18px; cursor: pointer; }
+.rur-ai-thread { display: grid; gap: 10px; }
+.rur-ai-turn { padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
+.rur-ai-q { margin: 0; font-size: 14px; font-weight: 650; }
+.rur-ai-a { margin: 6px 0 0; font-size: 14px; line-height: 1.55; white-space: pre-wrap; }
+.rur-ai-question {
+  box-sizing: border-box; width: 100%; min-height: 84px; padding: 10px 12px; resize: vertical;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text);
+  font: inherit; font-size: 15px; line-height: 1.45;
+}
+@media (pointer: coarse) {
+  .rur-ai-question { font-size: 16px; }
+}
+.rur-ai-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.rur-ai-send { min-height: 44px; border-color: transparent; background: var(--accent-fill, var(--accent)); color: var(--on-accent, #111); font-weight: 600; }
+.rur-ai-error { margin: 0; padding-left: 10px; border-left: 3px solid #c98a12; font-size: 13px; line-height: 1.5; color: var(--text); }
